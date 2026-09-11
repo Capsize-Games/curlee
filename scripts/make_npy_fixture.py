@@ -55,19 +55,23 @@ def shape_repr(shape: tuple[int, ...]) -> str:
     return "(" + ", ".join(str(dim) for dim in shape) + ")"
 
 
-def header_bytes(descr: str, shape: tuple[int, ...], *, fortran_order: bool = False) -> bytes:
-    """The `.npy` v1.0 header block: dict text, space padding, trailing newline.
+def header_bytes(
+    descr: str, shape: tuple[int, ...], *, fortran_order: bool = False, eol: bytes = b"\n"
+) -> bytes:
+    """The `.npy` v1.0 header block: dict text, space padding, terminator.
 
     The padding makes `10 + len(header)` a multiple of 64, exactly as NumPy's
-    `_write_array_header` does.
+    `_write_array_header` does. `eol` normally `b"\\n"`; `b"\\r\\n"` injects the
+    CRLF-terminated header the strict accepted subset rejects. The dict text is
+    `latin-1` encoded so a malformed raw descriptor byte can be injected.
     """
     dict_text = (
         "{'descr': '%s', 'fortran_order': %s, 'shape': %s, }"
         % (descr, "True" if fortran_order else "False", shape_repr(shape))
     )
-    total_without_padding = 10 + len(dict_text) + 1
+    total_without_padding = 10 + len(dict_text) + len(eol)
     padding = (ALIGNMENT - total_without_padding % ALIGNMENT) % ALIGNMENT
-    header = (dict_text + " " * padding + "\n").encode("ascii")
+    header = dict_text.encode("latin-1") + b" " * padding + eol
     if (10 + len(header)) % ALIGNMENT != 0:
         raise AssertionError("header block is not 64-byte aligned")
     return header
@@ -88,9 +92,10 @@ def build_npy(
     magic: bytes = MAGIC,
     payload: bytes | None = None,
     trailer: bytes = b"",
+    eol: bytes = b"\n",
 ) -> bytes:
     """Assemble a `.npy` file; `payload`/`trailer`/`magic` inject malformations."""
-    header = header_bytes(descr, shape, fortran_order=fortran_order)
+    header = header_bytes(descr, shape, fortran_order=fortran_order, eol=eol)
     body = pack_values(descr, values) if payload is None else payload
     if version == (1, 0):
         prefix = magic + b"\x01\x00" + struct.pack("<H", len(header))
@@ -142,6 +147,14 @@ MALFORMED: dict[str, bytes] = {
     "rank3.npy": build_npy("|u1", (2, 2, 2), list(range(8))),
     # Big-endian: rejected as an unsupported descriptor (never byte-swapped).
     "big_endian.npy": build_npy("|u1", (4,), [1, 2, 3, 4]).replace(b"'|u1'", b"'>u2'"),
+    # A CRLF-terminated header is outside the accepted subset (space-padded
+    # ASCII terminated by a single `\n`), so it is a hard error.
+    "crlf_header.npy": build_npy("|u1", (16,), list(range(16)), eol=b"\r\n"),
+    # A raw non-ASCII descriptor (0xff 0xfe) must be escaped, never echoed
+    # verbatim, in the diagnostic (header-only).
+    "bad_descriptor_bytes.npy": build_npy(
+        "|u\xff\xfe", (4,), [0], payload=b"\x00\x00\x00\x00"
+    ),
     # Truncated payload: 32768 expected bytes, 32760 present (spec §4.3 example).
     "truncated.npy": build_npy("<u8", (4096,), [0] * 4096, payload=b"\x00" * (32768 - 8)),
     # 128 unexpected trailing bytes.
@@ -162,6 +175,15 @@ MALFORMED: dict[str, bytes] = {
     "u64_over_2_63.npy": build_npy("<u8", (8,), [1, 2, 3, 4, 5, 6, 7, 2**63]),
 }
 
+# Accepted files whose *leniency* is worth pinning explicitly: the header dict
+# ends with `, }`, exactly as NumPy v1.0 (and `header_bytes`) emits. The reader
+# TOLERATES the trailing comma by design (see wiki/Modules-and-Imports.md), so
+# this blob must ingest cleanly. Kept out of ACCEPTED so the optional `--numpy`
+# byte-identity cross-check stays about real dtype/shape coverage.
+LENIENT: dict[str, bytes] = {
+    "trailing_comma.npy": build_npy("|u1", (8,), list(range(8))),
+}
+
 # Duplicated blob copies for the harnesses whose fixtures must sit next to the
 # blob (ingestion paths are relative to the declaring source file's directory
 # and `..` is rejected by design).
@@ -179,6 +201,7 @@ def all_bytes() -> dict[str, bytes]:
     out: dict[str, bytes] = {}
     for name, (descr, shape, values) in ACCEPTED.items():
         out[name] = build_npy(descr, shape, values)
+    out.update(LENIENT)
     out.update(MALFORMED)
     return out
 

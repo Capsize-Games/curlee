@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_directory.curlee:11:22: error: ingest: cannot open '.' (not a regular file)
+  |
+  | static w: [U8; 16] = ingest(".");
+  |                      ^^^^^^^^^^^

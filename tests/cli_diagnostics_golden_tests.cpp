@@ -2258,6 +2258,33 @@ int main(int argc, char** argv)
         {
             return 1;
         }
+        // Robustness (issue #311 I-A): a path resolving to a directory must be a
+        // span-precise hard error, never a process abort.
+        if (!ingest_check("directory", "check_ingest_directory.curlee",
+                          dir / "ingest_directory.golden"))
+        {
+            return 1;
+        }
+        // Leniency: the trailing comma NumPy emits is tolerated (empty stderr).
+        if (!run_stderr_case("ingest-trailing-comma",
+                             {"curlee", "check",
+                              (ingest_dir / "check_ingest_trailing_comma.curlee").string()},
+                             dir / "ingest_trailing_comma.golden", true))
+        {
+            return 1;
+        }
+        // Strictness: a CRLF-terminated header is outside the accepted subset.
+        if (!ingest_check("crlf-header", "check_ingest_crlf_header.curlee",
+                          dir / "ingest_crlf_header.golden"))
+        {
+            return 1;
+        }
+        // Diagnostics: a raw non-printable descriptor byte is escaped.
+        if (!ingest_check("bad-descriptor-bytes", "check_ingest_bad_descriptor_bytes.curlee",
+                          dir / "ingest_bad_descriptor_bytes.golden"))
+        {
+            return 1;
+        }
         // Format subset: magic, version, descriptor, order, rank.
         if (!ingest_check("bad-magic", "check_ingest_bad_magic.curlee",
                           dir / "ingest_bad_magic.golden"))

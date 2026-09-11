@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_bad_descriptor_bytes.curlee:10:21: error: ingest format: unsupported descriptor '|u\xff\xfe'
+  |
+  | static w: [U8; 4] = ingest("bad_descriptor_bytes.npy");
+  |                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

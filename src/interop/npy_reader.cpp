@@ -73,6 +73,38 @@ constexpr std::array<AcceptedDescriptor, 5> kAccepted{{
     return value;
 }
 
+// Render an untrusted header field for a diagnostic. Printable ASCII is echoed
+// verbatim except backslash and single-quote (which would break out of the
+// quoting); every other byte becomes its `\xNN` escape, and the result is
+// capped. A crafted descriptor therefore cannot smuggle terminal control
+// sequences or an unbounded blob into the message (issue #311 I-A review).
+[[nodiscard]] std::string sanitize_for_diagnostic(std::string_view raw)
+{
+    constexpr std::size_t kMaxBytes = 48;
+    const std::size_t shown = raw.size() < kMaxBytes ? raw.size() : kMaxBytes;
+    std::string out;
+    out.reserve(shown);
+    static constexpr char kHex[] = "0123456789abcdef";
+    for (std::size_t i = 0; i < shown; ++i)
+    {
+        const unsigned char b = static_cast<unsigned char>(raw[i]);
+        if (b >= 0x20 && b < 0x7F && b != '\\' && b != '\'')
+        {
+            out.push_back(static_cast<char>(b));
+            continue;
+        }
+        out.push_back('\\');
+        out.push_back('x');
+        out.push_back(kHex[(b >> 4) & 0xF]);
+        out.push_back(kHex[b & 0xF]);
+    }
+    if (raw.size() > shown)
+    {
+        out += "...";
+    }
+    return out;
+}
+
 struct HeaderFields
 {
     std::string descr;
@@ -138,6 +170,10 @@ class DictParser
             skip_ws();
             if (eat(','))
             {
+                // A trailing comma before `}` is TOLERATED: it is what real
+                // NumPy v1.0 headers contain (`… 'shape': (4,), }`), and the
+                // fixture generator emits it too. Documented leniency, not an
+                // accident — see wiki/Modules-and-Imports.md.
                 continue;
             }
             if (eat('}'))
@@ -178,7 +214,8 @@ class DictParser
         {
             return read_shape(out);
         }
-        return "ingest format: malformed header (unknown key '" + key + "')";
+        return "ingest format: malformed header (unknown key '" +
+               sanitize_for_diagnostic(key) + "')";
     }
 
     std::optional<std::string> read_shape(HeaderFields& out)
@@ -354,6 +391,19 @@ std::expected<NpyHeader, std::string> parse_npy_header(std::span<const std::uint
         return std::unexpected(
             "ingest format: malformed header (header block is not 64-byte aligned)");
     }
+    // The accepted subset is a space-padded ASCII dict terminated by a single
+    // `\n` (spec §3.1). Every byte before the terminator must be printable
+    // ASCII: this rejects a CRLF-terminated header (and any other control byte,
+    // including an embedded NUL) rather than silently tolerating it.
+    for (std::size_t i = 0; i + 1 < header_text.size(); ++i)
+    {
+        const unsigned char b = static_cast<unsigned char>(header_text[i]);
+        if (b < 0x20 || b == 0x7F)
+        {
+            return std::unexpected(
+                "ingest format: malformed header (control character in header)");
+        }
+    }
 
     HeaderFields fields;
     DictParser parser(header_text);
@@ -370,7 +420,8 @@ std::expected<NpyHeader, std::string> parse_npy_header(std::span<const std::uint
     const AcceptedDescriptor* desc = find_descriptor(fields.descr);
     if (desc == nullptr)
     {
-        return std::unexpected("ingest format: unsupported descriptor '" + fields.descr + "'");
+        return std::unexpected("ingest format: unsupported descriptor '" +
+                               sanitize_for_diagnostic(fields.descr) + "'");
     }
     out.kind = desc->kind;
     out.descr = fields.descr;
