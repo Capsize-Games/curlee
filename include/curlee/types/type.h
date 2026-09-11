@@ -36,8 +36,11 @@ enum class TypeKind
 
     // Floating-point types (issue #305). Width-explicit by design: there is no
     // bare `Float` type name (see plans/issues/10-float-type-verification.md
-    // §5.1). F32/F64 are scalars only — not array element kinds, not Phys
-    // element kinds, and not part of the verification fragment yet.
+    // §5.1). F32/F64 are scalars only — neither is_array_element_kind nor
+    // is_phys_element_kind (both below) accepts them. Float *contracts* are
+    // supported, however: the issue #305 phase F3 fragment lowers them to a
+    // linear real model with a rounding-error budget (see
+    // src/verification/predicate_lowering.cpp).
     F32,
     F64,
 
