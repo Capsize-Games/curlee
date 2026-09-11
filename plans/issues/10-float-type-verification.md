@@ -6,14 +6,31 @@ Related follow-up work cited in the issue: #268 (assignment statements), and the
 existing pattern docs [`plans/issues/07-assignment-statements.md`](plans/issues/07-assignment-statements.md:1)
 and [`plans/issues/09-bitwise-ops.md`](plans/issues/09-bitwise-ops.md:1).
 
-> **Status: decision accepted; F1 front end implemented in the working tree; F2/F3 not.**
-> The decision is documented and accepted here. The front end (F1) is implemented
-> (uncommitted): `F32`/`F64` literals, type names and type-checking exist, float
-> programs pass `curlee check`, and out-of-scope float constructs are span-precise
-> hard errors. Verification (F3) and codegen / VM execution (F2) are **not**
-> implemented, so `curlee run` / `curlee build` still fail closed on floats, and
-> landing them needs the `status:ready` follow-up issues (§12).
-> Detail: the §11 F1 implementation log.
+> **Status: decision accepted; F1 + F2 + F3 all implemented, committed on branch
+> `issues/305-306-float-and-ingest`, not yet pushed.** The decision is documented
+> and accepted here, and all three layers are now implemented and adversarially
+> verified:
+> - **F1 (front end)** — `F32`/`F64` literals, the two type names (no bare
+>   `Float`), the arithmetic/comparison type rules, explicit-only `f32(...)`/
+>   `f64(...)` conversions, and span-precise hard errors for every out-of-scope
+>   float construct; float programs pass `curlee check`.
+> - **F2 (execution)** — float values compute: new VM `ValueKind`s, 13 float
+>   opcodes ([`bytecode.h`](include/curlee/vm/bytecode.h:95)), a shortest-round-trip
+>   decimal formatter ([`float_format.h`](include/curlee/base/float_format.h:37)),
+>   chunk constant kinds 4/5 (v2-gated), and x86_64 freestanding `float`/`double`
+>   emission. **i386 freestanding keeps the §5.5 hard error, and `curlee build
+>   --link` fails closed on any float program** (the boot flag set
+>   `-mno-sse -mno-sse2` forces x87 and would make the kernel disagree with the
+>   verified VM); tracker issue #314 carries the lift.
+> - **F3 (verification)** — float contracts via the §4.3 linear real model with an
+>   error budget; [`check_float_contract_linear.curlee`](tests/fixtures/check_float_contract_linear.curlee:1)
+>   verifies end to end. Four false proofs found by the F3 verification were
+>   fixed. Standing limitations: the §4.6 weighted-sum limit (a symbolic
+>   weight × state product is out of fragment), computed-float equality, and the
+>   other items named in the §11 F3 log.
+> Details: the §11 F1, F2 and F3 implementation logs; the §12.2 table records the
+> tracker state. The workspace changes are **committed on the branch and
+> unpushed**, not uncommitted.
 
 ## 1. Problem statement / motivation
 
@@ -499,43 +516,79 @@ between a conservative abstraction and a false guarantee.
      `ensures result <= 2.0e100` is discharged *with margin* — yet at runtime
      `t = Inf`, `u = Inf`, and `Inf <= 2.0e100` is false. With the obligation,
      `|r_t| <= MAX(F64)` is unprovable for `a·b`, so verification fails.
-5. **Obligation rule (contract positions).**
-   - A **comparison** `a <= b` (or `<`, `>`, `>=`) is provable only when the
-     *gap* proved by the solver strictly exceeds `e_a + e_b`. If it does not, the
-     obligation fails — conservatively, in the safe direction.
+5. **Obligation rule (contract positions) — and the `prove` role.**
+   **Revised by review (F3 verification).** A comparison obligation is discharged
+   by the operator's **`prove` form** in the step-6 table: the *sufficient*
+   condition, over the `(r, e)` invariant `r − e <= x <= r + e`, for the runtime
+   IEEE relation to hold. `prove` is one of the three roles every float
+   comparison carries (`assume` in the taken branch, `deny` in the not-taken
+   branch, `prove` for the obligation itself). The earlier text stated only one
+   pair of facts and never named `prove` at all, which is how the strict-relation
+   false proofs of the F3 verification survived review. If `prove` is not
+   discharged, the obligation fails — conservatively, in the safe direction.
    - **Equality** `a == b` on computed floats has no interval argument and is a
      **hard error** (see §5.2), not a verification failure.
    - A **division** additionally requires the step-3 positive divisor floor and
      the step-4 magnitude obligations.
-6. **Control-flow and refinement facts — asymmetric, never the bare relation.**
-   **Revised by review (B2):** the live verifier lowers an `if`/`while`
-   condition and assumes the resulting `Bool` **verbatim** in the then-branch and
-   its syntactic negation in the else-branch
-   ([`checker.cpp`](src/verification/checker.cpp:3478) then-branch fact, with the
-   else-branch negation at
-   [`checker.cpp`](src/verification/checker.cpp:3553), and the `while` condition
-   at [`checker.cpp`](src/verification/checker.cpp:3882)); a `where` refinement
-   is pushed through the *same* fact machinery
-   ([`checker.cpp`](src/verification/checker.cpp:3276) for a `let` refinement,
-   [`checker.cpp`](src/verification/checker.cpp:4352) for a parameter
-   refinement). For floats, one exact lowering is **unsound in one of the two
-   branches**, because the float condition implies *different* margin-carrying
-   real facts on each side. The MVP therefore uses float-aware branch facts. For
-   a comparison with operands `(r_a, e_a)`, `(r_b, e_b)`:
-   - **taken (with a `>=`/`>` condition):** assume only
-     `r_a + e_a >= r_b − e_b` (equivalently `r_b − r_a <= e_a + e_b`);
-   - **not taken (else):** assume only `r_a − e_a < r_b + e_b` (equivalently
-     `r_a − r_b < e_a + e_b`).
-   Both are implied by the runtime float relation and the `(r, e)` invariant;
-   neither implies the other; and the exact un-margined relation is **never**
-   assumed in either branch. (The `<`/`<=` forms are the same statements with the
-   operands swapped.) The work item for this is the required **`checker.cpp`
-   change**: the condition lowering must return the branch facts as a *pair*
-   instead of one `z3::expr`
-   ([`checker.cpp`](src/verification/checker.cpp:3478),
-   [`checker.cpp`](src/verification/checker.cpp:3882)), and F3 carries its tests.
+6. **Control-flow and refinement facts — the per-operator assume/prove/deny table.**
+   **Revised by review (F3 verification) — this replaces the earlier single pair
+   of facts.** As before (B2), the live verifier lowers an `if`/`while` condition
+   and assumes the resulting `Bool` **verbatim** in the then-branch and its
+   syntactic negation in the else-branch (the `if` facts at
+   [`checker.cpp`](src/verification/checker.cpp:4623), the `while` facts at
+   [`checker.cpp`](src/verification/checker.cpp:5105), all funnelled through the
+   role-selecting `lower_condition_facts`
+   ([`checker.cpp`](src/verification/checker.cpp:2222) →
+   [`checker.cpp`](src/verification/checker.cpp:2310)); a `where` refinement is
+   pushed through the *same* fact machinery). For floats, one exact lowering is
+   **unsound in one of the two branches**, because the float condition implies
+   *different* margin-carrying real facts on each side — so the MVP uses
+   float-aware branch facts. The earlier text prescribed **one pair of facts for
+   both `>=` and `>`**: that gave `>` the unsound **strict** `deny`
+   (`r_a − e_a < r_b + e_b`), a contradiction when the operands are equal, so the
+   else branch could prove anything (this was an executed false proof; see the F3
+   log in §11). The implemented rule is a full **operator-by-operator table**
+   (source: [`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:588),
+   the facts assembled at
+   [`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:611),
+   carrier [`BranchFacts`](include/curlee/verification/predicate_lowering.h:90)):
+
+   | Relation | `assume` (taken branch) | `prove` (obligation) | `deny` (not-taken branch) |
+   |---|---|---|---|
+   | `a > b` | `r_a + e_a > r_b − e_b` | `r_a − e_a > r_b + e_b` (**strict**) | `r_a − e_a <= r_b + e_b` (**non-strict**) |
+   | `a < b` | `r_a − e_a < r_b + e_b` | `r_a + e_a < r_b − e_b` (**strict**) | `r_a + e_a >= r_b − e_b` (**non-strict**) |
+   | `a >= b` | `r_a + e_a >= r_b − e_b` | `r_a − e_a >= r_b + e_b` | `r_a − e_a < r_b + e_b` |
+   | `a <= b` | `r_a − e_a <= r_b + e_b` | `r_a + e_a <= r_b − e_b` | `r_a + e_a > r_b − e_b` |
+
+   Every row is the truthful consequence of the runtime relation under
+   `|x − r| <= e`; the exact un-margined relation is **never** assumed in either
+   branch (B2), and the roles are mutually consistent (`prove(A) ⇒ A ⇒ assume(A)`
+   and `¬A ⇒ deny(A)`). The `>`/`<` rows are the two the earlier text got wrong:
+   their `prove` margin is **strict** and their `deny` margin is **non-strict**.
+   The `>=`/`<=` rows are non-strict throughout.
+
+   - **The negation rule (also implemented; the earlier text had no rule).**
+     **Revised by review (F3 verification).** For a float Boolean `A` whose roles
+     are `(assume, prove, deny)`:
+
+     | Form | Implemented as | Why |
+     |---|---|---|
+     | `assume(!A)` | `deny(A)` | `¬A ⇒ deny(A)` |
+     | `prove(!A)` | `¬assume(A)` | `A ⇒ assume(A)` contraposes to `¬assume(A) ⇒ ¬A`, so `¬assume(A)` is *sufficient* for `¬A`. |
+     | `deny(!A)` | `assume(A)` | `¬¬A = A` and `A ⇒ assume(A)` |
+
+     **Explicit warning, because this was a real defect:** `deny(A)` is only a
+     **necessary** consequence of `¬A`, never a sufficient one, so it must not be
+     used as `prove(!A)`. The pre-fix rule used `{deny, deny, assume}` for `!A`,
+     which discharged `ensures !(…)` from a relation strictly weaker than the
+     claim (an executed false proof; see the F3 log in §11). The implemented
+     negation is at
+     [`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:833), with
+     the derivation recorded beside it. `&&`/`||` combine the roles fieldwise
+     (`assume(A∧B)=assume(A)∧assume(B)`, `prove(A∧B)=prove(A)∧prove(B)`,
+     `deny(A∧B)=deny(A)∨deny(B)`, and the dual for `∨`).
    - **Where float comparisons are legal:** only as an `if`/`while` condition or
-     as a `where` refinement — the positions where the margin-carrying pair can
+     as a `where` refinement — the positions where the margin-carrying roles can
      be attached. A float comparison in any other `Bool`-valued position (a
      `let b: Bool = a >= b;` binding, a `Bool` argument, a struct field) is a
      span-precise **hard error**, because the verifier would otherwise have to
@@ -823,10 +876,17 @@ Rationale in one line: a verification-first language must decide these
 explicitly rather than let the gap be implicit; each row above is either
 faithfully modeled or a span-precise hard error, never a silent downgrade.
 
-## 6. Proposed surface summary (all of it proposed, none shipped)
+## 6. Surface summary — shipped, with named exceptions
+
+**Status: implemented.** This section is no longer a proposal. The surface below
+is what `curlee check` / `curlee run` / `curlee build` accept today (F1 front
+end, F2 execution, F3 contracts), implemented and committed on
+`issues/305-306-float-and-ingest` (unpushed). The exceptions are named after the
+block and in §4.4/§4.6 and the §11 F2/F3 logs.
 
 ```curlee
-// PROPOSED — does not compile today.
+// SHIPPED surface (issue #305 phases F1 + F2 + F3). Not everything here is
+// accepted in every mode — see the exceptions after the block.
 
 // Types
 let a: F32 = 0.5;          // contextual typing of a float literal
@@ -846,10 +906,14 @@ fn neuron_step(v: F64, bias: F64) -> F64
   return v + bias;         // v in [0,100] + bias in [0,1] => result in [0,101]
 }
 
-// A LITERAL-scaled linear form is also in fragment (leak / decay shape):
+// A LITERAL-scaled linear form is also in fragment (leak / decay shape).
+// F3 verification: the shipped fixture needs `301.0`, not `300.0` — the step-5
+// margin rule requires the proved gap to dominate the accumulated rounding
+// error, so the exact `3.0 * 100.0 = 300.0` bound is NOT in fragment while
+// `301.0` is (tests/fixtures/check_float_contract_linear.curlee:18).
 fn leak(v: F64) -> F64
   [ requires v >= 0.0 && v <= 100.0;
-    ensures result >= 0.0 && result <= 300.0; ]
+    ensures result >= 0.0 && result <= 301.0; ]
 {
   return 3.0 * v;          // literal factor: linear, so still in fragment
 }
@@ -859,10 +923,10 @@ fn leak(v: F64) -> F64
 //   ^ a SYMBOLIC weight x state product is a non-linear float product and is a
 //     hard error, exactly as a non-linear Int product is today.
 
-// LEGAL: a float comparison in a condition (step-6 asymmetric branch facts)
+// LEGAL: a float comparison in a condition (step-6 truth table)
 if (v >= 0.0) { ... }
 
-// HARD ERRORS (proposed diagnostics, each span-precise):
+// HARD ERRORS (implemented diagnostics, each span-precise):
 //   ensures result == v + bias;     // float equality has no margin
 //   let z: F64 = v * w * x;         // non-linear float product in a contract
 //   let flag: Bool = v >= 0.0;      // float comparison outside a condition /
@@ -875,16 +939,25 @@ if (v >= 0.0) { ... }
 //                                   // term can overflow to Inf (B1)
 ```
 
-**Prominent boundary:** a **symbolic weight × state product is out of
-fragment** — `v + w * x` with both `w` and `x` symbolic is rejected, and so is
-any weight that arrives from an `ingest`-populated `static` array (§4.6). The
-in-fragment contract shapes are linear: `v + bias`, `a * v` with a *literal* `a`,
-and comparisons of such terms.
+**Prominent boundary (unchanged decision, now a shipped restriction):** a
+**symbolic weight × state product is out of fragment** — `v + w * x` with both
+`w` and `x` symbolic is rejected, and so is any weight that arrives from an
+`ingest`-populated `static` array (§4.6). The in-fragment contract shapes are
+linear: `v + bias`, `a * v` with a *literal* `a`, and comparisons of such terms.
+The rejection is pinned by
+[`check_float_reject_nonlinear_product.curlee`](tests/fixtures/check_float_reject_nonlinear_product.curlee:1).
 
-The literal-syntax and type-name proposals here are mirrored in
-[`wiki/Language-Syntax.md`](wiki/Language-Syntax.md:1) as a clearly-labeled
-proposed section, and the fragment statement is mirrored in
-[`wiki/Stability-and-Supported-Fragment.md`](wiki/Stability-and-Supported-Fragment.md:1).
+**Exceptions to "shipped".** The surface is implemented on the hosted VM and the
+x86_64 freestanding C target. Named as exceptions, not omissions: i386
+freestanding and `curlee build --link` reject `F32`/`F64` (§5.5; #314); computed
+float equality is a hard error; `F32`/`F64` are not array element kinds (§5.3;
+#310); and the weighted-sum contract is out of fragment (§4.6; #312). See the §11
+F2/F3 logs for the full list.
+
+The literal syntax and type names are recorded as shipped surface in the wiki
+([`wiki/Language-Syntax.md`](wiki/Language-Syntax.md:1) and
+[`wiki/Stability-and-Supported-Fragment.md`](wiki/Stability-and-Supported-Fragment.md:1)),
+not as a proposal.
 
 ## 7. Non-goals (explicit)
 
@@ -919,9 +992,10 @@ repo's standard ones ([`copilot-instructions.md`](.github/copilot-instructions.m
 
 ### Phase F1 — Lexer + type spelling + type-check (no codegen, no contracts)
 
-> **Status: implemented (2026-09-11)** — landed in the working tree, uncommitted;
-> see the F1 implementation log in §11 for what shipped, the three verification
-> rounds, and the open items. The text below is the plan of record, unchanged.
+> **Status: implemented (2026-09-11)** — committed on branch
+> `issues/305-306-float-and-ingest`, unpushed; see the F1 implementation log in
+> §11 for what shipped, the three verification rounds, and the open items. The
+> text below is the plan of record, unchanged.
 
 - **Goal:** `F32`/`F64` exist as types; float literals lex, parse and type-check;
   every out-of-scope use is a span-precise hard error.
@@ -954,6 +1028,12 @@ repo's standard ones ([`copilot-instructions.md`](.github/copilot-instructions.m
   unsupported)" describes `build`/`run`, not `check`.
 
 ### Phase F2 — Codegen (freestanding C) + VM execution
+
+> **Status: implemented (2026-09-11)** — tracker issue #307, delivered on branch
+> `issues/305-306-float-and-ingest` (committed, unpushed). i386 freestanding and
+> `curlee build --link` fail closed on `F32`/`F64` (the `--link` exclusion is
+> issue #314). Detail: the F2 implementation log in §11. The text below is the
+> plan of record, unchanged.
 
 - **Goal:** float values compute. `curlee build --target freestanding-c` emits
   `float`/`double`; the VM executes float arithmetic and comparisons; i386
@@ -992,6 +1072,12 @@ repo's standard ones ([`copilot-instructions.md`](.github/copilot-instructions.m
   compilable freestanding C for x86_64; no new coverage gaps.
 
 ### Phase F3 — Verifier: the Real + error-term abstraction and one non-trivial contract
+
+> **Status: implemented (2026-09-11)** — tracker issue #308, delivered on branch
+> `issues/305-306-float-and-ingest` (committed, unpushed). Four false proofs found
+> during verification were fixed; the §4.3 steps 5–6 assume/prove/deny truth table
+> is the corrected rule. Detail: the F3 implementation log in §11. The text below
+> is the plan of record, unchanged.
 
 - **Goal:** the issue's acceptance criterion "at least one non-trivial
   `requires`/`ensures` contract over `F32`/`F64` values verifies end to end" is
@@ -1261,9 +1347,9 @@ is auditable alongside the evidence log above.
 **Phase F1 (front end: lexer + type spelling + type-check) is implemented and
 accepted with follow-ups.** This log records what F1 actually delivered, the three
 adversarial verification rounds that found real defects in it, and what it left
-open. **Everything it describes is uncommitted working-tree state**, not merged
-`master`: the F1 code, its fixtures/goldens, these plan docs and the wiki updates
-all sit in the working tree by explicit instruction, so nothing below should be
+open. **Status correction (2026-09-11 close-out): everything it describes is
+committed on branch `issues/305-306-float-and-ingest`, unpushed** — not merged
+`master`, and no longer uncommitted working-tree state. Nothing below should be
 read as a description of what is on `master` today.
 
 **What F1 delivered:**
@@ -1315,7 +1401,8 @@ read as a description of what is on `master` today.
   scripts/smoke.sh` **ok**, `scripts/check_orphan_goldens.py` **0 orphans**,
   `scripts/quality_audit.py` **0 error-severity violations**, and the positive
   fixtures byte-identical to their goldens. The **coverage gate was red before and
-  after** this work (≈92.6% line against the 94% script default,
+  after** this work (≈92.6% line at F1; **≈91.5% after the F2/F3 work**, issue
+  #302) against the 94% script default,
   [`coverage.sh`](scripts/coverage.sh:7), and the 100% CI target,
   [`docs/README.md`](docs/README.md:56)) — pre-existing, tracked separately, see
   "Open items carried forward".
@@ -1341,10 +1428,11 @@ why the round-2 artefact is a *positive* `check` case
 ([`check_float_unsafe_phys.curlee`](tests/fixtures/check_float_unsafe_phys.curlee:1))
 rather than a diagnostic golden.
 
-**F1 status:** implemented and **accepted with follow-ups**, left **uncommitted in
-the working tree** by explicit instruction — no commit, no stage, no branch, no
-push, and no mutation of any GitHub issue or PR. Intended commit subject for
-whoever lands it:
+**F1 status:** implemented and **accepted with follow-ups**. **Status correction
+(2026-09-11 close-out):** the work was committed on branch
+`issues/305-306-float-and-ingest` and is **unpushed** (the branch has no upstream;
+`origin/develop` exists and has diverged). It is no longer uncommitted, and no
+GitHub issue or PR was mutated. Commit subject used:
 `feat(float): F32/F64 front end — literals, type rules, hard errors (issue #305 phase F1)`.
 
 **Open items carried forward:**
@@ -1427,17 +1515,186 @@ orphan-golden audit, the quality audit and the coverage run were **not re-execut
 while writing this log. Every `file:line` cited here was opened and confirmed
 against the working tree during the close-out.
 
+### F2 implementation log (2026-09-11)
+
+**Phase F2 (execution: VM + codegen) is implemented and accepted with
+follow-ups.** Tracker issue **#307**. What shipped, the one verification defect
+(the x87 `--link` divergence), the standing limitations, and the gate numbers.
+Every `file:line` below was opened and confirmed during this close-out; the gate
+numbers are as reported by the F2 session.
+
+**What F2 delivered (concise):**
+
+- **VM float carrier.** Two new `ValueKind`s `F32`/`F64`
+  ([`value.h`](include/curlee/vm/value.h:47)); one `double` payload field with the
+  kind as the width tag, and an `F32` value is rounded to binary32 before storage
+  so a `Value` is never "a double that happens to hold an F32"
+  ([`value.h`](include/curlee/vm/value.h:112)). Equality follows IEEE (`-0.0 ==
+  0.0`, `NaN != NaN`) ([`value.h`](include/curlee/vm/value.h:307)).
+- **13 float opcodes** ([`bytecode.h`](include/curlee/vm/bytecode.h:95)):
+  `AddFloat`, `SubFloat`, `MulFloat`, `DivFloat`, `NegFloat`, `EqualFloat`,
+  `NotEqualFloat`, `LessFloat`, `LessEqualFloat`, `GreaterFloat`,
+  `GreaterEqualFloat`, `ToF32`, `ToF64`. Arithmetic runs at the operand's width
+  so every result is single-rounded; comparisons push `Bool`; `ToF32`/`ToF64`
+  are the explicit conversions.
+- **Shortest-round-trip decimal formatter** ([`float_format.h`](include/curlee/base/float_format.h:37)),
+  used by the freestanding emitter and the VM's value display; the emitted text
+  always carries a `.`, an exponent, or a non-finite spelling, so appending the
+  `f` suffix for a `float` literal is always valid C.
+- **Chunk codec constant kinds 4/5** — f32 as a 4-byte binary32 bit pattern
+  ([`chunk_codec.cpp`](src/vm/chunk_codec.cpp:202)), f64 as an 8-byte binary64 bit
+  pattern ([`chunk_codec.cpp`](src/vm/chunk_codec.cpp:209)), **version-gated to
+  v2**: a v1 chunk carrying one is rejected as `unknown constant kind`, the
+  pre-F2 behaviour ([`chunk_codec.cpp`](src/vm/chunk_codec.cpp:489)). Additive:
+  the format version stays 2, every previously-encoded chunk still decodes, and
+  `bundle.format_version` is untouched ([`chunk_codec.h`](include/curlee/vm/chunk_codec.h:51)).
+- **Freestanding x86_64 emission.** `F32`→`float`, `F64`→`double`
+  ([`codegen.cpp`](src/codegen/codegen.cpp:360)); float literals emitted with the
+  shortest round-tripping text ([`codegen.cpp`](src/codegen/codegen.cpp:1973)).
+- **i386 freestanding rejection** with the §5.5 diagnostic
+  ([`codegen.cpp`](src/codegen/codegen.cpp:765)) and the **x86_64 `--link`
+  rejection** ([`codegen.cpp`](src/codegen/codegen.cpp:756)), latched once at the
+  first float use ([`codegen.cpp`](src/codegen/codegen.cpp:748)).
+- **Artefacts.** Codegen goldens `tests/codegen/float.expected` and
+  `ingest_u8_16.expected` registered at
+  [`codegen_tests.cpp`](tests/codegen_tests.cpp:159); CLI goldens
+  `run_float_ok.*`, `run_float_value.*`, `build_float_value.stdout.golden`,
+  `build_float_i386_not_supported.stderr.golden`,
+  `build_float_link_not_supported.stderr.golden`, wired at
+  [`cli_diagnostics_golden_tests.cpp`](tests/cli_diagnostics_golden_tests.cpp:2431)
+  through [`cli_diagnostics_golden_tests.cpp`](tests/cli_diagnostics_golden_tests.cpp:2483).
+
+**The F2 verification defect.**
+
+| Defect | Cause | Fix | Pinning artefact |
+|---|---|---|---|
+| `curlee build --link` produced a kernel that would **disagree with the verified VM** on any float program — a false guarantee, since it built successfully | The x86_64 `--link` target compiles the emitted C with the boot flag set `-mno-sse -mno-sse2` (the boot stub never sets `CR4.OSFXSR`), forcing x87 / 80-bit excess precision, while the VM and `--target freestanding-c` use SSE single/double rounding, so the single-rounding model of §4.3 does not hold | **Fail closed**: `--link` now rejects any `F32`/`F64` with a span-precise diagnostic, exactly as i386 does ([`codegen.cpp`](src/codegen/codegen.cpp:756)); `cmd_build` passes the link flag into codegen ([`cli_impl.ipp`](src/cli/cli_impl.ipp:2035)) | [`build_float_link_not_supported.curlee`](tests/fixtures/build_float_link_not_supported.curlee:1) + `tests/cli_diagnostics/build_float_link_not_supported.stderr.golden`. The lift is tracker issue **#314** (SSE on the boot path); until it lands, `--link` fails closed by design |
+
+**Standing limitations (F2):**
+
+- **i386 freestanding** rejects `F32`/`F64` (F5, §5.5).
+- **`curlee build --link`** rejects `F32`/`F64` on x86_64 until **#314** lands.
+- **`F32`/`F64` are not array element kinds** — `[F32; N]` is a hard error
+  (§5.3); tracker issue **#310**.
+
+**Gates at the end of the F2/F3 work** (as reported by the sessions; this
+close-out had no shell and did **not** re-run them):
+`ctest --preset linux-debug` **105/105**; `scripts/smoke.sh` **passed**;
+`scripts/freestanding_ci.sh` **passed**; `scripts/check_orphan_goldens.py` **0
+orphans**; `scripts/quality_audit.py` **49 total violations, all soft, +2 net**
+versus the pre-work baseline (3 new `file.loc` soft warnings on pre-existing files
+— `include/curlee/parser/ast.h`, `src/verification/predicate_lowering.cpp`,
+`tests/chunk_codec_tests.cpp` — and one duplicate-window violation removed). The
+**coverage gate is chronically red** (≈91.5% line against the 94% script default
+and the 100% CI target) — pre-existing and tracked separately, issue **#302**.
+No pre-existing golden was modified or deleted. Nothing was pushed.
+
+**F2 status:** implemented and committed on branch
+`issues/305-306-float-and-ingest`; the branch has **no upstream** and the work is
+**unpushed** (`origin/develop` exists and has diverged).
+
+### F3 implementation log (2026-09-11)
+
+**Phase F3 (verification: the Real + error-budget model) is implemented and
+accepted with named limitations.** Tracker issue **#308**. Four false proofs were
+found by the F3 verification and fixed; each is pinned by a fixture. Every
+`file:line` below was opened and confirmed during this close-out.
+
+**What F3 delivered (concise):**
+
+- **Distinctly tagged `(r, e)` carrier.** `PredType::Float`
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:52)) and a
+  `TypedExpr` carrying a `FloatTerm` plus the optional `BranchFacts`
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:64));
+  `FloatTerm` and `BranchFacts` are declared in the header
+  ([`predicate_lowering.h`](include/curlee/verification/predicate_lowering.h:63),
+  [`predicate_lowering.h`](include/curlee/verification/predicate_lowering.h:90)).
+  A float atom in an `Int`/`Bool` position is a span-precise hard error, so a
+  float predicate can never slip through an `Int`-tagged gate.
+- **Linear real + error budget.** Exact per-operator bounds including the `*`
+  cross terms and the `/` divisor floor
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:485));
+  `float_unit_roundoff` = 2^-24 (F32) / 2^-53 (F64)
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:292));
+  `float_max_finite` = 2^104 / 2^971
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:303));
+  `float_exact_int_limit` = 2^24 / 2^53
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:275)).
+- **Magnitude/finiteness obligation** (§4.3 step 4), raised for every float term a
+  proved clause depends on, with operand-magnitude bounds pinned; unprovable ⇒
+  verification failure ([`checker.cpp`](src/verification/checker.cpp:1970)).
+  Buffered obligations (the `§4.3` divisor floor, the `§5.2` `Int`→float
+  exactness limit) are drained on every path
+  ([`checker.cpp`](src/verification/checker.cpp:1931),
+  [`checker.cpp`](src/verification/checker.cpp:1999)).
+- **The per-operator assume/prove/deny truth table**
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:588)) and
+  the **negation rule** ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:833));
+  §4.3 steps 5–6 are corrected to exactly this table.
+- **The non-trivial contract verifies end to end.**
+  [`check_float_contract_linear.curlee`](tests/fixtures/check_float_contract_linear.curlee:1)
+  (`v + bias` and the literal-scaled `3.0 * v`), golden
+  `check_float_contract_linear.golden` wired at
+  [`cli_diagnostics_golden_tests.cpp`](tests/cli_diagnostics_golden_tests.cpp:2618).
+
+**The four false proofs (defect → cause → fix → pinning artefact).**
+
+| # | Defect | Cause | Fix | Pinning artefact |
+|---|---|---|---|---|
+| 1 | A float-bearing function's **whole body could be skipped**, silently dropping its array-bounds and call-site `requires` obligations — an unverified body reported as verified | Float-bearing signatures were not registered in the verifier's signature table, so the body was treated as unknown (the same class as F1's round-1 finding; re-confirmed in the F3 pass) | Keep float-bearing signatures registered, and hard-error their clauses instead of dropping the function | [`check_float_body_bounds.curlee`](tests/fixtures/check_float_body_bounds.curlee:1), [`check_float_body_call_requires.curlee`](tests/fixtures/check_float_body_call_requires.curlee:1), [`check_float_main_bounds.curlee`](tests/fixtures/check_float_main_bounds.curlee:1), [`check_float_predicate.curlee`](tests/fixtures/check_float_predicate.curlee:1) |
+| 2a | Strict `>` / `<` used the **non-strict** margin in `prove`, so `ensures result > 0.0` was discharged with `result == 0.0` | The `prove` side reused the `>=`/`<=` margin instead of the strict one | `prove` for `>` / `<` is now **strict** (`r_a − e_a > r_b + e_b`); minimal repro: `v` pinned to exactly `0.0`, `ensures result > 0.0` | [`check_float_strict_prove_gt.curlee`](tests/fixtures/check_float_strict_prove_gt.curlee:1), [`check_float_strict_prove_lt.curlee`](tests/fixtures/check_float_strict_prove_lt.curlee:1); positive control [`check_float_strict_margin_ok.curlee`](tests/fixtures/check_float_strict_margin_ok.curlee:1) |
+| 2b | Strict `>` / `<` used the **strict** relation in `deny`, so the else-branch fact was contradictory for equal operands and **the else branch could prove anything** | `deny` reused the strict margin; `x_a <= x_b` implies only the **non-strict** `r_a − e_a <= r_b + e_b` | `deny` for `>` / `<` is now **non-strict**; minimal repro: `a == b == 1.0`, `if (a > b) … else return 5.0`, `ensures result <= 0.0` | [`check_float_else_leak.curlee`](tests/fixtures/check_float_else_leak.curlee:1), [`check_float_while_deny.curlee`](tests/fixtures/check_float_while_deny.curlee:1) |
+| 3 | `prove(!A)` used `deny(A)`, which is only **necessary** for `¬A`, so `ensures !(…)` was discharged from a strictly weaker relation | The role table had no negation rule; it used `{deny, deny, assume}` for `!A` | `prove(!A) = ¬assume(A)` (the contrapositive of `A ⇒ assume(A)`), `assume(!A) = deny(A)`, `deny(!A) = assume(A)` | [`check_float_neg_clause_repro.curlee`](tests/fixtures/check_float_neg_clause_repro.curlee:1); controls [`check_float_neg_clause_ok.curlee`](tests/fixtures/check_float_neg_clause_ok.curlee:1), [`check_float_neg_clause_boundary_mid1.curlee`](tests/fixtures/check_float_neg_clause_boundary_mid1.curlee:1), [`check_float_neg_clause_boundary_mid100.curlee`](tests/fixtures/check_float_neg_clause_boundary_mid100.curlee:1) |
+| 4 | **Loop-carried and branch-joined float bindings leaked the pre-loop fact** into the continuation, so a loop's body could set the value and the continuation still proved the pre-loop claim — a false proof | The loop/branch handler reused the binding's pre-loop `(r, e)` carrier instead of a fresh one | A fresh per-iteration / per-join `(r, e)` carrier, exactly as for `Int`/`Bool`; minimal repro: `t` starts `0.0`, loop body sets `t = 5.0`, `ensures result <= 0.0` | [`check_float_loop_poststate.curlee`](tests/fixtures/check_float_loop_poststate.curlee:1) (`<`, `>`, F32 and F64 variants); positive controls [`check_float_loop_ok.curlee`](tests/fixtures/check_float_loop_ok.curlee:1), [`check_float_cond_branch_fact.curlee`](tests/fixtures/check_float_cond_branch_fact.curlee:1) |
+
+**Standing limitations (F3), recorded as limitations rather than fixed:**
+
+- **A computed float cannot be compared for equality** — `==`/`!=` on computed
+  floats is a span-precise hard error (an interval cannot prove equality);
+  [`check_float_reject_computed_equality.curlee`](tests/fixtures/check_float_reject_computed_equality.curlee:1).
+- **A symbolic weight × state product is out of fragment** (§4.6): a product of
+  two symbolic floats is rejected as non-linear, whether the weights are
+  parameters or ingested constants;
+  [`check_float_reject_nonlinear_product.curlee`](tests/fixtures/check_float_reject_nonlinear_product.curlee:1).
+  Routing: **#312**.
+- **The `Int → F32/F64` exactness obligation is not raised for a bare discarded
+  `let t: F64 = f64(n);`** — the obligation machinery exists
+  ([`predicate_lowering.cpp`](src/verification/predicate_lowering.cpp:275),
+  drained at [`checker.cpp`](src/verification/checker.cpp:1931)) but nothing
+  consumes it on that path, so an out-of-exact-range discarded conversion is not
+  flagged. Known gap.
+- **The fragment is deliberately conservative and rejects some true claims.**
+  Concretely, §6's `3.0 * v` bound needs **`301.0`, not `300.0`**, because the
+  §4.3 step-5 margin rule requires the proved gap to dominate the accumulated
+  error budget ([`check_float_contract_linear.curlee`](tests/fixtures/check_float_contract_linear.curlee:18)).
+- **FU-3 / FU-4** (the unreachable `ArrayLiteralExpr` arm and misleading
+  `MemberExpr` diagnostic in `check_float_expr_obligations()`, and the missing
+  `StructLiteralExpr` visit in `walk_expr_for_obligations()`) were recorded by the
+  F1 log as F3-owned cleanup. This close-out did **not** re-verify their status.
+
+**Gates at the end of the F2/F3 work:** identical to the F2 log above —
+`ctest --preset linux-debug` **105/105**, smoke and freestanding CI **passed**, **0
+orphan goldens**, quality audit **49 soft violations (+2 net)**, coverage
+**chronically red** (≈91.5% vs 94%/100%, issue **#302**), no pre-existing golden
+modified or deleted.
+
+**F3 status:** implemented and committed on branch
+`issues/305-306-float-and-ingest`; **unpushed**. The wiki fragment page
+`wiki/Verification-Scope.md` §4.7 (the float fragment) is written and committed in
+the wiki repo (three commits, unpushed) — see §13.
+
 ## 12. Gating note
 
 Per repo policy, code changes require an Issue gated `status:ready`
 ([`copilot-instructions.md`](.github/copilot-instructions.md:81)) and any fragment
 expansion requires an Issue with acceptance criteria + tests + a wiki update
-([`copilot-instructions.md`](.github/copilot-instructions.md:24)). #305 is
-currently `status:needs-spec` / `milestone:post-mvp`. **This document satisfies
-the issue's "decided and written up" acceptance criterion; it does not
-authorise implementation.** The follow-up issues proposed in the completion
-report (one per phase) must be filed, reviewed, and relabelled before any code
-lands.
+([`copilot-instructions.md`](.github/copilot-instructions.md:24)). **Status
+correction (2026-09-11 close-out):** implementation has since happened under the
+`status:ready` follow-ups (#307 = F2, #308 = F3, #311 = the #306 track-1 ingestion
+phase), and all of it is **committed on branch
+`issues/305-306-float-and-ingest`, unpushed**. The original gating text below is
+retained as the plan of record: #305's "decided and written up" criterion is
+satisfied by §4, and the §12.2 table is the current tracker state.
 
 **Revised by review (M17):** the proposed follow-up issues must restate #305's
 acceptance criterion 1 as **"parses, type-checks and codegens for **x86_64**
@@ -1456,8 +1713,9 @@ reproducers and evidence live in the F1 implementation log (§11).
   A `return q[i];` in a function without an `ensures` clause is never
   bounds-checked: **pre-existing at `HEAD`**, soundness-relevant, no float
   dependency. Reproducer, impact and hypothesis are in §11; the issue is owned by
-  neither F2 nor F3.
-- **FU-3 and FU-4 — absorbed into the F3 issue, not filed separately.** The
+  neither F2 nor F3. **Tracker: #313 (open, pre-existing).**
+- **FU-3 and FU-4 — absorbed into the F3 issue, not filed separately.**
+  **Status: not re-verified in the F2/F3 close-out.** The
   unreachable `ArrayLiteralExpr` arm and the misleading `MemberExpr` diagnostic in
   [`check_float_expr_obligations()`](src/verification/checker.cpp:2743)
   ([`checker.cpp`](src/verification/checker.cpp:2783),
@@ -1465,23 +1723,48 @@ reproducers and evidence live in the F1 implementation log (§11).
   `StructLiteralExpr` visit plus the inaccurate "every leaf is a boundary" comment
   in [`walk_expr_for_obligations()`](src/verification/checker.cpp:2806), belong in
   the F3 issue body as cleanup/acceptance text.
-- **Coverage gate — tracked separately, owned by no phase here.** ≈92.6% line
-  coverage against the 94% script default
-  ([`coverage.sh`](scripts/coverage.sh:7)) and the 100% CI target, red before and
-  after F1; needs its own issue rather than a phase in this plan.
+- **Coverage gate — tracked separately, owned by no phase here.** **Status
+  correction (2026-09-11): issue #302.** The gate was ≈92.6% line at the end of F1
+  and is **≈91.5%** after the F2/F3 work, against the 94% script default
+  ([`coverage.sh`](scripts/coverage.sh:7)) and the 100% CI target — chronically
+  red, before F1 and still red. It needs its own issue rather than a phase in this
+  plan.
+
+### 12.2 Tracker state after F1/F2/F3 (2026-09-11)
+
+The follow-up list now matches the tracker. The §12.1 entries above are not
+renumbered or deleted; this table corrects their status and adds the F2/F3 issues.
+
+| Issue | Scope | Status |
+|---|---|---|
+| **#307** | F2 — codegen (freestanding C) + VM execution | **Delivered** on `issues/305-306-float-and-ingest` (unpushed); detail: the §11 F2 implementation log. |
+| **#308** | F3 — verifier: the Real + error-term abstraction | **Delivered** on the same branch (unpushed); detail: the §11 F3 implementation log. Four false proofs found and fixed. |
+| **#309** | F4 — `CURLEE_VERIFY_FP=1` exact `QF_FP` escalation path | **Open.** Default path unchanged; the `QF_FP` edit-time benchmark is still open (§2.4 U3). |
+| **#310** | Float array element kinds (`[F32; N]` / `[F64; N]`) | **Open.** `F32`/`F64` are not in the array element allowlist (§5.3); #306 phase I-B depends on it. |
+| **#312** | Verifier-visible immutable `ingest`-initialised constants | **Open.** Closes the §4.6 weighted-sum limit (together with #310). |
+| **#313** | Bare `return q[i];` in a function without an `ensures` clause is not bounds-checked | **Open, pre-existing at `HEAD`.** The §12.1 entry above; reproducer in §11. |
+| **#314** | SSE on the boot path (lifting the `-mno-sse -mno-sse2` boot flag set) | **Open.** This is why `curlee build --link` fails closed on `F32`/`F64` until it lands (the §11 F2 log). |
+| **#315** | Bare-relative-filename + `import` SIGABRT in the CLI | **Open, pre-existing.** Not float-related; recorded here because it surfaced during the same verification work. |
+
+**Ingestion (the sibling doc's I-A phase)** was implemented under tracker issue
+**#311** (the implementation issue for #306 track 1) — see
+[`plans/issues/11-constant-array-ingestion.md`](plans/issues/11-constant-array-ingestion.md:1)
+and its own I-A implementation log.
 
 ## 13. Blast radius on the wiki
 
 - [`wiki/Stability-and-Supported-Fragment.md`](wiki/Stability-and-Supported-Fragment.md:1) —
   **recorded now** (decision + not-implemented label, §1 and §3.5 tables).
-- [`wiki/Language-Syntax.md`](wiki/Language-Syntax.md:1) — **proposed syntax
-  recorded now**, clearly marked as not-yet-implemented; the locked `core_type`
-  production ([`Language-Syntax.md`](wiki/Language-Syntax.md:303)) is left
-  unchanged so it continues to describe shipped behaviour.
-- [`wiki/Verification-Scope.md`](wiki/Verification-Scope.md:1) — **not touched
-  now**, and *must* be updated by the F3 implementation issue (it is the
-  canonical fragment spec, [`copilot-instructions.md`](.github/copilot-instructions.md:132)).
-  Editing it now would be the speculative fragment expansion the policy forbids.
+- [`wiki/Language-Syntax.md`](wiki/Language-Syntax.md:1) — **recorded** for the
+  `F32`/`F64` syntax; the locked `core_type` production
+  ([`Language-Syntax.md`](wiki/Language-Syntax.md:303)) is left unchanged so it
+  continues to describe shipped behaviour.
+- [`wiki/Verification-Scope.md`](wiki/Verification-Scope.md:1) — **§4.7 (the float
+  fragment) is now written and committed in the wiki repo (three commits,
+  unpushed)**, satisfying the F3 phase's policy requirement
+  ([`copilot-instructions.md`](.github/copilot-instructions.md:132)). **Status
+  correction (2026-09-11):** the earlier line here said Verification-Scope was
+  "not touched now"; that described the pre-F3 state and is superseded.
 - **Wiki caveat recorded now (review M19b):** the
   [`Stability-and-Supported-Fragment.md`](wiki/Stability-and-Supported-Fragment.md:100)
   entry summarised "explicit-only `Int`↔`Float` … conversions" without the
