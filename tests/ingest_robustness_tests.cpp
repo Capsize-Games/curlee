@@ -9,11 +9,18 @@
 // Covered:
 //   * a path resolving to a directory          -> "not a regular file"
 //   * a symlink resolving to a directory       -> "not a regular file"
+//   * a FIFO standing in for the target        -> "not a regular file" (no block)
 //   * an unreadable file                       -> "cannot open"
 //   * a symlink escaping the declaring dir     -> "resolves outside"
 //   * an absolute symlink outside the dir      -> "resolves outside"
 //   * a legitimate in-directory symlink        -> accepted (rc 0)
 //   * a raw NUL byte in the path literal       -> "control characters"
+//
+// Plus the phase I-A TOCTOU regression (issue #306): a concurrent writer that
+// flips the blob name between a regular file and an escaping symlink must never
+// make the outside bytes get ingested. That harness is inherently probabilistic
+// and is marked as such at its definition below.
+#include <atomic>
 #include <cstdlib>
 #include <curlee/cli/cli.h>
 #include <filesystem>
@@ -21,6 +28,8 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -73,10 +82,12 @@ void write_file(const fs::path& path, const std::string& contents)
     out << contents;
 }
 
-// Assemble a minimal valid `[U8; 4]` `.npy` blob (v1.0, 64-byte-aligned header).
-std::string u8_4_blob()
+// Assemble a minimal valid `[U8; count]` `.npy` blob (v1.0, 64-byte-aligned
+// header).
+std::string u8_blob(std::size_t count)
 {
-    const std::string dict = "{'descr': '|u1', 'fortran_order': False, 'shape': (4,), }";
+    const std::string dict = "{'descr': '|u1', 'fortran_order': False, 'shape': (" +
+                             std::to_string(count) + ",), }";
     const std::size_t total = 10 + dict.size() + 1;
     const std::size_t pad = (64 - total % 64) % 64;
     std::string header = dict + std::string(pad, ' ') + "\n";
@@ -88,7 +99,7 @@ std::string u8_4_blob()
     out.push_back(static_cast<char>(len & 0xFF));
     out.push_back(static_cast<char>((len >> 8) & 0xFF));
     out += header;
-    out += std::string("\x00\x00\x00\x00", 4);
+    out += std::string(count, '\0');
     return out;
 }
 
@@ -153,7 +164,7 @@ void test_unreadable_file()
     const fs::path base = fs::temp_directory_path() / "curlee_ingest_unreadable_case";
     fs::remove_all(base, ec);
     fs::create_directories(base, ec);
-    write_file(base / "unreadable.npy", u8_4_blob());
+    write_file(base / "unreadable.npy", u8_blob(4));
     fs::permissions(base / "unreadable.npy", fs::perms::none, fs::perm_options::replace, ec);
     if (ec)
     {
@@ -185,7 +196,7 @@ void test_escaping_symlink()
     fs::remove_all(parent, ec);
     fs::create_directories(base, ec);
     // A real blob OUTSIDE the declaring directory.
-    write_file(parent / "outside.npy", u8_4_blob());
+    write_file(parent / "outside.npy", u8_blob(4));
     fs::create_symlink("../outside.npy", base / "escape.npy", ec);
     if (ec)
     {
@@ -216,7 +227,7 @@ void test_legitimate_in_directory_symlink()
     const fs::path base = fs::temp_directory_path() / "curlee_ingest_good_link_case";
     fs::remove_all(base, ec);
     fs::create_directories(base, ec);
-    write_file(base / "real.npy", u8_4_blob());
+    write_file(base / "real.npy", u8_blob(4));
     fs::create_symlink("real.npy", base / "link.npy", ec);
     if (ec)
     {
@@ -230,6 +241,102 @@ void test_legitimate_in_directory_symlink()
         fail("legitimate in-directory symlink must be accepted, got: " + run.err);
     }
     fs::remove_all(base, ec);
+}
+
+// A FIFO standing in for the target is refused *and must not block*. This is
+// deterministic and pins the descriptor type rule introduced with the
+// single-open fix: the pre-open `stat` rejects a non-regular object, so the
+// `open` (which would block on a FIFO with no writer) is never reached.
+void test_fifo()
+{
+    std::error_code ec;
+    const fs::path base = fs::temp_directory_path() / "curlee_ingest_fifo_case";
+    fs::remove_all(base, ec);
+    fs::create_directories(base, ec);
+    if (::mkfifo((base / "pipe.npy").c_str(), 0600) != 0)
+    {
+        std::cerr << "note: skipping FIFO case (mkfifo unavailable)\n";
+        fs::remove_all(base, ec);
+        return;
+    }
+    expect_rejected("fifo", check_ingest(base, "pipe.npy"), "not a regular file");
+    fs::remove_all(base, ec);
+}
+
+// PROBABILISTIC REGRESSION (issue #306 phase I-A) — the verifier's bounded
+// racing harness, ported from `.headlesscode/scratch/final/toctou_repro.py`.
+//
+// A racer thread flips `decl/w.npy` between a valid `[U8; 4]` regular file and a
+// symlink to `../outside.npy` (a `[U8; 5]` blob). Before the single-descriptor
+// fix the check and the read were both by name, so a read that landed in the
+// window between them ingested the OUTSIDE bytes — observable here as
+// "blob has 5 elements, declared [U8; 4]".
+//
+// This cannot be made deterministic: the escape exists only for the window
+// between the check and the open, and that window is not reachable from a test
+// without a race. It is nevertheless sound as a regression because it only
+// FAILS when the invariant is broken (an outside read is observed); if the
+// racer loses every race the iteration passes vacuously. A false failure is
+// therefore impossible — only a false negative (silence) is, which is why the
+// mechanism is also covered deterministically by the FIFO / directory /
+// symlink cases above.
+void test_toctou_race_is_refused()
+{
+    std::error_code ec;
+    const fs::path parent = fs::temp_directory_path() / "curlee_ingest_toctou_case";
+    const fs::path base = parent / "decl";
+    fs::remove_all(parent, ec);
+    fs::create_directories(base, ec);
+    if (ec)
+    {
+        fail("failed to create TOCTOU case tree: " + ec.message());
+        return;
+    }
+    write_file(parent / "outside.npy", u8_blob(5));
+    const std::string inside = u8_blob(4);
+    write_file(base / "w.npy", inside);
+    write_file(base / "check.curlee",
+               "// SPDX-License-Identifier: MIT\nstatic w: [U8; 4] = ingest(\"w.npy\");\n");
+
+    const fs::path target = base / "w.npy";
+    std::atomic<bool> stop{false};
+    std::atomic<long> flips{0};
+    std::thread racer(
+        [&]
+        {
+            while (!stop.load(std::memory_order_relaxed))
+            {
+                std::error_code racer_ec;
+                fs::remove(target, racer_ec);
+                fs::create_symlink("../outside.npy", target, racer_ec);
+                flips.fetch_add(1, std::memory_order_relaxed);
+                fs::remove(target, racer_ec);
+                write_file(target, inside);
+                flips.fetch_add(1, std::memory_order_relaxed);
+            }
+        });
+
+    constexpr int kAttempts = 120;
+    int outside_reads = 0;
+    for (int i = 0; i < kAttempts; ++i)
+    {
+        const CapturedRun run = run_cli({"curlee", "check", (base / "check.curlee").string()});
+        if (run.err.find("5 elements") != std::string::npos)
+        {
+            ++outside_reads;
+        }
+    }
+    stop.store(true, std::memory_order_relaxed);
+    racer.join();
+
+    if (outside_reads != 0)
+    {
+        fail("TOCTOU: the outside blob was ingested " + std::to_string(outside_reads) +
+             "/" + std::to_string(kAttempts) + " time(s) despite the single-descriptor rule");
+    }
+    std::cerr << "note: TOCTOU race harness ran " << kAttempts << " attempts with "
+              << flips.load() << " name flips, " << outside_reads << " outside reads\n";
+    fs::remove_all(parent, ec);
 }
 
 void test_nul_path()
@@ -254,10 +361,12 @@ int main()
 {
     test_directory();
     test_symlink_to_directory();
+    test_fifo();
     test_unreadable_file();
     test_escaping_symlink();
     test_legitimate_in_directory_symlink();
     test_nul_path();
+    test_toctou_race_is_refused();
 
     if (g_failures != 0)
     {
