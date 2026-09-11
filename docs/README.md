@@ -23,6 +23,8 @@ truth while Curlee is in "production-readiness stabilization":
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributor guide |
 | [`../SECURITY.md`](../SECURITY.md) | Vulnerability reporting |
 | [`../.github/compatibility-policy.json`](../.github/compatibility-policy.json) | Semver/bundle-format compatibility policy |
+| [`../plans/issues/10-float-type-verification.md`](../plans/issues/10-float-type-verification.md) | Decision doc + F1 implementation log: floating-point type (`F32`/`F64`) and its verification strategy (issue #305) — **front end (F1) implemented; verification (F3) and codegen/VM execution (F2) are not** |
+| [`../plans/issues/11-constant-array-ingestion.md`](../plans/issues/11-constant-array-ingestion.md) | Spec: build-time constant-array ingestion from `.npy` into module-level `static` arrays (issue #306) — **spec only, not implemented** |
 | [`../LICENSE`](../LICENSE) | MIT license |
 
 ## Build & test quick reference
@@ -43,6 +45,14 @@ source (vendored path). This is exercised in CI so it keeps working.
 
 - **Python interop is stubbed.** `python_ffi.call` is not yet implemented;
   see the README for details.
+- **Post-MVP status.** The `F32`/`F64` **front end** (float literals, the two type
+  names, type-checking, explicit `f32(...)`/`f64(...)` conversions, and span-precise
+  hard errors for every out-of-scope float construct) is implemented (issue #305
+  phase F1), so float programs pass `curlee check` and fail closed at `run`/`build`;
+  float **verification** (F3) and **code generation / VM execution** (F2) are not
+  implemented. Constant-array ingestion (`ingest(...)`, issue #306) is **spec only**
+  and does not exist in the compiler. Both issues are still gated `status:needs-spec`
+  pending follow-up `status:ready` issues.
 - **Coverage gate.** `scripts/coverage.sh` defaults to a 94% line threshold;
   the CI gate enforces 100% line/branch/function over the non-excluded surface.
 - **`assert()` in release builds.** Curlee uses `assert()` for internal
