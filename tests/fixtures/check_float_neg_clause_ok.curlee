@@ -1,0 +1,69 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 positive controls for the negation-role fix: the fix must
+// REJECT the false negated clauses (the `boundary_*` and `repro` fixtures) but
+// must NOT weaken or over-reject the legitimately provable negated fragment, nor
+// change the non-negated `&&`/`||` fragment. Every clause below verifies
+// cleanly, before and after the fix.
+//
+// `prove(!A) = !assume(A)` (the contrapositive of `A => assume(A)`) is what
+// discharges these: e.g. for `v in [-1,0]`, `assume(v > 0.0)` is false, so the
+// negated clause's sufficient condition is true.
+fn neg_gt_zero(v : F64) -> F64
+  [ requires v >= -1.0 && v <= 0.0;
+    ensures !(result > 0.0); ]
+{
+    return v;
+}
+
+// A negation whose operand is `>=`: `assume(v >= 1.0)` is false for `v <= 0`.
+fn neg_ge_one(v : F64) -> F64
+  [ requires v >= -1.0 && v <= 0.0;
+    ensures !(result >= 1.0); ]
+{
+    return v;
+}
+
+// A negation whose operand is `<=`: `assume(v <= -1.0)` is false for `v >= 0`.
+fn neg_le_neg_one(v : F64) -> F64
+  [ requires v >= 0.0 && v <= 1.0;
+    ensures !(result <= -1.0); ]
+{
+    return v;
+}
+
+// Negation composed with `&&`: the negated conjunct and the non-negated
+// conjunct must both be provable (`prove(!A && B) = prove(!A) && prove(B)`).
+fn mixed_and(v : F64) -> F64
+  [ requires v >= -1.0 && v <= 0.0;
+    ensures !(result > 0.0) && result >= -1.0; ]
+{
+    return v;
+}
+
+// A non-negated `||` (this fragment verified before the fix and is unchanged):
+// `prove(A || B) = prove(A) || prove(B)` is a tautology here.
+fn mixed_or(v : F64) -> F64
+  [ requires v >= 0.0 && v <= 1.0;
+    ensures result <= 0.5 || result >= 0.5; ]
+{
+    return v;
+}
+
+// A non-negated `&&` (unchanged non-negated fragment).
+fn nonstrict_and(v : F64) -> F64
+  [ requires v >= 0.0 && v <= 1.0;
+    ensures result >= 0.0 && result <= 1.0; ]
+{
+    return v;
+}
+
+fn main() -> Int
+{
+    let a : F64 = neg_gt_zero(-0.5);
+    let b : F64 = neg_ge_one(-0.5);
+    let c : F64 = neg_le_neg_one(0.5);
+    let d : F64 = mixed_and(-0.5);
+    let e : F64 = mixed_or(0.5);
+    let f : F64 = nonstrict_and(0.5);
+    return 0;
+}
