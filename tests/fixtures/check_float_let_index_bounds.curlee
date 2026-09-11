@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 review, blocker 1): a float-typed `let`
+// initializer must still be walked for obligations. `f64(q[i])` contains a
+// non-float sub-expression (`q[i]`) whose array-bounds obligation must be
+// discharged; the float type of the binding must not cause it to be skipped.
+// Before the fix this program was accepted (rc 0, no output).
+fn main(i : Int) -> Int
+{
+    let q : [Int; 8] = [0; 8];
+    let x : F64 = f64(q[i]);
+    return 0;
+}

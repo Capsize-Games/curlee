@@ -1,0 +1,8 @@
+tests/fixtures/check_float_reject_function_contract.curlee:7:14: error: verification does not support contracts over floating-point values yet
+  |
+  |   [ requires v >= 0;
+  |              ^^^^^^
+tests/fixtures/check_float_reject_function_contract.curlee:8:13: error: verification does not support contracts over floating-point values yet
+  |
+  |     ensures result >= 0; ]
+  |             ^^^^^^^^^^^

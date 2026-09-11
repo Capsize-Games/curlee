@@ -1,0 +1,24 @@
+tests/fixtures/check_float_predicate.curlee:8:26: error: verification does not support refinements on floating-point parameter 'a' yet
+  |
+  | fn refined(a : F64 where a == a) -> Int
+  |                          ^^^^^^
+tests/fixtures/check_float_predicate.curlee:17:19: error: floating-point value 'a' is not supported in verification predicates yet
+  |
+  |       [ invariant a == a;
+  |                   ^
+tests/fixtures/check_float_predicate.curlee:17:19: error: floating-point value 'a' is not supported in verification predicates yet
+  |
+  |       [ invariant a == a;
+  |                   ^
+tests/fixtures/check_float_predicate.curlee:17:19: error: floating-point value 'a' is not supported in verification predicates yet
+  |
+  |       [ invariant a == a;
+  |                   ^
+tests/fixtures/check_float_predicate.curlee:17:19: error: floating-point value 'a' is not supported in verification predicates yet
+  |
+  |       [ invariant a == a;
+  |                   ^
+tests/fixtures/check_float_predicate.curlee:28:10: error: floating-point value 'a' is not supported in verification predicates yet
+  |
+  |   [ fuel a; ]
+  |          ^

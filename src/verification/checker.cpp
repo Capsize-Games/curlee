@@ -469,6 +469,13 @@ struct FunctionSig
     std::vector<TypeKind> params;
     TypeKind result = TypeKind::Unit;
 
+    // True when a parameter or the result is F32/F64 (issue #305). The function
+    // is still registered and its body lowered so obligations that do not depend
+    // on a float value (array bounds, integer call-site requires) are checked;
+    // only its own requires/ensures are rejected (collect_signatures) and
+    // skipped here. A predicate that references a float value fails closed.
+    bool float_signature = false;
+
     // Pointers to the callee's contract-block ghost snapshots (name + source
     // expression), used at call sites to re-lower each snapshot's pre-state
     // value in the caller's context so inherited ensures can reference it.
@@ -524,6 +531,10 @@ struct ScopeState
     std::unordered_map<std::string_view, ArrayMeta> array_meta;
     // Names bound from a Phys read() result (opaque values that cannot be contracted).
     std::unordered_set<std::string_view> opaque_read_vars;
+    // Names whose type is F32/F64 in the current scope (issue #305). The verifier
+    // keeps no float carrier, so these never enter the Int/Bool solver context; a
+    // predicate that references one is a hard error with its own span.
+    std::unordered_set<std::string_view> float_vars;
     // Names bound from a port_in* read result (opaque; distinct provenance for
     // the port-specific opaque diagnostic).
     std::unordered_set<std::string_view> opaque_port_read_vars;
@@ -679,6 +690,17 @@ class Verifier
     // diagnostics, so the cost-model lambda disables this flag while it runs.
     bool bounds_check_enabled_ = true;
 
+    // Set by check_call whenever it visits a call to a float-signature callee, so
+    // the `let`/assignment handlers can tell whether a lowering failure on the
+    // initializer/RHS path was caused by such a call. The FU-2 fail-closed rule
+    // emits the lowering diagnostic only then: other unmodellable expressions
+    // (struct member reads, or a compound expression around a *modelled* Int
+    // call) keep the historical unconstrained-binding behaviour, because
+    // rejecting them would reject legal programs. The handlers reset this
+    // immediately before their own check_expr_for_calls pass and read it
+    // immediately after.
+    bool float_signature_call_seen_ = false;
+
     // Loop-entry lowering contexts recorded at each `while` with a contract, so
     // the static fuel cost model can lower the `decreases` variant against the
     // PRE-loop bindings. Assignments inside the loop body rebind names to fresh
@@ -703,6 +725,7 @@ class Verifier
         state.opaque_read_vars = opaque_read_vars_;
         state.opaque_port_read_vars = opaque_port_read_vars_;
         state.opaque_global_vars = opaque_global_vars_;
+        state.float_vars = lower_ctx_.float_vars;
         state.facts_size = facts_.size();
     }
 
@@ -722,6 +745,7 @@ class Verifier
         opaque_read_vars_ = state.opaque_read_vars;
         opaque_port_read_vars_ = state.opaque_port_read_vars;
         opaque_global_vars_ = state.opaque_global_vars;
+        lower_ctx_.float_vars = state.float_vars;
         if (facts_.size() > state.facts_size)
         {
             facts_.erase(facts_.begin() + static_cast<std::ptrdiff_t>(state.facts_size),
@@ -770,9 +794,58 @@ class Verifier
             return t->kind;
         }
 
+        // Floating-point scalars (issue #305). Phase F1 ships lexing, parsing and
+        // type checking, so the type must be accepted here or a program that
+        // merely *computes* with F32/F64 could never pass `check`. The verifier
+        // does not model float values (the real + error-term abstraction is F3):
+        // nothing below binds an F32/F64 name into the Int/Bool solver context,
+        // so a contract or condition that mentions one fails closed instead of
+        // being silently lowered as an Int.
+        if (curlee::types::is_float_kind(t->kind))
+        {
+            return t->kind;
+        }
+
         diags_.push_back(error_at(name.span, "verification does not support type '" +
                                                  std::string(curlee::types::to_string(*t)) + "'"));
         return std::nullopt;
+    }
+
+    // True when a signature mentions F32/F64 in a parameter or in its result.
+    static bool signature_involves_float(const FunctionSig& sig)
+    {
+        if (curlee::types::is_float_kind(sig.result))
+        {
+            return true;
+        }
+        for (const auto k : sig.params)
+        {
+            if (curlee::types::is_float_kind(k))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // F1 (issue #305): contracts over floating-point values are F3. Every
+    // requires/ensures clause of a float-bearing function is a hard error with
+    // its own span — the verifier has no float carrier, and skipping the clause
+    // would drop an obligation ("no proof, no run").
+    void reject_float_contracts(const curlee::parser::Function& f)
+    {
+        for (const auto& req : f.requires_clauses)
+        {
+            diags_.push_back(error_at(
+                req.span,
+                "verification does not support contracts over floating-point values yet"));
+        }
+        for (const auto& ens : f.ensures)
+        {
+            diags_.push_back(error_at(
+                ens.span,
+                "verification does not support contracts over floating-point values yet"));
+        }
     }
 
     void collect_signatures(const curlee::parser::Program& program)
@@ -804,6 +877,20 @@ class Verifier
                     break;
                 }
                 sig.params.push_back(*param_t);
+            }
+
+            // A float-bearing signature is accepted (see supported_type). Its own
+            // clauses cannot be modelled yet, so every requires/ensures is
+            // rejected with its own span. The function is nevertheless STILL
+            // registered: dropping it from functions_ would skip its whole body
+            // and silently discard every obligation that does NOT depend on a
+            // float value (array bounds, integer call-site requires). check_function
+            // skips the already-rejected clauses and lowers the body; a predicate
+            // that references a float value fails closed (see float_vars_).
+            if (ok && signature_involves_float(sig))
+            {
+                sig.float_signature = true;
+                reject_float_contracts(f);
             }
 
             if (ok)
@@ -1796,6 +1883,15 @@ class Verifier
                     }
                     return ExprValue{std::move(*lowered), TypeKind::Int, true};
                 }
+                else if constexpr (std::is_same_v<Node, curlee::parser::FloatExpr>)
+                {
+                    // F1 (issue #305) ships floats as a type-check feature; the
+                    // verifier models no float value until F3 (real + error-term
+                    // lowering), so a float value reaching a verification
+                    // position is a hard error with its span.
+                    return error_at(e.span,
+                                    "floating-point values are not supported in verification yet");
+                }
                 else if constexpr (std::is_same_v<Node, curlee::parser::BoolExpr>)
                 {
                     return ExprValue{solver_.context().bool_val(node.value), TypeKind::Bool, true};
@@ -1809,6 +1905,17 @@ class Verifier
                     if (auto found = lookup_var(node.name); found.has_value())
                     {
                         return *found;
+                    }
+                    // A float-typed binding is deliberately absent from the
+                    // Int/Bool solver context (see the F32/F64 arms in
+                    // check_function and the `let` path), so it would otherwise
+                    // surface as an incidental "unknown name". Say explicitly
+                    // that verification of float predicates is what is missing.
+                    if (lower_ctx_.float_vars.contains(node.name))
+                    {
+                        return error_at(e.span, "floating-point value '" + std::string(node.name) +
+                                                    "' is not supported in verification predicates "
+                                                    "yet");
                     }
                     return error_at(e.span, "unknown name '" + std::string(node.name) + "'");
                 }
@@ -2299,6 +2406,28 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, CallExpr>)
                 {
+                    // A call to a float-signature callee cannot be modelled: its
+                    // clauses are hard-errored in collect_signatures, so it can
+                    // never carry a live contract. Getting here for one means the
+                    // result IS needed (a direct, un-needed float-signature call
+                    // is accepted unconstrained by the let/assignment handlers
+                    // before lowering, FU-2), so report the precise reason rather
+                    // than the generic "calls are not supported" message.
+                    if (node.callee != nullptr)
+                    {
+                        if (const auto* name = std::get_if<NameExpr>(&node.callee->node))
+                        {
+                            const auto it = functions_.find(name->name);
+                            if (it != functions_.end() && it->second.float_signature)
+                            {
+                                return error_at(
+                                    e.span,
+                                    "verification cannot model the result of '" +
+                                        std::string(name->name) +
+                                        "' because its signature involves floating-point values");
+                            }
+                        }
+                    }
                     return error_at(e.span, "calls are not supported in verification expressions");
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
@@ -2534,6 +2663,251 @@ class Verifier
         }
     }
 
+    // True when the type checker recorded a floating-point type for `e`. The
+    // verifier has no float carrier until F3, so such an expression must never
+    // be lowered as an Int — but obligations may still live inside it.
+    bool expr_is_float(const Expr& e) const
+    {
+        const auto t = type_info_.type_of(e.id);
+        return t.has_value() && curlee::types::is_float_kind(t->kind);
+    }
+
+    // True when `e` is (possibly parenthesized) exactly a call that
+    // check_expr_for_calls / check_call has already handled, so the `let` and
+    // assignment handlers must NOT lower it: lowering a call root can only report
+    // the spurious "calls are not supported" message, and any requires clause or
+    // argument obligation has already been checked (and reported) by check_call.
+    // That is:
+    //  - a modelled Int/Bool callee (its requires/ensures already ran), and
+    //  - a callee the fragment cannot model that has NO modelled (Int/Bool)
+    //    parameter, so nothing the fragment can reason about depends on its
+    //    result — the binding is soundly unconstrained and goals over it simply
+    //    fail to prove. A float-bearing signature can never carry a live clause
+    //    (collect_signatures hard-errors every clause of a float-bearing
+    //    signature), so accepting it loses no contract either.
+    // A float-signature callee that ALSO has an Int/Bool parameter is excluded:
+    // its unmodelled result is partly a function of a modelled value, so it is
+    // genuinely needed and falls through to lowering, which reports the precise
+    // "cannot model the result" message (FU-2).
+    bool is_handled_direct_call(const Expr& e) const
+    {
+        const Expr* cur = &e;
+        while (const auto* group = std::get_if<curlee::parser::GroupExpr>(&cur->node))
+        {
+            if (group->inner == nullptr)
+            {
+                return false;
+            }
+            cur = group->inner.get();
+        }
+        const auto* call = std::get_if<CallExpr>(&cur->node);
+        if (call == nullptr || call->callee == nullptr)
+        {
+            return false;
+        }
+        const auto* name = std::get_if<NameExpr>(&call->callee->node);
+        if (name == nullptr)
+        {
+            return true;
+        }
+        const auto it = functions_.find(name->name);
+        if (it == functions_.end() || !it->second.float_signature)
+        {
+            return true;
+        }
+        for (const auto kind : it->second.params)
+        {
+            if (kind == TypeKind::Int || kind == TypeKind::Bool)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Walk a float-typed expression (a `let` initializer or assignment RHS)
+    // purely to discharge the verifier obligations that live inside it, WITHOUT
+    // lowering the float value itself as Int (issue #305 F1 review, blocker 1).
+    // A float value has no solver carrier until F3, so the expression as a
+    // whole cannot be lowered; but its sub-expressions need not be float —
+    // `f64(q[i])` has an Int array element inside it. Every such non-float
+    // sub-expression is lowered as usual (in particular an `IndexExpr`
+    // discharges its array-bounds obligation), while a float sub-expression is
+    // only recursed into — never reduced to an Int-sort term, which would be
+    // exactly the sort-tag slip-through the spec forbids (§4.3 step 1 / I6).
+    //
+    // A `CallExpr` is a delegation boundary: `check_expr_for_calls` has already
+    // handed every call (including this one) to `check_call`, which lowers all
+    // of its arguments float-aware. Descending into a call's arguments here
+    // would duplicate those obligations.
+    void check_float_expr_obligations(const Expr& e)
+    {
+        if (!expr_is_float(e))
+        {
+            // A non-float sub-expression inside a float context is an ordinary
+            // Int/Bool expression: lower it exactly as the Int/Bool paths do.
+            // Its diagnostic (if any) is a genuine obligation failure or an
+            // out-of-scope construct and must be reported, not dropped.
+            auto lowered = lower_expr(e);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+            }
+            return;
+        }
+
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
+                {
+                    check_float_expr_obligations(*node.lhs);
+                    check_float_expr_obligations(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                {
+                    check_float_expr_obligations(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                {
+                    check_float_expr_obligations(*node.inner);
+                }
+                else if constexpr (std::is_same_v<Node, MemberExpr>)
+                {
+                    if (node.base != nullptr)
+                    {
+                        check_float_expr_obligations(*node.base);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::ArrayLiteralExpr>)
+                {
+                    if (node.value != nullptr)
+                    {
+                        check_float_expr_obligations(*node.value);
+                    }
+                }
+                // CallExpr and every leaf are boundaries: calls and their
+                // arguments are covered by check_call.
+                (void)node;
+            },
+            e.node);
+    }
+
+    // Walk an expression purely for the verifier obligations that live inside
+    // it, without requiring the expression itself to lower to an Int/Bool value
+    // (its kind may be unmodelled, e.g. Phys or a struct). Obligations are
+    // attached to `IndexExpr` nodes (array-index bounds); calls are handled
+    // separately by check_call / check_expr_for_calls. This is what lets a call
+    // argument — including one passed to a callee the verifier does not model,
+    // such as a float-signature or non-Int/Bool-parameter callee — still have
+    // its bounds obligations discharged (blocker 2). It never lowers an
+    // unmodelled (or float) expression as Int.
+    void walk_expr_for_obligations(const Expr& e)
+    {
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, IndexExpr>)
+                {
+                    // lower_expr walks the index and discharges the bounds
+                    // obligation for this access.
+                    auto lowered = lower_expr(e);
+                    if (std::holds_alternative<Diagnostic>(lowered))
+                    {
+                        diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
+                {
+                    walk_expr_for_obligations(*node.lhs);
+                    walk_expr_for_obligations(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                {
+                    walk_expr_for_obligations(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                {
+                    walk_expr_for_obligations(*node.inner);
+                }
+                else if constexpr (std::is_same_v<Node, MemberExpr>)
+                {
+                    if (node.base != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.base);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::ArrayLiteralExpr>)
+                {
+                    if (node.value != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.value);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::PhysReadExpr>)
+                {
+                    if (node.base != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.base);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::PhysWriteExpr>)
+                {
+                    if (node.base != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.base);
+                    }
+                    if (node.value != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.value);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, PortIOExpr>)
+                {
+                    if (node.port != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.port);
+                    }
+                    if (node.value != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.value);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::RuntimePhysReadExpr>)
+                {
+                    if (node.addr != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.addr);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::RuntimePhysWriteExpr>)
+                {
+                    if (node.addr != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.addr);
+                    }
+                    if (node.value != nullptr)
+                    {
+                        walk_expr_for_obligations(*node.value);
+                    }
+                }
+                // CallExpr and every leaf are boundaries: calls are handled by
+                // check_call and leaves carry no obligation.
+                (void)node;
+            },
+            e.node);
+    }
+
+    void walk_call_args_for_obligations(const CallExpr& call)
+    {
+        for (const auto& arg : call.args)
+        {
+            walk_expr_for_obligations(arg);
+        }
+    }
+
     // Returns (via out param) the fresh call-result symbol when the callee has
     // a scalar result, so a `let y = f(x);` binding can alias the result and
     // inherit the callee's ensures facts.
@@ -2542,18 +2916,30 @@ class Verifier
         const auto* callee_name = std::get_if<NameExpr>(&call.callee->node);
         if (callee_name == nullptr)
         {
+            walk_call_args_for_obligations(call);
             return;
         }
 
         auto sig_it = functions_.find(callee_name->name);
         if (sig_it == functions_.end())
         {
+            walk_call_args_for_obligations(call);
             return;
         }
         const FunctionSig& sig = sig_it->second;
         if (sig.decl == nullptr)
         {
+            walk_call_args_for_obligations(call);
             return;
+        }
+
+        // FU-2: record that the enclosing initializer/RHS touches an unmodelled
+        // float-signature call, whatever early-exit path this call takes (a
+        // float-signature callee may exit via the non-Int/Bool-parameter branch
+        // before the dedicated float-signature branch below).
+        if (sig.float_signature)
+        {
+            float_signature_call_seen_ = true;
         }
 
         // An opaque read value (MMIO or port I/O) must never flow into a contract silently.
@@ -2596,15 +2982,35 @@ class Verifier
                                                 /*noun=*/"argument"),
                         arg_is_port_opaque, arg_is_global);
                 }
+                // Blocker 2: the callee's parameters are not Int/Bool, but an
+                // obligation inside an argument must still be discharged.
+                walk_call_args_for_obligations(call);
                 return;
             }
         }
 
         if (call.args.size() != sig.params.size())
         {
+            walk_call_args_for_obligations(call);
             return;
         }
 
+        // A float-bearing callee has no obligation left to transfer at the call
+        // site: its own clauses were hard-errored in collect_signatures, so
+        // re-lowering them here would only duplicate that error. The skip is
+        // placed AFTER the arguments have been walked for obligations, so an
+        // obligation inside an argument is never silently dropped (blocker 2).
+        //
+        // The callee's BODY obligations are still checked when its own function
+        // is visited.
+        if (sig.float_signature)
+        {
+            walk_call_args_for_obligations(call);
+            return;
+        }
+
+        // Scalar Int/Bool callee: lower the arguments so parameter symbols can
+        // be bound for the call-site requires/ensures obligations.
         std::vector<z3::expr> arg_exprs;
         arg_exprs.reserve(call.args.size());
         for (const auto& arg : call.args)
@@ -2934,7 +3340,9 @@ class Verifier
         }
 
         const auto* func = current_function_->decl;
-        if (func == nullptr || func->ensures.empty())
+        // A float-bearing signature's ensures clauses were already rejected in
+        // collect_signatures; do not re-lower them (see the requires path).
+        if (func == nullptr || func->ensures.empty() || current_function_->float_signature)
         {
             return;
         }
@@ -3183,6 +3591,31 @@ class Verifier
             return;
         }
 
+        // Floating-point bindings are unmodeled (issue #305): the verifier has no
+        // float carrier until F3, so the binding is not entered into the Int/Bool
+        // solver context at all. It IS recorded in float_vars_ so a predicate,
+        // refinement or condition that mentions it fails closed with a
+        // float-specific span instead of an incidental "unknown name" (and never
+        // as a silently reduced Int-sort term). A refinement on a float binding
+        // is itself a contract over floats, so it is rejected outright.
+        if (curlee::types::is_float_kind(core_t->kind))
+        {
+            lower_ctx_.float_vars.insert(s.name);
+            if (s.refinement.has_value())
+            {
+                diags_.push_back(error_at(
+                    s.refinement->span,
+                    "verification does not support refinements on floating-point bindings yet"));
+            }
+            check_expr_for_calls(s.value);
+            // Blocker 1: the initializer must still be WALKED for obligations
+            // (array-index bounds, callee requires) even though its type is
+            // float and the value itself cannot be lowered. This never lowers a
+            // float-typed expression as Int.
+            check_float_expr_obligations(s.value);
+            return;
+        }
+
         // Unsigned element kinds (U8/U16/U32/U64) are freestanding-only and treated as
         // uninterpreted by verification, mirroring Phys<T> itself.
         if (core_t->kind != TypeKind::Int && core_t->kind != TypeKind::Bool &&
@@ -3282,7 +3715,9 @@ class Verifier
         // check, pushes the callee's ensures facts, AND returns the fresh call
         // result so the let can alias it (post-state inheritance, issue #260).
         std::optional<z3::expr> call_result;
+        float_signature_call_seen_ = false;
         check_expr_for_calls(s.value, &call_result);
+        const bool initializer_has_float_call = float_signature_call_seen_;
 
         if (call_result.has_value() && core_t->kind != TypeKind::Unit)
         {
@@ -3309,6 +3744,16 @@ class Verifier
         // fact, and ghost snapshots of x freeze 5).
         if (!call_result.has_value())
         {
+            // FU-2 (over-broad defect): a direct call whose result lies entirely
+            // outside the modelled fragment, and on which nothing the fragment can
+            // reason depends, is accepted with the binding left unconstrained —
+            // sound, since goals over an unconstrained Int simply fail to prove.
+            // Rejecting it merely because the syntactic root is such a call was
+            // the over-broad guard.
+            if (is_handled_direct_call(s.value))
+            {
+                return;
+            }
             auto lowered = lower_expr(s.value);
             if (std::holds_alternative<ExprValue>(lowered))
             {
@@ -3325,6 +3770,18 @@ class Verifier
                         facts_.push_back(itb->second == value.expr);
                     }
                 }
+            }
+            else if (initializer_has_float_call)
+            {
+                // FU-2 (under-broad defect): when the unmodellable initializer
+                // is caused by a float-signature call the lowering diagnostic
+                // must fail closed, never be dropped; a nested call reports the
+                // precise "cannot model the result" message from lower_expr.
+                // Other unmodellable shapes (struct member reads, a compound
+                // expression around a *modelled* Int call) keep the historical
+                // unconstrained-binding behaviour — rejecting them would reject
+                // legal programs.
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
             }
         }
     }
@@ -3352,7 +3809,9 @@ class Verifier
         // the assignment) stay valid and the post-mutation invariant/variant
         // re-check is non-vacuous.
         std::optional<z3::expr> rhs_call_result;
+        float_signature_call_seen_ = false;
         check_expr_for_calls(s.value, &rhs_call_result);
+        const bool rhs_has_float_call = float_signature_call_seen_;
 
         // Non-scalar bindings (structs/Phys/Unit) are not modeled in the
         // solver fragment; nothing to do beyond the call scan above.
@@ -3362,13 +3821,20 @@ class Verifier
             {
                 assign_var(s.name, TypeKind::Int, *rhs_call_result);
             }
-            else
+            else if (!is_handled_direct_call(s.value))
             {
+                // FU-2: the same rule as the `let` initializer — a direct
+                // un-needed unmodelled call leaves the binding unconstrained,
+                // while any other RHS that cannot be lowered must fail closed.
                 auto lowered = lower_expr(s.value);
                 if (std::holds_alternative<ExprValue>(lowered))
                 {
                     assign_var(s.name, TypeKind::Int,
                                std::get<ExprValue>(std::move(lowered)).expr);
+                }
+                else if (rhs_has_float_call)
+                {
+                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
                 }
             }
             return;
@@ -3379,15 +3845,28 @@ class Verifier
             {
                 assign_var(s.name, TypeKind::Bool, *rhs_call_result);
             }
-            else
+            else if (!is_handled_direct_call(s.value))
             {
+                // FU-2: as above, for Bool bindings.
                 auto lowered = lower_expr(s.value);
                 if (std::holds_alternative<ExprValue>(lowered))
                 {
                     assign_var(s.name, TypeKind::Bool,
                                std::get<ExprValue>(std::move(lowered)).expr);
                 }
+                else if (rhs_has_float_call)
+                {
+                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                }
             }
+            return;
+        }
+        // Floating-point assignment targets are not modelled (issue #305): the
+        // RHS must still be WALKED for obligations (blocker 1), without lowering
+        // the float value itself as Int.
+        if (lower_ctx_.float_vars.contains(s.name))
+        {
+            check_float_expr_obligations(s.value);
             return;
         }
         (void)span;
@@ -4287,6 +4766,7 @@ class Verifier
         phys_vars_.clear();
         array_meta_.clear();
         addr_of_consts_.clear();
+        lower_ctx_.float_vars.clear();
         opaque_read_vars_.clear();
         opaque_port_read_vars_.clear();
         opaque_global_vars_.clear();
@@ -4347,6 +4827,25 @@ class Verifier
                 opaque_read_vars_.insert(param.name);
             }
 
+            // F32/F64 parameters are not bound in the Int/Bool solver context
+            // (issue #305): record the name so a predicate referencing it fails
+            // closed with a float-specific span. A refinement on a float parameter
+            // is a contract over floats and is rejected outright. The rest of the
+            // body is still lowered, so obligations that do not depend on the
+            // float value (array bounds, integer call-site requires) still hold.
+            if (curlee::types::is_float_kind(param_kind))
+            {
+                lower_ctx_.float_vars.insert(param.name);
+                if (param.refinement.has_value())
+                {
+                    diags_.push_back(error_at(
+                        param.refinement->span,
+                        "verification does not support refinements on floating-point parameter '" +
+                            std::string(param.name) + "' yet"));
+                }
+                continue;
+            }
+
             declare_var(param.name, param_kind);
 
             if (param.refinement.has_value())
@@ -4366,9 +4865,17 @@ class Verifier
             lower_ghost_let(g, lower_ctx_);
         }
 
-        for (const auto& req : f.requires_clauses)
+        // Requires clauses of a float-bearing function were already rejected
+        // clause-by-clause in collect_signatures (there is no float carrier to
+        // lower them against); re-lowering them here would only add duplicate
+        // "unknown name" noise on top of that hard error. Skipping the clause is
+        // not a silent downgrade: the rejection is what fails the program.
+        if (!sig_it->second.float_signature)
         {
-            add_fact(req);
+            for (const auto& req : f.requires_clauses)
+            {
+                add_fact(req);
+            }
         }
 
         for (const auto& stmt : f.body.stmts)
@@ -4448,6 +4955,13 @@ class Verifier
                     auto sym = solver_.context().bool_const(std::string(param.name).c_str());
                     fuel_ctx.bool_vars.emplace(param.name, sym);
                 }
+            }
+            else if (curlee::types::is_float_kind(kind))
+            {
+                // A float parameter is not bound in the restricted fuel context
+                // either; register it so a `fuel` bound referencing it reports
+                // the explicit float diagnostic rather than an unknown name.
+                fuel_ctx.float_vars.insert(param.name);
             }
         }
         for (const auto& g : f.ghost_lets)

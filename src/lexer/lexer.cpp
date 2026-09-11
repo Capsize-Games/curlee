@@ -48,45 +48,13 @@ class Lexer
                 continue;
             }
 
-            // Numbers (integer literals)
+            // Numbers (integer, physical-address and floating-point literals)
             if (std::isdigit(static_cast<unsigned char>(c)) != 0)
             {
-                advance();
-                // Physical-address literals may be hex (0x...) or underscore-separated
-                // (e.g. 0xFD00_0000). They are lexed as a distinct token kind so generic
-                // expression consumers (emitter, verifier) never see non-decimal lexemes.
-                bool phys_addr_form = false;
-                if (c == '0' && (peek() == 'x' || peek() == 'X'))
+                if (auto err = lex_number(start, tokens))
                 {
-                    phys_addr_form = true;
-                    advance();
-                    if (is_at_end() || std::isxdigit(static_cast<unsigned char>(peek())) == 0)
-                    {
-                        return make_error(start, pos_, "invalid hex literal");
-                    }
+                    return *err;
                 }
-                while (!is_at_end())
-                {
-                    const char ch = peek();
-                    const bool is_dec = std::isdigit(static_cast<unsigned char>(ch)) != 0;
-                    const bool is_hex =
-                        phys_addr_form && std::isxdigit(static_cast<unsigned char>(ch)) != 0;
-                    if (ch == '_')
-                    {
-                        phys_addr_form = true;
-                        advance();
-                        continue;
-                    }
-                    if (is_dec || is_hex)
-                    {
-                        advance();
-                        continue;
-                    }
-                    break;
-                }
-                tokens.push_back(
-                    make_token(phys_addr_form ? TokenKind::PhysAddrLiteral : TokenKind::IntLiteral,
-                               start, pos_));
                 continue;
             }
 
@@ -285,6 +253,116 @@ class Lexer
   private:
     std::string_view input_;
     std::size_t pos_ = 0;
+
+    // Scan the exponent part of a float literal (`e`/`E`, optional sign, digits).
+    // `pos_` is at the `e`. Returns a diagnostic when no exponent digits follow.
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_exponent(std::size_t start)
+    {
+        advance(); // 'e' | 'E'
+        if (!is_at_end() && (peek() == '+' || peek() == '-'))
+        {
+            advance();
+        }
+        if (is_at_end() || std::isdigit(static_cast<unsigned char>(peek())) == 0)
+        {
+            return make_error(start, pos_, "invalid float literal: expected digits in exponent");
+        }
+        while (!is_at_end() &&
+               (std::isdigit(static_cast<unsigned char>(peek())) != 0 || peek() == '_'))
+        {
+            advance();
+        }
+        return std::nullopt;
+    }
+
+    // Scan one number starting at `start` (its first digit) and append the token:
+    // a decimal integer (IntLiteral), a hex/underscore physical-address form
+    // (PhysAddrLiteral), or a floating-point literal (FloatLiteral, issue #305).
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_number(std::size_t start,
+                                                                    std::vector<Token>& tokens)
+    {
+        const char first = peek();
+        advance();
+
+        // Physical-address literals may be hex (0x...) or underscore-separated
+        // (e.g. 0xFD00_0000). They are lexed as a distinct token kind so generic
+        // expression consumers (emitter, verifier) never see non-decimal lexemes.
+        bool phys_addr_form = false;
+        bool hex_form = false;
+        if (first == '0' && (peek() == 'x' || peek() == 'X'))
+        {
+            phys_addr_form = true;
+            hex_form = true;
+            advance();
+            if (is_at_end() || std::isxdigit(static_cast<unsigned char>(peek())) == 0)
+            {
+                return make_error(start, pos_, "invalid hex literal");
+            }
+        }
+        while (!is_at_end())
+        {
+            const char ch = peek();
+            const bool is_dec = std::isdigit(static_cast<unsigned char>(ch)) != 0;
+            const bool is_hex =
+                phys_addr_form && std::isxdigit(static_cast<unsigned char>(ch)) != 0;
+            if (ch == '_')
+            {
+                phys_addr_form = true;
+                advance();
+                continue;
+            }
+            if (is_dec || is_hex)
+            {
+                advance();
+                continue;
+            }
+            break;
+        }
+
+        // Floating point (issue #305): `DIGITS '.' DIGITS [exp]` or `DIGITS exp`,
+        // with underscore separators tolerated in the digit runs (matching the
+        // existing integer tolerance). Hex floats are out of scope, so the hex
+        // form never takes the float path. A trailing '.' (`1.`) and an exponent
+        // with no digits (`1e`, `1e+`) are lex errors, never floats — that keeps
+        // member-style access and the integer path unambiguous.
+        if (!hex_form)
+        {
+            bool float_form = false;
+            if (!is_at_end() && peek() == '.')
+            {
+                float_form = true;
+                advance();
+                if (is_at_end() || std::isdigit(static_cast<unsigned char>(peek())) == 0)
+                {
+                    return make_error(start, pos_,
+                                      "invalid float literal: expected digits after '.'");
+                }
+                while (!is_at_end() && (std::isdigit(static_cast<unsigned char>(peek())) != 0 ||
+                                        peek() == '_'))
+                {
+                    advance();
+                }
+            }
+            if (!is_at_end() && (peek() == 'e' || peek() == 'E'))
+            {
+                float_form = true;
+                if (auto err = lex_exponent(start))
+                {
+                    return *err;
+                }
+            }
+            if (float_form)
+            {
+                tokens.push_back(make_token(TokenKind::FloatLiteral, start, pos_));
+                return std::nullopt;
+            }
+        }
+
+        tokens.push_back(
+            make_token(phys_addr_form ? TokenKind::PhysAddrLiteral : TokenKind::IntLiteral, start,
+                       pos_));
+        return std::nullopt;
+    }
 
     [[nodiscard]] bool is_at_end() const { return pos_ >= input_.size(); }
     [[nodiscard]] char peek() const;

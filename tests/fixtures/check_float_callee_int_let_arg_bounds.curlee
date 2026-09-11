@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 review, blocker 2): a float-signature callee with
+// an Int RESULT bound to an Int `let`. The argument list `(1.5, q[i])` must
+// still be lowered (bounds obligation on `q[i]`), and the unmodellable
+// float result must fail closed rather than leave the binding silently
+// unconstrained. Before the fix this was accepted (rc 0, no output).
+fn h(a : F32, n : Int) -> Int { return n; }
+
+fn f(i : Int) -> Int
+{
+    let q : [Int; 8] = [0; 8];
+    let x : Int = h(1.5, q[i]);
+    return x;
+}
+
+fn main() -> Int { return f(0); }

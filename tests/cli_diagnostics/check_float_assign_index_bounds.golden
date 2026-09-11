@@ -1,0 +1,7 @@
+tests/fixtures/check_float_assign_index_bounds.curlee:10:13: error: array index out of bounds for 'q' (array length 8)
+  |
+  |     x = f64(q[i]);
+  |             ^^^^
+note: model:
+i@0 = (- 1)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

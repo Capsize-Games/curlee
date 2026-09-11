@@ -122,6 +122,16 @@ struct IntExpr
     std::string lexeme;
 };
 
+/**
+ * @brief Floating-point literal expression (issue #305). The lexeme is
+ * preserved verbatim, like IntExpr's; `FloatExpr` is contextually typed (F32/F64
+ * from the position it appears in, else F64). F1 has no float codegen.
+ */
+struct FloatExpr
+{
+    std::string lexeme;
+};
+
 /** @brief Boolean literal expression. */
 struct BoolExpr
 {
@@ -411,10 +421,10 @@ struct Expr
 {
     std::size_t id = 0;
     curlee::source::Span span;
-    std::variant<IntExpr, BoolExpr, StringExpr, NameExpr, UnaryExpr, BinaryExpr, CallExpr,
-                 MemberExpr, GroupExpr, ScopedNameExpr, StructLiteralExpr, PhysExpr, PhysReadExpr,
-                 PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr, RuntimePhysWriteExpr, AddrOfExpr,
-                 IndexExpr, ArrayLiteralExpr>
+    std::variant<IntExpr, FloatExpr, BoolExpr, StringExpr, NameExpr, UnaryExpr, BinaryExpr,
+                 CallExpr, MemberExpr, GroupExpr, ScopedNameExpr, StructLiteralExpr, PhysExpr,
+                 PhysReadExpr, PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr,
+                 RuntimePhysWriteExpr, AddrOfExpr, IndexExpr, ArrayLiteralExpr>
         node;
 };
 

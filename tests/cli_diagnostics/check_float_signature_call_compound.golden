@@ -1,0 +1,4 @@
+tests/fixtures/check_float_signature_call_compound.curlee:12:19: error: verification cannot model the result of 'h' because its signature involves floating-point values
+  |
+  |     let x : Int = h(1.5) + 2;
+  |                   ^^^^^^

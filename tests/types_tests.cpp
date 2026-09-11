@@ -1721,7 +1721,12 @@ int main()
     }
 
     {
-        const std::string source_non_struct = "fn main() -> Int { return 1.x; }";
+        // Member access on a non-struct value. The base was historically the
+        // literal `1.x`, which is now a *lex* error: issue #305 makes a trailing
+        // '.' in a number a lex error so that float syntax and member access stay
+        // unambiguous.
+        const std::string source_non_struct =
+            "fn main() -> Int { let b: Bool = true; return b.x; }";
         const auto diags = type_check_should_fail(source_non_struct, "member access non-struct");
         bool saw = false;
         for (const auto& d : diags)
@@ -1734,6 +1739,26 @@ int main()
         if (!saw)
         {
             fail("expected member access non-struct diagnostic");
+        }
+
+        // The integer-literal base is still covered: `(1).x` groups the literal
+        // so the lexer sees no trailing '.', and the Int base must still be
+        // rejected as a non-struct.
+        const std::string source_int_literal_base = "fn main() -> Int { return (1).x; }";
+        const auto int_diags =
+            type_check_should_fail(source_int_literal_base, "member access on int literal");
+        bool saw_int = false;
+        for (const auto& d : int_diags)
+        {
+            if (d.message.find("cannot access field 'x' on non-struct type Int") !=
+                std::string::npos)
+            {
+                saw_int = true;
+            }
+        }
+        if (!saw_int)
+        {
+            fail("expected member access on int literal diagnostic");
         }
 
         const std::string source_unknown_field = "struct Point { x: Int; } fn main() -> Int { let "
@@ -2098,6 +2123,37 @@ int main()
             is_phys_element_kind(TypeKind::Int))
         {
             fail("expected is_phys_element_kind to be exact");
+        }
+    }
+
+    // Floating-point types (issue #305): F32/F64 are width-explicit scalars with
+    // no bare `Float` alias, and they are neither array nor Phys element kinds.
+    {
+        if (to_string(TypeKind::F32) != "F32" || to_string(TypeKind::F64) != "F64")
+        {
+            fail("expected F32/F64 TypeKind stringification to work");
+        }
+        if (core_type_from_name("F32") != Type{.kind = TypeKind::F32})
+        {
+            fail("expected F32 core type");
+        }
+        if (core_type_from_name("F64") != Type{.kind = TypeKind::F64})
+        {
+            fail("expected F64 core type");
+        }
+        if (core_type_from_name("Float").has_value())
+        {
+            fail("expected no bare Float type name (issue #305 §5.1)");
+        }
+        if (!is_float_kind(TypeKind::F32) || !is_float_kind(TypeKind::F64) ||
+            is_float_kind(TypeKind::Int) || is_float_kind(TypeKind::Bool))
+        {
+            fail("expected is_float_kind to be exact");
+        }
+        if (is_array_element_kind(TypeKind::F32) || is_array_element_kind(TypeKind::F64) ||
+            is_phys_element_kind(TypeKind::F32) || is_phys_element_kind(TypeKind::F64))
+        {
+            fail("expected float kinds to be neither array nor Phys element kinds");
         }
     }
 

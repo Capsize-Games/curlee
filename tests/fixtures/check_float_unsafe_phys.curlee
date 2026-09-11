@@ -1,0 +1,42 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 follow-up FU-1): expressions inside an `unsafe`
+// block must be given expression ids like every other compound statement, so
+// TypeInfo can report their types. Before the fix every expression in an
+// `unsafe` body kept id 0, the verifier therefore saw the float binding below
+// as non-float, and this legal freestanding-shaped program (float binding plus
+// Phys read/write, exactly the F1 target shape) was rejected with spurious
+// "floating-point values are not supported" / "calls are not supported" errors.
+// `unsafe_write_frame` and `twin_write_frame` differ only in whether the float
+// binding sits inside the `unsafe` block and must be accepted identically.
+fn unsafe_write_frame(pm: cap phys.mem) -> Unit
+{
+    unsafe {
+        let fb: Phys<U32> = phys<U32>(0xFD00_0000);
+        let gain: F64 = 1.5;
+        fb.write(0xFF8800);
+        let v: U32 = fb.read();
+    }
+    return;
+}
+
+fn twin_write_frame(pm: cap phys.mem) -> Unit
+{
+    let gain: F64 = 1.5;
+    unsafe {
+        let fb: Phys<U32> = phys<U32>(0xFD00_0000);
+        fb.write(0xFF8800);
+        let v: U32 = fb.read();
+    }
+    return;
+}
+
+fn main(pm: cap phys.mem) -> Unit
+{
+    unsafe {
+        let fb: Phys<U32> = phys<U32>(0xFD00_0000);
+        let gain: F64 = 0.25;
+        fb.write(0xFF8800);
+        let v: U32 = fb.read();
+    }
+    return;
+}

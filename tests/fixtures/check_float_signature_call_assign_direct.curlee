@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 follow-up FU-2, assignment RHS path): a direct,
+// clause-free float-signature call RHS leaves the Int binding unconstrained and
+// is accepted (the assignment counterpart of
+// check_float_signature_call_direct.curlee).
+fn h(a : F64) -> Int { return 0; }
+
+fn main() -> Int
+{
+    let x : Int = 0;
+    x = h(1.5);
+    return x;
+}

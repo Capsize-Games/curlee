@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// Floating-point front end (issue #305, phase F1): F32/F64 types resolve,
+// float literals are contextually typed, arithmetic and comparisons type-check,
+// and f32()/f64() are the only conversions. Nothing here needs the verifier to
+// model a float value, so `curlee check` succeeds.
+fn scale(v : F64) -> F64
+{
+    return 3.0 * v;
+}
+
+fn ignore(v : F64) -> Int
+{
+    return 0;
+}
+
+fn main() -> Int
+{
+    let a : F64 = 1.5;
+    let b : F32 = 0.5;
+    let c : F64 = a + 1.0e-3 - 2.5;
+    let d : F64 = c / 2e1;
+    let e : F64 = f64(7);
+    let f : F32 = f32(a);
+    let g : F64 = scale(f64(b));
+    let h : F64 = -a;
+    let i : F64 = (a + f64(b));
+    return 0;
+}

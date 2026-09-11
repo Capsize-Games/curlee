@@ -1,0 +1,29 @@
+// SPDX-License-Identifier: MIT
+// F1 (issue #305 §4.3 step 6): a float comparison produces a Bool the verifier
+// cannot reason about yet (F3 supplies the margin-carrying branch facts), so
+// every position that consumes it as a value — an if/while condition, a Bool
+// binding, a Bool assignment, a Bool return — is a span-precise hard error.
+fn cond(a : F64, b : F64) -> Int
+{
+    let i : Int = 0;
+    if ((a >= b))
+    {
+        return 1;
+    }
+    while (a < b)
+    {
+        return 2;
+    }
+    let flag : Bool = !(a >= b);
+    flag = (a >= b) || (i == 0);
+    return 0;
+}
+
+fn ret(a : F64, b : F64, i : Int) -> Bool
+{
+    if (i == 0)
+    {
+        return false;
+    }
+    return (a >= b) && (i == 0);
+}

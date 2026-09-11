@@ -19,6 +19,11 @@ enum class TokenKind
 
     Identifier,
     IntLiteral,
+    // Floating-point literal (issue #305): decimal digits with a fractional part
+    // (`1.5`) and/or an exponent (`1.0e-3`, `2e10`). Kept distinct from IntLiteral
+    // so integer-only consumers (emitter, verifier) never see a float lexeme; a
+    // trailing `.` (`1.`) and an exponent with no digits (`1e`) are lex errors.
+    FloatLiteral,
     // Physical address literal: hex (0x...) or underscore-separated decimal/hex form,
     // only valid inside `phys<U>(...)`. Kept distinct from IntLiteral so generic
     // expression consumers (emitter, verifier) never see non-decimal lexemes.
@@ -118,6 +123,8 @@ struct Token
         return "identifier";
     case TokenKind::IntLiteral:
         return "int";
+    case TokenKind::FloatLiteral:
+        return "float";
     case TokenKind::PhysAddrLiteral:
         return "phys_addr";
     case TokenKind::StringLiteral:

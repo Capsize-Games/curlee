@@ -557,6 +557,8 @@ class Resolver
     void resolve_expr_node(const NameExpr& e, Span span) { use_name(e.name, span); }
 
     void resolve_expr_node(const curlee::parser::IntExpr&, Span) {}
+    // A float literal is a value literal with no name to resolve (issue #305).
+    void resolve_expr_node(const curlee::parser::FloatExpr&, Span) {}
     void resolve_expr_node(const curlee::parser::BoolExpr&, Span) {}
     void resolve_expr_node(const curlee::parser::StringExpr&, Span) {}
 
@@ -868,7 +870,7 @@ bool is_builtin_call_name(std::string_view name)
         "phys_read_u8",    "phys_read_u16",   "phys_read_u32",
         "phys_read_u64",   "phys_write_u8",   "phys_write_u16",
         "phys_write_u32",  "phys_write_u64",
-        "addr_of",
+        "addr_of",         "f32",             "f64",
     };
     return builtins.contains(name);
 }

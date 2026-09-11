@@ -38,9 +38,10 @@ int main()
     // Cover TokenKind stringification (used in diagnostics and tests).
     {
         constexpr TokenKind all_kinds[] = {
-            TokenKind::Eof,           TokenKind::Identifier,
-            TokenKind::IntLiteral,    TokenKind::PhysAddrLiteral,
-            TokenKind::StringLiteral, TokenKind::KwFn,
+            TokenKind::Eof,             TokenKind::Identifier,
+            TokenKind::IntLiteral,      TokenKind::FloatLiteral,
+            TokenKind::PhysAddrLiteral, TokenKind::StringLiteral,
+            TokenKind::KwFn,
             TokenKind::KwExtern,      TokenKind::KwLet,
             TokenKind::KwIf,          TokenKind::KwElse,
             TokenKind::KwWhile,       TokenKind::KwReturn,
@@ -139,6 +140,64 @@ int main()
         if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
         {
             fail("expected error for dangling '0x'");
+        }
+    }
+
+    {
+        // Floating-point literals (issue #305): a fractional part and/or an
+        // exponent (`DIGITS '.' DIGITS [exp]` / `DIGITS exp`), with underscore
+        // separators tolerated in the digit runs.
+        const std::string src = "1.5 0.5 1.0e-3 2e10 1_0.5 6.02E+23 7e2_0";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for float literals");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::FloatLiteral, "1.5");
+        expect_token(toks, 1, TokenKind::FloatLiteral, "0.5");
+        expect_token(toks, 2, TokenKind::FloatLiteral, "1.0e-3");
+        expect_token(toks, 3, TokenKind::FloatLiteral, "2e10");
+        expect_token(toks, 4, TokenKind::FloatLiteral, "1_0.5");
+        expect_token(toks, 5, TokenKind::FloatLiteral, "6.02E+23");
+        expect_token(toks, 6, TokenKind::FloatLiteral, "7e2_0");
+        expect_token(toks, 7, TokenKind::Eof, "");
+    }
+
+    {
+        // A trailing '.' is not a float literal: `1.` is a lex error, which keeps
+        // member-style access and the integer path unambiguous (issue #305). The
+        // exact message is asserted so a mis-lex that produced a *different*
+        // diagnostic could not pass this case.
+        const std::string src = "1.";
+        const auto res = lex(src);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+        {
+            fail("expected error for a trailing '.' in a float literal");
+        }
+        const auto& d = std::get<curlee::diag::Diagnostic>(res);
+        if (d.message != "invalid float literal: expected digits after '.'")
+        {
+            fail("unexpected diagnostic message for a trailing '.' in a float literal");
+        }
+    }
+
+    {
+        // An exponent with no digits is a lex error (`1e`, `1e+`, `2E-`), with a
+        // message distinct from the trailing-'.' case — asserted, not just "some
+        // diagnostic was produced".
+        for (const std::string& src : {std::string("1e"), std::string("1e+"), std::string("2E-")})
+        {
+            const auto res = lex(src);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+            {
+                fail("expected error for an exponent with no digits: " + src);
+            }
+            const auto& d = std::get<curlee::diag::Diagnostic>(res);
+            if (d.message != "invalid float literal: expected digits in exponent")
+            {
+                fail("unexpected diagnostic message for exponent form: " + src);
+            }
         }
     }
 

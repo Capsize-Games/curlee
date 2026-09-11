@@ -34,6 +34,13 @@ enum class TypeKind
     U32,
     U64,
 
+    // Floating-point types (issue #305). Width-explicit by design: there is no
+    // bare `Float` type name (see plans/issues/10-float-type-verification.md
+    // §5.1). F32/F64 are scalars only — not array element kinds, not Phys
+    // element kinds, and not part of the verification fragment yet.
+    F32,
+    F64,
+
     // Physical memory pointer type (element kind stored in element_kind/element_name).
     Phys,
 
@@ -146,6 +153,10 @@ struct CapabilityType
         return "U32";
     case TypeKind::U64:
         return "U64";
+    case TypeKind::F32:
+        return "F32";
+    case TypeKind::F64:
+        return "F64";
     case TypeKind::Phys:
         return "Phys";
     case TypeKind::Array:
@@ -241,6 +252,14 @@ struct CapabilityType
     {
         return Type{.kind = TypeKind::U64};
     }
+    if (name == "F32")
+    {
+        return Type{.kind = TypeKind::F32};
+    }
+    if (name == "F64")
+    {
+        return Type{.kind = TypeKind::F64};
+    }
     return std::nullopt;
 }
 
@@ -269,6 +288,16 @@ struct CapabilityType
         return TypeKind::U64;
     }
     return std::nullopt;
+}
+
+/**
+ * @brief True for the floating-point scalar kinds (F32/F64, issue #305).
+ *
+ * There is deliberately no bare `Float` kind: the width is always explicit.
+ */
+[[nodiscard]] constexpr bool is_float_kind(TypeKind kind)
+{
+    return kind == TypeKind::F32 || kind == TypeKind::F64;
 }
 
 /** @brief True if the kind is one of the supported Phys element kinds (U8/U16/U32/U64). */

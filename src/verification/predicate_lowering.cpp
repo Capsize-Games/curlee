@@ -100,6 +100,16 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 {
                     return TypedExpr{it->second, PredType::Bool, false};
                 }
+                // A float-typed binding is deliberately absent from int_vars/
+                // bool_vars (issue #305: no float carrier yet), so name it as
+                // such rather than reporting an incidental unknown name.
+                if (ctx.float_vars.contains(node.name))
+                {
+                    return error_at(pred.span, "floating-point value '" +
+                                                   std::string(node.name) +
+                                                   "' is not supported in verification predicates "
+                                                   "yet");
+                }
                 return error_at(pred.span,
                                 "unknown predicate name '" + std::string(node.name) + "'");
             }

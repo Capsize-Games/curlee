@@ -1,0 +1,8 @@
+tests/fixtures/check_float_implicit_conversion.curlee:9:5: error: type mismatch in let: expected F32, got F64
+  |
+  |     let b : F32 = a;
+  |     ^^^^^^^^^^^^^^^^
+tests/fixtures/check_float_implicit_conversion.curlee:10:5: error: type mismatch in let: expected F64, got F32
+  |
+  |     let c : F64 = b;
+  |     ^^^^^^^^^^^^^^^^
