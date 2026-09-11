@@ -299,6 +299,50 @@ void test_header_block_alignment_and_newline()
            "truncated header text");
 }
 
+// Issue #311 I-A review: the accepted subset is a space-padded ASCII dict
+// terminated by a single `\n`; a control byte (CRLF) is rejected, and a raw
+// non-printable descriptor is ESCAPED in the diagnostic, never echoed.
+void test_header_strictness_and_descriptor_escaping()
+{
+    // A CRLF-terminated header is outside the accepted subset.
+    {
+        std::string header = dict_text("|u1", "(1,)");
+        const std::size_t base = 10 + header.size() + 2;
+        header.append((64 - base % 64) % 64, ' ');
+        header.push_back('\r');
+        header.push_back('\n');
+        std::vector<std::uint8_t> bytes{0x93, 'N', 'U', 'M', 'P', 'Y', 1, 0};
+        bytes.push_back(static_cast<std::uint8_t>(header.size() & 0xFF));
+        bytes.push_back(static_cast<std::uint8_t>((header.size() >> 8) & 0xFF));
+        bytes.insert(bytes.end(), header.begin(), header.end());
+        bytes.push_back(0);
+        const auto crlf = curlee::interop::parse_npy_header(bytes);
+        expect(!crlf.has_value(), "CRLF-terminated header must be rejected");
+        expect(crlf.error().find("control character") != std::string::npos,
+               "CRLF rejection text");
+    }
+
+    // A raw non-ASCII descriptor byte is rendered as `\xNN`, not echoed.
+    {
+        const std::string raw_descr = std::string("|u\xff\xfe");
+        const auto bytes = npy_file(dict_text(raw_descr, "(1,)"), {0});
+        const auto header = curlee::interop::parse_npy_header(bytes);
+        expect(!header.has_value(), "raw non-ASCII descriptor must be rejected");
+        expect(header.error() == "ingest format: unsupported descriptor '|u\\xff\\xfe'",
+               "descriptor must be escaped, got: " + header.error());
+    }
+}
+
+void test_trailing_comma_is_tolerated()
+{
+    // `dict_text` already appends `, }` (what NumPy v1.0 emits); this pins the
+    // documented leniency explicitly.
+    const auto bytes = npy_file(dict_text("|u1", "(2,)"), {0, 1});
+    const auto header = curlee::interop::parse_npy_header(bytes);
+    expect(header.has_value(), "a trailing comma must be tolerated");
+    expect(header->element_count == 2, "trailing-comma blob element count");
+}
+
 void test_descr_helper()
 {
     expect(curlee::interop::is_accepted_npy_descr("|u1"), "|u1 accepted");
@@ -318,6 +362,8 @@ int main()
     test_payload_size_rules();
     test_exhaustive_prefix_truncation();
     test_header_block_alignment_and_newline();
+    test_header_strictness_and_descriptor_escaping();
+    test_trailing_comma_is_tolerated();
     test_descr_helper();
     std::cout << "npy_reader_tests: ok\n";
     return 0;

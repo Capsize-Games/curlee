@@ -101,7 +101,10 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
 // A build-time path, resolved like import root #1: relative to the declaring
 // source file's directory, with no network resolution and no environment
 // expansion. Absolute paths, `..` segments, `~`, `$`, drive letters and
-// backslashes are rejected outright.
+// backslashes are rejected outright. This is the LEXICAL half of the path
+// rule; the canonical containment check below is the filesystem half (a
+// symlink whose target escapes the declaring directory passes this check but
+// is caught there).
 [[nodiscard]] bool is_unsafe_path(const std::string& path)
 {
     if (path.empty())
@@ -128,6 +131,40 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
         }
     }
     return false;
+}
+
+// Any byte the platform could reinterpret when the path reaches `open(2)`:
+// NUL truncates the string (so `"inside\0.npy"` would read a DIFFERENT file
+// with no diagnostic), and other C0/DEL control bytes are never legitimate in
+// a build-time path. Rejected before any filesystem call touches the string.
+[[nodiscard]] bool has_control_char(std::string_view path)
+{
+    for (const char c : path)
+    {
+        const unsigned char b = static_cast<unsigned char>(c);
+        if (b < 0x20 || b == 0x7F)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// True when canonical path `child` is `parent` or lies beneath it, comparing
+// components (so `/a/bc` is not treated as inside `/a/b`). Both paths must
+// already be canonical/absolute.
+[[nodiscard]] bool path_within(const fs::path& child, const fs::path& parent)
+{
+    auto c = child.begin();
+    auto p = parent.begin();
+    for (; p != parent.end(); ++p, ++c)
+    {
+        if (c == child.end() || *c != *p)
+        {
+            return false;
+        }
+    }
+    return true;
 }
 
 // The declared type as it appears in diagnostics, e.g. `[U8; 65536]`.
@@ -182,20 +219,73 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     {
         return fail(span, "ingest path must be relative and must not contain '..'");
     }
+    // A NUL (or any other control byte) in the literal must never reach
+    // `open(2)`: a NUL silently truncates the string, so a DIFFERENT file
+    // would be read with no diagnostic.
+    if (has_control_char(arr->ingest_path))
+    {
+        return fail(span, "ingest path must not contain control characters");
+    }
     const auto length = parse_declared_length(*decl.type.array_len);
     if (!length.has_value())
     {
         return fail(span, "ingest: invalid declared array length '" + *decl.type.array_len + "'");
     }
 
+    // Filesystem half of the path rule: canonicalise the resolved path and
+    // require it to stay inside the declaring source file's canonical
+    // directory. The lexical `..`/absolute checks above are not enough — a
+    // symlink whose TARGET escapes the directory (or an absolute symlink)
+    // passes them. A legitimate symlink whose target stays in the directory is
+    // still accepted.
+    std::error_code ec;
+    const fs::path source_canon = fs::weakly_canonical(source_dir, ec);
+    if (ec)
+    {
+        return fail(span, "ingest: cannot resolve the declaring directory for '" +
+                              arr->ingest_path + "'");
+    }
+    const fs::path resolved_canon = fs::weakly_canonical(source_dir / arr->ingest_path, ec);
+    if (ec)
+    {
+        return fail(span, "ingest: cannot resolve '" + arr->ingest_path + "'");
+    }
+    if (!path_within(resolved_canon, source_canon))
+    {
+        return fail(span, "ingest path resolves outside the declaring directory: '" +
+                              arr->ingest_path + "'");
+    }
+    // Reject a directory / FIFO / device BEFORE reading: `std::ifstream` opens
+    // a directory successfully on Linux and the `istreambuf_iterator` read
+    // then throws `std::ios_base::failure`, which used to terminate the
+    // process (SIGABRT).
+    const fs::file_status status = fs::status(resolved_canon, ec);
+    if (!ec && !fs::is_regular_file(status))
+    {
+        return fail(span, "ingest: cannot open '" + arr->ingest_path + "' (not a regular file)");
+    }
+
     std::vector<std::uint8_t> bytes;
     {
-        std::ifstream in(source_dir / arr->ingest_path, std::ios::binary);
+        std::ifstream in(resolved_canon, std::ios::binary);
         if (!in)
         {
             return fail(span, "ingest: cannot open '" + arr->ingest_path + "'");
         }
-        bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        try
+        {
+            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        catch (const std::exception&)
+        {
+            // Defense in depth: the regular-file check above should make this
+            // unreachable, but no ingest input may ever abort the process.
+            return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
+        }
+        if (in.bad())
+        {
+            return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
+        }
     }
 
     const auto header = interop::parse_npy_header(bytes);

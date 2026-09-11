@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 phase I-A robustness: an ingest path that resolves to a DIRECTORY
+// must be a span-precise hard error, never a process abort. `std::ifstream`
+// opens a directory successfully on Linux and the `istreambuf_iterator` read
+// then threw `std::ios_base::failure`, terminating the compiler (SIGABRT).
+// `"."` resolves to this fixture's own directory.
+//
+//   ingest: cannot open '.' (not a regular file)
+
+static w: [U8; 16] = ingest(".");

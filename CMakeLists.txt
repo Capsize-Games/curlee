@@ -266,6 +266,41 @@ target_include_directories(curlee_cli_diagnostics_golden_tests PRIVATE include)
 target_link_libraries(curlee_cli_diagnostics_golden_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_diagnostics_golden_tests)
 
+# Issue #311 phase I-A robustness: no `ingest(...)` failure may abort the
+# process. Directory / symlink / unreadable-file / NUL-path cases build their
+# filesystem objects in a temp tree and assert a span-precise non-zero-exit
+# diagnostic.
+add_executable(curlee_ingest_robustness_tests
+  tests/ingest_robustness_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/interop/npy_reader.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_ingest_robustness_tests PRIVATE include)
+target_link_libraries(curlee_ingest_robustness_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_ingest_robustness_tests)
+
+add_test(NAME curlee_ingest_robustness_tests COMMAND curlee_ingest_robustness_tests)
+set_tests_properties(curlee_ingest_robustness_tests
+                     PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 add_executable(curlee_python_runner_fake_error
   tests/python_runner_fake_error.cpp
 )

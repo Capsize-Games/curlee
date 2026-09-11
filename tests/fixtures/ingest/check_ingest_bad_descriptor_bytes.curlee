@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 phase I-A diagnostics: a descriptor carrying raw non-printable
+// bytes must be ESCAPED in the diagnostic, never echoed verbatim (a crafted
+// descriptor would otherwise emit terminal control sequences). The blob's
+// `descr` is the two bytes 0xff 0xfe:
+//
+//   ingest format: unsupported descriptor '|u\xff\xfe'
+
+static w: [U8; 4] = ingest("bad_descriptor_bytes.npy");
