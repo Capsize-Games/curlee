@@ -1,4 +1,4 @@
-tests/fixtures/check_float_reject_contract.curlee:6:19: error: floating-point values are not supported in contracts yet
+tests/fixtures/check_float_reject_contract.curlee:6:14: error: a floating-point value cannot be compared with an Int/Bool value in a predicate (write a float literal such as 0.0)
   |
   |   [ requires x >= 1.5; ]
-  |                   ^^^
+  |              ^^^^^^^^

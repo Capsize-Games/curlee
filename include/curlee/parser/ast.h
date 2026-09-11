@@ -53,6 +53,19 @@ struct PredInt
     std::string_view lexeme;
 };
 
+/**
+ * @brief Decimal float literal predicate (lexeme preserved, issue #305 F3).
+ *
+ * The verifier lowers it to the `(r, e)` carrier of
+ * `verification/predicate_lowering.h`: `r` the exact decimal value, `e` the
+ * exact rounding residual in the target format. It is contextually typed — the
+ * sibling operand's format decides F32 vs F64, defaulting to F64.
+ */
+struct PredFloat
+{
+    std::string_view lexeme;
+};
+
 /** @brief Boolean literal predicate. */
 struct PredBool
 {
@@ -105,7 +118,8 @@ struct PredGroup
 struct Pred
 {
     curlee::source::Span span;
-    std::variant<PredInt, PredBool, PredName, PredCall, PredUnary, PredBinary, PredGroup> node;
+    std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary, PredBinary, PredGroup>
+        node;
 };
 
 /** Forward declaration for expression nodes. */

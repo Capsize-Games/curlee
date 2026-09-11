@@ -1465,14 +1465,17 @@ class Parser
             return pred;
         }
 
-        // Float literals are not part of the verification fragment yet (issue
-        // #305: predicates lower to Int/Bool only until the real + error-term
-        // abstraction lands in F3), so a float literal in a contract is a
-        // hard error with a precise span rather than a silently ignored clause.
+        // Decimal float literal (issue #305 phase F3). The verifier lowers it to
+        // the `(r, e)` real + error-term carrier; whether that is in fragment is
+        // decided there, with the literal's own span, rather than silently
+        // ignored or rejected at parse time.
         if (match(TokenKind::FloatLiteral))
         {
             const Token lit = previous();
-            return error_at(lit, "floating-point values are not supported in contracts yet");
+            Pred pred;
+            pred.span = lit.span;
+            pred.node = PredFloat{.lexeme = lit.lexeme};
+            return pred;
         }
 
         if (match(TokenKind::KwTrue) || match(TokenKind::KwFalse))
@@ -3910,6 +3913,7 @@ class Dumper
     }
 
     void dump_pred_node(const PredInt& p) { out_ << p.lexeme; }
+    void dump_pred_node(const PredFloat& p) { out_ << p.lexeme; }
     void dump_pred_node(const PredBool& p) { out_ << (p.value ? "true" : "false"); }
     void dump_pred_node(const PredName& p) { out_ << p.name; }
 

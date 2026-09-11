@@ -1163,6 +1163,17 @@ int main(int argc, char** argv)
         fs::path("tests/fixtures/check_float_signature_call_assign.curlee");
     const fs::path rel_float_signature_call_assign_direct =
         fs::path("tests/fixtures/check_float_signature_call_assign_direct.curlee");
+    // Issue #305 phase F3: the float-contract fixtures.
+    const fs::path rel_float_contract_linear =
+        fs::path("tests/fixtures/check_float_contract_linear.curlee");
+    const fs::path rel_float_reject_nonlinear_product =
+        fs::path("tests/fixtures/check_float_reject_nonlinear_product.curlee");
+    const fs::path rel_float_reject_computed_equality =
+        fs::path("tests/fixtures/check_float_reject_computed_equality.curlee");
+    const fs::path rel_float_div_no_floor =
+        fs::path("tests/fixtures/check_float_div_no_floor.curlee");
+    const fs::path rel_float_cond_branch_fact =
+        fs::path("tests/fixtures/check_float_cond_branch_fact.curlee");
     const fs::path rel_run_global_state = fs::path("tests/fixtures/run_global_state.curlee");
     const fs::path rel_run_static_array_vm =
         fs::path("tests/fixtures/run_static_array_vm.curlee");
@@ -2325,6 +2336,49 @@ int main(int argc, char** argv)
         {
             return 1;
         }
+        // -------------------------------------------------------------------
+        // Issue #305 phase F3 — floating-point contract verification.
+        // -------------------------------------------------------------------
+        // The §6 linear contract verifies end to end (rc 0, no output): the
+        // acceptance criterion 2 fixture.
+        if (!run_stderr_case("check-float-contract-linear",
+                             {"curlee", "check", rel_float_contract_linear.string()},
+                             dir / "check_float_contract_linear.golden", true))
+        {
+            return 1;
+        }
+        // A symbolic float product (the weight x state shape) is out of
+        // fragment: a span-precise hard error, never an approximation.
+        if (!run_stderr_case("check-float-reject-nonlinear-product",
+                             {"curlee", "check", rel_float_reject_nonlinear_product.string()},
+                             dir / "check_float_reject_nonlinear_product.golden", false))
+        {
+            return 1;
+        }
+        // Equality on a computed float has no margin argument.
+        if (!run_stderr_case("check-float-reject-computed-equality",
+                             {"curlee", "check", rel_float_reject_computed_equality.string()},
+                             dir / "check_float_reject_computed_equality.golden", false))
+        {
+            return 1;
+        }
+        // A divisor with no positive floor: a verification failure carrying the
+        // floor, magnitude and ensures diagnostics for the same call.
+        if (!run_stderr_case("check-float-div-no-floor",
+                             {"curlee", "check", rel_float_div_no_floor.string()},
+                             dir / "check_float_div_no_floor.golden", false))
+        {
+            return 1;
+        }
+        // The B2 branch-fact counterexample: must NOT discharge (a float
+        // condition assumes the margin-carrying fact, never the exact relation).
+        if (!run_stderr_case("check-float-cond-branch-fact",
+                             {"curlee", "check", rel_float_cond_branch_fact.string()},
+                             dir / "check_float_cond_branch_fact.golden", false))
+        {
+            return 1;
+        }
+
         // No floats involved: a non-Int/Bool (U8) parameter callee used to skip
         // argument lowering entirely, dropping the same bounds obligation. The
         // blocker-2 restructure (lower arguments before every early return)

@@ -113,6 +113,10 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             {
                 return std::string(node.lexeme);
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredFloat>)
+            {
+                return std::string(node.lexeme);
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredBool>)
             {
                 return node.value ? "true" : "false";
@@ -241,6 +245,14 @@ struct ExprValue
     z3::expr expr;
     TypeKind kind;
     bool is_literal = false;
+    /// Set when `kind` is F32/F64: the §4.3 step-1 `(r, e)` carrier. Its
+    /// presence — not the `Int`-tagged `expr` — is what makes a float term a
+    /// float term in the verifier.
+    std::optional<FloatTerm> fterm;
+    /// Set when this Bool came from a float comparison: the §4.3 step-6 branch
+    /// facts. Consuming `expr` on its own in a non-condition position would be
+    /// unsound, so the only licensed consumers are the `if`/`while` handlers.
+    std::optional<BranchFacts> facts;
 };
 
 using ExprLowerResult = std::variant<ExprValue, Diagnostic>;
@@ -531,10 +543,13 @@ struct ScopeState
     std::unordered_map<std::string_view, ArrayMeta> array_meta;
     // Names bound from a Phys read() result (opaque values that cannot be contracted).
     std::unordered_set<std::string_view> opaque_read_vars;
-    // Names whose type is F32/F64 in the current scope (issue #305). The verifier
-    // keeps no float carrier, so these never enter the Int/Bool solver context; a
-    // predicate that references one is a hard error with its own span.
+    // Names whose type is F32/F64 in the current scope (issue #305). After F3
+    // this is the *fail-closed guard*: a float name lands here only when the
+    // carrier cannot model its value, and a predicate/condition referencing it
+    // is then a hard error with its own span.
     std::unordered_set<std::string_view> float_vars;
+    // Names whose F32/F64 value the `(r, e)` carrier DOES model.
+    std::unordered_map<std::string_view, FloatTerm> float_terms;
     // Names bound from a port_in* read result (opaque; distinct provenance for
     // the port-specific opaque diagnostic).
     std::unordered_set<std::string_view> opaque_port_read_vars;
@@ -701,6 +716,15 @@ class Verifier
     // immediately after.
     bool float_signature_call_seen_ = false;
 
+    // Floor/faithfulness obligations the float lowering discovered while
+    // lowering ordinary expressions in the current function (the §4.3 step-3
+    // divisor floor, the §5.2 Int -> float exactness limit). `lower_expr` cannot
+    // discharge them itself — it has no clause to attach them to — so they are
+    // buffered here and drained by the next obligation point: a proved clause or
+    // a returned float value. Draining under the facts in force at that point is
+    // exactly the §4.3 "checked when used" rule.
+    std::vector<z3::expr> pending_float_obligations_;
+
     // Loop-entry lowering contexts recorded at each `while` with a contract, so
     // the static fuel cost model can lower the `decreases` variant against the
     // PRE-loop bindings. Assignments inside the loop body rebind names to fresh
@@ -726,6 +750,7 @@ class Verifier
         state.opaque_port_read_vars = opaque_port_read_vars_;
         state.opaque_global_vars = opaque_global_vars_;
         state.float_vars = lower_ctx_.float_vars;
+        state.float_terms = lower_ctx_.float_terms;
         state.facts_size = facts_.size();
     }
 
@@ -746,6 +771,7 @@ class Verifier
         opaque_port_read_vars_ = state.opaque_port_read_vars;
         opaque_global_vars_ = state.opaque_global_vars;
         lower_ctx_.float_vars = state.float_vars;
+        lower_ctx_.float_terms = state.float_terms;
         if (facts_.size() > state.facts_size)
         {
             facts_.erase(facts_.begin() + static_cast<std::ptrdiff_t>(state.facts_size),
@@ -828,23 +854,45 @@ class Verifier
         return false;
     }
 
-    // F1 (issue #305): contracts over floating-point values are F3. Every
-    // requires/ensures clause of a float-bearing function is a hard error with
-    // its own span — the verifier has no float carrier, and skipping the clause
-    // would drop an obligation ("no proof, no run").
-    void reject_float_contracts(const curlee::parser::Function& f)
+    // The one float-bearing signature shape F3 still refuses to contract:
+    // a MIXED float/Int signature. Its parameters cannot all bind to the
+    // caller's argument carriers, so a clause mentioning an Int parameter would
+    // resolve against the caller's own local binding of the same name — a
+    // conflation that would prove the wrong thing. That stays a hard error with
+    // its own span rather than a silently assumed contract. A pure-float
+    // signature (every parameter and/or the result F32/F64) is contracted
+    // normally through the `(r, e)` carrier.
+    void reject_mixed_float_contracts(const curlee::parser::Function& f, const FunctionSig& sig)
     {
-        for (const auto& req : f.requires_clauses)
+        bool any_float = false;
+        for (const auto k : sig.params)
         {
-            diags_.push_back(error_at(
-                req.span,
-                "verification does not support contracts over floating-point values yet"));
+            any_float = any_float || curlee::types::is_float_kind(k);
         }
-        for (const auto& ens : f.ensures)
+        if (!any_float)
         {
-            diags_.push_back(error_at(
-                ens.span,
-                "verification does not support contracts over floating-point values yet"));
+            return;
+        }
+        for (std::size_t i = 0; i < sig.params.size(); ++i)
+        {
+            if (!curlee::types::is_float_kind(sig.params[i]))
+            {
+                for (const auto& req : f.requires_clauses)
+                {
+                    diags_.push_back(error_at(
+                        req.span,
+                        "verification does not support contracts on a signature that mixes "
+                        "floating-point and Int/Bool parameters yet"));
+                }
+                for (const auto& ens : f.ensures)
+                {
+                    diags_.push_back(error_at(
+                        ens.span,
+                        "verification does not support contracts on a signature that mixes "
+                        "floating-point and Int/Bool parameters yet"));
+                }
+                return;
+            }
         }
     }
 
@@ -890,7 +938,7 @@ class Verifier
             if (ok && signature_involves_float(sig))
             {
                 sig.float_signature = true;
-                reject_float_contracts(f);
+                reject_mixed_float_contracts(f, sig);
             }
 
             if (ok)
@@ -1833,6 +1881,388 @@ class Verifier
         facts_.push_back(std::get<z3::expr>(lowered));
     }
 
+    // Discharge a float-specific obligation discovered while lowering — the
+    // §4.3 step-3 divisor floor, the §4.3 step-4 magnitude bound, or the §5.2
+    // Int -> float exactness limit. SAT is a *verification failure* with a
+    // model, never a hard error: the construct is in fragment, the proof just
+    // fails. (The B1 rule that makes this an obligation rather than an
+    // assumption.)
+    void check_float_obligation(Span span, const z3::expr& obligation, const std::string& message,
+                                const std::vector<z3::expr>& model_vars)
+    {
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        solver_.add(!obligation);
+        const auto res = solver_.check();
+
+        if (res == CheckResult::Sat)
+        {
+            Diagnostic d = error_at(span, message);
+            add_model_note(d, model_vars);
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        else if (res == CheckResult::Unknown)
+        {
+            Diagnostic d = error_at(span, message + " (solver returned unknown)");
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+
+        solver_.pop();
+    }
+
+    // The §4.3 step-4 magnitude/finiteness obligation, raised for every float
+    // term a proved clause depends on: `|r| <= MAX(F)` must be proven, and
+    // operand-magnitude bounds that justify the step-3 error terms must be
+    // pinned. Unprovable ⇒ verification failure, never an assumption — this is
+    // what stops an intermediate overflow to Inf from being "proved" bounded.
+    void check_float_magnitudes(Span span, const std::vector<FloatTerm>& terms,
+                                const std::vector<z3::expr>& extra_obligations)
+    {
+        // The divisor-floor obligation comes FIRST: an unproven floor means the
+        // runtime divisor can cross zero (and Inf is not modelled), so the
+        // division's own term is not meaningfully bounded — reporting the
+        // magnitude failure for it as well would be noise on top of the real
+        // finding.
+        for (const auto& obligation : extra_obligations)
+        {
+            check_float_obligation(
+                span, obligation,
+                "floating-point division requires a positive divisor floor "
+                "(|r_b| - e_b >= rho > 0): the divisor can reach zero and Inf is not modelled",
+                {});
+        }
+        for (const auto& term : terms)
+        {
+            // No model variables: the obligation's term is a compound Real
+            // expression, so a model over it would print internal sub-terms
+            // rather than anything a user could act on.
+            check_float_obligation(
+                span, float_abs(term.r) <= float_max_finite(solver_.context(), term.kind),
+                "floating-point magnitude obligation not discharged: |r| can exceed the finite "
+                "range of " +
+                    std::string(curlee::types::to_string(term.kind)),
+                {});
+        }
+        for (const auto& obligation : extra_obligations)
+        {
+            check_float_obligation(
+                span, obligation,
+                "floating-point division requires a positive divisor floor "
+                "(|r_b| - e_b >= rho > 0): the divisor can reach zero and Inf is not modelled",
+                {});
+        }
+    }
+
+    // Prove a clause that mentions floating-point values (issue #305 §4.3 step
+    // 5): the obligation is the *margin-dominated* relation, and every float
+    // term the clause depends on carries the step-4 magnitude obligation. Both
+    // are verification failures when unprovable, never assumptions.
+    void check_float_clause(const curlee::parser::Pred& clause, const LoweringContext& ctx,
+                            const std::vector<z3::expr>& extra_facts, const std::string& message)
+    {
+        std::vector<FloatTerm> terms;
+        std::vector<z3::expr> floor_obligations;
+        // Drain the obligations discovered while the enclosing expressions were
+        // lowered (a division in an initializer, an Int -> float conversion), so
+        // they are discharged at this first use rather than dropped.
+        floor_obligations.swap(pending_float_obligations_);
+        LoweringContext clause_ctx = ctx;
+        clause_ctx.float_term_log = &terms;
+        clause_ctx.float_extra_obligations = &floor_obligations;
+        auto lowered = lower_predicate_obligation(clause, clause_ctx);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+            return;
+        }
+        auto obligation = std::get<FloatClauseObligation>(std::move(lowered));
+        check_obligation(clause, clause_ctx, obligation.goal, clause.span, extra_facts, message);
+        check_float_magnitudes(clause.span, terms, floor_obligations);
+    }
+
+    // A `where` refinement on a *computed* float binding (issue #305 §4.3 step
+    // 6, B2): legal only once its margin obligation and the magnitude
+    // obligations are discharged; the discharged relation is then assumed (which
+    // is sound because every downstream obligation re-applies the margin rule).
+    void add_float_refinement_fact(const curlee::parser::Pred& refinement)
+    {
+        if (pred_mentions_opaque_read(refinement))
+        {
+            const bool is_port = pred_mentions_port_opaque_read(refinement);
+            const bool is_global = pred_mentions_global(refinement);
+            reject_opaque_read_contract(
+                refinement.span, opaque_contract_message("refinement", is_port, is_global),
+                is_port, is_global);
+            return;
+        }
+        check_float_clause(refinement, lower_ctx_, {},
+                           "floating-point refinement is not discharged");
+        auto assumed = lower_predicate(refinement, lower_ctx_);
+        if (std::holds_alternative<z3::expr>(assumed))
+        {
+            facts_.push_back(std::get<z3::expr>(std::move(assumed)));
+        }
+    }
+
+    // Discharge a float-bearing callee's `requires` clauses at the call site
+    // (issue #305 F3). Only a signature whose parameters are ALL floating point
+    // reaches here: for one, every parameter binds to the caller's argument
+    // carrier directly, so no synthetic symbol is needed and the caller's local
+    // bindings cannot be mistaken for the callee's parameters (a mixed
+    // float/Int signature keeps the F1 fail-closed diagnostic instead).
+    void check_float_call_requires(const CallExpr& call, const FunctionSig& sig)
+    {
+        if (sig.decl == nullptr || sig.decl->requires_clauses.empty())
+        {
+            return;
+        }
+        LoweringContext call_ctx(solver_.context());
+        call_ctx.ghost_fns = &ghost_fns_;
+        for (std::size_t i = 0; i < call.args.size() && i < sig.params.size(); ++i)
+        {
+            if (!curlee::types::is_float_kind(sig.params[i]))
+            {
+                // Only the float parameters are bound here; the Int/Bool ones are
+                // the Int/Bool path's business (and a mixed signature never
+                // reaches this point — collect_signatures rejects its clauses).
+                continue;
+            }
+            auto arg_res = lower_expr(call.args[i]);
+            if (std::holds_alternative<Diagnostic>(arg_res))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(arg_res)));
+                return;
+            }
+            auto value = std::get<ExprValue>(std::move(arg_res));
+            if (!value.fterm.has_value())
+            {
+                // The argument is not modellable; the requires clause cannot be
+                // discharged, and assuming it would be unsound.
+                diags_.push_back(error_at(
+                    call.args[i].span,
+                    "verification cannot model this floating-point argument, so the callee's "
+                    "'requires' clause cannot be discharged"));
+                return;
+            }
+            call_ctx.float_terms.emplace(sig.decl->params[i].name, *value.fterm);
+        }
+        for (const auto& req : sig.decl->requires_clauses)
+        {
+            check_float_clause(req, call_ctx, {}, "requires clause not satisfied");
+        }
+    }
+
+    // `f64(x)` / `f32(x)` (issue #305 §5.2): the only explicit Int <-> float and
+    // F32 <-> F64 conversions. An Int -> float conversion is exact only up to
+    // the format's exact-integer limit, so the limit is raised as an obligation
+    // rather than assumed; F32 -> F64 widening is exact; F64 -> F32 rounds and
+    // adds the F32 rounding term.
+    ExprLowerResult lower_float_conversion(const Expr& e, const NameExpr& conv, const Expr& arg)
+    {
+        const TypeKind target = (conv.name == "f32") ? TypeKind::F32 : TypeKind::F64;
+        // The ordinary argument walk (check_expr_for_calls) already discharged
+        // any array-bounds obligation inside the argument, so the conversion
+        // lowers it with the bounds check suppressed — no duplicate diagnostic.
+        const bool saved = bounds_check_enabled_;
+        bounds_check_enabled_ = false;
+        auto arg_res = lower_expr(arg);
+        bounds_check_enabled_ = saved;
+        if (std::holds_alternative<Diagnostic>(arg_res))
+        {
+            return std::get<Diagnostic>(std::move(arg_res));
+        }
+        auto value = std::get<ExprValue>(std::move(arg_res));
+
+        z3::context& c = solver_.context();
+        if (value.fterm.has_value())
+        {
+            FloatTerm term = *value.fterm;
+            if (term.kind == TypeKind::F32 && target == TypeKind::F64)
+            {
+                term.kind = TypeKind::F64;
+            }
+            else if (term.kind == TypeKind::F64 && target == TypeKind::F32)
+            {
+                term.e = term.e + float_unit_roundoff(c, TypeKind::F32) * float_abs(term.r);
+                term.exact = false;
+                term.kind = TypeKind::F32;
+            }
+            term.lexeme = {};
+            record_float_term(lower_ctx_, term);
+            return ExprValue{c.bool_val(true), target, false, std::move(term), std::nullopt};
+        }
+
+        if (value.kind != TypeKind::Int && !is_phys_element_kind(value.kind))
+        {
+            return error_at(e.span,
+                            "a floating-point conversion expects an Int or floating-point "
+                            "operand");
+        }
+        const z3::expr real = z3::to_real(value.expr);
+        const z3::expr exact_bound =
+            float_abs(real) <= float_exact_int_limit(c, target);
+        FloatTerm term{real, c.real_val(0), target, false, {}};
+        record_float_term(lower_ctx_, term);
+        if (lower_ctx_.float_extra_obligations != nullptr)
+        {
+            lower_ctx_.float_extra_obligations->push_back(exact_bound);
+        }
+        else
+        {
+            check_float_obligation(
+                e.span, exact_bound,
+                "Int -> floating-point conversion is exact only for a value within the format's "
+                "exact-integer limit",
+                {value.expr});
+        }
+        return ExprValue{c.bool_val(true), target, false, std::move(term), std::nullopt};
+    }
+
+    // True when `e` contains a floating-point ordering comparison — the only
+    // shape whose condition lowering needs the §4.3 step-6 asymmetric branch
+    // facts. Everything else keeps the pre-F3 exact lowering, byte for byte.
+    bool expr_has_float_comparison(const Expr& e) const
+    {
+        return std::visit(
+            [&](const auto& node) -> bool
+            {
+                using Node = std::decay_t<decltype(node)>;
+                using curlee::lexer::TokenKind;
+                if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
+                {
+                    const bool comparison =
+                        node.op == TokenKind::Less || node.op == TokenKind::LessEqual ||
+                        node.op == TokenKind::Greater || node.op == TokenKind::GreaterEqual ||
+                        node.op == TokenKind::EqualEqual || node.op == TokenKind::BangEqual;
+                    if (comparison &&
+                        (expr_is_float(*node.lhs) || expr_is_float(*node.rhs)))
+                    {
+                        return true;
+                    }
+                    return expr_has_float_comparison(*node.lhs) ||
+                           expr_has_float_comparison(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                {
+                    return expr_has_float_comparison(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                {
+                    return expr_has_float_comparison(*node.inner);
+                }
+                return false;
+            },
+            e.node);
+    }
+
+    // Build the §4.3 step-6 branch facts of a condition. Non-float sub-formulas
+    // contribute their exact term (assume == prove == value, deny == !value);
+    // `&&`/`||`/`!` combine them, which is what makes a *mixed* condition like
+    // `v >= lo && i < n` sound. Returns false when a sub-expression cannot be
+    // lowered (the ordinary lowering already reported why).
+    bool lower_condition_facts(const Expr& e, std::optional<BranchFacts>& out)
+    {
+        return std::visit(
+            [&](const auto& node) -> bool
+            {
+                using Node = std::decay_t<decltype(node)>;
+                using curlee::lexer::TokenKind;
+                if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                {
+                    return lower_condition_facts(*node.inner, out);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                {
+                    if (node.op != TokenKind::Bang)
+                    {
+                        return false;
+                    }
+                    std::optional<BranchFacts> inner;
+                    if (!lower_condition_facts(*node.rhs, inner) || !inner.has_value())
+                    {
+                        return false;
+                    }
+                    // assume(!A) = deny(A) and deny(!A) = assume(A): the
+                    // not-taken side of a float comparison IS the sound
+                    // consequence of the negated comparison.
+                    out = BranchFacts{inner->deny, inner->deny, inner->assume};
+                    return true;
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
+                {
+                    const bool is_and = node.op == TokenKind::AndAnd;
+                    const bool is_or = node.op == TokenKind::OrOr;
+                    if (is_and || is_or)
+                    {
+                        std::optional<BranchFacts> lhs;
+                        std::optional<BranchFacts> rhs;
+                        if (!lower_condition_facts(*node.lhs, lhs) ||
+                            !lower_condition_facts(*node.rhs, rhs) || !lhs.has_value() ||
+                            !rhs.has_value())
+                        {
+                            return false;
+                        }
+                        out = is_and
+                                  ? BranchFacts{lhs->assume && rhs->assume,
+                                                lhs->prove && rhs->prove,
+                                                lhs->deny || rhs->deny}
+                                  : BranchFacts{lhs->assume || rhs->assume,
+                                                lhs->prove || rhs->prove,
+                                                lhs->deny && rhs->deny};
+                        return true;
+                    }
+                }
+                auto lowered = lower_expr(e);
+                if (!std::holds_alternative<ExprValue>(lowered))
+                {
+                    return false;
+                }
+                auto value = std::get<ExprValue>(std::move(lowered));
+                if (value.facts.has_value())
+                {
+                    out = *value.facts;
+                    return true;
+                }
+                if (value.kind != TypeKind::Bool)
+                {
+                    return false;
+                }
+                out = BranchFacts{value.expr, value.expr, !value.expr};
+                return true;
+            },
+            e.node);
+    }
+
+    // Assume a condition (or its negation) in the current context. A float
+    // condition must go through the branch facts: assuming the bare relation is
+    // the reviewed soundness bug (B2).
+    void assume_condition_fact(const Expr& cond, bool negated)
+    {
+        if (expr_has_float_comparison(cond))
+        {
+            std::optional<BranchFacts> facts;
+            if (lower_condition_facts(cond, facts) && facts.has_value())
+            {
+                facts_.push_back(negated ? facts->deny : facts->assume);
+            }
+            return;
+        }
+        auto lowered_cond = lower_expr(cond);
+        if (std::holds_alternative<ExprValue>(lowered_cond))
+        {
+            auto cond_value = std::get<ExprValue>(std::move(lowered_cond));
+            if (cond_value.kind == TypeKind::Bool)
+            {
+                facts_.push_back(negated ? !cond_value.expr : cond_value.expr);
+            }
+        }
+    }
+
     ExprLowerResult lower_expr(const Expr& e)
     {
         return std::visit(
@@ -1885,12 +2315,25 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::FloatExpr>)
                 {
-                    // F1 (issue #305) ships floats as a type-check feature; the
-                    // verifier models no float value until F3 (real + error-term
-                    // lowering), so a float value reaching a verification
-                    // position is a hard error with its span.
-                    return error_at(e.span,
-                                    "floating-point values are not supported in verification yet");
+                    // F3 (issue #305 §4.3 step 2): the literal lowers to its
+                    // `(r, e)` carrier — `r` the exact decimal value, `e` the
+                    // exact rounding residual in the recorded format (F64 when
+                    // the type checker recorded none). The lexeme is kept so a
+                    // sibling operand of the other format can re-interpret it.
+                    const auto recorded = type_info_.type_of(e.id);
+                    const TypeKind kind =
+                        (recorded.has_value() && curlee::types::is_float_kind(recorded->kind))
+                            ? recorded->kind
+                            : TypeKind::F64;
+                    std::string literal_error;
+                    auto term =
+                        lower_float_literal(lower_ctx_.ctx, node.lexeme, kind, literal_error);
+                    if (!term.has_value())
+                    {
+                        return error_at(e.span, literal_error);
+                    }
+                    record_float_term(lower_ctx_, *term);
+                    return ExprValue{lower_ctx_.ctx.bool_val(true), kind, true, *term, std::nullopt};
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::BoolExpr>)
                 {
@@ -1906,16 +2349,21 @@ class Verifier
                     {
                         return *found;
                     }
-                    // A float-typed binding is deliberately absent from the
-                    // Int/Bool solver context (see the F32/F64 arms in
-                    // check_function and the `let` path), so it would otherwise
-                    // surface as an incidental "unknown name". Say explicitly
-                    // that verification of float predicates is what is missing.
+                    // A float-typed binding the carrier models lowers through
+                    // its `(r, e)` pair (issue #305 F3). Only a float name with
+                    // NO carrier falls through to the fail-closed diagnostic.
+                    if (auto it = lower_ctx_.float_terms.find(node.name);
+                        it != lower_ctx_.float_terms.end())
+                    {
+                        record_float_term(lower_ctx_, it->second);
+                        return ExprValue{lower_ctx_.ctx.bool_val(true), it->second.kind, false,
+                                         it->second, std::nullopt};
+                    }
                     if (lower_ctx_.float_vars.contains(node.name))
                     {
-                        return error_at(e.span, "floating-point value '" + std::string(node.name) +
-                                                    "' is not supported in verification predicates "
-                                                    "yet");
+                        return error_at(e.span, "verification cannot model the floating-point "
+                                                "value '" +
+                                                    std::string(node.name) + "' here");
                     }
                     return error_at(e.span, "unknown name '" + std::string(node.name) + "'");
                 }
@@ -1931,6 +2379,18 @@ class Verifier
                     using curlee::lexer::TokenKind;
                     if (node.op == TokenKind::Minus)
                     {
+                        if (rhs.fterm.has_value())
+                        {
+                            // Negation is exact: `r` flips, `e` is unchanged. The
+                            // lexeme is dropped (the token carries no sign, so a
+                            // later re-interpretation must not resurrect `+v`).
+                            FloatTerm term = *rhs.fterm;
+                            term.r = -term.r;
+                            term.lexeme = {};
+                            record_float_term(lower_ctx_, term);
+                            return ExprValue{lower_ctx_.ctx.bool_val(true), rhs.kind,
+                                             rhs.is_literal, term, std::nullopt};
+                        }
                         if (rhs.kind != TypeKind::Int)
                         {
                             return error_at(e.span, "unary '-' expects Int expression");
@@ -1975,6 +2435,68 @@ class Verifier
                     auto rhs = std::get<ExprValue>(rhs_res);
 
                     using curlee::lexer::TokenKind;
+
+                    // Floating point (issue #305 F3 §4.3). A float operand may
+                    // only meet another float operand — never an Int/Bool one
+                    // (step 1's "no coercion"), and the two share the carrier
+                    // helpers with the predicate path so the error bounds cannot
+                    // drift apart. A float ordering comparison produces a Bool
+                    // *with branch facts*; only the if/while handlers may consume
+                    // it (a Bool binding is already a front-end hard error).
+                    if (lhs.fterm.has_value() || rhs.fterm.has_value())
+                    {
+                        if (!(lhs.fterm.has_value() && rhs.fterm.has_value()))
+                        {
+                            return error_at(e.span,
+                                            "a floating-point value cannot be combined with an "
+                                            "Int/Bool value in a verification expression");
+                        }
+                        switch (node.op)
+                        {
+                        case TokenKind::Plus:
+                        case TokenKind::Minus:
+                        case TokenKind::Star:
+                        case TokenKind::Slash:
+                        {
+                            auto op_res = float_binary_op(lower_ctx_, node.op, e.span,
+                                                          *lhs.fterm, *rhs.fterm);
+                            if (std::holds_alternative<Diagnostic>(op_res))
+                            {
+                                return std::get<Diagnostic>(std::move(op_res));
+                            }
+                            FloatTerm term = std::get<FloatTerm>(std::move(op_res));
+                            return ExprValue{lower_ctx_.ctx.bool_val(true), term.kind, false,
+                                             std::move(term), std::nullopt};
+                        }
+                        case TokenKind::Less:
+                        case TokenKind::LessEqual:
+                        case TokenKind::Greater:
+                        case TokenKind::GreaterEqual:
+                        case TokenKind::EqualEqual:
+                        case TokenKind::BangEqual:
+                        {
+                            const bool ordering = node.op != TokenKind::EqualEqual &&
+                                                  node.op != TokenKind::BangEqual;
+                            auto facts_res =
+                                ordering ? float_relation(lower_ctx_, node.op, e.span, *lhs.fterm,
+                                                          *rhs.fterm)
+                                         : float_equality_facts(lower_ctx_, node.op, e.span,
+                                                                *lhs.fterm, *rhs.fterm);
+                            if (std::holds_alternative<Diagnostic>(facts_res))
+                            {
+                                return std::get<Diagnostic>(std::move(facts_res));
+                            }
+                            BranchFacts facts = std::get<BranchFacts>(std::move(facts_res));
+                            return ExprValue{facts.assume, TypeKind::Bool, false, std::nullopt,
+                                             facts};
+                        }
+                        default:
+                            return error_at(e.span,
+                                            "this operator is not supported on floating-point "
+                                            "operands in verification");
+                        }
+                    }
+
                     switch (node.op)
                     {
                     case TokenKind::Plus:
@@ -2406,6 +2928,19 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, CallExpr>)
                 {
+                    // `f64(i)` / `f32(i)` are the explicit Int -> float
+                    // conversions (issue #305 §5.2), and `f64(x)`/`f32(x)`
+                    // between float formats. They are the only calls that lower
+                    // to a float carrier.
+                    if (node.callee != nullptr && node.args.size() == 1)
+                    {
+                        const auto* conv_name = std::get_if<NameExpr>(&node.callee->node);
+                        if (conv_name != nullptr &&
+                            (conv_name->name == "f64" || conv_name->name == "f32"))
+                        {
+                            return lower_float_conversion(e, *conv_name, node.args[0]);
+                        }
+                    }
                     // A call to a float-signature callee cannot be modelled: its
                     // clauses are hard-errored in collect_signatures, so it can
                     // never carry a live contract. Getting here for one means the
@@ -2725,75 +3260,6 @@ class Verifier
         return true;
     }
 
-    // Walk a float-typed expression (a `let` initializer or assignment RHS)
-    // purely to discharge the verifier obligations that live inside it, WITHOUT
-    // lowering the float value itself as Int (issue #305 F1 review, blocker 1).
-    // A float value has no solver carrier until F3, so the expression as a
-    // whole cannot be lowered; but its sub-expressions need not be float —
-    // `f64(q[i])` has an Int array element inside it. Every such non-float
-    // sub-expression is lowered as usual (in particular an `IndexExpr`
-    // discharges its array-bounds obligation), while a float sub-expression is
-    // only recursed into — never reduced to an Int-sort term, which would be
-    // exactly the sort-tag slip-through the spec forbids (§4.3 step 1 / I6).
-    //
-    // A `CallExpr` is a delegation boundary: `check_expr_for_calls` has already
-    // handed every call (including this one) to `check_call`, which lowers all
-    // of its arguments float-aware. Descending into a call's arguments here
-    // would duplicate those obligations.
-    void check_float_expr_obligations(const Expr& e)
-    {
-        if (!expr_is_float(e))
-        {
-            // A non-float sub-expression inside a float context is an ordinary
-            // Int/Bool expression: lower it exactly as the Int/Bool paths do.
-            // Its diagnostic (if any) is a genuine obligation failure or an
-            // out-of-scope construct and must be reported, not dropped.
-            auto lowered = lower_expr(e);
-            if (std::holds_alternative<Diagnostic>(lowered))
-            {
-                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
-            }
-            return;
-        }
-
-        std::visit(
-            [&](const auto& node)
-            {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
-                {
-                    check_float_expr_obligations(*node.lhs);
-                    check_float_expr_obligations(*node.rhs);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
-                {
-                    check_float_expr_obligations(*node.rhs);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
-                {
-                    check_float_expr_obligations(*node.inner);
-                }
-                else if constexpr (std::is_same_v<Node, MemberExpr>)
-                {
-                    if (node.base != nullptr)
-                    {
-                        check_float_expr_obligations(*node.base);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::ArrayLiteralExpr>)
-                {
-                    if (node.value != nullptr)
-                    {
-                        check_float_expr_obligations(*node.value);
-                    }
-                }
-                // CallExpr and every leaf are boundaries: calls and their
-                // arguments are covered by check_call.
-                (void)node;
-            },
-            e.node);
-    }
-
     // Walk an expression purely for the verifier obligations that live inside
     // it, without requiring the expression itself to lower to an Int/Bool value
     // (its kind may be unmodelled, e.g. Phys or a struct). Obligations are
@@ -2803,6 +3269,12 @@ class Verifier
     // such as a float-signature or non-Int/Bool-parameter callee — still have
     // its bounds obligations discharged (blocker 2). It never lowers an
     // unmodelled (or float) expression as Int.
+    //
+    // Every node that OWNS sub-expressions is visited — the aggregate literal
+    // forms (array repeat, struct literal) included, so an obligation inside an
+    // element/field value is never silently skipped (F3 cleanup of FU-4, whose
+    // comment previously claimed a completeness the walker did not have). A
+    // `CallExpr` is the one boundary: check_call walks its arguments itself.
     void walk_expr_for_obligations(const Expr& e)
     {
         std::visit(
@@ -2844,6 +3316,16 @@ class Verifier
                     if (node.value != nullptr)
                     {
                         walk_expr_for_obligations(*node.value);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::StructLiteralExpr>)
+                {
+                    for (const auto& field : node.fields)
+                    {
+                        if (field.value != nullptr)
+                        {
+                            walk_expr_for_obligations(*field.value);
+                        }
                     }
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::PhysReadExpr>)
@@ -2985,6 +3467,13 @@ class Verifier
                 // Blocker 2: the callee's parameters are not Int/Bool, but an
                 // obligation inside an argument must still be discharged.
                 walk_call_args_for_obligations(call);
+                // F3: a float-bearing callee's own `requires` clauses are still
+                // proved here (assuming them would be the silent-contract-drop
+                // failure mode).
+                if (sig.float_signature)
+                {
+                    check_float_call_requires(call, sig);
+                }
                 return;
             }
         }
@@ -3006,6 +3495,7 @@ class Verifier
         if (sig.float_signature)
         {
             walk_call_args_for_obligations(call);
+            check_float_call_requires(call, sig);
             return;
         }
 
@@ -3340,9 +3830,7 @@ class Verifier
         }
 
         const auto* func = current_function_->decl;
-        // A float-bearing signature's ensures clauses were already rejected in
-        // collect_signatures; do not re-lower them (see the requires path).
-        if (func == nullptr || func->ensures.empty() || current_function_->float_signature)
+        if (func == nullptr || func->ensures.empty())
         {
             return;
         }
@@ -3383,6 +3871,32 @@ class Verifier
                                                 /*noun=*/"result"),
                         result_is_port, result_is_global);
                 }
+            }
+            return;
+        }
+
+        // A floating-point result (issue #305 F3): the `ensures` clauses are
+        // discharged against the returned value's `(r, e)` carrier, with the
+        // §4.3 step-4 magnitude obligation raised for the returned term itself
+        // (returning a float IS a use, regardless of what the clauses say).
+        if (curlee::types::is_float_kind(expected_return))
+        {
+            if (!value.fterm.has_value())
+            {
+                diags_.push_back(error_at(
+                    s.value->span,
+                    "verification cannot model this floating-point return value, so the "
+                    "'ensures' clauses cannot be discharged"));
+                return;
+            }
+            std::vector<z3::expr> returned_floor_obligations;
+            returned_floor_obligations.swap(pending_float_obligations_);
+            check_float_magnitudes(s.value->span, {*value.fterm}, returned_floor_obligations);
+            LoweringContext ensure_ctx = lower_ctx_;
+            ensure_ctx.result_float = value.fterm;
+            for (const auto& ens : func->ensures)
+            {
+                check_float_clause(ens, ensure_ctx, {}, "ensures clause not satisfied");
             }
             return;
         }
@@ -3438,6 +3952,19 @@ class Verifier
             return std::nullopt;
         }
         auto value = std::get<ExprValue>(std::move(lowered));
+
+        // A floating-point snapshot is still a hard error (issue #305 F1's set,
+        // unchanged by F3): a snapshot freezes a PRE-state value, and a float
+        // freeze would need its own `(r, e)` pair with the error term frozen
+        // too. Rejecting is honest; silently dropping the snapshot would lose
+        // the pre-state contract it exists for.
+        if (value.fterm.has_value())
+        {
+            diags_.push_back(error_at(s.value.span,
+                                      "ghost snapshots of floating-point values are not "
+                                      "supported in verification"));
+            return std::nullopt;
+        }
 
         // Fresh symbol per snapshot SITE, keyed by the source span so the same
         // `ghost let` re-lowered in a different context (e.g. the fuel bound's
@@ -3591,28 +4118,45 @@ class Verifier
             return;
         }
 
-        // Floating-point bindings are unmodeled (issue #305): the verifier has no
-        // float carrier until F3, so the binding is not entered into the Int/Bool
-        // solver context at all. It IS recorded in float_vars_ so a predicate,
-        // refinement or condition that mentions it fails closed with a
-        // float-specific span instead of an incidental "unknown name" (and never
-        // as a silently reduced Int-sort term). A refinement on a float binding
-        // is itself a contract over floats, so it is rejected outright.
+        // Floating-point bindings (issue #305 F3): the initializer lowers to the
+        // `(r, e)` carrier and the binding is registered in `float_terms`, which
+        // is what lets a later contract, refinement or condition mention it. A
+        // binding whose value the carrier cannot model (a float-signature call
+        // result) lands in the `float_vars` fail-closed set instead — never
+        // silently reduced to an Int-sort term (the I6 sort-tag slip-through).
         if (curlee::types::is_float_kind(core_t->kind))
         {
-            lower_ctx_.float_vars.insert(s.name);
+            // Blocker 1: the initializer must still have its call-site requires
+            // and array-bounds obligations discharged (check_expr_for_calls walks
+            // the calls and their arguments), which is independent of whether the
+            // float value itself is modellable.
+            check_expr_for_calls(s.value);
+            bool modelled = false;
+            if (!is_handled_direct_call(s.value))
+            {
+                auto lowered = lower_expr(s.value);
+                if (std::holds_alternative<Diagnostic>(lowered))
+                {
+                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                }
+                else
+                {
+                    auto value = std::get<ExprValue>(std::move(lowered));
+                    if (value.fterm.has_value())
+                    {
+                        lower_ctx_.float_terms.insert_or_assign(s.name, *value.fterm);
+                        modelled = true;
+                    }
+                }
+            }
+            if (!modelled)
+            {
+                lower_ctx_.float_vars.insert(s.name);
+            }
             if (s.refinement.has_value())
             {
-                diags_.push_back(error_at(
-                    s.refinement->span,
-                    "verification does not support refinements on floating-point bindings yet"));
+                add_float_refinement_fact(*s.refinement);
             }
-            check_expr_for_calls(s.value);
-            // Blocker 1: the initializer must still be WALKED for obligations
-            // (array-index bounds, callee requires) even though its type is
-            // float and the value itself cannot be lowered. This never lowers a
-            // float-typed expression as Int.
-            check_float_expr_obligations(s.value);
             return;
         }
 
@@ -3861,12 +4405,30 @@ class Verifier
             }
             return;
         }
-        // Floating-point assignment targets are not modelled (issue #305): the
-        // RHS must still be WALKED for obligations (blocker 1), without lowering
-        // the float value itself as Int.
-        if (lower_ctx_.float_vars.contains(s.name))
+        // Floating-point assignment targets (issue #305 F3): rebind the carrier
+        // to the RHS value, mirroring the Int/Bool assignment path. The
+        // initializer's call-site requires and array-bounds obligations are
+        // discharged by the argument walk inside check_expr_for_calls.
+        if (lower_ctx_.float_vars.contains(s.name) ||
+            lower_ctx_.float_terms.contains(s.name))
         {
-            check_float_expr_obligations(s.value);
+            auto lowered = lower_expr(s.value);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                return;
+            }
+            auto value = std::get<ExprValue>(std::move(lowered));
+            if (value.fterm.has_value())
+            {
+                lower_ctx_.float_terms.insert_or_assign(s.name, *value.fterm);
+                lower_ctx_.float_vars.erase(s.name);
+            }
+            else
+            {
+                lower_ctx_.float_terms.erase(s.name);
+                lower_ctx_.float_vars.insert(s.name);
+            }
             return;
         }
         (void)span;
@@ -3954,7 +4516,22 @@ class Verifier
     {
         check_expr_for_calls(s.cond);
 
+        // The condition's *sound* taken/not-taken facts (§4.3 step 6). A float
+        // condition installs the margin-carrying pair — the exact relation is
+        // never asserted in either branch (B2); everything else keeps the exact
+        // pre-F3 lowering byte for byte.
         std::optional<z3::expr> cond_fact;
+        std::optional<z3::expr> cond_deny;
+        if (expr_has_float_comparison(s.cond))
+        {
+            std::optional<BranchFacts> facts;
+            if (lower_condition_facts(s.cond, facts) && facts.has_value())
+            {
+                cond_fact = facts->assume;
+                cond_deny = facts->deny;
+            }
+        }
+        else
         {
             auto lowered = lower_expr(s.cond);
             if (std::holds_alternative<ExprValue>(lowered))
@@ -4030,7 +4607,10 @@ class Verifier
             push_scope();
             const std::size_t branch_facts_start = facts_.size();
             const std::optional<z3::expr> neg_cond =
-                cond_fact.has_value() ? std::optional<z3::expr>(!*cond_fact) : std::nullopt;
+                cond_deny.has_value() ? cond_deny
+                                      : (cond_fact.has_value()
+                                             ? std::optional<z3::expr>(!*cond_fact)
+                                             : std::nullopt);
             if (neg_cond.has_value())
             {
                 facts_.push_back(*neg_cond);
@@ -4359,6 +4939,17 @@ class Verifier
         collect_declared_names(*s.body, shadowed_names);
 
         std::optional<z3::expr> cond_fact;
+        std::optional<z3::expr> cond_deny;
+        if (expr_has_float_comparison(s.cond))
+        {
+            std::optional<BranchFacts> facts;
+            if (lower_condition_facts(s.cond, facts) && facts.has_value())
+            {
+                cond_fact = facts->assume;
+                cond_deny = facts->deny;
+            }
+        }
+        else
         {
             auto lowered = lower_expr(s.cond);
             if (std::holds_alternative<ExprValue>(lowered))
@@ -4528,19 +5119,10 @@ class Verifier
             }
             // The loop condition must constrain the ABSTRACTED symbols too:
             // cond_fact was lowered at loop entry against the real bindings,
-            // so re-lower it here (the post-state still uses the entry-level
-            // cond_fact below, which is correct there).
-            {
-                auto lowered_cond = lower_expr(s.cond);
-                if (std::holds_alternative<ExprValue>(lowered_cond))
-                {
-                    auto cond_value = std::get<ExprValue>(std::move(lowered_cond));
-                    if (cond_value.kind == TypeKind::Bool)
-                    {
-                        facts_.push_back(cond_value.expr);
-                    }
-                }
-            }
+            // so re-assume it here (the post-state still uses the entry-level
+            // cond_fact below, which is correct there). A float condition goes
+            // through the margin-carrying branch facts, never the bare relation.
+            assume_condition_fact(s.cond, /*negated=*/false);
 
             // D_before for the decrease obligation: the variant evaluated in
             // the abstracted PRE-iteration state.
@@ -4652,20 +5234,11 @@ class Verifier
             }
         }
         // The negated condition must constrain the POST-LOOP symbols too: the
-        // entry-level cond_fact references the pre-loop bindings and would
-        // leave the post-loop variant value unconstrained (e.g. `i` staying
-        // below `n`, making `ensures result == n` unprovable).
-        {
-            auto lowered_cond = lower_expr(s.cond);
-            if (std::holds_alternative<ExprValue>(lowered_cond))
-            {
-                auto cond_value = std::get<ExprValue>(std::move(lowered_cond));
-                if (cond_value.kind == TypeKind::Bool)
-                {
-                    facts_.push_back(!cond_value.expr);
-                }
-            }
-        }
+        // entry-level cond_fact references the pre-loop bindings and would leave
+        // the post-loop variant value unconstrained (e.g. `i` staying below `n`,
+        // making `ensures result == n` unprovable). For a float condition this is
+        // the §4.3 step-6 not-taken side, never `!` of the bare relation.
+        assume_condition_fact(s.cond, /*negated=*/true);
     }
 
     void check_stmt_node(const MatchStmt& s, Span, TypeKind expected_return)
@@ -4767,6 +5340,9 @@ class Verifier
         array_meta_.clear();
         addr_of_consts_.clear();
         lower_ctx_.float_vars.clear();
+        lower_ctx_.float_terms.clear();
+        pending_float_obligations_.clear();
+        lower_ctx_.float_extra_obligations = &pending_float_obligations_;
         opaque_read_vars_.clear();
         opaque_port_read_vars_.clear();
         opaque_global_vars_.clear();
@@ -4827,21 +5403,21 @@ class Verifier
                 opaque_read_vars_.insert(param.name);
             }
 
-            // F32/F64 parameters are not bound in the Int/Bool solver context
-            // (issue #305): record the name so a predicate referencing it fails
-            // closed with a float-specific span. A refinement on a float parameter
-            // is a contract over floats and is rejected outright. The rest of the
-            // body is still lowered, so obligations that do not depend on the
-            // float value (array bounds, integer call-site requires) still hold.
+            // F32/F64 parameters bind to the `(r, e)` carrier (issue #305 F3):
+            // `r` is a fresh Real constant — the parameter's exact value — and
+            // `e = 0` (representation error only; the §4.3 step-4 magnitude
+            // obligation is what still shows the value finite when it is used).
+            // A `where` refinement on such a parameter is an exact real fact,
+            // because `e = 0` has no runtime gap.
             if (curlee::types::is_float_kind(param_kind))
             {
-                lower_ctx_.float_vars.insert(param.name);
+                const std::string r_name = "fp_param_" + std::string(param.name);
+                FloatTerm term{solver_.context().real_const(r_name.c_str()),
+                               solver_.context().real_val(0), param_kind, /*exact=*/true, {}};
+                lower_ctx_.float_terms.insert_or_assign(param.name, term);
                 if (param.refinement.has_value())
                 {
-                    diags_.push_back(error_at(
-                        param.refinement->span,
-                        "verification does not support refinements on floating-point parameter '" +
-                            std::string(param.name) + "' yet"));
+                    add_fact(*param.refinement);
                 }
                 continue;
             }
@@ -4865,17 +5441,14 @@ class Verifier
             lower_ghost_let(g, lower_ctx_);
         }
 
-        // Requires clauses of a float-bearing function were already rejected
-        // clause-by-clause in collect_signatures (there is no float carrier to
-        // lower them against); re-lowering them here would only add duplicate
-        // "unknown name" noise on top of that hard error. Skipping the clause is
-        // not a silent downgrade: the rejection is what fails the program.
-        if (!sig_it->second.float_signature)
+        // Requires clauses are ASSUMED for the body (the caller proves them at
+        // the call site, `check_float_call_requires`). A clause mentioning a
+        // floating-point value lowers through the carrier; one that cannot be
+        // lowered at all (an out-of-fragment construct) reports its own precise
+        // diagnostic and is not silently dropped.
+        for (const auto& req : f.requires_clauses)
         {
-            for (const auto& req : f.requires_clauses)
-            {
-                add_fact(req);
-            }
+            add_fact(req);
         }
 
         for (const auto& stmt : f.body.stmts)

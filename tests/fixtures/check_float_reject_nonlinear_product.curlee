@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 §4.2/§4.6: a product of two SYMBOLIC floats — the
+// synaptic weight x state shape — is out of fragment and is a span-precise hard
+// error, never a silently non-linear solver query (or an approximation).
+fn neuron(v : F64, w : F64, x : F64) -> F64
+  [ requires v >= 0.0 && v <= 1.0;
+    requires w >= 0.0 && w <= 1.0;
+    requires x >= 0.0 && x <= 1.0;
+    ensures result >= 0.0; ]
+{
+    return v + w * x;
+}
+
+fn main() -> Int
+{
+    let a : F64 = neuron(1.0, 0.5, 0.5);
+    return 0;
+}
