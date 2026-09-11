@@ -240,17 +240,37 @@ class Emitter
         {
             if (s.type.is_array())
             {
-                emit_array_initializer(s.span, s.name, s.type, s.value);
+                const auto* arr = std::get_if<ArrayLiteralExpr>(&s.value.node);
+                if (arr != nullptr && arr->is_ingest)
+                {
+                    // The initializer span (not the whole declaration) so the
+                    // VM-ceiling diagnostic points at `ingest(...)`.
+                    emit_ingest_array_initializer(s.value.span, s.name, s.type, *arr,
+                                                  globals_.at(s.name));
+                }
+                else
+                {
+                    emit_array_initializer(s.span, s.name, s.type, s.value);
+                    if (!diags_.empty())
+                    {
+                        return diags_;
+                    }
+                    chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
+                }
             }
             else
             {
                 emit_expr(s.value);
+                if (!diags_.empty())
+                {
+                    return diags_;
+                }
+                chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
             }
             if (!diags_.empty())
             {
                 return diags_;
             }
-            chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
         }
         next_local_base_ = global_slot;
 
@@ -819,6 +839,15 @@ class Emitter
                                 const curlee::parser::TypeName& type, const Expr& value)
     {
         const auto* arr = std::get_if<ArrayLiteralExpr>(&value.node);
+        if (arr != nullptr && arr->is_ingest)
+        {
+            // `ingest(...)` is only legal as a module-level static array
+            // initializer (issue #311 §4.1) and is lowered by
+            // emit_ingest_array_initializer; a `let` can never reach here.
+            diags_.push_back(error_at(span, "ingest is only allowed as a module-level static "
+                                            "array initializer"));
+            return;
+        }
         if (arr == nullptr || arr->value == nullptr)
         {
             diags_.push_back(error_at(span, "array '" + std::string(name) +
@@ -868,6 +897,67 @@ class Emitter
         chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(count)), span);
         chunk_.emit(OpCode::ArrayNew, span);
         chunk_.emit_u16(elem_idx, span);
+    }
+
+    // Ingestion lowering for a module-level static array (issue #311).
+    //
+    // **VM element ceiling — the recorded decision (spec §4.4).** Constants
+    // emitted here are: fill value (1) + count (1) + element-name string (1) +
+    // index and value per element (2N), i.e. `3 + 2N`. `Chunk::emit_constant`
+    // encodes the index with `emit_u16`, so the constant pool addresses 65536
+    // entries and the index would otherwise wrap SILENTLY. Both are enforced as
+    // a checked diagnostic here:
+    //
+    //     N <= (65536 - 3) / 2 == 32766
+    //
+    // That is strictly below the reader's 65536-element cap, so on the VM path
+    // this ceiling — not the cap — is the binding limit. The alternative (a
+    // bulk constant-array opcode, or widening the constant index) would change
+    // the bytecode layout, which is a documented NON-guarantee, and would
+    // withdraw the "no bytecode layout change" claim pending a compatibility
+    // review. Phase I-A accepts the ceiling instead: no new opcode, no change
+    // to `internal_vm_bytecode_layout`, `bundle.format_version` stays 1.
+    void emit_ingest_array_initializer(Span span, std::string_view name,
+                                       const curlee::parser::TypeName& type,
+                                       const ArrayLiteralExpr& arr, std::uint16_t slot)
+    {
+        constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
+        const std::uint64_t count = arr.ingest_elements.size();
+        if (count == 0)
+        {
+            diags_.push_back(error_at(span, "array '" + std::string(name) +
+                                                "': ingest initializer was not resolved"));
+            return;
+        }
+        if (count > kVmConstantCeiling)
+        {
+            diags_.push_back(error_at(span, "ingest: " + std::to_string(count) +
+                                                " elements exceeds the VM constant-pool "
+                                                "ceiling of " +
+                                                std::to_string(kVmConstantCeiling) +
+                                                " for this lowering"));
+            return;
+        }
+
+        chunk_.emit_constant(Value::int_v(0), span);
+        chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(count)), span);
+        const auto elem_idx = emit_string_constant(type.name, span, "array element type");
+        if (!diags_.empty())
+        {
+            return;
+        }
+        chunk_.emit(OpCode::ArrayNew, span);
+        chunk_.emit_u16(elem_idx, span);
+        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+
+        for (std::size_t i = 0; i < arr.ingest_elements.size(); ++i)
+        {
+            chunk_.emit_local(OpCode::LoadLocal, slot, span);
+            chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(i)), span);
+            chunk_.emit_constant(
+                Value::int_v(static_cast<std::int64_t>(arr.ingest_elements[i])), span);
+            chunk_.emit(OpCode::ArraySet, span);
+        }
     }
 
     void emit_expr(const Expr& expr)

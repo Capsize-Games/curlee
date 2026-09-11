@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_bad_magic.curlee:6:22: error: ingest format: not a .npy file (bad magic)
+  |
+  | static w: [U8; 16] = ingest("bad_magic.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^

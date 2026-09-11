@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §3.1: the payload must be EXACTLY prod(shape) * itemsize bytes.
+// 128 extra bytes are rejected (mirroring the fail-closed chunk-codec reader):
+//   ingest: unexpected trailing bytes (128 extra)
+
+static w: [U8; 16] = ingest("trailing.npy");

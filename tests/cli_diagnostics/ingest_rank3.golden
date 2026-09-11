@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_rank3.curlee:7:21: error: ingest format: unsupported rank 3 (expected 1 or 2)
+  |
+  | static w: [U8; 8] = ingest("rank3.npy");
+  |                     ^^^^^^^^^^^^^^^^^^^

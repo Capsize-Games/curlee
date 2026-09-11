@@ -13,6 +13,7 @@
 #include <curlee/parser/parser.h>
 #include <curlee/resolver/module_loader.h>
 #include <curlee/resolver/resolver.h>
+#include <curlee/resolver/ingest.h>
 #include <curlee/source/source_file.h>
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
@@ -1010,6 +1011,16 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
             auto mod_program = std::move(std::get<parser::Program>(parsed));
 
+            // Build-time constant-array ingestion (issue #311): resolve, read
+            // and validate every `ingest("…")` static array initializer in this
+            // module, relative to THIS file's directory (import root #1).
+            if (auto ingest_err = resolver::apply_ingest(mod_program, stable_file))
+            {
+                emit_diagnostic(std::cerr, *ingest_err, stable_file, diag_format);
+                visiting.erase(key);
+                return false;
+            }
+
             for (const auto& f : mod_program.functions)
             {
                 if (f.name == "main")
@@ -1105,6 +1116,17 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         }
 
         program = std::move(std::get<parser::Program>(parsed));
+
+        // Build-time constant-array ingestion (issue #311): resolve, read and
+        // validate every `ingest("…")` static array initializer before name
+        // resolution / type checking / verification / emission. Paths resolve
+        // relative to the entry file's directory (import root #1) and failures
+        // are hard, span-precise and never partial.
+        if (auto ingest_err = resolver::apply_ingest(program, file))
+        {
+            emit_diagnostic(std::cerr, *ingest_err, file, diag_format);
+            return false;
+        }
 
         // Verify imported modules (and their imports) first.
         visiting.insert(normalize_path(file.path));

@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_define_len.curlee:9:25: error: ingest shape mismatch: blob has 16 elements, declared [U8; 15]
+  |
+  | static w: [U8; W_LEN] = ingest("w_u8_16.npy");
+  |                         ^^^^^^^^^^^^^^^^^^^^^

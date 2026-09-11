@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311: a `[U64; N]` array ingests the largest value the `Int` -> `U64`
+// gate admits (4294967295 == 2^32 - 1). This case checks cleanly; the emitted C
+// for the same blob is pinned by the codegen behaviour test in
+// tests/codegen_tests.cpp (`4294967295` must survive at full width), which is
+// the strongest statement the pipeline can make: any element >= 2^32 is
+// rejected by the reader, so the full 64-bit range is Phase I-C work.
+
+static u: [U64; 8] = ingest("w_u8_8.npy");
+
+fn main() -> Int {
+  return 0;
+}

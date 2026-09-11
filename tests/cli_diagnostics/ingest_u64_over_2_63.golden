@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_u64_over_2_63.curlee:8:22: error: ingest element 7 of 'u64_over_2_63.npy' exceeds the VM's 64-bit signed range for [U64; 8] (value >= 2^63)
+  |
+  | static w: [U64; 8] = ingest("u64_over_2_63.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^

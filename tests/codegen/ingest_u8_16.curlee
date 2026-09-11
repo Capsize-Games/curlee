@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311: freestanding codegen for an ingested static array must emit a REAL
+// braced initializer list (`static uint8_t w[16] = {0, 1, ..., 15};`) rather than
+// the `[v; N]` repeat form, and must not be subject to the 4096-element cap.
+// The blob sits next to this fixture: ingestion resolves relative to the
+// declaring source file's directory (import root #1 semantics).
+
+static w: [U8; 16] = ingest("ingest_u8_16.npy");
+
+fn main() -> Int {
+  // `+ 0` is the U8 -> Int widening (binary-operator context).
+  return w[15] + 0;
+}

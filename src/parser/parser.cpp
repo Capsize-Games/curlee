@@ -538,6 +538,18 @@ class Parser
         return d;
     } // GCOVR_EXCL_LINE
 
+    // Span-keyed variant for diagnostics that cover a whole parsed expression
+    // (issue #311's `ingest("…")` positional errors) rather than one token.
+    [[nodiscard]] curlee::diag::Diagnostic error_at_span(curlee::source::Span span,
+                                                        std::string_view message) const
+    {
+        curlee::diag::Diagnostic d;
+        d.severity = curlee::diag::Severity::Error;
+        d.message = std::string(message);
+        d.span = span;
+        return d;
+    }
+
     [[nodiscard]] std::optional<curlee::diag::Diagnostic> consume(TokenKind kind,
                                                                   std::string_view message)
     {
@@ -1008,16 +1020,72 @@ class Parser
     }
 
     // Module-level mutable state declaration (issue #287):
+    // True when the current token starts the contextual `ingest` form: the
+    // identifier `ingest` immediately followed by `(`. `ingest` is NOT a
+    // reserved word (issue #311 §4.1, decision M18b) — the parser matches it
+    // only in the static-array-initializer position, so `fn ingest(...)` and a
+    // variable named `ingest` remain legal everywhere else.
+    [[nodiscard]] bool at_ingest_call() const
+    {
+        return check(TokenKind::Identifier) && peek().lexeme == "ingest" &&
+               check_next(TokenKind::LParen);
+    }
+
+    // `ingest("relative/path.npy")` (issue #306 track 1 / #311 phase I-A).
+    // Produces the ArrayLiteralExpr *ingested* form: the path is recorded and
+    // the repeat value is a `"0"` placeholder so the existing unsigned
+    // Int-literal array adaptation still holds. The parser never touches the
+    // filesystem — the resolver-level ingestion pass reads and validates the
+    // blob and fills in the elements (or fails the compilation; no partial
+    // ingest).
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_ingest_initializer()
+    {
+        const Token kw = advance(); // the contextual `ingest` identifier
+        if (auto err = consume(TokenKind::LParen, "expected '(' after 'ingest'"); err.has_value())
+        {
+            return *err;
+        }
+        if (!check(TokenKind::StringLiteral))
+        {
+            return error_at(peek(), "ingest path must be a string literal");
+        }
+        const Token path = advance();
+        if (path.lexeme.size() < 2)
+        {
+            return error_at(path, "ingest path must be a string literal");
+        }
+        std::string decoded(path.lexeme.substr(1, path.lexeme.size() - 2));
+        if (auto err = consume(TokenKind::RParen, "expected ')' after ingest path");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token rparen = previous();
+
+        auto placeholder = std::make_unique<Expr>();
+        placeholder->span = path.span;
+        placeholder->node = IntExpr{.lexeme = "0"};
+
+        Expr expr;
+        expr.span = span_cover(kw.span, rparen.span);
+        expr.node = ArrayLiteralExpr{.value = std::move(placeholder),
+                                     .count_lexeme = {},
+                                     .is_ingest = true,
+                                     .ingest_path = std::move(decoded)};
+        return expr;
+    }
+
     //   static name: Type = expr;
     // and the external-linkage form (issue #297):
     //   extern static name: Type = expr;
     // Type is a storable scalar (Int/Bool/U8/U16/U32/U64) or a fixed-size
     // array `[T; N]`; expr must be a compile-time literal (Int/Bool literal for
-    // scalars, `[v; N]` repeat literal for arrays). The literal restriction is
-    // enforced by the type checker, which has the type information. `is_extern`
-    // selects the `extern static` form: the codegen emits a plain file-scope C
-    // global (no `static`, verbatim identifier) so external boot code can write
-    // it before `curlee_main` runs.
+    // scalars, `[v; N]` repeat literal for arrays, or — issue #311 — the
+    // `ingest("…")` form for a module-level static ARRAY). The literal
+    // restriction is enforced by the type checker, which has the type
+    // information. `is_extern` selects the `extern static` form: the codegen
+    // emits a plain file-scope C global (no `static`, verbatim identifier) so
+    // external boot code can write it before `curlee_main` runs.
     [[nodiscard]] std::variant<StaticVarDecl, curlee::diag::Diagnostic>
     parse_static_decl(bool is_extern)
     {
@@ -1059,12 +1127,35 @@ class Parser
             return *err;
         }
 
-        auto value_res = parse_expr();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
+        Expr value;
+        if (at_ingest_call())
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(value_res));
+            auto ingest_res = parse_ingest_initializer();
+            if (auto* err = std::get_if<curlee::diag::Diagnostic>(&ingest_res))
+            {
+                return *err;
+            }
+            value = std::get<Expr>(std::move(ingest_res));
+            // `ingest(...)` is valid ONLY as the initializer of a module-level
+            // `static` ARRAY (issue #311 §4.1): a scalar static, an
+            // `extern static`, a local `let` and any expression position are
+            // span-precise hard errors.
+            if (is_extern || !type.is_array())
+            {
+                return error_at_span(value.span,
+                                     "ingest is only allowed as a module-level static array "
+                                     "initializer");
+            }
         }
-        Expr value = std::get<Expr>(std::move(value_res));
+        else
+        {
+            auto value_res = parse_expr();
+            if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
+            {
+                return std::get<curlee::diag::Diagnostic>(std::move(value_res));
+            }
+            value = std::get<Expr>(std::move(value_res));
+        }
 
         if (auto err = consume(TokenKind::Semicolon, "expected ';' after static declaration");
             err.has_value())
@@ -1946,6 +2037,22 @@ class Parser
                 err.has_value())
             {
                 return *err;
+            }
+
+            // A local `let` may not ingest: `ingest(...)` is only legal as a
+            // module-level static array initializer (issue #311 §4.1). Parse the
+            // form first so the diagnostic is span-precise and the *reason* is
+            // named (rather than "unknown name 'ingest'").
+            if (at_ingest_call())
+            {
+                auto ingest_res = parse_ingest_initializer();
+                if (auto* err = std::get_if<curlee::diag::Diagnostic>(&ingest_res))
+                {
+                    return *err;
+                }
+                return error_at_span(std::get<Expr>(std::move(ingest_res)).span,
+                                     "ingest is only allowed as a module-level static array "
+                                     "initializer");
             }
 
             auto expr_res = parse_expr();

@@ -110,10 +110,12 @@ add_executable(curlee
   src/bundle/bundle.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
   src/source/line_map.cpp
   src/source/source_file.cpp
   src/types/type_check.cpp
@@ -244,10 +246,12 @@ add_executable(curlee_cli_diagnostics_golden_tests
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
   src/source/line_map.cpp
   src/source/source_file.cpp
   src/types/type_check.cpp
@@ -432,6 +436,7 @@ add_test(NAME curlee_lsp_internal_tests COMMAND curlee_lsp_internal_tests)
 
 add_executable(curlee_fuzz_regression_tests
   tests/fuzz_regression_tests.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/compiler/emitter.cpp
@@ -444,6 +449,17 @@ add_executable(curlee_fuzz_regression_tests
 )
 target_include_directories(curlee_fuzz_regression_tests PRIVATE include)
 target_link_libraries(curlee_fuzz_regression_tests PRIVATE Z3::Z3)
+
+# Strict `.npy` reader unit tests (issue #311): exhaustive prefix truncation of
+# a valid blob must fail cleanly (no partial ingest), plus the accepted/rejected
+# descriptor, rank, order and payload-shape matrix.
+add_executable(curlee_npy_reader_tests
+  tests/npy_reader_tests.cpp
+  src/interop/npy_reader.cpp
+)
+target_include_directories(curlee_npy_reader_tests PRIVATE include)
+
+add_test(NAME curlee_npy_reader_tests COMMAND curlee_npy_reader_tests)
 
 add_test(
   NAME curlee_fuzz_regression_tests
@@ -508,6 +524,8 @@ add_executable(curlee_cli_fmt_tests
   tests/cli_fmt_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -535,6 +553,8 @@ add_executable(curlee_cli_bundle_tests
   tests/cli_bundle_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -560,6 +580,8 @@ add_executable(curlee_cli_deps_lock_tests
   tests/cli_deps_lock_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -585,6 +607,8 @@ add_executable(curlee_cli_bundle_golden_tests
   tests/cli_bundle_golden_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -610,6 +634,8 @@ add_executable(curlee_cli_version_tests
   tests/cli_version_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -637,6 +663,8 @@ add_executable(curlee_cli_bad_args_tests
   tests/cli_bad_args_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -664,6 +692,8 @@ add_executable(curlee_cli_lex_parse_error_tests
   tests/cli_lex_parse_error_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -691,6 +721,8 @@ add_executable(curlee_cli_check_import_error_tests
   tests/cli_check_import_error_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -718,6 +750,8 @@ add_executable(curlee_cli_check_import_cycle_tests
   tests/cli_check_import_cycle_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -745,6 +779,8 @@ add_executable(curlee_cli_check_import_depth_tests
   tests/cli_check_import_depth_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -772,6 +808,8 @@ add_executable(curlee_cli_check_imported_main_tests
   tests/cli_check_imported_main_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -799,6 +837,8 @@ add_executable(curlee_cli_check_duplicate_function_tests
   tests/cli_check_duplicate_function_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -826,6 +866,8 @@ add_executable(curlee_cli_check_import_order_tests
   tests/cli_check_import_order_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -853,6 +895,8 @@ add_executable(curlee_cli_check_import_path_tests
   tests/cli_check_import_path_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -889,6 +933,8 @@ add_executable(curlee_cli_fuel_tests
   tests/cli_fuel_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -916,6 +962,8 @@ add_executable(curlee_cli_profile_tests
   tests/cli_profile_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -1007,10 +1055,12 @@ add_test(
 add_executable(curlee_e2e_tests
   tests/e2e_tests.cpp
   src/compiler/emitter.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
   src/source/line_map.cpp
   src/source/source_file.cpp
   src/types/type_check.cpp
@@ -1130,6 +1180,8 @@ add_executable(curlee_codegen_tests
   tests/codegen_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -1175,7 +1227,7 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
 
   # Each smoke test writes its emitted .c into its own subdirectory to avoid
   # races when ctest runs tests in parallel.
-  foreach(_fixture arith control_flow while_loop struct_fixture enum_match match_stmt phys_mem phys_param empty_union_enum forward_ref unit_empty match_unit_arms mixed_payload_enum phys_param_forward while_loop_unit multi_function extern_fn io_port unsigned_widen u64_widen array phys_read_runtime phys_write_runtime addr_of shadow_arrays extern_static kernel_libgcc32 kernel_libgcc32_extern kernel_libgcc32_u64_only kernel_nolibgcc32)
+  foreach(_fixture arith control_flow while_loop struct_fixture enum_match match_stmt phys_mem phys_param empty_union_enum forward_ref unit_empty match_unit_arms mixed_payload_enum phys_param_forward while_loop_unit multi_function extern_fn io_port unsigned_widen u64_widen array phys_read_runtime phys_write_runtime addr_of shadow_arrays extern_static ingest_u8_16 kernel_libgcc32 kernel_libgcc32_extern kernel_libgcc32_u64_only kernel_nolibgcc32)
     set(_fixture_workdir "${CMAKE_BINARY_DIR}/codegen_smoke_${_fixture}")
     file(MAKE_DIRECTORY "${_fixture_workdir}")
     add_test(

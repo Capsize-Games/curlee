@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_unsafe_path.curlee:7:22: error: ingest path must be relative and must not contain '..'
+  |
+  | static w: [U8; 16] = ingest("../w_u8_16.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^

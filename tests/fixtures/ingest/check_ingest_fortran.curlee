@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §4.3: `fortran_order: True` is rejected. A silent column-major
+// reinterpretation would corrupt an entire weight matrix, so this is a hard
+// error, not a flag Curlee honours:
+//   ingest format: fortran_order must be false
+
+static m: [U8; 16] = ingest("fortran.npy");

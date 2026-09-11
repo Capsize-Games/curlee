@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 (spec §4.4): the VM lowering of an ingested array pushes one
+// constant per element index and one per element value, so the u16 constant
+// index bounds the VM path at (65536 - 3) / 2 == 32766 elements — strictly
+// below the 65536-element ingestion cap. 40000 elements therefore must be a
+// CHECKED diagnostic on `curlee run`, never a silent constant-index wrap.
+//
+// `curlee check` succeeds (it does not emit bytecode), so the golden case is
+// `curlee run` (see tests/cli_diagnostics/run_vm_ceiling.stderr.golden).
+
+static w: [U8; 40000] = ingest("w_u8_40000.npy");
+
+fn main() -> Int {
+  // The `+ 0` is the U8 -> Int widening (binary-operator context); the emitted
+  // bytecode is rejected by the VM ceiling before this runs.
+  return w[0] + 0;
+}
