@@ -496,7 +496,8 @@ TypedResult combine_float_op(curlee::lexer::TokenKind op, curlee::source::Span s
         const z3::expr floor = real_abs(b.r) - b.e;
         if (ctx.float_extra_obligations != nullptr)
         {
-            ctx.float_extra_obligations->push_back(floor > 0);
+            ctx.float_extra_obligations->push_back(
+                FloatObligation{floor > 0, std::string(kFloatDivisorFloorMessage), {}});
         }
         const z3::expr r = a.r / b.r;
         const z3::expr e =
@@ -545,20 +546,69 @@ TypedResult float_comparison(curlee::lexer::TokenKind op, curlee::source::Span s
     log_float_term(ctx, a);
     log_float_term(ctx, b);
 
-    // `a >= b` (and `a > b`): taken  => r_a + e_a >= r_b - e_b
-    //                           prove  => r_a - e_a >= r_b + e_b
-    //                           denied => r_a - e_a <  r_b + e_b
-    // `a <= b` (and `a < b`): taken  => r_a - e_a <= r_b + e_b
-    //                           prove  => r_a + e_a <= r_b - e_b
-    //                           denied => r_a + e_a >  r_b - e_b
-    // The exact un-margined relation is NEVER asserted in either branch (B2).
-    const bool ge_style =
-        (op == curlee::lexer::TokenKind::Greater || op == curlee::lexer::TokenKind::GreaterEqual);
-    BranchFacts facts{
-        ge_style ? (a.r + a.e >= b.r - b.e) : (a.r - a.e <= b.r + b.e),
-        ge_style ? (a.r - a.e >= b.r + b.e) : (a.r + a.e <= b.r - b.e),
-        ge_style ? (a.r - a.e < b.r + b.e) : (a.r + a.e > b.r - b.e),
-    };
+    // §4.3 step-6 branch facts, strictness-correct (issue #305 phase F3
+    // soundness fix). Notation: the invariant is |x − r| <= e, i.e.
+    // r − e <= x <= r + e for the runtime IEEE value x.
+    //
+    //   a > b   x_a > x_b
+    //     taken/assume   r_a + e_a >  r_b − e_b   (the truthful strict
+    //                                              implication of x_a > x_b)
+    //     prove          r_a − e_a >  r_b + e_b   (STRICT: only a strictly
+    //                                              dominating gap implies the
+    //                                              IEEE relation)
+    //     denied         r_a − e_a <= r_b + e_b   (NON-STRICT: ¬(x_a > x_b)
+    //                                              is x_a <= x_b, which the
+    //                                              margins widen only to <=)
+    //   a < b   x_a < x_b
+    //     taken/assume   r_a − e_a <  r_b + e_b
+    //     prove          r_a + e_a <  r_b − e_b   (strict)
+    //     denied         r_a + e_a >= r_b − e_b   (non-strict)
+    //   a >= b  x_a >= x_b
+    //     taken/assume   r_a + e_a >= r_b − e_b
+    //     prove          r_a − e_a >= r_b + e_b
+    //     denied         r_a − e_a <  r_b + e_b
+    //   a <= b  x_a <= x_b
+    //     taken/assume   r_a − e_a <= r_b + e_b
+    //     prove          r_a + e_a <= r_b − e_b
+    //     denied         r_a + e_a >  r_b − e_b
+    //
+    // Two distinct defects lived here: a strict relation used the *non-strict*
+    // `prove` margin (`r_a − e_a >= r_b + e_b` for `>`), which discharged
+    // `ensures result > 0.0` with `result == 0.0`; and it used the *strict*
+    // `denied` margin (`r_a − e_a < r_b + e_b` for `>`), which is not implied
+    // by x_a <= x_b and is contradictory for equal operands, letting the else
+    // branch prove anything. The exact un-margined relation is NEVER asserted
+    // in either branch (B2).
+    using curlee::lexer::TokenKind;
+    z3::expr assume = c.bool_val(true);
+    z3::expr prove = c.bool_val(true);
+    z3::expr deny = c.bool_val(true);
+    switch (op)
+    {
+    case TokenKind::Greater:
+        assume = a.r + a.e > b.r - b.e;
+        prove = a.r - a.e > b.r + b.e;
+        deny = a.r - a.e <= b.r + b.e;
+        break;
+    case TokenKind::Less:
+        assume = a.r - a.e < b.r + b.e;
+        prove = a.r + a.e < b.r - b.e;
+        deny = a.r + a.e >= b.r - b.e;
+        break;
+    case TokenKind::GreaterEqual:
+        assume = a.r + a.e >= b.r - b.e;
+        prove = a.r - a.e >= b.r + b.e;
+        deny = a.r - a.e < b.r + b.e;
+        break;
+    case TokenKind::LessEqual:
+        assume = a.r - a.e <= b.r + b.e;
+        prove = a.r + a.e <= b.r - b.e;
+        deny = a.r + a.e > b.r - b.e;
+        break;
+    default:
+        return error_at(span, "unsupported comparison operator on floating-point predicates");
+    }
+    BranchFacts facts{assume, prove, deny};
     return TypedExpr{facts.assume, PredType::Bool, false, std::nullopt, facts};
 }
 

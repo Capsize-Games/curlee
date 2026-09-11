@@ -1174,6 +1174,28 @@ int main(int argc, char** argv)
         fs::path("tests/fixtures/check_float_div_no_floor.curlee");
     const fs::path rel_float_cond_branch_fact =
         fs::path("tests/fixtures/check_float_cond_branch_fact.curlee");
+    // Issue #305 phase F3 soundness fix: strict float comparisons need a strict
+    // `prove` margin and a non-strict `deny` margin. The first two fixtures pin
+    // the two executed false proofs (a strict `>`/`<` clause discharged for
+    // equal operands, and the else branch of `if (a > b)` proving anything for
+    // a == b); the third pins the same deny fact on the `while` exit path. The
+    // two positive controls pin that a genuinely provable strict clause and the
+    // unchanged non-strict `>=`/`<=` fragment still verify.
+    const fs::path rel_float_strict_prove_gt =
+        fs::path("tests/fixtures/check_float_strict_prove_gt.curlee");
+    const fs::path rel_float_strict_prove_lt =
+        fs::path("tests/fixtures/check_float_strict_prove_lt.curlee");
+    const fs::path rel_float_else_leak = fs::path("tests/fixtures/check_float_else_leak.curlee");
+    const fs::path rel_float_while_deny = fs::path("tests/fixtures/check_float_while_deny.curlee");
+    const fs::path rel_float_strict_margin_ok =
+        fs::path("tests/fixtures/check_float_strict_margin_ok.curlee");
+    const fs::path rel_float_nonstrict_margin_ok =
+        fs::path("tests/fixtures/check_float_nonstrict_margin_ok.curlee");
+    // Issue #305 phase F3 fix: the §4.3 step-3 divisor floor buffered while
+    // lowering an expression in an Int-returning function used to be dropped
+    // (rc 0); every function exit path must now discharge it.
+    const fs::path rel_float_div_floor_buffered =
+        fs::path("tests/fixtures/check_float_div_floor_buffered.curlee");
     const fs::path rel_run_global_state = fs::path("tests/fixtures/run_global_state.curlee");
     const fs::path rel_run_static_array_vm =
         fs::path("tests/fixtures/run_static_array_vm.curlee");
@@ -2375,6 +2397,55 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-float-cond-branch-fact",
                              {"curlee", "check", rel_float_cond_branch_fact.string()},
                              dir / "check_float_cond_branch_fact.golden", false))
+        {
+            return 1;
+        }
+        // The two executed false proofs: a strict `>`/`<` clause must FAIL for
+        // equal operands, and the else branch of `if (a > b)` must not prove an
+        // impossible clause.
+        if (!run_stderr_case("check-float-strict-prove-gt",
+                             {"curlee", "check", rel_float_strict_prove_gt.string()},
+                             dir / "check_float_strict_prove_gt.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-strict-prove-lt",
+                             {"curlee", "check", rel_float_strict_prove_lt.string()},
+                             dir / "check_float_strict_prove_lt.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-else-leak",
+                             {"curlee", "check", rel_float_else_leak.string()},
+                             dir / "check_float_else_leak.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-while-deny",
+                             {"curlee", "check", rel_float_while_deny.string()},
+                             dir / "check_float_while_deny.golden", false))
+        {
+            return 1;
+        }
+        // Positive controls: the strictness correction must not reject a
+        // legitimately provable strict clause, and must not weaken (or change
+        // the acceptance of) the non-strict `>=`/`<=` fragment.
+        if (!run_stderr_case("check-float-strict-margin-ok",
+                             {"curlee", "check", rel_float_strict_margin_ok.string()},
+                             dir / "check_float_strict_margin_ok.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-nonstrict-margin-ok",
+                             {"curlee", "check", rel_float_nonstrict_margin_ok.string()},
+                             dir / "check_float_nonstrict_margin_ok.golden", true))
+        {
+            return 1;
+        }
+        // Buffered divisor floor in an Int-returning function: must now FAIL.
+        if (!run_stderr_case("check-float-div-floor-buffered",
+                             {"curlee", "check", rel_float_div_floor_buffered.string()},
+                             dir / "check_float_div_floor_buffered.golden", false))
         {
             return 1;
         }

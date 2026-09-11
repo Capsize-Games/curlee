@@ -1,0 +1,6 @@
+tests/fixtures/check_float_else_leak.curlee:11:13: error: ensures clause not satisfied
+  |
+  |     ensures result <= 0.0; ]
+  |             ^^^^^^^^^^^^^
+note: goal: (result <= 0.0)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

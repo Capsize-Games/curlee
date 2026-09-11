@@ -1,0 +1,5 @@
+tests/fixtures/check_float_div_floor_buffered.curlee:13:5: error: floating-point division requires a positive divisor floor (|r_b| - e_b >= rho > 0): the divisor can reach zero and Inf is not modelled
+  |
+  |     return 0;
+  |     ^^^^^^^^^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

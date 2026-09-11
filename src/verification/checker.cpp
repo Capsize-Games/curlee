@@ -720,10 +720,13 @@ class Verifier
     // lowering ordinary expressions in the current function (the §4.3 step-3
     // divisor floor, the §5.2 Int -> float exactness limit). `lower_expr` cannot
     // discharge them itself — it has no clause to attach them to — so they are
-    // buffered here and drained by the next obligation point: a proved clause or
-    // a returned float value. Draining under the facts in force at that point is
-    // exactly the §4.3 "checked when used" rule.
-    std::vector<z3::expr> pending_float_obligations_;
+    // buffered here and drained by the next obligation point: a proved clause, a
+    // returned float value, or ANY function exit (`return`, or falling off the
+    // end of the body). Draining under the facts in force at that point is
+    // exactly the §4.3 "checked when used" rule; draining at every exit is what
+    // stops a division in an Int-returning (or clause-free) function from
+    // escaping its floor obligation entirely.
+    std::vector<FloatObligation> pending_float_obligations_;
 
     // Loop-entry lowering contexts recorded at each `while` with a contract, so
     // the static fuel cost model can lower the `decreases` variant against the
@@ -1921,20 +1924,19 @@ class Verifier
     // pinned. Unprovable ⇒ verification failure, never an assumption — this is
     // what stops an intermediate overflow to Inf from being "proved" bounded.
     void check_float_magnitudes(Span span, const std::vector<FloatTerm>& terms,
-                                const std::vector<z3::expr>& extra_obligations)
+                                const std::vector<FloatObligation>& extra_obligations)
     {
-        // The divisor-floor obligation comes FIRST: an unproven floor means the
+        // The extra obligations (the §4.3 step-3 divisor floor, the §5.2
+        // Int -> float exactness limit) come FIRST: an unproven floor means the
         // runtime divisor can cross zero (and Inf is not modelled), so the
         // division's own term is not meaningfully bounded — reporting the
         // magnitude failure for it as well would be noise on top of the real
-        // finding.
+        // finding. Each obligation carries its own message and model variables,
+        // and the list is drained exactly once (no duplicated diagnostics).
         for (const auto& obligation : extra_obligations)
         {
-            check_float_obligation(
-                span, obligation,
-                "floating-point division requires a positive divisor floor "
-                "(|r_b| - e_b >= rho > 0): the divisor can reach zero and Inf is not modelled",
-                {});
+            check_float_obligation(span, obligation.goal, obligation.message,
+                                   obligation.model_vars);
         }
         for (const auto& term : terms)
         {
@@ -1948,13 +1950,22 @@ class Verifier
                     std::string(curlee::types::to_string(term.kind)),
                 {});
         }
-        for (const auto& obligation : extra_obligations)
+    }
+
+    // Discharge every float obligation lowering buffered but no clause or float
+    // return consumed — the §4.3 step-3 divisor floor of a division and the §5.2
+    // Int -> float exactness limit of `f32(x)`/`f64(x)`. Called on EVERY function
+    // exit path (a `return`, or falling off the end of the body) so a division
+    // in an Int-returning (or clause-free) function can never leave its floor
+    // obligation undischarged (issue #305 phase F3 review).
+    void drain_pending_float_obligations(Span span)
+    {
+        std::vector<FloatObligation> pending;
+        pending.swap(pending_float_obligations_);
+        for (const auto& obligation : pending)
         {
-            check_float_obligation(
-                span, obligation,
-                "floating-point division requires a positive divisor floor "
-                "(|r_b| - e_b >= rho > 0): the divisor can reach zero and Inf is not modelled",
-                {});
+            check_float_obligation(span, obligation.goal, obligation.message,
+                                   obligation.model_vars);
         }
     }
 
@@ -1966,7 +1977,7 @@ class Verifier
                             const std::vector<z3::expr>& extra_facts, const std::string& message)
     {
         std::vector<FloatTerm> terms;
-        std::vector<z3::expr> floor_obligations;
+        std::vector<FloatObligation> floor_obligations;
         // Drain the obligations discovered while the enclosing expressions were
         // lowered (a division in an initializer, an Int -> float conversion), so
         // they are discharged at this first use rather than dropped.
@@ -2110,15 +2121,14 @@ class Verifier
         record_float_term(lower_ctx_, term);
         if (lower_ctx_.float_extra_obligations != nullptr)
         {
-            lower_ctx_.float_extra_obligations->push_back(exact_bound);
+            lower_ctx_.float_extra_obligations->push_back(
+                FloatObligation{exact_bound, std::string(kIntToFloatExactnessMessage),
+                                {value.expr}});
         }
         else
         {
-            check_float_obligation(
-                e.span, exact_bound,
-                "Int -> floating-point conversion is exact only for a value within the format's "
-                "exact-integer limit",
-                {value.expr});
+            check_float_obligation(e.span, exact_bound, std::string(kIntToFloatExactnessMessage),
+                                   {value.expr});
         }
         return ExprValue{c.bool_val(true), target, false, std::move(term), std::nullopt};
     }
@@ -3019,7 +3029,8 @@ class Verifier
                     const TypeKind elem_kind = meta_it->second.elem_kind;
                     const TypeKind lowered_kind =
                         is_widening_unsigned(elem_kind) ? TypeKind::Int : elem_kind;
-                    return ExprValue{z3::select(*arr, idx.expr), lowered_kind, false};
+                    return ExprValue{z3::select(*arr, idx.expr), lowered_kind, false, std::nullopt,
+                                     std::nullopt};
                 }
                 else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
                 {
@@ -3817,21 +3828,28 @@ class Verifier
             e.node);
     }
 
-    void check_return(const ReturnStmt& s, TypeKind expected_return)
+    void check_return(const ReturnStmt& s, Span span, TypeKind expected_return)
     {
-        if (!s.value.has_value())
+        if (!current_function_.has_value())
         {
             return;
         }
 
-        if (!current_function_.has_value())
+        // Every function exit path drains any float obligations lowering
+        // buffered but that no clause or float return consumed, so a division's
+        // §4.3 step-3 floor (or an Int -> float §5.2 exactness limit) can never
+        // escape undischarged just because the function returns Int, returns
+        // nothing, or carries no `ensures` clause (issue #305 phase F3 review).
+        if (!s.value.has_value())
         {
+            drain_pending_float_obligations(span);
             return;
         }
 
         const auto* func = current_function_->decl;
         if (func == nullptr || func->ensures.empty())
         {
+            drain_pending_float_obligations(span);
             return;
         }
 
@@ -3850,6 +3868,7 @@ class Verifier
                                             expr_is_opaque_read(*s.value);
         if (value.kind != expected_return && !opaque_unsigned_return)
         {
+            drain_pending_float_obligations(span);
             return;
         }
 
@@ -3872,6 +3891,7 @@ class Verifier
                         result_is_port, result_is_global);
                 }
             }
+            drain_pending_float_obligations(span);
             return;
         }
 
@@ -3887,9 +3907,10 @@ class Verifier
                     s.value->span,
                     "verification cannot model this floating-point return value, so the "
                     "'ensures' clauses cannot be discharged"));
+                drain_pending_float_obligations(span);
                 return;
             }
-            std::vector<z3::expr> returned_floor_obligations;
+            std::vector<FloatObligation> returned_floor_obligations;
             returned_floor_obligations.swap(pending_float_obligations_);
             check_float_magnitudes(s.value->span, {*value.fterm}, returned_floor_obligations);
             LoweringContext ensure_ctx = lower_ctx_;
@@ -3930,6 +3951,15 @@ class Verifier
             check_obligation(ens, ensure_ctx, std::get<z3::expr>(lowered_pred), ens.span,
                              ensure_facts, "ensures clause not satisfied");
         }
+        drain_pending_float_obligations(span);
+    }
+
+    // Overload for callers that do not have the statement span at hand (the
+    // internal test target): the span only anchors the drained float-obligation
+    // diagnostics.
+    void check_return(const ReturnStmt& s, TypeKind expected_return)
+    {
+        check_return(s, curlee::source::Span{}, expected_return);
     }
 
     void check_stmt(const Stmt& s, TypeKind expected_return)
@@ -4330,13 +4360,13 @@ class Verifier
         }
     }
 
-    void check_stmt_node(const ReturnStmt& s, Span, TypeKind expected_return)
+    void check_stmt_node(const ReturnStmt& s, Span span, TypeKind expected_return)
     {
         if (s.value.has_value())
         {
             check_expr_for_calls(*s.value);
         }
-        check_return(s, expected_return);
+        check_return(s, span, expected_return);
     }
 
     void check_stmt_node(const ExprStmt& s, Span, TypeKind) { check_expr_for_calls(s.expr); }
@@ -5455,6 +5485,14 @@ class Verifier
         {
             check_stmt(stmt, sig_it->second.result);
         }
+
+        // Fall-through exit: a function whose body does not end in a `return`
+        // still exits, so the buffered float obligations (the §4.3 step-3
+        // divisor floor, the §5.2 Int -> float exactness limit) must be
+        // discharged here too. This runs BEFORE the fuel cost model, which
+        // re-lowers body expressions and would otherwise re-buffer the same
+        // obligations.
+        drain_pending_float_obligations(f.body.span);
 
         // Static fuel (WCET) obligation: if the function declares a `fuel`
         // bound, the symbolic cost of the body must not exceed it. The cost

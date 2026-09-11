@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 soundness regression (executed false proof #2): the
+// `deny` side of a STRICT `>` comparison must be NON-strict. With
+// `a == b == 1.0`, `a > b` is false at runtime, so the else branch runs and
+// returns 5.0 — violating `result <= 0.0`. Before the fix the strict deny fact
+// `r_a - e_a < r_b + e_b` (here `1 < 1`) was installed in the else branch, a
+// contradiction that made every clause provable there (rc 0).
+fn branch(a : F64, b : F64) -> F64
+  [ requires a >= 1.0 && a <= 1.0;
+    requires b >= 1.0 && b <= 1.0;
+    ensures result <= 0.0; ]
+{
+    if (a > b)
+    {
+        return 0.0;
+    }
+    else
+    {
+        return 5.0;
+    }
+}
+
+fn main() -> Int
+{
+    let r : F64 = branch(1.0, 1.0);
+    return 0;
+}
