@@ -1259,7 +1259,10 @@ class Checker
             error_at(s.cond.span, "if condition type mismatch: expected Bool, got " +
                                       std::string(to_string(*cond_t)));
         }
-        reject_float_bool_position(s.cond, /*condition_position=*/true);
+        // F3 (issue #305 §4.3 step 6): a floating-point comparison IS legal as an
+        // if/while condition — the verifier installs the margin-carrying
+        // asymmetric branch facts for it. Only a Bool-valued *consumption*
+        // elsewhere stays a hard error.
 
         push_scope();
         for (const auto& stmt : s.then_block->stmts)
@@ -1287,7 +1290,7 @@ class Checker
             error_at(s.cond.span, "while condition type mismatch: expected Bool, got " +
                                       std::string(to_string(*cond_t)));
         }
-        reject_float_bool_position(s.cond, /*condition_position=*/true);
+        // F3: as above — a float comparison in a while condition is in fragment.
 
         push_scope();
         for (const auto& stmt : s.body->stmts)

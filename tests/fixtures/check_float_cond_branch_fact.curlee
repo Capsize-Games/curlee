@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 §4.3 step 6 (review B2): a float comparison in a condition
+// installs the MARGIN-CARRYING branch facts, never the exact relation. With
+// `v in [-1,1]` and `w in [0,1e15]`, `a = v + w` inside the taken branch of
+// `a >= 1.0e15` only yields `r_v >= -e_a`, so `ensures result >= 0.0` must NOT
+// discharge. The exact fact `r_a >= 1.0e15` would give `r_v >= 0` and wrongly
+// pass — that is the reviewed soundness bug this fixture pins.
+fn branch(v : F64, w : F64) -> F64
+  [ requires v >= -1.0 && v <= 1.0;
+    requires w >= 0.0 && w <= 1.0e15;
+    ensures result >= 0.0; ]
+{
+    let a : F64 = v + w;
+    if (a >= 1.0e15)
+    {
+        return v;
+    }
+    return 0.0;
+}
+
+fn main() -> Int
+{
+    let x : F64 = branch(0.5, 2.0);
+    return 0;
+}

@@ -5,3 +5,7 @@ tests/fixtures/check_float_callee_arg_bounds.curlee:11:21: error: array index ou
 note: model:
 i@0 = (- 1)
 note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_callee_arg_bounds.curlee:11:19: error: verification cannot model the result of 'h' because its signature involves floating-point values
+  |
+  |     let x : F32 = h(q[i]);
+  |                   ^^^^^^^

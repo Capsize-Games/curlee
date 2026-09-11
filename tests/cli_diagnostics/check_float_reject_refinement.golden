@@ -1,4 +1,4 @@
-tests/fixtures/check_float_reject_refinement.curlee:7:23: error: verification does not support refinements on floating-point bindings yet
+tests/fixtures/check_float_reject_refinement.curlee:7:23: error: a floating-point value cannot be compared with an Int/Bool value in a predicate (write a float literal such as 0.0)
   |
   |     let x : F64 where x > 0 = 1.5;
   |                       ^^^^^

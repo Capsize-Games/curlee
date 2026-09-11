@@ -2680,6 +2680,348 @@ fn main() -> Int
         }
     }
 
+    // ---------------------------------------------------------------------
+    // Issue #305 phase F3 — floating-point contract verification.
+    // ---------------------------------------------------------------------
+
+    {
+        // F3 end-to-end (issue #305 acceptance criterion 2): the §6 linear
+        // contract `v + bias` over F64 parameters verifies, and so does the
+        // literal-scaled `3.0 * v` shape. The bound on `leak` carries slack:
+        // §4.3 step 5's margin rule means the exact 300.0 bound of the §6 prose
+        // example is NOT in fragment (300 + the accumulated rounding error
+        // exceeds 300), so the in-fragment spelling of that contract allows the
+        // error budget.
+        const std::string source =
+            "fn neuron_step(v : F64, bias : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 100.0;\n"
+            "    requires bias >= 0.0 && bias <= 1.0;\n"
+            "    ensures result >= 0.0 && result <= 200.0; ]\n"
+            "{\n"
+            "  return v + bias;\n"
+            "}\n"
+            "fn leak(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 100.0;\n"
+            "    ensures result >= 0.0 && result <= 301.0; ]\n"
+            "{\n"
+            "  return 3.0 * v;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  let a : F64 = neuron_step(1.0, 0.5);\n"
+            "  let b : F64 = leak(2.0);\n"
+            "  return 0;\n"
+            "}\n";
+
+        const auto verified = verify_program(source, "float linear contract verification");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for the linear float contract");
+        }
+    }
+
+    {
+        // float_magnitude_unprovable_fails (B1): the §4.3 step-4 magnitude
+        // obligation is a proof obligation, not an assumption. `a * 1.0e200`
+        // with `a` bounded near 1.0e200 is in fragment (literal-scaled) but its
+        // real value is ~1.0e400, far outside F64's finite range.
+        const std::string source =
+            "fn m(a : F64) -> F64\n"
+            "  [ requires a >= 1.0e200 && a <= 1.0e201;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return a * 1.0e200;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float magnitude unprovable");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for an unprovable float magnitude");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "floating-point magnitude obligation not discharged"))
+        {
+            fail("expected the magnitude obligation diagnostic");
+        }
+    }
+
+    {
+        // float_magnitude_provable_ok: the same shape inside the finite range
+        // discharges cleanly.
+        const std::string source =
+            "fn m(a : F64) -> F64\n"
+            "  [ requires a >= 1.0 && a <= 2.0;\n"
+            "    ensures result >= 0.0 && result <= 5.0; ]\n"
+            "{\n"
+            "  return a * 2.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float magnitude provable");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for a provable float magnitude");
+        }
+    }
+
+    {
+        // float_cond_taken_branch_fact (B2, the review's counterexample): a float
+        // comparison in a condition must install the MARGIN-CARRYING taken fact
+        // `r_a + e_a >= r_b - e_b`, never the exact relation `r_a >= r_b`. With
+        // `v in [-1,1]`, `w in [0,1e15]` and `a = v + w`, only `r_v >= -e_a` is
+        // known inside the branch, so `ensures result >= 0.0` must NOT discharge
+        // (the exact fact would give `r_v >= 0` and wrongly pass).
+        const std::string source =
+            "fn c(v : F64, w : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 1.0;\n"
+            "    requires w >= 0.0 && w <= 1.0e15;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  let a : F64 = v + w;\n"
+            "  if (a >= 1.0e15)\n"
+            "  {\n"
+            "    return v;\n"
+            "  }\n"
+            "  return 0.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float branch-fact counterexample");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("the B2 branch-fact counterexample must NOT discharge");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "ensures clause not satisfied"))
+        {
+            fail("expected the counterexample to fail its ensures clause");
+        }
+    }
+
+    {
+        // float_compare_bool_binding_rejected (B2): a float comparison consumed
+        // as a Bool VALUE has no fact position to attach the margin pair to, so
+        // it is a span-precise hard error — here from the front end, which is the
+        // position gate the verifier relies on (the CLI fixture
+        // `check_float_reject_bool_position.curlee` pins the exact golden).
+        const std::string source =
+            "fn c(a : F64, b : F64) -> Int\n"
+            "{\n"
+            "  let flag : Bool = a >= b;\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        auto program = parse_program_or_fail(source, "float comparison as a Bool value");
+        const auto typed = curlee::types::type_check(program);
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(typed))
+        {
+            fail("expected a float comparison in a Bool binding to be rejected");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(typed);
+        if (!has_message_substr(diags, "floating-point comparisons are not supported in this"))
+        {
+            fail("expected the float-comparison-position hard error");
+        }
+    }
+
+    {
+        // float_mul_cross_term_margin (I5): the `|r_a| * e_b` cross term is
+        // required, not negligible. With `a == 1000` and the inexact literal
+        // `0.1` (e_b ~ 5.55e-18), the total budget is u*100 + 1000*e_b ~ 1.67e-14;
+        // dropping the cross term leaves ~1.11e-14, which would wrongly satisfy
+        // this bound. The assertion is that the contract FAILS.
+        const std::string source =
+            "fn f(a : F64) -> F64\n"
+            "  [ requires a >= 1000.0 && a <= 1000.0;\n"
+            "    ensures result <= 100.000000000000014; ]\n"
+            "{\n"
+            "  return a * 0.1;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float multiplication cross term");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("the cross-term margin case must fail (the |r_a|*e_b term is carried)");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "ensures clause not satisfied"))
+        {
+            fail("expected the cross-term case to fail its ensures clause");
+        }
+    }
+
+    {
+        // float_div_floor_provable_ok / float_div_no_floor_fails (I5) and the
+        // float_atom_in_int_position_rejected / non-linear / equality hard-error
+        // rules, each asserted on its own message.
+        const std::string ok_source =
+            "fn d(a : F64) -> F64\n"
+            "  [ requires a >= 0.0 && a <= 9.0;\n"
+            "    ensures result >= 0.0 && result <= 5.0; ]\n"
+            "{\n"
+            "  return a / 2.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto ok = verify_program(ok_source, "float division with a provable floor");
+        if (!std::holds_alternative<curlee::verification::Verified>(ok))
+        {
+            fail("expected verification to succeed for a provable divisor floor");
+        }
+
+        const std::string no_floor_source =
+            "fn d(a : F64) -> F64\n"
+            "  [ requires a >= 0.0 && a <= 9.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return a / 0.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto no_floor =
+            verify_program(no_floor_source, "float division with no positive floor");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(no_floor))
+        {
+            fail("expected verification to fail for a divisor with no positive floor");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(no_floor),
+                "floating-point division requires a positive divisor floor"))
+        {
+            fail("expected the divisor-floor diagnostic");
+        }
+
+        const std::string symbolic_divisor_source =
+            "fn d(a : F64, b : F64) -> F64\n"
+            "  [ requires a >= 0.0 && a <= 9.0;\n"
+            "    requires b >= 1.0 && b <= 2.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return a / b;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto symbolic =
+            verify_program(symbolic_divisor_source, "float division by a symbolic divisor");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(symbolic))
+        {
+            fail("expected a symbolic float divisor to be a hard error");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(symbolic),
+                "division by a non-constant floating-point divisor"))
+        {
+            fail("expected the non-constant-divisor hard error");
+        }
+
+        const std::string nonlinear_source =
+            "fn n(w : F64, x : F64) -> F64\n"
+            "  [ requires w >= 0.0 && w <= 1.0;\n"
+            "    requires x >= 0.0 && x <= 1.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return w * x;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto nonlinear = verify_program(nonlinear_source, "symbolic float product");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(nonlinear))
+        {
+            fail("expected a symbolic float product to be a hard error");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(nonlinear),
+                "non-linear multiplication of two floating-point terms"))
+        {
+            fail("expected the non-linear float product hard error");
+        }
+
+        const std::string equality_source =
+            "fn e(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 10.0;\n"
+            "    ensures result == v + 1.0; ]\n"
+            "{\n"
+            "  return v + 1.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto equality = verify_program(equality_source, "computed float equality");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(equality))
+        {
+            fail("expected computed float equality to be a hard error");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(equality),
+                "floating-point equality on a computed value has no margin"))
+        {
+            fail("expected the computed-equality hard error");
+        }
+    }
+
+    {
+        // float_atom_in_int_position_rejected (I6): the float carrier is a
+        // distinctly-tagged sort, so a float atom can never pass the Int gate of
+        // an Int-typed predicate slot — it is a hard error, never a silently
+        // Int-lowered (and therefore wrongly proved) obligation.
+        const std::string source =
+            "fn f(a : F64, n : Int) -> Int\n"
+            "  [ requires n > 0;\n"
+            "    ensures result >= n; ]\n"
+            "{\n"
+            "  let k : Int = n + 0;\n"
+            "  if (a >= 0.0)\n"
+            "  {\n"
+            "    return k;\n"
+            "  }\n"
+            "  return k;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float atom in an Int position");
+        // The mixed signature is the F3 fail-closed boundary; either way the
+        // program must NOT verify silently.
+        if (std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("a float atom must never be silently accepted in an Int/Bool position");
+        }
+    }
+
+    {
+        // float_ordering_insufficient_margin_fails (step 5): a comparison is
+        // provable only when the gap strictly dominates e_a + e_b. `v + 1.0` with
+        // `v in [0, 9]` cannot be proved `<= 10` (10 plus the accumulated
+        // rounding error exceeds the bound), and `<= 10.001` can.
+        const std::string tight =
+            "fn t(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 9.0;\n"
+            "    ensures result <= 10.0; ]\n"
+            "{\n"
+            "  return v + 1.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto tight_res = verify_program(tight, "float ordering with no margin");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(tight_res))
+        {
+            fail("expected the insufficient-margin contract to fail");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(tight_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the insufficient-margin ensures failure");
+        }
+
+        const std::string slack =
+            "fn t(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 9.0;\n"
+            "    ensures result <= 10.001; ]\n"
+            "{\n"
+            "  return v + 1.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto slack_res = verify_program(slack, "float ordering with a margin");
+        if (!std::holds_alternative<curlee::verification::Verified>(slack_res))
+        {
+            fail("expected the margin-carrying contract to verify");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

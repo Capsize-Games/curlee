@@ -1,14 +1,23 @@
 // SPDX-License-Identifier: MIT
 #include <curlee/verification/predicate_lowering.h>
 
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <cstdlib>
+#include <string>
+#include <utility>
+
 namespace curlee::verification
 {
 namespace
 {
 
-z3::sort pred_sort_for_kind(z3::context& ctx, curlee::types::TypeKind kind)
+using curlee::types::TypeKind;
+
+z3::sort pred_sort_for_kind(z3::context& ctx, TypeKind kind)
 {
-    if (kind == curlee::types::TypeKind::Bool)
+    if (kind == TypeKind::Bool)
     {
         return ctx.bool_sort();
     }
@@ -44,13 +53,28 @@ enum class PredType
 {
     Int,
     Bool,
+    /// The distinctly-tagged floating-point carrier (issue #305 §4.3 step 1 /
+    /// review I6). A float atom can never pass an `Int`/`Bool` gate: the
+    /// equality gate compares tags and the ordering/arithmetic gates demand
+    /// `Int`, so a `Float`-tagged term is rejected by both unless the float
+    /// arms below handle it explicitly.
+    Float,
 };
 
 struct TypedExpr
 {
+    /// Int/Bool value. For a `Float` term this holds a placeholder Bool whose
+    /// only purpose is to satisfy the member's construction: every consumer
+    /// dispatches on `type` first, so it never escapes as an Int/Bool term.
     z3::expr expr;
     PredType type;
     bool is_literal = false;
+    /// Set iff `type == PredType::Float`.
+    std::optional<FloatTerm> fterm;
+    /// Set iff this node is a Boolean whose meaning carries the §4.3 step-6
+    /// facts (assume / prove / deny). Exact Int/Bool nodes set all three (with
+    /// `assume == prove == expr`), so the `Int`/`Bool` path is unchanged.
+    std::optional<BranchFacts> facts;
 };
 
 curlee::diag::Diagnostic error_at(curlee::source::Span span, std::string message)
@@ -63,6 +87,518 @@ curlee::diag::Diagnostic error_at(curlee::source::Span span, std::string message
 }
 
 using TypedResult = std::variant<TypedExpr, curlee::diag::Diagnostic>;
+
+z3::expr real_abs(const z3::expr& x)
+{
+    return z3::ite(x >= 0, x, -x);
+}
+
+/// `2^k` as an exact Real numeral (k may be negative), built by folding
+/// constant doubling/halving so the result stays a numeral — never a symbolic
+/// power term (which would leave the linear fragment).
+z3::expr real_pow2(z3::context& ctx, int k)
+{
+    z3::expr value = ctx.real_val(1);
+    for (int i = 0; i < (k < 0 ? -k : k); ++i)
+    {
+        // `simplify()` keeps the running value a numeral: Z3's `mk_mul` does not
+        // fold numerals on construction, and a symbolic power term would leave
+        // the linear fragment.
+        value = ((k >= 0) ? (value * 2) : (value / 2)).simplify();
+    }
+    return value;
+}
+
+bool is_exact_zero(const z3::expr& e)
+{
+    if (!e.is_numeral())
+    {
+        return false;
+    }
+    const std::string text = e.to_string();
+    return text == "0" || text == "0.0";
+}
+
+/// Register a float term for the per-term magnitude obligation (§4.3 step 4).
+void log_float_term(const LoweringContext& ctx, const FloatTerm& term)
+{
+    if (ctx.float_term_log == nullptr)
+    {
+        return;
+    }
+    for (const auto& seen : *ctx.float_term_log)
+    {
+        if (z3::eq(seen.r, term.r) && z3::eq(seen.e, term.e))
+        {
+            return;
+        }
+    }
+    ctx.float_term_log->push_back(term);
+}
+
+/// The branch facts of an exact `Int`/`Bool` term: all three views coincide.
+BranchFacts exact_facts(const z3::expr& e) { return BranchFacts{e, e, !e}; }
+
+/// A `Float` term is an operand; an `Int`/`Bool` term in the same operator is a
+/// hard error (§4.3 step 1: a float atom never coerces, and an Int never
+/// silently becomes a float).
+bool is_float_term(const TypedExpr& t) { return t.type == PredType::Float; }
+
+/// Re-interpret an unconsumed decimal literal in `kind` (F32/F64), so the
+/// rounding residual is the one the target format actually has (§4.3 step 2).
+std::optional<FloatTerm> literal_as(const LoweringContext& ctx, const FloatTerm& term,
+                                    TypeKind kind, std::string& error)
+{
+    if (term.lexeme.empty() || term.kind == kind)
+    {
+        return std::nullopt;
+    }
+    auto coerced = lower_float_literal(ctx.ctx, term.lexeme, kind, error);
+    if (coerced.has_value())
+    {
+        log_float_term(ctx, *coerced);
+    }
+    return coerced;
+}
+
+/// Split a float lexeme into the exact rational of its decimal value.
+///
+/// `digits`/`scale` describe `value = digits / 10^scale` as decimal numeral
+/// strings (no big-integer library needed: the digits are copied verbatim).
+bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::string& scale,
+                         long long& exponent)
+{
+    std::string cleaned;
+    cleaned.reserve(lexeme.size());
+    for (const char c : lexeme)
+    {
+        if (c != '_')
+        {
+            cleaned.push_back(c);
+        }
+    }
+    if (cleaned.empty())
+    {
+        return false;
+    }
+
+    exponent = 0;
+    std::size_t end = cleaned.size();
+    const std::size_t epos = cleaned.find_first_of("eE");
+    if (epos != std::string::npos)
+    {
+        end = epos;
+        std::size_t i = epos + 1;
+        bool negative = false;
+        if (i < cleaned.size() && (cleaned[i] == '+' || cleaned[i] == '-'))
+        {
+            negative = cleaned[i] == '-';
+            ++i;
+        }
+        if (i >= cleaned.size())
+        {
+            return false;
+        }
+        long long magnitude = 0;
+        for (; i < cleaned.size(); ++i)
+        {
+            if (cleaned[i] < '0' || cleaned[i] > '9')
+            {
+                return false;
+            }
+            magnitude = std::min<long long>(magnitude * 10 + (cleaned[i] - '0'), 100000);
+        }
+        exponent = negative ? -magnitude : magnitude;
+    }
+
+    std::size_t dot = std::string::npos;
+    for (std::size_t i = 0; i < end; ++i)
+    {
+        const char c = cleaned[i];
+        if (c == '.')
+        {
+            if (dot != std::string::npos)
+            {
+                return false;
+            }
+            dot = i;
+            continue;
+        }
+        if (c < '0' || c > '9')
+        {
+            return false;
+        }
+    }
+
+    std::string all_digits;
+    all_digits.reserve(end);
+    for (std::size_t i = 0; i < end; ++i)
+    {
+        if (i != dot)
+        {
+            all_digits.push_back(cleaned[i]);
+        }
+    }
+    if (all_digits.empty())
+    {
+        return false;
+    }
+
+    const std::size_t frac_len = (dot == std::string::npos) ? 0 : (end - dot - 1);
+    // Strip leading zeros from the numerator; keep one digit so "0" survives.
+    std::size_t first = 0;
+    while (first + 1 < all_digits.size() && all_digits[first] == '0')
+    {
+        ++first;
+    }
+    digits = all_digits.substr(first);
+
+    // value = digits / 10^frac_len, then apply the exponent: a negative exponent
+    // grows the denominator, a positive one multiplies the numerator by 10^exp.
+    long long scale_len = static_cast<long long>(frac_len) - exponent;
+    if (scale_len < 0)
+    {
+        digits.append(static_cast<std::size_t>(-scale_len), '0');
+        scale_len = 0;
+    }
+    if (scale_len > 4000)
+    {
+        return false;
+    }
+    scale = "1";
+    scale.append(static_cast<std::size_t>(scale_len), '0');
+    return true;
+}
+
+} // namespace
+
+z3::expr float_exact_int_limit(z3::context& ctx, TypeKind kind)
+{
+    // 2^24 (F32) / 2^53 (F64): the largest integer magnitude an `Int -> F32/F64`
+    // conversion represents exactly. Above it the conversion rounds, so the
+    // lowering raises it as an obligation rather than assuming exactness.
+    return real_pow2(ctx, kind == TypeKind::F32 ? 24 : 53);
+}
+
+void record_float_term(const LoweringContext& ctx, const FloatTerm& term)
+{
+    log_float_term(ctx, term);
+}
+
+z3::expr float_pow2(z3::context& ctx, int k) { return real_pow2(ctx, k); }
+
+z3::expr float_abs(const z3::expr& x) { return real_abs(x); }
+
+z3::expr float_unit_roundoff(z3::context& ctx, TypeKind kind)
+{
+    // 2^-24 for F32, 2^-53 for F64: the RNE unit roundoff. Written directly as
+    // exact rationals (2^24 = 16777216, 2^53 = 9007199254740992).
+    if (kind == TypeKind::F32)
+    {
+        return ctx.real_val("1/16777216");
+    }
+    return ctx.real_val("1/9007199254740992");
+}
+
+z3::expr float_max_finite(z3::context& ctx, TypeKind kind)
+{
+    // MAX(F) = (2^(p-1) - 1) * 2^(emax - (p-1) + 1): 2^104 for F32
+    // (p = 24), 2^971 for F64 (p = 53). Both are built as exact numerals.
+    if (kind == TypeKind::F32)
+    {
+        return (ctx.real_val(16777215) * real_pow2(ctx, 104)).simplify();
+    }
+    return (ctx.real_val("9007199254740991") * real_pow2(ctx, 971)).simplify();
+}
+
+z3::expr float_min_normal(z3::context& ctx, TypeKind kind)
+{
+    if (kind == TypeKind::F32)
+    {
+        return ctx.real_val(1) / real_pow2(ctx, 126);
+    }
+    return ctx.real_val(1) / real_pow2(ctx, 1022);
+}
+
+std::optional<FloatTerm> lower_float_literal(z3::context& zctx, std::string_view lexeme,
+                                             TypeKind kind, std::string& error)
+{
+    static_cast<void>(zctx);
+    std::string digits;
+    std::string scale;
+    long long exponent = 0;
+    if (!decimal_float_parts(lexeme, digits, scale, exponent))
+    {
+        error = "invalid floating-point literal '" + std::string(lexeme) + "'";
+        return std::nullopt;
+    }
+
+    std::string cleaned;
+    cleaned.reserve(lexeme.size());
+    for (const char c : lexeme)
+    {
+        if (c != '_')
+        {
+            cleaned.push_back(c);
+        }
+    }
+
+    // The runtime (IEEE-754) value of the literal, in the target format. This
+    // is the single rounding the literal's error term accounts for.
+    double rounded = 0.0;
+    if (kind == TypeKind::F32)
+    {
+        rounded = static_cast<double>(std::strtof(cleaned.c_str(), nullptr));
+    }
+    else
+    {
+        rounded = std::strtod(cleaned.c_str(), nullptr);
+    }
+    const double min_normal = (kind == TypeKind::F32) ? static_cast<double>(FLT_MIN) : DBL_MIN;
+    const bool digits_are_zero = (digits == "0");
+    if (!std::isfinite(rounded))
+    {
+        error = "floating-point literal '" + std::string(lexeme) +
+                "' is outside the representable range of " +
+                std::string(curlee::types::to_string(kind));
+        return std::nullopt;
+    }
+    if (digits_are_zero)
+    {
+        // Exact zero: representable, no residual.
+        return FloatTerm{zctx.real_val(0), zctx.real_val(0), kind, /*exact=*/true, lexeme};
+    }
+    if (rounded == 0.0)
+    {
+        error = "floating-point literal '" + std::string(lexeme) +
+                "' underflows to zero in " + std::string(curlee::types::to_string(kind));
+        return std::nullopt;
+    }
+    if (std::fabs(rounded) < min_normal)
+    {
+        error = "floating-point literal '" + std::string(lexeme) +
+                "' is in the subnormal range of " + std::string(curlee::types::to_string(kind)) +
+                ", which the error model does not cover";
+        return std::nullopt;
+    }
+
+    // The exact decimal value, and the exact IEEE value, both as Real numerals
+    // (Z3's numeral parser accepts the `n/d` rational form for Reals).
+    const std::string rational = digits + "/" + scale;
+    const z3::expr exact = zctx.real_val(rational.c_str());
+    int e2 = 0;
+    const double frac = std::frexp(rounded, &e2);
+    const long long mantissa =
+        static_cast<long long>(std::llround(frac * 9007199254740992.0)); // frac * 2^53
+    z3::expr ieee =
+        zctx.real_val(std::to_string(mantissa).c_str()) * real_pow2(zctx, e2 - 53);
+
+    z3::expr residual = (ieee - exact).simplify();
+    z3::expr error_term = real_abs(residual).simplify();
+    const bool exact_value = is_exact_zero(error_term);
+    return FloatTerm{exact, error_term, kind, exact_value, lexeme};
+}
+
+namespace
+{
+
+TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& ctx);
+
+/// Combine two float terms for `+`, `-`, `*` and `/` per §4.3 step 3.
+TypedResult combine_float_op(curlee::lexer::TokenKind op, curlee::source::Span span,
+                             TypedExpr left, TypedExpr right, const LoweringContext& ctx)
+{
+    z3::context& c = ctx.ctx;
+    FloatTerm a = *left.fterm;
+    FloatTerm b = *right.fterm;
+
+    // Contextual typing of an unconsumed literal: adopt the sibling's format.
+    std::string kind_error;
+    if (auto coerced = literal_as(ctx, a, b.kind, kind_error); coerced.has_value())
+    {
+        a = *coerced;
+    }
+    else if (!kind_error.empty())
+    {
+        return error_at(span, kind_error);
+    }
+    else if (auto coerced = literal_as(ctx, b, a.kind, kind_error); coerced.has_value())
+    {
+        b = *coerced;
+    }
+    else if (!kind_error.empty())
+    {
+        return error_at(span, kind_error);
+    }
+    if (a.kind != b.kind)
+    {
+        return error_at(span,
+                        "mixing " + std::string(curlee::types::to_string(a.kind)) + " and " +
+                            std::string(curlee::types::to_string(b.kind)) +
+                            " in a verification predicate is not supported");
+    }
+
+    const TypeKind kind = a.kind;
+    const z3::expr u = float_unit_roundoff(c, kind);
+    FloatTerm result{a.r, a.e, kind, /*exact=*/false, std::string_view{}};
+
+    switch (op)
+    {
+    case curlee::lexer::TokenKind::Plus:
+    case curlee::lexer::TokenKind::Minus:
+    {
+        const z3::expr r = (op == curlee::lexer::TokenKind::Plus) ? (a.r + b.r) : (a.r - b.r);
+        const z3::expr e = a.e + b.e + u * real_abs(r);
+        result.r = r;
+        result.e = e;
+        result.exact = a.exact && b.exact && is_exact_zero(u * real_abs(r));
+        log_float_term(ctx, result);
+        return TypedExpr{c.bool_val(true), PredType::Float, false, result, std::nullopt};
+    }
+
+    case curlee::lexer::TokenKind::Star:
+    {
+        // A product of two *symbolic* floats is out of fragment (§4.2/§4.6): the
+        // term u·|r_a·r_b| and the cross terms would be bilinear. The fragment
+        // admits exactly the literal-scaled shape, detected by one operand being
+        // a pair of numerals: then every coefficient in the error expression is
+        // a constant and the formula stays linear (Risk #2's mitigation).
+        const bool a_const = a.r.is_numeral() && a.e.is_numeral();
+        const bool b_const = b.r.is_numeral() && b.e.is_numeral();
+        if (!a_const && !b_const)
+        {
+            return error_at(span,
+                            "non-linear multiplication of two floating-point terms is not "
+                            "supported (a symbolic weight x state product is out of fragment)");
+        }
+        const z3::expr r = a.r * b.r;
+        const z3::expr e = u * real_abs(r) + real_abs(a.r) * b.e + real_abs(b.r) * a.e +
+                           a.e * b.e;
+        result.r = r;
+        result.e = e;
+        log_float_term(ctx, result);
+        return TypedExpr{c.bool_val(true), PredType::Float, false, result, std::nullopt};
+    }
+
+    case curlee::lexer::TokenKind::Slash:
+    {
+        // Division additionally requires a positive divisor floor (§4.3 step 3,
+        // review I5): |r_b| − e_b >= rho > 0. Proving r_b != 0 is NOT enough —
+        // operand error can move the runtime divisor across zero, and the model
+        // has no Inf. The floor is *logged as an obligation* so an unsatisfiable
+        // floor is a verification failure with a model, not a hard error.
+        if (!(b.r.is_numeral() && b.e.is_numeral()))
+        {
+            return error_at(span,
+                            "division by a non-constant floating-point divisor is not supported "
+                            "in verification predicates");
+        }
+        const z3::expr floor = real_abs(b.r) - b.e;
+        if (ctx.float_extra_obligations != nullptr)
+        {
+            ctx.float_extra_obligations->push_back(floor > 0);
+        }
+        const z3::expr r = a.r / b.r;
+        const z3::expr e =
+            u * real_abs(r) + (a.e * real_abs(b.r) + b.e * real_abs(a.r)) / (real_abs(b.r) * floor);
+        result.r = r;
+        result.e = e;
+        log_float_term(ctx, result);
+        return TypedExpr{c.bool_val(true), PredType::Float, false, result, std::nullopt};
+    }
+
+    default:
+        break;
+    }
+
+    return error_at(span, "unsupported operator on floating-point predicates");
+}
+
+/// The §4.3 step-6 branch facts of a float comparison.
+TypedResult float_comparison(curlee::lexer::TokenKind op, curlee::source::Span span, TypedExpr left,
+                             TypedExpr right, const LoweringContext& ctx)
+{
+    z3::context& c = ctx.ctx;
+    FloatTerm a = *left.fterm;
+    FloatTerm b = *right.fterm;
+    std::string kind_error;
+    if (auto coerced = literal_as(ctx, a, b.kind, kind_error); coerced.has_value())
+    {
+        a = *coerced;
+    }
+    else if (auto coerced = literal_as(ctx, b, a.kind, kind_error); coerced.has_value())
+    {
+        b = *coerced;
+    }
+    else if (!kind_error.empty())
+    {
+        return error_at(span, kind_error);
+    }
+    if (a.kind != b.kind)
+    {
+        return error_at(span,
+                        "mixing " + std::string(curlee::types::to_string(a.kind)) + " and " +
+                            std::string(curlee::types::to_string(b.kind)) +
+                            " in a verification predicate is not supported");
+    }
+
+    log_float_term(ctx, a);
+    log_float_term(ctx, b);
+
+    // `a >= b` (and `a > b`): taken  => r_a + e_a >= r_b - e_b
+    //                           prove  => r_a - e_a >= r_b + e_b
+    //                           denied => r_a - e_a <  r_b + e_b
+    // `a <= b` (and `a < b`): taken  => r_a - e_a <= r_b + e_b
+    //                           prove  => r_a + e_a <= r_b - e_b
+    //                           denied => r_a + e_a >  r_b - e_b
+    // The exact un-margined relation is NEVER asserted in either branch (B2).
+    const bool ge_style =
+        (op == curlee::lexer::TokenKind::Greater || op == curlee::lexer::TokenKind::GreaterEqual);
+    BranchFacts facts{
+        ge_style ? (a.r + a.e >= b.r - b.e) : (a.r - a.e <= b.r + b.e),
+        ge_style ? (a.r - a.e >= b.r + b.e) : (a.r + a.e <= b.r - b.e),
+        ge_style ? (a.r - a.e < b.r + b.e) : (a.r + a.e > b.r - b.e),
+    };
+    return TypedExpr{facts.assume, PredType::Bool, false, std::nullopt, facts};
+}
+
+/// Exact equality on two float *terms*: legal only when both are exact (e = 0),
+/// i.e. parameters and representable literals. A computed float has no margin
+/// argument, so its `==`/`!=` is a span-precise hard error (§5.2, §5.6).
+TypedResult float_equality(curlee::lexer::TokenKind op, curlee::source::Span span, TypedExpr left,
+                           TypedExpr right, const LoweringContext& ctx)
+{
+    z3::context& c = ctx.ctx;
+    FloatTerm a = *left.fterm;
+    FloatTerm b = *right.fterm;
+    std::string kind_error;
+    if (auto coerced = literal_as(ctx, a, b.kind, kind_error); coerced.has_value())
+    {
+        a = *coerced;
+    }
+    else if (auto coerced = literal_as(ctx, b, a.kind, kind_error); coerced.has_value())
+    {
+        b = *coerced;
+    }
+    if (a.kind != b.kind)
+    {
+        return error_at(span,
+                        "mixing " + std::string(curlee::types::to_string(a.kind)) + " and " +
+                            std::string(curlee::types::to_string(b.kind)) +
+                            " in a verification predicate is not supported");
+    }
+    log_float_term(ctx, a);
+    log_float_term(ctx, b);
+    if (!a.exact || !b.exact)
+    {
+        return error_at(span,
+                        "floating-point equality on a computed value has no margin and is not "
+                        "supported in verification predicates");
+    }
+    const z3::expr eq = (a.r == b.r).simplify();
+    const z3::expr value = (op == curlee::lexer::TokenKind::EqualEqual) ? eq : (!eq);
+    return TypedExpr{value, PredType::Bool, false, std::nullopt, exact_facts(value)};
+}
 
 TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
@@ -77,20 +613,48 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredBool>)
             {
-                return TypedExpr{ctx.ctx.bool_val(node.value), PredType::Bool, true};
+                const z3::expr value = ctx.ctx.bool_val(node.value);
+                return TypedExpr{value, PredType::Bool, true, std::nullopt, exact_facts(value)};
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredFloat>)
+            {
+                // Defaulting (§5.2): an unconsumed literal defaults to F64; the
+                // sibling operand's format re-interprets it before combining.
+                std::string literal_error;
+                auto term = lower_float_literal(ctx.ctx, node.lexeme, TypeKind::F64, literal_error);
+                if (!term.has_value())
+                {
+                    return error_at(pred.span, literal_error);
+                }
+                log_float_term(ctx, *term);
+                return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, true, *term,
+                                 std::nullopt};
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
             {
                 if (node.name == "result")
                 {
+                    if (ctx.result_float.has_value())
+                    {
+                        log_float_term(ctx, *ctx.result_float);
+                        return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false,
+                                         *ctx.result_float, std::nullopt};
+                    }
                     if (ctx.result_int.has_value())
                     {
                         return TypedExpr{*ctx.result_int, PredType::Int, false};
                     }
                     if (ctx.result_bool.has_value())
                     {
-                        return TypedExpr{*ctx.result_bool, PredType::Bool, false};
+                        return TypedExpr{*ctx.result_bool, PredType::Bool, false, std::nullopt,
+                                         exact_facts(*ctx.result_bool)};
                     }
+                }
+                if (auto it = ctx.float_terms.find(node.name); it != ctx.float_terms.end())
+                {
+                    log_float_term(ctx, it->second);
+                    return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false, it->second,
+                                     std::nullopt};
                 }
                 if (auto it = ctx.int_vars.find(node.name); it != ctx.int_vars.end())
                 {
@@ -98,17 +662,17 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 }
                 if (auto it = ctx.bool_vars.find(node.name); it != ctx.bool_vars.end())
                 {
-                    return TypedExpr{it->second, PredType::Bool, false};
+                    return TypedExpr{it->second, PredType::Bool, false, std::nullopt,
+                                     exact_facts(it->second)};
                 }
-                // A float-typed binding is deliberately absent from int_vars/
-                // bool_vars (issue #305: no float carrier yet), so name it as
-                // such rather than reporting an incidental unknown name.
+                // A float-typed name the carrier cannot model stays fail-closed
+                // with a float-specific diagnostic (the F1 tripwire, now a
+                // guard rather than the mechanism).
                 if (ctx.float_vars.contains(node.name))
                 {
-                    return error_at(pred.span, "floating-point value '" +
-                                                   std::string(node.name) +
-                                                   "' is not supported in verification predicates "
-                                                   "yet");
+                    return error_at(pred.span, "verification cannot model the floating-point "
+                                               "value '" +
+                                                   std::string(node.name) + "' here");
                 }
                 return error_at(pred.span,
                                 "unknown predicate name '" + std::string(node.name) + "'");
@@ -148,17 +712,17 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                         return std::get<curlee::diag::Diagnostic>(arg_res);
                     }
                     auto arg = std::get<TypedExpr>(arg_res);
-                    const bool want_bool = (sig.params[i] == curlee::types::TypeKind::Bool);
-                    const bool got_bool = (arg.type == PredType::Bool);
-                    if (want_bool != got_bool)
+                    const bool want_bool = (sig.params[i] == TypeKind::Bool);
+                    const bool arg_is_bool = (arg.type == PredType::Bool);
+                    const bool arg_is_int = (arg.type == PredType::Int);
+                    if ((want_bool && !arg_is_bool) || (!want_bool && !arg_is_int))
                     {
                         return error_at(node.args[i].span, "ghost function argument type mismatch");
                     }
                     arg_exprs.push_back(arg.expr);
                 }
 
-                if (sig.result != curlee::types::TypeKind::Int &&
-                    sig.result != curlee::types::TypeKind::Bool)
+                if (sig.result != TypeKind::Int && sig.result != TypeKind::Bool)
                 {
                     return error_at(pred.span, "ghost function '" + std::string(node.callee) +
                                                    "' must return Int or Bool in predicates");
@@ -174,10 +738,11 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 auto decl = ctx.ctx.function(fname.c_str(), arg_sorts, res_sort);
 
                 z3::expr app = decl(static_cast<unsigned>(arg_exprs.size()), arg_exprs.data());
-                return TypedExpr{app,
-                                 sig.result == curlee::types::TypeKind::Bool ? PredType::Bool
-                                                                             : PredType::Int,
-                                 false};
+                const bool app_is_bool = (sig.result == TypeKind::Bool);
+                return TypedExpr{app, app_is_bool ? PredType::Bool : PredType::Int, false,
+                                 std::nullopt,
+                                 app_is_bool ? std::optional<BranchFacts>{exact_facts(app)}
+                                             : std::nullopt};
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
             {
@@ -191,14 +756,25 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 using curlee::lexer::TokenKind;
                 if (node.op == TokenKind::Bang)
                 {
-                    if (typed.type != PredType::Bool)
+                    if (typed.type != PredType::Bool || !typed.facts.has_value())
                     {
                         return error_at(pred.span, "'!' expects Bool predicate");
                     }
-                    return TypedExpr{!typed.expr, PredType::Bool, false};
+                    // assume(!A) = deny(A); prove(!A) = deny(A); deny(!A) = assume(A).
+                    const BranchFacts f{typed.facts->deny, typed.facts->deny,
+                                        typed.facts->assume};
+                    return TypedExpr{f.assume, PredType::Bool, false, std::nullopt, f};
                 }
                 if (node.op == TokenKind::Minus)
                 {
+                    if (typed.type == PredType::Float)
+                    {
+                        FloatTerm term = *typed.fterm;
+                        term.r = -term.r;
+                        log_float_term(ctx, term);
+                        return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, typed.is_literal,
+                                         term, std::nullopt};
+                    }
                     if (typed.type != PredType::Int)
                     {
                         return error_at(pred.span, "unary '-' expects Int predicate");
@@ -234,92 +810,168 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 auto right = std::get<TypedExpr>(rhs);
 
                 using curlee::lexer::TokenKind;
-                switch (node.op)
+                const bool any_float = is_float_term(left) || is_float_term(right);
+
+                // `&&`/`||` combine Boolean facts; float sub-formulas contribute
+                // their margin-carrying assume/deny sides (§4.3 step 6).
+                if (node.op == TokenKind::AndAnd || node.op == TokenKind::OrOr)
                 {
-                case TokenKind::AndAnd:
-                case TokenKind::OrOr:
-                    if (left.type != PredType::Bool || right.type != PredType::Bool)
+                    if (left.type != PredType::Bool || right.type != PredType::Bool ||
+                        !left.facts.has_value() || !right.facts.has_value())
                     {
                         return error_at(pred.span, "boolean operators expect Bool predicates");
                     }
-                    return TypedExpr{node.op == TokenKind::AndAnd ? (left.expr && right.expr)
-                                                                  : (left.expr || right.expr),
-                                     PredType::Bool, false};
+                    const bool is_and = (node.op == TokenKind::AndAnd);
+                    const BranchFacts f{
+                        is_and ? (left.facts->assume && right.facts->assume)
+                               : (left.facts->assume || right.facts->assume),
+                        is_and ? (left.facts->prove && right.facts->prove)
+                               : (left.facts->prove || right.facts->prove),
+                        is_and ? (left.facts->deny || right.facts->deny)
+                               : (left.facts->deny && right.facts->deny),
+                    };
+                    return TypedExpr{f.assume, PredType::Bool, false, std::nullopt, f};
+                }
 
+                // A float operand may only meet another float operand (§4.3 step
+                // 1: a float atom never coerces, and an Int/Bool atom never
+                // silently becomes a float). The wording names the actual
+                // problem rather than the pre-F3 "expects Int predicates", so a
+                // mixed comparison like `x > 0` says what to write instead.
+                if (any_float && !(is_float_term(left) && is_float_term(right)))
+                {
+                    if (node.op == TokenKind::EqualEqual || node.op == TokenKind::BangEqual ||
+                        node.op == TokenKind::Less || node.op == TokenKind::LessEqual ||
+                        node.op == TokenKind::Greater || node.op == TokenKind::GreaterEqual)
+                    {
+                        return error_at(pred.span,
+                                        "a floating-point value cannot be compared with an "
+                                        "Int/Bool value in a predicate (write a float literal such "
+                                        "as 0.0)");
+                    }
+                    if (node.op == TokenKind::Percent)
+                    {
+                        return error_at(pred.span,
+                                        "'%' is not supported on floating-point operands");
+                    }
+                    if (node.op == TokenKind::Amp || node.op == TokenKind::Pipe ||
+                        node.op == TokenKind::Caret || node.op == TokenKind::ShiftLeft ||
+                        node.op == TokenKind::ShiftRight)
+                    {
+                        return error_at(
+                            pred.span, "bitwise operators do not support floating-point operands");
+                    }
+                    return error_at(pred.span,
+                                    "a floating-point value cannot be combined with an Int/Bool "
+                                    "value in a predicate");
+                }
+
+                switch (node.op)
+                {
                 case TokenKind::EqualEqual:
                 case TokenKind::BangEqual:
+                    if (left.type == PredType::Float)
+                    {
+                        return float_equality(node.op, pred.span, left, right, ctx);
+                    }
                     if (left.type != right.type)
                     {
                         return error_at(pred.span, "equality expects matching predicate types");
                     }
-                    return TypedExpr{node.op == TokenKind::EqualEqual ? (left.expr == right.expr)
-                                                                      : (left.expr != right.expr),
-                                     PredType::Bool, false};
+                    {
+                        const z3::expr value = node.op == TokenKind::EqualEqual
+                                                   ? (left.expr == right.expr)
+                                                   : (left.expr != right.expr);
+                        return TypedExpr{value, PredType::Bool, false, std::nullopt,
+                                         exact_facts(value)};
+                    }
 
                 case TokenKind::Less:
                 case TokenKind::LessEqual:
                 case TokenKind::Greater:
                 case TokenKind::GreaterEqual:
+                    if (left.type == PredType::Float)
+                    {
+                        return float_comparison(node.op, pred.span, left, right, ctx);
+                    }
                     if (left.type != PredType::Int || right.type != PredType::Int)
                     {
                         return error_at(pred.span, "comparison operators expect Int predicates");
                     }
-                    if (node.op == TokenKind::Less)
                     {
-                        return TypedExpr{left.expr < right.expr, PredType::Bool, false};
+                        z3::expr cmp = left.expr < right.expr;
+                        if (node.op == TokenKind::LessEqual)
+                        {
+                            cmp = left.expr <= right.expr;
+                        }
+                        if (node.op == TokenKind::Greater)
+                        {
+                            cmp = left.expr > right.expr;
+                        }
+                        if (node.op == TokenKind::GreaterEqual)
+                        {
+                            cmp = left.expr >= right.expr;
+                        }
+                        return TypedExpr{cmp, PredType::Bool, false, std::nullopt,
+                                         exact_facts(cmp)};
                     }
-                    if (node.op == TokenKind::LessEqual)
-                    {
-                        return TypedExpr{left.expr <= right.expr, PredType::Bool, false};
-                    }
-                    if (node.op == TokenKind::Greater)
-                    {
-                        return TypedExpr{left.expr > right.expr, PredType::Bool, false};
-                    }
-                    return TypedExpr{left.expr >= right.expr, PredType::Bool, false};
 
                 case TokenKind::Plus:
                 case TokenKind::Minus:
+                case TokenKind::Star:
+                case TokenKind::Slash:
+                    if (left.type == PredType::Float)
+                    {
+                        return combine_float_op(node.op, pred.span, left, right, ctx);
+                    }
+                    // The per-operator wording is preserved from the pre-F3
+                    // Int/Bool lowering (the golden tests assert it verbatim).
+                    if (node.op == TokenKind::Star)
+                    {
+                        if (left.type != PredType::Int || right.type != PredType::Int)
+                        {
+                            return error_at(pred.span, "'*' expects Int predicates");
+                        }
+                        // Products with a literal factor are linear. A product
+                        // with a div/mod factor is also linear in Z3's Int theory
+                        // (the division-remainder identity a % b == a - (a / b) * b
+                        // is an axiom, issue #270). Arbitrary products of two
+                        // non-literal, non-div/mod factors remain unsupported.
+                        if (!left.is_literal && !right.is_literal &&
+                            !is_div_mod_term(left.expr) && !is_div_mod_term(right.expr))
+                        {
+                            return error_at(pred.span,
+                                            "non-linear multiplication is not supported");
+                        }
+                        return TypedExpr{left.expr * right.expr, PredType::Int,
+                                         left.is_literal && right.is_literal};
+                    }
+                    if (node.op == TokenKind::Slash)
+                    {
+                        if (left.type != PredType::Int || right.type != PredType::Int)
+                        {
+                            return error_at(pred.span, "'/' expects Int predicates");
+                        }
+                        // Division: Z3 Euclidean integer division (matches C
+                        // truncating division for non-negative operands, issue
+                        // #270).
+                        return TypedExpr{left.expr / right.expr, PredType::Int,
+                                         left.is_literal && right.is_literal};
+                    }
                     if (left.type != PredType::Int || right.type != PredType::Int)
                     {
                         return error_at(pred.span, "arithmetic operators expect Int predicates");
                     }
                     return TypedExpr{node.op == TokenKind::Plus ? (left.expr + right.expr)
-                                                                : (left.expr - right.expr),
+                                                               : (left.expr - right.expr),
                                      PredType::Int, left.is_literal && right.is_literal};
 
-                case TokenKind::Star:
-                    if (left.type != PredType::Int || right.type != PredType::Int)
-                    {
-                        return error_at(pred.span, "'*' expects Int predicates");
-                    }
-                    // Products with a literal factor are linear. A product with a
-                    // div/mod factor is also linear in Z3's Int theory (the
-                    // division-remainder identity a % b == a - (a / b) * b is an
-                    // axiom, issue #270). Arbitrary products of two non-literal,
-                    // non-div/mod factors remain unsupported.
-                    if (!left.is_literal && !right.is_literal && !is_div_mod_term(left.expr) &&
-                        !is_div_mod_term(right.expr))
-                    {
-                        return error_at(pred.span, "non-linear multiplication is not supported");
-                    }
-                    return TypedExpr{left.expr * right.expr, PredType::Int,
-                                     left.is_literal && right.is_literal};
-
-                // Division: Z3 Euclidean integer division (matches C truncating
-                // division for non-negative operands, issue #270).
-                case TokenKind::Slash:
-                    if (left.type != PredType::Int || right.type != PredType::Int)
-                    {
-                        return error_at(pred.span, "'/' expects Int predicates");
-                    }
-                    return TypedExpr{left.expr / right.expr, PredType::Int,
-                                     left.is_literal && right.is_literal};
-
-                // Modulo: Z3 Euclidean modulo; satisfies the division-remainder
-                // identity a % b == a - (a / b) * b for non-negative operands
-                // (issue #270).
                 case TokenKind::Percent:
+                    if (left.type == PredType::Float)
+                    {
+                        return error_at(pred.span,
+                                        "'%' is not supported on floating-point operands");
+                    }
                     if (left.type != PredType::Int || right.type != PredType::Int)
                     {
                         return error_at(pred.span, "'%' expects Int predicates");
@@ -337,6 +989,11 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 case TokenKind::ShiftLeft:
                 case TokenKind::ShiftRight:
                 {
+                    if (left.type == PredType::Float)
+                    {
+                        return error_at(
+                            pred.span, "bitwise operators do not support floating-point operands");
+                    }
                     if (left.type != PredType::Int || right.type != PredType::Int)
                     {
                         return error_at(pred.span, "bitwise operators expect Int predicates");
@@ -381,7 +1038,129 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
         pred.node);
 }
 
+bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringContext& ctx)
+{
+    return std::visit(
+        [&](const auto& node) -> bool
+        {
+            using Node = std::decay_t<decltype(node)>;
+            if constexpr (std::is_same_v<Node, curlee::parser::PredFloat>)
+            {
+                return true;
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
+            {
+                if (node.name == "result")
+                {
+                    return ctx.result_float.has_value();
+                }
+                return ctx.float_terms.contains(node.name) || ctx.float_vars.contains(node.name);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
+            {
+                for (const auto& arg : node.args)
+                {
+                    if (pred_mentions_float_inner(arg, ctx))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
+            {
+                return pred_mentions_float_inner(*node.rhs, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
+            {
+                return pred_mentions_float_inner(*node.lhs, ctx) ||
+                       pred_mentions_float_inner(*node.rhs, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
+            {
+                return pred_mentions_float_inner(*node.inner, ctx);
+            }
+            return false;
+        },
+        pred.node);
+}
+
 } // namespace
+
+bool predicate_mentions_float(const curlee::parser::Pred& pred, const LoweringContext& ctx)
+{
+    return pred_mentions_float_inner(pred, ctx);
+}
+
+FloatTermLowerResult float_binary_op(const LoweringContext& ctx, curlee::lexer::TokenKind op,
+                                     curlee::source::Span span, const FloatTerm& a,
+                                     const FloatTerm& b)
+{
+    TypedExpr left{ctx.ctx.bool_val(true), PredType::Float, a.lexeme.empty() == false, a,
+                   std::nullopt};
+    TypedExpr right{ctx.ctx.bool_val(true), PredType::Float, b.lexeme.empty() == false, b,
+                    std::nullopt};
+    auto lowered = combine_float_op(op, span, std::move(left), std::move(right), ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+    {
+        return std::get<curlee::diag::Diagnostic>(std::move(lowered));
+    }
+    return *std::get<TypedExpr>(std::move(lowered)).fterm;
+}
+
+FloatFactResult float_relation(const LoweringContext& ctx, curlee::lexer::TokenKind op,
+                               curlee::source::Span span, const FloatTerm& a, const FloatTerm& b)
+{
+    TypedExpr left{ctx.ctx.bool_val(true), PredType::Float, a.lexeme.empty() == false, a,
+                   std::nullopt};
+    TypedExpr right{ctx.ctx.bool_val(true), PredType::Float, b.lexeme.empty() == false, b,
+                    std::nullopt};
+    auto lowered = float_comparison(op, span, std::move(left), std::move(right), ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+    {
+        return std::get<curlee::diag::Diagnostic>(std::move(lowered));
+    }
+    return *std::get<TypedExpr>(std::move(lowered)).facts;
+}
+
+FloatFactResult float_equality_facts(const LoweringContext& ctx, curlee::lexer::TokenKind op,
+                                     curlee::source::Span span, const FloatTerm& a,
+                                     const FloatTerm& b)
+{
+    TypedExpr left{ctx.ctx.bool_val(true), PredType::Float, a.lexeme.empty() == false, a,
+                   std::nullopt};
+    TypedExpr right{ctx.ctx.bool_val(true), PredType::Float, b.lexeme.empty() == false, b,
+                    std::nullopt};
+    auto lowered = float_equality(op, span, std::move(left), std::move(right), ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+    {
+        return std::get<curlee::diag::Diagnostic>(std::move(lowered));
+    }
+    return *std::get<TypedExpr>(std::move(lowered)).facts;
+}
+
+ClauseLoweringResult lower_predicate_obligation(const curlee::parser::Pred& pred,
+                                                const LoweringContext& ctx)
+{
+    auto lowered = lower_node(pred, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+    {
+        return std::get<curlee::diag::Diagnostic>(lowered);
+    }
+
+    auto typed = std::get<TypedExpr>(lowered);
+    if (typed.type != PredType::Bool || !typed.facts.has_value())
+    {
+        return error_at(pred.span, "predicate must resolve to Bool");
+    }
+
+    FloatClauseObligation obligation{typed.facts->prove, {}};
+    if (ctx.float_term_log != nullptr)
+    {
+        obligation.terms = *ctx.float_term_log;
+    }
+    return obligation;
+}
 
 LoweringResult lower_predicate(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
@@ -392,12 +1171,15 @@ LoweringResult lower_predicate(const curlee::parser::Pred& pred, const LoweringC
     }
 
     auto typed = std::get<TypedExpr>(lowered);
-    if (typed.type != PredType::Bool)
+    if (typed.type != PredType::Bool || !typed.facts.has_value())
     {
         return error_at(pred.span, "predicate must resolve to Bool");
     }
 
-    return typed.expr;
+    // The *assumed* form: the sound consequence of the clause holding (§4.3
+    // step 6). For an exact Int/Bool predicate this is the lowered term itself,
+    // identical to the pre-F3 behaviour.
+    return typed.facts->assume;
 }
 
 LoweringResult lower_predicate_int(const curlee::parser::Pred& pred, const LoweringContext& ctx)

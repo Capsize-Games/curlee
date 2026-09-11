@@ -1,11 +1,3 @@
-tests/fixtures/check_float_reject_bool_position.curlee:9:9: error: verification of floating-point comparisons in conditions is not implemented yet
-  |
-  |     if ((a >= b))
-  |         ^^^^^^^^
-tests/fixtures/check_float_reject_bool_position.curlee:13:12: error: verification of floating-point comparisons in conditions is not implemented yet
-  |
-  |     while (a < b)
-  |            ^^^^^
 tests/fixtures/check_float_reject_bool_position.curlee:17:23: error: floating-point comparisons are not supported in this position yet
   |
   |     let flag : Bool = !(a >= b);

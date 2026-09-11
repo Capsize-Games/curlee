@@ -807,6 +807,9 @@ class Resolver
 
     void resolve_pred_node(const curlee::parser::PredInt&, Span) {}
     void resolve_pred_node(const curlee::parser::PredBool&, Span) {}
+    // A float literal in a predicate names nothing (issue #305 phase F3); it
+    // lowers to the `(r, e)` carrier in the verifier.
+    void resolve_pred_node(const curlee::parser::PredFloat&, Span) {}
 
     void resolve_pred_node(const curlee::parser::PredGroup& p, Span) { resolve_pred(*p.inner); }
 
