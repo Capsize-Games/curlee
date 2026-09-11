@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+// F32/F64 freestanding C emission (issue #305 phase F2): F32 -> C `float` and
+// F64 -> C `double`, literals in the shortest round-tripping decimal spelling
+// (an F32 literal carries the `f` suffix so C never double-rounds it), and
+// `f32(...)`/`f64(...)` -> plain C casts. This is the x86_64 target; the i386
+// target rejects F32/F64 (see
+// tests/cli_diagnostics/build_float_i386_not_supported.stderr.golden).
+//
+// This fixture deliberately uses float parameters and a float return so the
+// mapping is pinned for signatures too; compiling it requires the target's SSE
+// register classes (the kernel boot flag set `-mno-sse` cannot express float
+// returns — see the F2 notes in plans/issues/10-float-type-verification.md).
+fn scale(v : F64) -> F64
+{
+    return 3.0 * v;
+}
+
+fn mix(a : F32, b : F32) -> F32
+{
+    return a - b;
+}
+
+fn main() -> F64
+{
+    let tiny : F64 = 1.0e-3;
+    let big : F64 = 2e1;
+    let half : F32 = 0.1;
+    let quarter : F32 = 0.25;
+    let ratio : F64 = tiny / big;
+    let scaled : F64 = scale(1.5);
+    let widened : F64 = f64(half);
+    let narrowed : F32 = f32(ratio);
+    let diff : F32 = mix(half, quarter);
+    let neg : F64 = -ratio;
+    return ratio + scaled + widened + f64(narrowed) + f64(diff) + neg;
+}

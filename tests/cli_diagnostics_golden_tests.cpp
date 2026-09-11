@@ -1083,10 +1083,12 @@ int main(int argc, char** argv)
     const fs::path rel_static_u8_scalar =
         fs::path("tests/fixtures/check_static_u8_scalar.curlee");
     const fs::path rel_static_oob = fs::path("tests/fixtures/check_static_oob.curlee");
-    // Floating-point front end (issue #305, phase F1): F32/F64 type-check so
-    // `check` succeeds, while `build`/`run` reject floats cleanly until F2 lands,
-    // and every out-of-scope float construct is a span-precise hard error.
+    // Floating-point support (issue #305): the F1 front end type-checks F32/F64
+    // and rejects every out-of-scope float construct with a span-precise hard
+    // error; the F2 codegen/VM work makes float programs RUN and EMIT (x86_64),
+    // while the i386 freestanding target rejects F32/F64 (§5.5).
     const fs::path rel_float_ok = fs::path("tests/fixtures/check_float_ok.curlee");
+    const fs::path rel_run_float_value = fs::path("tests/fixtures/run_float_value.curlee");
     const fs::path rel_float_reject_ops =
         fs::path("tests/fixtures/check_float_reject_ops.curlee");
     const fs::path rel_float_reject_contract =
@@ -1099,8 +1101,7 @@ int main(int argc, char** argv)
         fs::path("tests/fixtures/check_float_reject_refinement.curlee");
     const fs::path rel_float_reject_ghost =
         fs::path("tests/fixtures/check_float_reject_ghost.curlee");
-    const fs::path rel_build_float_local =
-        fs::path("tests/fixtures/build_float_local_not_supported.curlee");
+    const fs::path rel_build_float_local = fs::path("tests/fixtures/build_float_local.curlee");
     // Regression (issue #305 review): a float-bearing signature must not skip the
     // function body. Body-level obligations that do not depend on a float value
     // (array bounds, integer call-site requires) are still checked.
@@ -2123,25 +2124,57 @@ int main(int argc, char** argv)
             return 1;
         }
 
-        // Floating-point front end (issue #305, phase F1). The positive fixture
-        // checks cleanly (the verifier models no float value, and nothing asks it
-        // to); `run` and `build` reject floats cleanly until F2 supplies codegen
-        // and VM support; every out-of-scope float construct is a hard error.
+        // Floating-point support (issue #305). The positive fixture checks
+        // cleanly (the verifier models no float value, and nothing asks it to);
+        // F2 made it RUN and EMIT; every out-of-scope float construct is still a
+        // hard error (the `reject` cases below).
         if (!run_stderr_case("check-float-ok", {"curlee", "check", rel_float_ok.string()},
                              dir / "check_float_ok.golden", true))
         {
             return 1;
         }
-        if (!run_stderr_case("run-float-not-supported",
-                             {"curlee", "run", rel_float_ok.string()},
-                             dir / "run_float_not_supported.golden", false))
+        // F2: a float program runs. `check_float_ok` exercises float parameters,
+        // returns, locals, conversions and arithmetic; its `main` returns Int.
+        if (!run_stdio_case("run-float-ok", {"curlee", "run", rel_float_ok.string()},
+                            dir / "run_float_ok.stdout.golden",
+                            dir / "run_float_ok.stderr.golden", true))
         {
             return 1;
         }
-        if (!run_stderr_case("build-float-not-supported",
-                             {"curlee", "build", "--target", "freestanding-c", "-o", "/dev/null",
-                              rel_float_ok.string()},
-                             dir / "build_float_not_supported.golden", false))
+        // F2: the computed value is observable — `main` returns an F64
+        // expression, so `curlee run` prints `result 4.249`.
+        if (!run_stdio_case("run-float-value",
+                            {"curlee", "run", rel_run_float_value.string()},
+                            dir / "run_float_value.stdout.golden",
+                            dir / "run_float_value.stderr.golden", true))
+        {
+            return 1;
+        }
+        // F2: a float program emits freestanding C on x86_64 (the golden pins
+        // `float`/`double`, the `f`-suffixed F32 literal and the C casts).
+        if (!run_stdio_case("build-float-value",
+                            {"curlee", "build", "--target", "freestanding-c", "-o", "-",
+                             rel_run_float_value.string()},
+                            dir / "build_float_value.stdout.golden",
+                            dir / "build_float_value.stderr.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stdio_case("build-float-local",
+                            {"curlee", "build", "--target", "freestanding-c", "-o", "-",
+                             rel_build_float_local.string()},
+                            dir / "build_float_local.stdout.golden",
+                            dir / "build_float_local.stderr.golden", true))
+        {
+            return 1;
+        }
+        // F2: the i386 freestanding target rejects F32/F64 with the reasoned,
+        // span-precise §5.5 diagnostic (SSE disabled + x87 excess precision;
+        // no soft-float helpers in runtime/libgcc32_helpers.c).
+        if (!run_stderr_case("build-float-i386-not-supported",
+                             {"curlee", "build", "--target", "freestanding-c", "--arch", "i386",
+                              "-o", "/dev/null", rel_build_float_local.string()},
+                             dir / "build_float_i386_not_supported.stderr.golden", false))
         {
             return 1;
         }
@@ -2178,13 +2211,6 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-float-reject-ghost",
                              {"curlee", "check", rel_float_reject_ghost.string()},
                              dir / "check_float_reject_ghost.golden", false))
-        {
-            return 1;
-        }
-        if (!run_stderr_case("build-float-local-not-supported",
-                             {"curlee", "build", "--target", "freestanding-c", "-o", "/dev/null",
-                              rel_build_float_local.string()},
-                             dir / "build_float_local_not_supported.golden", false))
         {
             return 1;
         }

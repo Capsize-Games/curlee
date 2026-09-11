@@ -83,6 +83,28 @@ enum class OpCode : std::uint8_t
     ArrayNew,
     ArrayGet,
     ArraySet,
+
+    // Floating point (issue #305 phase F2). Each float value carries its width
+    // in its ValueKind (F32/F64) and the type checker forbids mixing widths, so
+    // one opcode per operator is enough: the VM dispatches on the operand kind.
+    // Arithmetic is performed at the operand's width (a `float` operation for
+    // F32, a `double` operation for F64), so each result is single-rounded.
+    // Comparisons push Bool. ToF32/ToF64 are the explicit `f32(e)`/`f64(e)`
+    // conversions (Int -> float, or the lossless F32 -> F64 widening and the
+    // deliberately lossy F64 -> F32 narrowing).
+    AddFloat,
+    SubFloat,
+    MulFloat,
+    DivFloat,
+    NegFloat,
+    EqualFloat,
+    NotEqualFloat,
+    LessFloat,
+    LessEqualFloat,
+    GreaterFloat,
+    GreaterEqualFloat,
+    ToF32,
+    ToF64,
 };
 
 /** @brief A compiled chunk of bytecode, constants and span map. */

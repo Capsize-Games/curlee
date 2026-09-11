@@ -1,8 +1,0 @@
-// SPDX-License-Identifier: MIT
-// F1 (issue #305): a float local has no freestanding C representation yet (F2
-// adds the mapping), so emitting it is a clean hard error, not a bogus int64_t.
-fn main() -> Int
-{
-    let x : F64 = 1.5;
-    return 0;
-}

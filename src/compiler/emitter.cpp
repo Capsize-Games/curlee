@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 #include <curlee/compiler/emitter.h>
 #include <curlee/lexer/token.h>
+#include <curlee/types/type.h>
+#include <curlee/types/type_check.h>
+#include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string>
@@ -104,9 +108,27 @@ Diagnostic error_at(Span span, std::string message)
     return d;
 }
 
+// Strips the `_` digit separators the float lexeme tolerates (issue #305 §5.2)
+// so the text handed to strtof/strtod is plain decimal.
+static std::string strip_float_underscores(std::string_view lexeme)
+{
+    std::string out;
+    out.reserve(lexeme.size());
+    for (const char c : lexeme)
+    {
+        if (c != '_')
+        {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
 class Emitter
 {
   public:
+    void set_type_info(const types::TypeInfo* type_info) { type_info_ = type_info; }
+
     EmitResult run(const curlee::parser::Program& program)
     {
         imported_module_keys_.clear();
@@ -288,6 +310,13 @@ class Emitter
   private:
     Chunk chunk_;
     std::vector<Diagnostic> diags_;
+    // Expression types recorded by the type checker; used only to select the
+    // float opcodes (issue #305 phase F2). Null when the caller had no type
+    // information (direct emitter unit tests).
+    const types::TypeInfo* type_info_ = nullptr;
+    // Id of the Expr currently being emitted; its node types do not carry the
+    // id themselves, but TypeInfo is keyed by it.
+    std::size_t current_expr_id_ = 0;
     std::unordered_map<std::string_view, std::uint16_t> locals_;
     // Module-level mutable state (issue #287): name -> VM local-slot. The slots
     // live in the low region of the locals array and persist across the whole
@@ -405,7 +434,12 @@ class Emitter
         for (std::size_t i = 0; i < fn.params.size(); ++i)
         {
             const auto& p = fn.params[i];
-            if (!p.type.is_capability && p.type.name != "Int" && p.type.name != "Bool")
+            // Int/Bool plus the float widths (issue #305 phase F2). Every value
+            // (including F32/F64) lives in one local slot; the prologue below
+            // pops call arguments into them exactly as for Int/Bool.
+            const bool scalar_param = p.type.name == "Int" || p.type.name == "Bool" ||
+                                      p.type.name == "F32" || p.type.name == "F64";
+            if (!p.type.is_capability && !scalar_param)
             {
                 diags_.push_back(
                     error_at(p.type.span, "parameter type not supported in runnable code: '" +
@@ -838,6 +872,8 @@ class Emitter
 
     void emit_expr(const Expr& expr)
     {
+        // Node types do not carry their own id; TypeInfo is keyed by it.
+        current_expr_id_ = expr.id;
         std::visit([&](const auto& node) { emit_expr_node(node, expr.span); }, expr.node);
     }
 
@@ -848,12 +884,87 @@ class Emitter
         chunk_.emit_constant(Value::int_v(value), span);
     }
 
-    // Floating-point values have no VM representation yet (issue #305 phase F1
-    // is lexing/parsing/type-check only); this is a clean hard error rather
-    // than a bogus integer constant.
-    void emit_expr_node(const curlee::parser::FloatExpr&, Span span)
+    // True when the expression's checked type is F32/F64 (issue #305). With no
+    // TypeInfo (direct emitter unit tests) the fallback recognises a float
+    // literal, or a unary/binary/grouping expression built from one; a
+    // float-typed *name* is only recognised through TypeInfo.
+    [[nodiscard]] bool is_float_expr(const Expr& expr) const
     {
-        diags_.push_back(error_at(span, "floating-point values are not supported in the VM yet"));
+        if (type_info_ != nullptr)
+        {
+            const auto t = type_info_->type_of(expr.id);
+            if (t.has_value())
+            {
+                return types::is_float_kind(t->kind);
+            }
+        }
+
+        return std::visit(
+            [this](const auto& node) -> bool
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, curlee::parser::FloatExpr>)
+                {
+                    return true;
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                {
+                    return node.inner != nullptr && is_float_expr(*node.inner);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                {
+                    return node.rhs != nullptr && is_float_expr(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                {
+                    return (node.lhs != nullptr && is_float_expr(*node.lhs)) ||
+                           (node.rhs != nullptr && is_float_expr(*node.rhs));
+                }
+                else
+                {
+                    return false;
+                }
+            },
+            expr.node);
+    }
+
+    // A float literal's width comes from its contextual type (the checker
+    // records F32/F64 for the literal, defaulting to F64 with no float
+    // context). The payload is parsed at the literal's own width so no double
+    // rounding can occur, then stored (F32 already rounded to binary32).
+    void emit_expr_node(const curlee::parser::FloatExpr& expr, Span span)
+    {
+        bool as_f32 = false;
+        if (type_info_ != nullptr)
+        {
+            // The literal's contextual type was recorded against the enclosing
+            // Expr's id (emit_expr sets current_expr_id_ before dispatching).
+            const auto t = type_info_->type_of(current_expr_id_);
+            as_f32 = t.has_value() && t->kind == types::TypeKind::F32;
+        }
+
+        const std::string text = strip_float_underscores(expr.lexeme);
+        if (as_f32)
+        {
+            const float value = std::strtof(text.c_str(), nullptr);
+            if (!std::isfinite(value))
+            {
+                diags_.push_back(error_at(span, "float literal '" + std::string(expr.lexeme) +
+                                                    "' is not a finite F32 value"));
+                return;
+            }
+            chunk_.emit_constant(Value::f32_v(value), span);
+            return;
+        }
+
+        const double value = std::strtod(text.c_str(), nullptr);
+        if (!std::isfinite(value))
+        {
+            diags_.push_back(error_at(span, "float literal '" + std::string(expr.lexeme) +
+                                                "' is not a finite F64 value"));
+            return;
+        }
+        chunk_.emit_constant(Value::f64_v(value), span);
     }
 
     void emit_expr_node(const BoolExpr& expr, Span span)
@@ -1099,7 +1210,9 @@ class Emitter
             chunk_.emit(OpCode::Not, span);
             return;
         case TokenKind::Minus:
-            chunk_.emit(OpCode::Neg, span);
+            // A float negation is a float opcode; mixing F32/F64 is a type
+            // error the checker has already rejected (issue #305 phase F2).
+            chunk_.emit(is_float_expr(*expr.rhs) ? OpCode::NegFloat : OpCode::Neg, span);
             return;
         case TokenKind::Tilde:
             chunk_.emit(OpCode::BitNot, span);
@@ -1174,6 +1287,49 @@ class Emitter
         if (!diags_.empty())
         {
             return;
+        }
+
+        // Float arithmetic/comparison selects the float opcode family (issue
+        // #305 phase F2). The VM dispatches on the operands' F32/F64 kind, and
+        // the comparisons push Bool, matching the type checker's rules.
+        if (is_float_expr(*expr.lhs) || is_float_expr(*expr.rhs))
+        {
+            switch (expr.op)
+            {
+            case TokenKind::Plus:
+                chunk_.emit(OpCode::AddFloat, span);
+                return;
+            case TokenKind::Minus:
+                chunk_.emit(OpCode::SubFloat, span);
+                return;
+            case TokenKind::Star:
+                chunk_.emit(OpCode::MulFloat, span);
+                return;
+            case TokenKind::Slash:
+                chunk_.emit(OpCode::DivFloat, span);
+                return;
+            case TokenKind::EqualEqual:
+                chunk_.emit(OpCode::EqualFloat, span);
+                return;
+            case TokenKind::BangEqual:
+                chunk_.emit(OpCode::NotEqualFloat, span);
+                return;
+            case TokenKind::Less:
+                chunk_.emit(OpCode::LessFloat, span);
+                return;
+            case TokenKind::LessEqual:
+                chunk_.emit(OpCode::LessEqualFloat, span);
+                return;
+            case TokenKind::Greater:
+                chunk_.emit(OpCode::GreaterFloat, span);
+                return;
+            case TokenKind::GreaterEqual:
+                chunk_.emit(OpCode::GreaterEqualFloat, span);
+                return;
+            default:
+                diags_.push_back(error_at(span, "unsupported float operator in emitter"));
+                return;
+            }
         }
 
         switch (expr.op)
@@ -1363,6 +1519,27 @@ class Emitter
             if (callee_name->name == "__set_insert_int")
             {
                 emit_intrinsic(OpCode::SetInsertInt, 2, "__set_insert_int");
+                return;
+            }
+
+            // Explicit float conversions (issue #305 §5.2): `f32(e)`/`f64(e)`
+            // accept an Int, F32 or F64 operand and produce F32/F64. The
+            // operand's own opcode is emitted by the recursive emit_expr.
+            if (callee_name->name == "f32" || callee_name->name == "f64")
+            {
+                const bool to_f32 = (callee_name->name == "f32");
+                if (expr.args.size() != 1)
+                {
+                    diags_.push_back(error_at(
+                        span, std::string(callee_name->name) + " expects exactly one argument"));
+                    return;
+                }
+                emit_expr(expr.args[0]);
+                if (!diags_.empty())
+                {
+                    return;
+                }
+                chunk_.emit(to_f32 ? OpCode::ToF32 : OpCode::ToF64, span);
                 return;
             }
 
@@ -1633,9 +1810,11 @@ class Emitter
 
 } // namespace
 
-EmitResult emit_bytecode(const curlee::parser::Program& program)
+EmitResult emit_bytecode(const curlee::parser::Program& program,
+                         const curlee::types::TypeInfo* type_info)
 {
     Emitter emitter;
+    emitter.set_type_info(type_info);
     return emitter.run(program);
 }
 

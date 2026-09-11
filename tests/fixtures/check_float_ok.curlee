@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT
-// Floating-point front end (issue #305, phase F1): F32/F64 types resolve,
-// float literals are contextually typed, arithmetic and comparisons type-check,
-// and f32()/f64() are the only conversions. Nothing here needs the verifier to
-// model a float value, so `curlee check` succeeds.
+// Floating-point support (issue #305): F32/F64 types resolve, float literals
+// are contextually typed, arithmetic and comparisons type-check, and
+// f32()/f64() are the only conversions. Nothing here needs the verifier to
+// model a float value, so `curlee check` succeeds; since phase F2 the program
+// also RUNS on the VM (tests/cli_diagnostics/run_float_ok.stdout.golden) and
+// EMITS freestanding C on x86_64
+// (tests/cli_diagnostics/build_float_value.stdout.golden).
 fn scale(v : F64) -> F64
 {
     return 3.0 * v;

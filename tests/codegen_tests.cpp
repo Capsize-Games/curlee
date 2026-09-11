@@ -156,7 +156,7 @@ int main(int argc, char** argv)
     // unsigned_widen.expected, u64_widen.expected, array.expected,
     // phys_read_runtime.expected, phys_write_runtime.expected,
     // static_state.expected, addr_of.expected, shadow_arrays.expected,
-    // extern_static.expected, define_array.expected.
+    // extern_static.expected, define_array.expected, float.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -164,7 +164,7 @@ int main(int argc, char** argv)
           "while_loop_unit", "multi_function", "extern_fn", "assign", "bitwise",
           "io_port", "io_port_runtime", "unsigned_widen", "u64_widen", "array",
           "phys_read_runtime", "phys_write_runtime", "static_state", "addr_of",
-          "shadow_arrays", "extern_static"})
+          "shadow_arrays", "extern_static", "float"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));

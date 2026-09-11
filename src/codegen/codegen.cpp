@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
+#include <curlee/base/float_format.h>
 #include <curlee/codegen/codegen.h>
 #include <curlee/lexer/token.h>
 #include <curlee/resolver/resolver.h>
+#include <curlee/types/type.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -349,6 +353,18 @@ std::optional<std::string_view> c_type_for_core(std::string_view name)
     {
         return std::string_view("_Bool");
     }
+    // Floating point (issue #305 phase F2). The x86_64 target (SSE2, default
+    // round-to-nearest-even) maps F32/F64 onto the matching C type so the
+    // emitted C performs the same single-rounded IEEE arithmetic the VM does.
+    // The i386 target rejects these types before this mapping is reached.
+    if (name == "F32")
+    {
+        return std::string_view("float");
+    }
+    if (name == "F64")
+    {
+        return std::string_view("double");
+    }
     if (name == "U8")
     {
         return std::string_view("uint8_t");
@@ -446,6 +462,9 @@ class CWriter
 class CEmitter
 {
   public:
+    void set_type_info(const curlee::types::TypeInfo* type_info) { type_info_ = type_info; }
+    void set_freestanding_i386(bool i386) { i386_target_ = i386; }
+
     CodegenResult run(const Program& program)
     {
         program_ = &program;
@@ -569,6 +588,22 @@ class CEmitter
     CWriter writer_;
     std::vector<Diagnostic> diags_;
 
+    // Expression types recorded by the type checker; used to type a float
+    // literal as F32 or F64 (issue #305 phase F2). Null when the caller had no
+    // type information, in which case an untyped float literal is F64 (the
+    // type checker's defaulting rule).
+    const curlee::types::TypeInfo* type_info_ = nullptr;
+
+    // Id of the Expr currently being emitted; its node types do not carry the
+    // id themselves, but TypeInfo is keyed by it.
+    std::size_t current_expr_id_ = 0;
+
+    // True for `--arch i386`: F32/F64 are rejected before emission (§5.5).
+    bool i386_target_ = false;
+    // Latch so the i386 float rejection is reported exactly once, at the first
+    // float use (a precise span), rather than once per lowering site.
+    bool i386_float_reported_ = false;
+
     std::unordered_map<std::string_view, const StructDecl*> structs_;
     std::unordered_map<std::string_view, const EnumDecl*> enums_;
     std::unordered_set<std::string_view> function_names_;
@@ -676,6 +711,32 @@ class CEmitter
     {
         diags_.push_back(
             error_at_function(current_function_name_, span, std::move(message)));
+    }
+
+    /**
+     * @brief Reject F32/F64 on the i386 freestanding target (issue #305 §5.5).
+     *
+     * Reported once, at the first float use, with that use's span. Two
+     * independently sufficient reasons: (1) the boot path disables SSE
+     * (scripts/freestanding_ci.sh) and x87 evaluates float/double at 80-bit
+     * excess precision, which invalidates the single-rounding error model;
+     * (2) int64_t <-> double conversions need libgcc soft-float helpers that
+     * runtime/libgcc32_helpers.c does not ship. Lifting this is phase F5.
+     */
+    void reject_float_for_i386(Span span)
+    {
+        if (!i386_target_ || i386_float_reported_)
+        {
+            return;
+        }
+        i386_float_reported_ = true;
+        push_error(span,
+                   "F32/F64 are not supported on the i386 freestanding target: the boot "
+                   "path disables SSE and x87 computes float/double at 80-bit excess "
+                   "precision, so the single-rounding model does not hold, and "
+                   "int64_t <-> double conversions would need libgcc soft-float helpers "
+                   "this runtime does not ship; supported freestanding float targets: "
+                   "x86_64");
     }
 
     void collect_decls()
@@ -892,6 +953,17 @@ class CEmitter
                                          .name = type_name.name,
                                          .type_arg = std::nullopt,
                                          .array_len = std::nullopt});
+        }
+
+        if (type_name.name == "F32" || type_name.name == "F64")
+        {
+            // x86_64 emits the matching C type; the i386 target rejects the
+            // type here, at the annotation's own span (§5.5).
+            reject_float_for_i386(type_name.span);
+            if (i386_target_)
+            {
+                return "int64_t";
+            }
         }
 
         if (const auto core = c_type_for_core(type_name.name); core.has_value())
@@ -1789,6 +1861,8 @@ class CEmitter
 
     std::string emit_expr_as_text(const Expr& expr)
     {
+        // Node types do not carry their own id; TypeInfo is keyed by it.
+        current_expr_id_ = expr.id;
         return std::visit([&](const auto& node) { return emit_expr_node(node, expr.span); },
                           expr.node);
     }
@@ -1802,14 +1876,50 @@ class CEmitter
         return strip_underscores(expr.lexeme);
     }
 
-    // Floating-point values have no freestanding C representation yet (issue
-    // #305 phase F1 is lexing/parsing/type-check only); this is a clean hard
-    // error rather than an invented integer.
-    std::string emit_expr_node(const FloatExpr&, Span span)
+    // Float literal (issue #305 phase F2). Emitted in the shortest decimal
+    // spelling that round-trips through the C compiler at the literal's
+    // contextually inferred width: an F32 literal carries the `f` suffix (and
+    // is parsed as a float first, so C never double-rounds it through a double
+    // literal). A literal that is not finite is a hard error rather than an
+    // `inf` spelling the front-end never accepted.
+    std::string emit_expr_node(const FloatExpr& expr, Span span)
     {
-        push_error(span,
-                   "floating-point values are not supported in the freestanding target yet");
-        return "0";
+        reject_float_for_i386(span);
+        if (i386_target_)
+        {
+            return "0";
+        }
+
+        bool as_f32 = false;
+        if (type_info_ != nullptr)
+        {
+            // The literal's contextual type was recorded against the enclosing
+            // Expr's id (emit_expr_as_text sets current_expr_id_).
+            const auto t = type_info_->type_of(current_expr_id_);
+            as_f32 = t.has_value() && t->kind == curlee::types::TypeKind::F32;
+        }
+
+        const std::string text = strip_underscores(expr.lexeme);
+        if (as_f32)
+        {
+            const float value = std::strtof(text.c_str(), nullptr);
+            if (!std::isfinite(value))
+            {
+                push_error(span, "float literal '" + std::string(expr.lexeme) +
+                                     "' is not a finite F32 value");
+                return "0";
+            }
+            return curlee::base::f32_text(static_cast<double>(value)) + "f";
+        }
+
+        const double value = std::strtod(text.c_str(), nullptr);
+        if (!std::isfinite(value))
+        {
+            push_error(span, "float literal '" + std::string(expr.lexeme) +
+                                 "' is not a finite F64 value");
+            return "0";
+        }
+        return curlee::base::f64_text(value);
     }
 
     std::string emit_expr_node(const BoolExpr& expr, Span span)
@@ -2113,6 +2223,30 @@ class CEmitter
         if (const auto* callee_name = std::get_if<NameExpr>(&expr.callee->node);
             callee_name != nullptr)
         {
+            // Explicit float conversions (issue #305 §5.2): `f32(e)`/`f64(e)`
+            // lower to a plain C cast. Handled before the builtin rejection
+            // because f32/f64 are in the resolver's builtin call surface.
+            if (callee_name->name == "f32" || callee_name->name == "f64")
+            {
+                reject_float_for_i386(span);
+                if (i386_target_)
+                {
+                    return "0";
+                }
+                if (expr.args.size() != 1)
+                {
+                    push_error(span, std::string(callee_name->name) +
+                                         " expects exactly one argument");
+                    return "0";
+                }
+                const std::string arg = emit_expr_as_text(expr.args[0]);
+                if (!diags_.empty())
+                {
+                    return "0";
+                }
+                const std::string c_type = (callee_name->name == "f32") ? "float" : "double";
+                return "((" + c_type + ")(" + arg + "))";
+            }
             if (callee_name->name == "variant_is" || callee_name->name == "variant_unwrap")
             {
                 // Handled below.
@@ -2673,9 +2807,13 @@ class CEmitter
 
 } // namespace
 
-CodegenResult codegen_freestanding_c(const curlee::parser::Program& program)
+CodegenResult codegen_freestanding_c(const curlee::parser::Program& program,
+                                     const curlee::types::TypeInfo* type_info,
+                                     bool freestanding_i386)
 {
     CEmitter emitter;
+    emitter.set_type_info(type_info);
+    emitter.set_freestanding_i386(freestanding_i386);
     return emitter.run(program);
 }
 

@@ -524,6 +524,77 @@ namespace
     return result;
 } // GCOVR_EXCL_LINE
 
+// --- Floating point (issue #305 phase F2) ---------------------------------
+//
+// Determinism contract: the VM computes F32/F64 values with the host's
+// IEEE-754 binary32/binary64 arithmetic and the default round-to-nearest-even
+// rounding mode. An F32 operation is performed in `float` (single rounding at
+// binary32 precision) and the result is then widened for storage, so the VM
+// never double-rounds through `double`. F64 operations are performed in
+// `double`. This mirrors the freestanding x86_64 SSE2 codegen path, where the
+// target performs the same single-rounded IEEE arithmetic; it is also why the
+// i386 target rejects floats (x87's 80-bit excess precision would give a
+// different result — see src/codegen/codegen.cpp).
+
+enum class FloatWidth
+{
+    F32,
+    F64,
+};
+
+[[nodiscard]] std::optional<FloatWidth> float_width_of(const Value& value)
+{
+    if (value.kind == ValueKind::F32)
+    {
+        return FloatWidth::F32;
+    }
+    if (value.kind == ValueKind::F64)
+    {
+        return FloatWidth::F64;
+    }
+    return std::nullopt;
+}
+
+/** @brief Re-tags a computed value at the operand width (F32 re-rounds). */
+[[nodiscard]] Value float_result(double widened, FloatWidth width)
+{
+    return width == FloatWidth::F32 ? Value::f32_v(static_cast<float>(widened))
+                                    : Value::f64_v(widened);
+}
+
+/** @brief Applies @p op at the operand width (single-rounded, RNE). */
+[[nodiscard]] double float_apply(char op, double a, double b, FloatWidth width)
+{
+    if (width == FloatWidth::F32)
+    {
+        const float af = static_cast<float>(a);
+        const float bf = static_cast<float>(b);
+        switch (op)
+        {
+        case '+':
+            return static_cast<double>(af + bf);
+        case '-':
+            return static_cast<double>(af - bf);
+        case '*':
+            return static_cast<double>(af * bf);
+        default:
+            return static_cast<double>(af / bf);
+        }
+    }
+
+    switch (op)
+    {
+    case '+':
+        return a + b;
+    case '-':
+        return a - b;
+    case '*':
+        return a * b;
+    default:
+        return a / b;
+    }
+}
+
 } // namespace
 
 bool VM::push(Value value)
@@ -2098,6 +2169,106 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
 
             push(*value->payload);
+            break;
+        }
+        case OpCode::AddFloat:
+        case OpCode::SubFloat:
+        case OpCode::MulFloat:
+        case OpCode::DivFloat:
+        {
+            auto rhs = pop();
+            auto lhs = pop();
+            if (!rhs.has_value() || !lhs.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const auto lw = float_width_of(*lhs);
+            const auto rw = float_width_of(*rhs);
+            if (!lw.has_value() || !rw.has_value() || *lw != *rw)
+            {
+                return err_result("float arithmetic expects two same-width operands", span);
+            }
+            const char op_char = (op == OpCode::AddFloat)   ? '+'
+                                 : (op == OpCode::SubFloat) ? '-'
+                                 : (op == OpCode::MulFloat) ? '*'
+                                                            : '/';
+            push(float_result(float_apply(op_char, lhs->float_value, rhs->float_value, *lw), *lw));
+            break;
+        }
+        case OpCode::NegFloat:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const auto width = float_width_of(*value);
+            if (!width.has_value())
+            {
+                return err_result("neg expects an F32 or F64 value", span);
+            }
+            if (*width == FloatWidth::F32)
+            {
+                push(Value::f32_v(-static_cast<float>(value->float_value)));
+                break;
+            }
+            push(Value::f64_v(-value->float_value));
+            break;
+        }
+        case OpCode::EqualFloat:
+        case OpCode::NotEqualFloat:
+        case OpCode::LessFloat:
+        case OpCode::LessEqualFloat:
+        case OpCode::GreaterFloat:
+        case OpCode::GreaterEqualFloat:
+        {
+            auto rhs = pop();
+            auto lhs = pop();
+            if (!rhs.has_value() || !lhs.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const auto lw = float_width_of(*lhs);
+            const auto rw = float_width_of(*rhs);
+            if (!lw.has_value() || !rw.has_value() || *lw != *rw)
+            {
+                return err_result("float comparison expects two same-width operands", span);
+            }
+            // Both operands are exact widenings of their width, so comparing the
+            // widened doubles is the IEEE comparison at either width.
+            const double a = lhs->float_value;
+            const double b = rhs->float_value;
+            const bool result = (op == OpCode::EqualFloat)        ? (a == b)
+                                : (op == OpCode::NotEqualFloat)   ? (a != b)
+                                : (op == OpCode::LessFloat)      ? (a < b)
+                                : (op == OpCode::LessEqualFloat) ? (a <= b)
+                                : (op == OpCode::GreaterFloat)   ? (a > b)
+                                                                 : (a >= b);
+            push(Value::bool_v(result));
+            break;
+        }
+        case OpCode::ToF32:
+        case OpCode::ToF64:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const bool to_f32 = (op == OpCode::ToF32);
+            if (value->kind == ValueKind::Int)
+            {
+                push(to_f32 ? Value::f32_v(static_cast<float>(value->int_value))
+                            : Value::f64_v(static_cast<double>(value->int_value)));
+                break;
+            }
+            const auto width = float_width_of(*value);
+            if (!width.has_value())
+            {
+                return err_result("float conversion expects an Int, F32 or F64 value", span);
+            }
+            push(to_f32 ? Value::f32_v(static_cast<float>(value->float_value))
+                        : Value::f64_v(value->float_value));
             break;
         }
         }
