@@ -1167,6 +1167,50 @@ class Verifier
         }
     }
 
+    // A FRESH `(r, e)` carrier for a loop-carried or branch-carried float
+    // binding (issue #305 F3 blocker). Mirrors `fresh_symbol`: the pre-mutation
+    // term stays in the solver's history (facts referencing it remain valid),
+    // and the name now denotes an unconstrained value whose only constraint is
+    // the carrier invariant `e >= 0`. This is what stops a pre-loop /
+    // pre-branch `let t = 0.0;` fact from leaking past a control-flow merge
+    // that mutates `t` — the float counterpart of the Int/Bool rebinding.
+    // `kind` is the binding's declared format (F32/F64); a fresh term has no
+    // lexeme and is never `exact`.
+    [[nodiscard]] FloatTerm fresh_float_term(std::string_view name, TypeKind kind)
+    {
+        auto& ctx = solver_.context();
+        const std::string base = std::string(name) + "@" + std::to_string(fresh_counter_++);
+        FloatTerm term{ctx.real_const((base + "_r").c_str()),
+                       ctx.real_const((base + "_e").c_str()), kind, /*exact=*/false, {}};
+        facts_.push_back(term.e >= ctx.real_val(0));
+        return term;
+    }
+
+    // The carrier state of a float binding at a control-flow merge point
+    // (issue #305 F3 blocker): the modelled `(r, e)` pair, or `nullopt` for a
+    // name the carrier cannot model (the fail-closed `float_vars` set).
+    using FloatState = std::optional<FloatTerm>;
+
+    // Snapshot the carrier state of `names` in the current scope. Used by the
+    // loop/branch merge points.
+    [[nodiscard]] std::unordered_map<std::string_view, FloatState>
+    snapshot_float_states(const std::unordered_set<std::string_view>& names) const
+    {
+        std::unordered_map<std::string_view, FloatState> out;
+        for (const auto& name : names)
+        {
+            if (auto it = lower_ctx_.float_terms.find(name); it != lower_ctx_.float_terms.end())
+            {
+                out.emplace(name, it->second);
+            }
+            else if (lower_ctx_.float_vars.contains(name))
+            {
+                out.emplace(name, std::nullopt);
+            }
+        }
+        return out;
+    }
+
     // One fresh opaque Z3 sort per Phys element kind (e.g. "PhysU32").
     std::unordered_map<std::string_view, z3::sort> phys_sorts_;
     // Uninterpreted read function per element kind: phys_read : Phys<T> -> T.
@@ -4615,6 +4659,11 @@ class Verifier
             collect_declared_names(*s.else_block, shadowed_names);
         }
 
+        // Pre-branch carrier state of the assigned names (issue #305 F3
+        // blocker): the fallback for a branch (or the not-taken path) that
+        // leaves a float binding untouched.
+        const auto pre_float = snapshot_float_states(assigned_names);
+
         // Post-branch bindings and the facts each branch contributes to the
         // continuation (everything the branch learned EXCEPT its condition
         // assumption, which must not escape: the continuation cannot assume
@@ -4625,6 +4674,8 @@ class Verifier
         std::unordered_map<std::string_view, z3::expr> post_else_bool;
         std::unordered_map<std::string_view, z3::expr> post_then_array;
         std::unordered_map<std::string_view, z3::expr> post_else_array;
+        std::unordered_map<std::string_view, FloatState> post_then_float;
+        std::unordered_map<std::string_view, FloatState> post_else_float;
         std::vector<z3::expr> retained_facts;
 
         {
@@ -4641,6 +4692,7 @@ class Verifier
             post_then_int = lower_ctx_.int_vars;
             post_then_bool = lower_ctx_.bool_vars;
             post_then_array = lower_ctx_.array_vars;
+            post_then_float = snapshot_float_states(assigned_names);
             for (std::size_t i = branch_facts_start; i < facts_.size(); ++i)
             {
                 if (!cond_fact.has_value() || !z3::eq(facts_[i], *cond_fact))
@@ -4671,6 +4723,7 @@ class Verifier
             post_else_int = lower_ctx_.int_vars;
             post_else_bool = lower_ctx_.bool_vars;
             post_else_array = lower_ctx_.array_vars;
+            post_else_float = snapshot_float_states(assigned_names);
             for (std::size_t i = branch_facts_start; i < facts_.size(); ++i)
             {
                 if (!neg_cond.has_value() || !z3::eq(facts_[i], *neg_cond))
@@ -4692,7 +4745,8 @@ class Verifier
         }
         join_branch_states(pre_int, pre_bool, {post_then_int, post_else_int},
                            {post_then_bool, post_else_bool},
-                           {post_then_array, post_else_array}, assigned_names, shadowed_names);
+                           {post_then_array, post_else_array}, pre_float,
+                           {post_then_float, post_else_float}, assigned_names, shadowed_names);
     }
 
     // Collect the set of names a loop body ASSIGNS (reassignment targets),
@@ -4844,13 +4898,16 @@ class Verifier
     // branch-mutation gap where the continuation saw the PRE-branch binding
     // (pinned by its `let` facts) and both accepted false postconditions and
     // failed true ones.
-    void join_branch_states(const std::unordered_map<std::string_view, z3::expr>& pre_int,
-                            const std::unordered_map<std::string_view, z3::expr>& pre_bool,
-                            const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_int,
-                            const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_bool,
-                            const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_array,
-                            const std::unordered_set<std::string_view>& assigned_names,
-                            const std::unordered_set<std::string_view>& shadowed_names)
+    void join_branch_states(
+        const std::unordered_map<std::string_view, z3::expr>& pre_int,
+        const std::unordered_map<std::string_view, z3::expr>& pre_bool,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_int,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_bool,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_array,
+        const std::unordered_map<std::string_view, FloatState>& pre_float,
+        const std::vector<std::unordered_map<std::string_view, FloatState>>& post_float,
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
     {
         for (const auto& name : assigned_names)
         {
@@ -4926,6 +4983,57 @@ class Verifier
                     continue;
                 }
                 lower_ctx_.array_vars.insert_or_assign(name, joined);
+                facts_.push_back(disj);
+            }
+            else if (auto pref = pre_float.find(name); pref != pre_float.end())
+            {
+                // Float binding assigned in a branch (issue #305 F3 blocker):
+                // join exactly like Int/Bool. A name that is unmodellable on
+                // ANY incoming path (including the pre-branch state) becomes
+                // fail-closed; otherwise a fresh `(r, e)` pair is constrained
+                // to one of the branch-end carriers (falling back to the
+                // pre-branch carrier for a branch that leaves it untouched, or
+                // the if's not-taken path). Without this the continuation saw
+                // the PRE-branch carrier and proved false postconditions.
+                bool any_new = false;
+                bool any_unmodelled = false;
+                for (const auto& post : post_float)
+                {
+                    auto it = post.find(name);
+                    const FloatState& state = it != post.end() ? it->second : pref->second;
+                    if (!state.has_value())
+                    {
+                        any_unmodelled = true;
+                        any_new = any_new || pref->second.has_value();
+                        continue;
+                    }
+                    if (!pref->second.has_value() ||
+                        !z3::eq(state->r, pref->second->r) ||
+                        !z3::eq(state->e, pref->second->e))
+                    {
+                        any_new = true;
+                    }
+                }
+                if (!any_new)
+                {
+                    continue;
+                }
+                if (any_unmodelled)
+                {
+                    lower_ctx_.float_terms.erase(name);
+                    lower_ctx_.float_vars.insert(name);
+                    continue;
+                }
+                FloatTerm joined = fresh_float_term(name, pref->second->kind);
+                z3::expr disj = solver_.context().bool_val(false);
+                for (const auto& post : post_float)
+                {
+                    auto it = post.find(name);
+                    const FloatTerm& sym = it != post.end() ? *it->second : *pref->second;
+                    disj = disj || (joined.r == sym.r && joined.e == sym.e);
+                }
+                lower_ctx_.float_vars.erase(name);
+                lower_ctx_.float_terms.insert_or_assign(name, joined);
                 facts_.push_back(disj);
             }
         }
@@ -5034,6 +5142,12 @@ class Verifier
             {
                 check_stmt(stmt, expected_return);
             }
+            // Capture the POST-body carrier state of the loop-carried float
+            // bindings (issue #305 F3 blocker) before the pop restores the
+            // pre-loop bindings: a body that assigns an unmodellable float
+            // value must leave the name fail-closed, not resurrect the entry
+            // carrier.
+            const auto post_body_float = snapshot_float_states(assigned_names);
             pop_scope();
             for (const auto& name : assigned_names)
             {
@@ -5055,6 +5169,25 @@ class Verifier
                          ita != lower_ctx_.array_vars.end())
                 {
                     ita->second = fresh_array_symbol(name);
+                }
+                else if (auto fit = post_body_float.find(name); fit != post_body_float.end())
+                {
+                    // Float loop-carried binding: a fresh `(r, e)` pair, exactly
+                    // like the Int/Bool rebinding above. Without this the
+                    // pre-loop carrier (e.g. `let t = 0.0`) leaked into the
+                    // continuation and proved false postconditions — the F3
+                    // loop-carried false proof.
+                    if (fit->second.has_value())
+                    {
+                        lower_ctx_.float_vars.erase(name);
+                        lower_ctx_.float_terms.insert_or_assign(
+                            name, fresh_float_term(name, fit->second->kind));
+                    }
+                    else
+                    {
+                        lower_ctx_.float_terms.erase(name);
+                        lower_ctx_.float_vars.insert(name);
+                    }
                 }
             }
             return;
@@ -5120,6 +5253,7 @@ class Verifier
         std::unordered_map<std::string_view, z3::expr> post_body_int;
         std::unordered_map<std::string_view, z3::expr> post_body_bool;
         std::unordered_map<std::string_view, z3::expr> post_body_array;
+        std::unordered_map<std::string_view, std::optional<FloatTerm>> post_body_float;
         {
             push_scope();
 
@@ -5153,6 +5287,18 @@ class Verifier
                     // content only through the index-bounds obligations, and
                     // select/store give exact read-over-write semantics.
                     ita->second = fresh_array_symbol(name);
+                }
+                else if (auto itf = lower_ctx_.float_terms.find(name);
+                         itf != lower_ctx_.float_terms.end())
+                {
+                    // Float loop-carried binding (issue #305 F3 blocker):
+                    // abstract to a fresh `(r, e)` pair per iteration, exactly
+                    // like the Int/Bool/array abstraction above. The invariant
+                    // facts assumed immediately below then re-establish the
+                    // bound, so the preservation proof covers every reachable
+                    // iteration instead of the entry `let` value. A name the
+                    // carrier cannot model stays fail-closed in `float_vars`.
+                    itf->second = fresh_float_term(name, itf->second.kind);
                 }
             }
 
@@ -5239,6 +5385,10 @@ class Verifier
                     post_body_array.insert_or_assign(name, ita->second);
                 }
             }
+            // Same for the loop-carried float bindings (issue #305 F3
+            // blocker): capture the post-body carrier (or its fail-closed
+            // absence) before the pop restores the pre-loop bindings.
+            post_body_float = snapshot_float_states(assigned_names);
 
             pop_scope();
         }
@@ -5271,6 +5421,23 @@ class Verifier
             else if (auto ita = post_body_array.find(name); ita != post_body_array.end())
             {
                 lower_ctx_.array_vars.insert_or_assign(name, ita->second);
+            }
+            else if (auto itf = post_body_float.find(name); itf != post_body_float.end())
+            {
+                if (itf->second.has_value())
+                {
+                    lower_ctx_.float_vars.erase(name);
+                    lower_ctx_.float_terms.insert_or_assign(name, *itf->second);
+                    // Re-establish the carrier invariant for the value carried
+                    // out of the loop (the abstraction's `e >= 0` fact was
+                    // scoped to the preservation pass and has been popped).
+                    facts_.push_back(itf->second->e >= solver_.context().real_val(0));
+                }
+                else
+                {
+                    lower_ctx_.float_terms.erase(name);
+                    lower_ctx_.float_vars.insert(name);
+                }
             }
         }
 
@@ -5310,12 +5477,18 @@ class Verifier
             }
         }
 
+        // Pre-match carrier state of the assigned names (issue #305 F3
+        // blocker): the fallback for an arm that leaves a float binding
+        // untouched.
+        const auto pre_float = snapshot_float_states(assigned_names);
+
         // Per-arm post bindings and the facts each arm contributes to the
         // continuation (every fact the arm learned: match arms carry no
         // condition assumption to filter).
         std::vector<std::unordered_map<std::string_view, z3::expr>> post_int(s.arms.size());
         std::vector<std::unordered_map<std::string_view, z3::expr>> post_bool(s.arms.size());
         std::vector<std::unordered_map<std::string_view, z3::expr>> post_array(s.arms.size());
+        std::vector<std::unordered_map<std::string_view, FloatState>> post_float(s.arms.size());
         std::vector<z3::expr> retained_facts;
 
         for (std::size_t arm_idx = 0; arm_idx < s.arms.size(); ++arm_idx)
@@ -5333,6 +5506,7 @@ class Verifier
             post_int[arm_idx] = lower_ctx_.int_vars;
             post_bool[arm_idx] = lower_ctx_.bool_vars;
             post_array[arm_idx] = lower_ctx_.array_vars;
+            post_float[arm_idx] = snapshot_float_states(assigned_names);
             for (std::size_t i = arm_facts_start; i < facts_.size(); ++i)
             {
                 retained_facts.push_back(facts_[i]);
@@ -5348,8 +5522,8 @@ class Verifier
         {
             facts_.push_back(fact);
         }
-        join_branch_states(pre_int, pre_bool, post_int, post_bool, post_array, assigned_names,
-                           shadowed_names);
+        join_branch_states(pre_int, pre_bool, post_int, post_bool, post_array, pre_float,
+                           post_float, assigned_names, shadowed_names);
     }
 
     void check_function(const Function& f)

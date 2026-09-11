@@ -1214,6 +1214,16 @@ int main(int argc, char** argv)
         fs::path("tests/fixtures/check_float_neg_clause_boundary_mid100.curlee");
     const fs::path rel_float_neg_clause_ok =
         fs::path("tests/fixtures/check_float_neg_clause_ok.curlee");
+    // Issue #305 phase F3 loop-carried soundness blocker: a float binding the
+    // loop body assigns must not leak its pre-loop `let` fact into the
+    // continuation. The must-fail fixture covers `<`/`>` in F64 and F32; the
+    // positive control pins that legitimate float loops (an invariant loop, a
+    // loop whose post-loop value is not loop-carried, and a float branch join)
+    // still verify.
+    const fs::path rel_float_loop_poststate =
+        fs::path("tests/fixtures/check_float_loop_poststate.curlee");
+    const fs::path rel_float_loop_ok =
+        fs::path("tests/fixtures/check_float_loop_ok.curlee");
     const fs::path rel_run_global_state = fs::path("tests/fixtures/run_global_state.curlee");
     const fs::path rel_run_static_array_vm =
         fs::path("tests/fixtures/run_static_array_vm.curlee");
@@ -2693,6 +2703,21 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-float-neg-clause-ok",
                              {"curlee", "check", rel_float_neg_clause_ok.string()},
                              dir / "check_float_neg_clause_ok.golden", true))
+        {
+            return 1;
+        }
+        // Issue #305 phase F3 loop-carried soundness blocker: the false
+        // postcondition must be rejected, and the positive controls must still
+        // verify (no blanket rejection of float loops / branch joins).
+        if (!run_stderr_case("check-float-loop-poststate",
+                             {"curlee", "check", rel_float_loop_poststate.string()},
+                             dir / "check_float_loop_poststate.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-loop-ok",
+                             {"curlee", "check", rel_float_loop_ok.string()},
+                             dir / "check_float_loop_ok.golden", true))
         {
             return 1;
         }
