@@ -16,9 +16,14 @@ contract is verifiable, so a contract over `Σ wᵢ·xᵢ` is not in scope for
 LIF/SNN cell remain contract-able. This doc states its own half in §5.1 and §6
 and routes the closing follow-up (verifier-visible immutable `ingest` constants).
 
-> **Status: spec, not implementation.** Nothing here is shipped; `ingest(...)`
-> does not exist in the grammar. Implementation requires a follow-up issue
-> labelled `status:ready` (§12).
+> **Status: phase I-A (integer element kinds) implemented and verified; I-B and
+> I-C not shipped.** `ingest(...)` exists and works end to end for integer element
+> kinds on the hosted VM and the x86_64 freestanding target, implemented under
+> tracker issue **#311** and **committed on branch
+> `issues/305-306-float-and-ingest`, unpushed**. Not shipped: float payloads
+> (I-B — needs #305 and an element-allowlist expansion, #310) and the
+> toolchain/embedding work (I-C); `--ingest-root`/`--ingest-hash` are not
+> implemented. Detail: the I-A implementation log in §11.
 
 ## 1. Problem statement / motivation
 
@@ -177,9 +182,15 @@ error (§5.2) and nothing is ingested.
   **Consequence:** an ingested `[U64; N]` element `>= 2^32` is a hard error
   (`U64 out of range: Int -> U64 widening requires 0 <= value < 2^32
   (4294967296)`, prefixed with the element index — §4.3), and an element
-  `>= 2^63` is rejected as VM-unrepresentable. Phase I-A therefore needs a
-  round-trip case **above 2^32** (in the codegen path, where the value is
-  representable) and a rejection case for it on the VM path (§8 item 3). The
+  `>= 2^63` is rejected as VM-unrepresentable. **Revised by review (I-A
+  verification):** the earlier text asked for a round-trip case **above 2^32**
+  "in the codegen path, where the value is representable", which contradicts
+  §4.5 — the `Int`→`U64` gate rejects `>= 2^32` in **every** binding position,
+  codegen included, so there is no such round-trip. Shipped resolution: the top
+  of the accepted domain is **`2^32 − 1`** (asserted by
+  [`codegen_tests.cpp`](tests/codegen_tests.cpp:241)), a value `>= 2^32` is a
+  **rejection** case (`ingest_u64_over_2_32.golden`), and the VM-unrepresentable
+  case is `>= 2^63` (`ingest_u64_over_2_63.golden`). The
   alternative — **dropping `<u8` from Phase I-A** and re-adding it in Phase I-C
   with the linked-data-image path — is recorded as an explicit choice in §11 U7.
 
@@ -217,7 +228,7 @@ error (§5.2) and nothing is ingested.
 ### 4.1 Proposed declaration syntax (smallest surface)
 
 ```curlee
-// PROPOSED — does not compile today.
+// SHIPPED — issue #306 track 1 / #311, phase I-A (integer element kinds only).
 
 // Integer weights, no #305 needed:
 static w: [U8; 16] = ingest("weights/w_u8_16.npy");
@@ -233,8 +244,8 @@ fn main() -> Int {
 Grammar addition (one production, one position):
 
 ```ebnf
-static_init = array_repeat | ingest_call ;      (* PROPOSED *)
-ingest_call = "ingest" "(" STRING_LITERAL ")" ;  (* PROPOSED: `ingest` is an IDENT here, not a new token *)
+static_init = array_repeat | ingest_call ;      (* implemented *)
+ingest_call = "ingest" "(" STRING_LITERAL ")" ;  (* implemented: `ingest` is an IDENT here, not a new token *)
 ```
 
 **Revised by review (M18b) — the framing is now a decision, not an open
@@ -261,12 +272,31 @@ Rules:
   expects ([`codegen.cpp`](src/codegen/codegen.cpp:1194)).
 - The declared `[T; N]` is authoritative for *shape*; the blob is authoritative
   for *data*. Mismatch is a hard error naming both sides (§4.3).
-- **Path resolution:** relative to the **source file's directory**, using the
-  same deterministic local-root convention as imports ("the importing file's
-  directory" is import root #1, [`Modules-and-Imports.md`](wiki/Modules-and-Imports.md:103)).
-  Absolute paths, `..` segments, network paths and env-var expansion are
-  rejected. No ambient authority is introduced: this is a *build-time* read, the
-  same category as `import`, not a runtime `fs.read` capability use.
+- **Path resolution — the shipped rule (the lexical checks are only half of it).**
+  **Revised by review (I-A verification).** The old rule was lexical only
+  ("no absolute paths, no `..`"), which a symlink defeats. The shipped rule is:
+  resolve relative to the **source file's directory** (import root #1,
+  [`Modules-and-Imports.md`](wiki/Modules-and-Imports.md:103)); require the
+  *lexical* path to be relative with no `..` and not absolute
+  ([`ingest.cpp`](src/resolver/ingest.cpp:284)); require the path to contain no
+  **control characters** — a NUL would silently truncate the string before
+  `open(2)` ([`ingest.cpp`](src/resolver/ingest.cpp:291)); then **canonicalise
+  the resolved path and require it to stay inside the canonical declaring
+  directory**, so an escaping symlink (relative or absolute) is refused
+  ([`ingest.cpp`](src/resolver/ingest.cpp:319)); require the blob to be a
+  **regular file**, refusing a directory / FIFO / device
+  ([`ingest.cpp`](src/resolver/ingest.cpp:348)); and **share one open descriptor
+  between the check and the read**, with a `(st_dev, st_ino)` identity check
+  ([`ingest.cpp`](src/resolver/ingest.cpp:353),
+  [`ingest.cpp`](src/resolver/ingest.cpp:370)), so a name swapped between the
+  containment check and the read is refused instead of the outside bytes being
+  ingested ([`ingest.cpp`](src/resolver/ingest.cpp:376)). No ambient authority is
+  introduced: this is a *build-time* read, the same category as `import`, not a
+  runtime `fs.read` capability use.
+  **Documented boundary of a *path* rule:** a **hard link** whose inode lies
+  outside the directory but whose *name* is inside it remains readable — the rule
+  constrains the path, not inode provenance. That is a stated boundary, not a
+  bug.
 - **Keyword status:** recommended to reserve `ingest` only in the
   static-array-initializer position (where a call is already an error today, so
   no existing program changes meaning), not as a global keyword. This keeps
@@ -291,13 +321,15 @@ Rules:
     drift — the `deps verify` idea
     ([`Modules-and-Imports.md`](wiki/Modules-and-Imports.md:153)) applied to data.
 
-### 4.3 Diagnostics (proposed wording; spans on the initializer)
+### 4.3 Diagnostics (shipped wording; spans on the initializer)
 
-All are **hard errors**; every one is span-precise per policy
-([`copilot-instructions.md`](.github/copilot-instructions.md:133)). A
-representative subset gets golden tests (§8).
+**Revised by review (I-A verification):** the messages below are no longer
+proposals — they are the implemented wording, pinned by goldens (§8). All are
+**hard errors**; every one is span-precise per policy
+([`copilot-instructions.md`](.github/copilot-instructions.md:133)). Rows still
+labelled "not shipped" belong to I-C/toolchain work.
 
-| Condition | Proposed message |
+| Condition | Message |
 |---|---|
 | Wrong position | `ingest is only allowed as a module-level static array initializer` |
 | Non-literal argument | `ingest path must be a string literal` |
@@ -317,11 +349,38 @@ representative subset gets golden tests (§8).
 | VM element ceiling | `ingest: 40000 elements exceeds the VM constant-pool ceiling of 32766 for this lowering` |
 | U64 value out of range | `ingest element 3 of 'w_u64_8.npy' is out of range for [U64; 8]: U64 out of range: Int -> U64 widening requires 0 <= value < 2^32 (4294967296)` |
 | U64 value VM-unrepresentable | `ingest element 7 of 'w_u64_8.npy' exceeds the VM's 64-bit signed range for [U64; 8] (value >= 2^63)` |
-| Hash drift | `ingest hash mismatch: expected <sha>, found <sha>` |
+| Hash drift (not shipped — I-C) | `ingest hash mismatch: expected <sha>, found <sha>` |
+| Path resolves outside the declaring directory | `ingest path resolves outside the declaring directory: 'w.npy'` |
+| Path contains control characters | `ingest path must not contain control characters` |
+| Not a regular file (directory / FIFO / device) | `ingest: cannot open 'adir' (not a regular file)` |
+| Name swapped between the check and the read (TOCTOU) | `ingest: 'w.npy' changed during the check (refusing to read)` |
 
 The `ingest shape mismatch` / `element type mismatch` wording deliberately names
 both sides, matching the existing "invalid length 'N'" style
 ([`codegen.cpp`](src/codegen/codegen.cpp:1233)).
+
+**Revised by review (I-A verification) — the four new rows above are shipped and
+tested**, not planned:
+
+- `ingest path resolves outside the declaring directory` —
+  [`ingest.cpp`](src/resolver/ingest.cpp:319), pinned by the escaping-symlink and
+  absolute-symlink cases in
+  [`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:207).
+- `ingest path must not contain control characters` —
+  [`ingest.cpp`](src/resolver/ingest.cpp:291), pinned by the raw-NUL case in
+  [`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:344).
+- `ingest: cannot open '…' (not a regular file)` —
+  [`ingest.cpp`](src/resolver/ingest.cpp:348), pinned by the directory, symlink-to
+  -directory and FIFO cases
+  ([`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:140)) and by
+  the golden `tests/cli_diagnostics/ingest_directory.golden`.
+- `ingest: '…' changed during the check (refusing to read)` — the TOCTOU fix
+  ([`ingest.cpp`](src/resolver/ingest.cpp:370)), pinned by the swap harness in
+  [`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:285).
+
+**Documented boundary:** a **hard link** into the declaring directory whose inode
+lies outside it is still readable — a *path* rule cannot see inode provenance, and
+this is stated rather than silently assumed away.
 
 ### 4.4 VM behaviour
 
@@ -338,12 +397,19 @@ both sides, matching the existing "invalid length 'N'" style
   lowering pushes **each element's index and value as constants**, so the VM-path
   element ceiling is roughly `(65536 − 3) / 2 ≈ 32766` elements — strictly below
   the 65536-element cap of §3.3. Stated plainly:
-  - the **VM path element ceiling implied by the u16 constant index is ~32766**
-    with the `ArrayNew` + N×`ArraySet` lowering, and it must be computed and
-    enforced (its own diagnostic, §4.3) rather than discovered as a silent
-    truncation;
-  - the exact figure is pinned in I-A (U2) because it depends on how many
-    constants the per-element lowering actually emits.
+  - the **VM path element ceiling is 32766** with the `ArrayNew` + N×`ArraySet`
+    lowering, computed and enforced (its own diagnostic, §4.3) rather than
+    discovered as a silent truncation;
+  - **status (I-A verification): measured, not "to be pinned".** The lowering
+    costs an index and a value per element plus 3 constants, so
+    `N <= (65536 − 3) / 2 == 32766`
+    ([`emitter.cpp`](src/compiler/emitter.cpp:924)); that is strictly below the
+    65536-element reader cap, so on the VM path this ceiling — not the cap — is
+    the binding limit ([`emitter.cpp`](src/compiler/emitter.cpp:911)). It is
+    pinned by the golden
+    `tests/cli_diagnostics/run_vm_ceiling.stderr.golden`. The bulk-opcode /
+    index-widening alternative was **not** taken, so the "no bytecode layout
+    change" claim stands.
 - **If the ceiling is unacceptable, the alternative is a bulk constant-array
   opcode** (`ArrayConst`, values served from the constant pool by a widened
   index) **or widening the constant index** — and in that case the phrase "no
@@ -526,6 +592,13 @@ flowchart LR
 
 ### Phase I-A — integer-first ingestion (no #305 dependency)
 
+> **Status: implemented (2026-09-11)** — tracker issue #311, committed on branch
+> `issues/305-306-float-and-ingest` (unpushed). Integer element kinds only;
+> `[F32; N]`/`[F64; N]` and the `--ingest-root`/`--ingest-hash` flags are **not**
+> shipped. Detail: the I-A implementation log in §11. The text below is the plan
+> of record; the caps/ceilings quoted in it are superseded by the measured values
+> in §4.4 and the log.
+
 - **Goal:** `ingest(...)` works end to end for integer element kinds on the
   hosted VM and the x86_64 freestanding target, with the full diagnostic set.
 - **Files likely touched:** `src/lexer/lexer.cpp` (only if a new token is
@@ -601,6 +674,12 @@ flowchart LR
 
 ## 8. Test plan (including the round-trip design)
 
+> **Status (2026-09-11): implemented.** Phase I-A's plan below is shipped; the
+> caps/ceilings are the measured values — **65536 elements / 512 KiB / 32766 VM
+> elements** ([`emitter.cpp`](src/compiler/emitter.cpp:924)) — not the "to be
+> measured" figures this section originally carried. The text is retained as the
+> plan of record. See the I-A implementation log in §11.
+
 The issue's third criterion is "export a known array from Python, ingest it, and
 verify the values match inside a Curlee program" — and CI must not need a PyTorch
 install ([`ci.yml`](.github/workflows/ci.yml:24) installs neither numpy nor
@@ -666,10 +745,14 @@ PyTorch). Design:
      [`tests/codegen_tests.cpp`](tests/codegen_tests.cpp:146) that the
      orphan-golden audit reads, or
      [`scripts/check_orphan_goldens.py`](scripts/check_orphan_goldens.py:1) fails.
-   - **`[U64; N]` value-domain cases (I9):** a codegen golden for a blob whose
-     element is **above 2^32** (proves the value survives the codegen path at
-     full width) and a rejection case for an element `>= 2^63` on the VM path
-     (unrepresentable as `int64_t`). Both are required, exactly as §3.2 states.
+   - **`[U64; N]` value-domain cases (I9) — as shipped.** A codegen golden whose
+     top element is **`2^32 − 1`** (the top of the accepted domain: `static
+     uint64_t u[8] = {1, 2, 3, 4, 5, 6, 7, 4294967295};`,
+     [`codegen_tests.cpp`](tests/codegen_tests.cpp:241)); a **rejection** golden
+     for an element `>= 2^32` (`ingest_u64_over_2_32.golden`); and a rejection
+     golden for an element `>= 2^63` on the VM path (unrepresentable as
+     `int64_t`, `ingest_u64_over_2_63.golden`). The earlier "above 2^32
+     round-trip" wording is superseded — see §3.2.
    - **`<u8` round-trip width case (I9):** a `tests/run` + golden pair whose
      values exercise a magnitude the `0..15` fixtures do not — this is the case
      the earlier draft's fixture choice hid.
@@ -739,7 +822,7 @@ decision. U1, U3, U4, U5 are unchanged.
 | # | Uncertainty | How to resolve |
 |---|---|---|
 | U1 | Whether a Curlee *contract* can ever reference an ingested array's elements. Current evidence says no, twice over ([`check_static_contract_global.curlee`](tests/fixtures/check_static_contract_global.curlee:3), [`predicate_lowering.h`](include/curlee/verification/predicate_lowering.h:56)) | Confirm during I-A by attempting the contract form; the round-trip AC is designed not to depend on it |
-| U2 | Exact behaviour of `ArrayNew` + N×`ArraySet` at 65536 elements (bytecode size, VM flags) | **Bounded by this revision (I8).** The u16 constant index bounds the VM path below 65536 elements (~32766 with the recommended lowering, §4.4); the exact figure is still measured in I-A, and the bulk-opcode / index-widening alternative must be chosen there — with the "no bytecode layout change" claim withdrawn if it is chosen. |
+| U2 | Exact behaviour of `ArrayNew` + N×`ArraySet` at the ceiling (bytecode size, VM flags) | **Resolved in I-A (measured).** The u16 constant index makes the VM path ceiling exactly **32766** elements (`N <= (65536 − 3) / 2`, [`emitter.cpp`](src/compiler/emitter.cpp:924)), strictly below the 65536-element reader cap and enforced with its own diagnostic; pinned by `tests/cli_diagnostics/run_vm_ceiling.stderr.golden`. The bulk-opcode / index-widening alternative was **not** taken, so the "no bytecode layout change" claim stands. |
 | U3 | PVH load-size impact of literal-list `.data` for the 64 KiB case | Measure with the freestanding CI flow |
 | U4 | Whether real `numpy.save` output is byte-identical to the stdlib writer for the accepted subset (header padding choices, `descr` spelling) | Run `scripts/make_npy_fixture.py --numpy` vs default on a machine with numpy; the script asserts identity |
 | U5 | Whether the path-resolution root should be the source file's directory or the entry file's directory when they differ | Decide in I-A; recommend source-file directory (matches import root #1) and document |
@@ -788,33 +871,142 @@ the revision history is auditable alongside the evidence log above.
 | B4 | §6 gains the **symmetric disclosure** pointing at #305 §4.6, so a reader of either doc learns that no weight-dependent contract is verifiable under the two decisions. |
 | — | Unchanged by review, deliberately: the `.npy` (v1.0, LE, C-order) decision and the accepted subset; the `ingest(...)`-only-in-a-static-initializer surface; the declared-`[T; N]`-is-shape / blob-is-data rule; the row-major rank-2 rule; the "no provenance, no value claims" boundary; the I-A/I-B/I-C split. |
 
+### I-A implementation log (2026-09-11)
+
+**Phase I-A (integer-kind constant-array ingestion) is implemented and verified.**
+Tracker issue **#311** (the implementation issue for #306 track 1). Float payloads
+(I-B) and the toolchain/embedding work (I-C) are **not** shipped. Every
+`file:line` below was opened and confirmed during this close-out; the gate numbers
+are as reported by the I-A session.
+
+**What I-A delivered (concise):**
+
+- **`.npy` v1.0 reader** — a pure byte reader with no file I/O and no global state
+  ([`npy_reader.h`](include/curlee/interop/npy_reader.h:12)), accepting
+  `descr ∈ {|u1, <u2, <u4, <u8, <i8}`
+  ([`npy_reader.h`](include/curlee/interop/npy_reader.h:42)), little-endian, C
+  order, rank 1 or 2, with row-major flattening; the payload decodes to raw
+  little-endian bit patterns
+  ([`npy_reader.cpp`](src/interop/npy_reader.cpp:491)).
+- **`ingest(<string literal>)`**, accepted **only** as the initializer of a
+  module-level `static` array; anywhere else it is a span-precise hard error
+  ([`ingest.cpp`](src/resolver/ingest.cpp:280)).
+- **The path rule of §4** (lexical checks + canonical containment + regular-file
+  check + control-character rejection + one descriptor with a `(dev, ino)`
+  identity check), implemented in [`ingest.cpp`](src/resolver/ingest.cpp:268).
+- **Caps/ceilings, as measured (this replaces every "to be measured" wording,
+  e.g. §10 U2):** element cap **65536**
+  ([`ingest.cpp`](src/resolver/ingest.cpp:26)); byte cap **512 KiB = 524288**
+  ([`ingest.cpp`](src/resolver/ingest.cpp:27)); and the **VM constant-pool ceiling
+  of 32766 elements** (`N <= (65536 − 3) / 2`,
+  [`emitter.cpp`](src/compiler/emitter.cpp:924)), which is the binding limit on
+  the VM path and is enforced with its own diagnostic
+  (`tests/cli_diagnostics/run_vm_ceiling.stderr.golden`).
+- **Check ordering: kind → shape → byte cap → element cap → payload length.**
+  Declared kind vs blob `descr` first
+  ([`ingest.cpp`](src/resolver/ingest.cpp:418)), then element-count/shape
+  ([`ingest.cpp`](src/resolver/ingest.cpp:424)), then the byte cap and the element
+  cap ([`ingest.cpp`](src/resolver/ingest.cpp:430)), and only then the exact
+  payload length ([`ingest.cpp`](src/resolver/ingest.cpp:443)). The order is
+  deliberate and documented ([`npy_reader.h`](include/curlee/interop/npy_reader.h:83)):
+  the ceilings are decidable from the header alone, so an oversized blob reports
+  the ceiling rather than a truncation — which is what makes the spec's own
+  examples (`shape_mismatch`, `too_many_bytes`, `too_many_elements`) reproduce
+  with the wording they document.
+- **CRLF rejected / trailing comma tolerated.** A CRLF-terminated header is outside
+  the accepted subset (`tests/cli_diagnostics/ingest_crlf_header.golden`), while
+  the trailing comma NumPy emits is tolerated with empty stderr
+  (`tests/cli_diagnostics/ingest_trailing_comma.golden`; the leniency is wired at
+  [`cli_diagnostics_golden_tests.cpp`](tests/cli_diagnostics_golden_tests.cpp:2268)).
+- **Generator + blobs.** A stdlib-only generator with an optional `--numpy`
+  cross-check produced the checked-in blobs and malformed siblings under
+  `tests/fixtures/ingest/` ([`scripts/make_npy_fixture.py`](scripts/make_npy_fixture.py));
+  the reader's own tests include an **exhaustive prefix-truncation sweep** — every
+  prefix of a valid blob must fail cleanly
+  ([`npy_reader_tests.cpp`](tests/npy_reader_tests.cpp:249)).
+- **Intentionally header-only oversized fixtures.** `too_many_elements.npy` and
+  `too_many_bytes.npy` carry a valid header and no full payload, which is
+  legitimate precisely because the ceilings are decided from the header before any
+  payload read (the ordering above); the goldens assert the ceiling wording, not a
+  truncation.
+- **The §3.2 / §4.5 contradiction, and how it was resolved.** §3.2 asked for a
+  round-trip case **above 2^32**, while §4.5 said the existing `Int`→`U64` gate
+  (`0 <= value < 2^32`) rejects an out-of-domain element *before* emission — the
+  two cannot both hold. Shipped resolution: the **top of the accepted `[U64; N]`
+  domain is `2^32 − 1`**, asserted by the codegen test
+  (`static uint64_t u[8] = {1, 2, 3, 4, 5, 6, 7, 4294967295};`,
+  [`codegen_tests.cpp`](tests/codegen_tests.cpp:241)), and a value `>= 2^32` is a
+  **rejection** case (`ingest_u64_over_2_32.golden`), not a round-trip. A value
+  `>= 2^63` is rejected as VM-unrepresentable (`ingest_u64_over_2_63.golden`).
+  §3.2's "round-trip above 2^32" wording is therefore superseded by the shipped
+  domain, as the I-A phase was required to do.
+
+**The I-A verification defects (defect → cause → fix → pinning artefact).**
+
+| Defect | Cause | Fix | Pinning artefact |
+|---|---|---|---|
+| A symlink whose target escaped the declaring directory could be ingested (relative or absolute) — the outside file's bytes entered the program | The path rule was **lexical only** (relative, no `..`, not absolute), and a symlink satisfies it | Canonicalise the resolved path and require containment inside the canonical declaring directory | [`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:207) (escaping symlink + absolute symlink) |
+| A directory / FIFO / device named by the path could reach `open` and block or misbehave | No regular-file requirement | `::stat` by name first (never blocks on a FIFO) plus a `fstat` on the descriptor, both requiring a regular file | [`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:140); golden `tests/cli_diagnostics/ingest_directory.golden` |
+| A **TOCTOU escape**: the containment check and the payload read were both by *name*, so a writer inside the directory could swap the blob for an escaping symlink between them — reproduced as a silent `curlee run: result 41` from the *outside* file | Check and read did not share a filesystem object | Open **once** (`O_NOFOLLOW | O_NONBLOCK`), `fstat` the descriptor, require the same `(st_dev, st_ino)` the check saw, re-establish containment **from the descriptor**, and read through that descriptor | [`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:285) (the probabilistic swap harness) |
+| A NUL (or other control byte) in the path literal would silently truncate the string before `open(2)`, reading a *different* file with no diagnostic | The literal was passed to `open` unvalidated | Reject control characters with a span-precise diagnostic before any filesystem call | [`ingest_robustness_tests.cpp`](tests/ingest_robustness_tests.cpp:344) (raw-NUL case) |
+
+**Standing boundary (not a defect):** a **hard link** whose inode lies outside the
+declaring directory but whose *name* is inside it remains readable. A path rule
+cannot see inode provenance; this is stated in §4 rather than silently assumed.
+
+**Not shipped (I-A boundary):** float payloads (`<f4`/`<f8`) and
+`[F32; N]`/`[F64; N]` (I-B — needs #305 and the element-allowlist expansion #310);
+`--ingest-root` / `--ingest-hash`; large-payload linking and bundle embedding (I-C).
+
+**Gates at the end of the work** (as reported; this close-out had no shell and did
+**not** re-run them): `ctest --preset linux-debug` **105/105**;
+`scripts/smoke.sh` **passed**; `scripts/freestanding_ci.sh` **passed**;
+`scripts/check_orphan_goldens.py` **0 orphans**; `scripts/quality_audit.py`
+**49 total violations, all soft, +2 net** versus the pre-work baseline;
+**coverage chronically red** (≈91.5% line vs the 94% script default and the 100%
+CI target) under issue **#302**. No pre-existing golden was modified or deleted.
+**Value assertions** live in the `tests/cli_diagnostics` stdout/exit goldens
+(`run_ingest_u8_16.*`, `run_ingest_kinds.*`, `run_ingest_u8_5000.*`), because the
+`tests/run` harness asserts success only (I10).
+
+**I-A status:** implemented and committed on branch
+`issues/305-306-float-and-ingest`; **unpushed** (the branch has no upstream;
+`origin/develop` exists and has diverged).
+
 ## 12. Gating note
 
 Implementation requires a follow-up issue labelled `status:ready`
-([`copilot-instructions.md`](.github/copilot-instructions.md:81)); #306 is
-currently `status:needs-spec` / `milestone:post-mvp`. Any change that alters what
+([`copilot-instructions.md`](.github/copilot-instructions.md:81)). **Status
+correction (2026-09-11):** that follow-up was **#311**, and phase I-A is now
+implemented and committed on branch `issues/305-306-float-and-ingest`
+(**unpushed**); #306 itself was `status:needs-spec` / `milestone:post-mvp` when
+this spec was written. Any change that alters what
 the verifier can prove needs an Issue + tests + a wiki update
 ([`copilot-instructions.md`](.github/copilot-instructions.md:24)) — which is why
-§5.1/§6 route the "contracts over ingested data" idea to a separate issue rather
-than assuming it here.
+§5.1/§6 route the "contracts over ingested data" idea to a separate issue (#312)
+rather than assuming it here.
 
 ## 13. Blast radius on the wiki
 
-- [`wiki/Modules-and-Imports.md`](wiki/Modules-and-Imports.md:1) — **recorded now**
-  as a proposed ingestion path with its (lack of) provenance guarantees. This is
-  the right page rather than a new one: the feature is a deterministic *local-root
-  file resolution* rule, which is exactly this page's subject
+**Status correction (2026-09-11): the wiki pages below are now committed in the
+wiki repo (three commits, unpushed), not pending.**
+
+- [`wiki/Modules-and-Imports.md`](wiki/Modules-and-Imports.md:1) — **recorded and
+  shipped-framed**: the ingestion path is documented as *implemented for integer
+  element kinds*, with its (lack of) provenance guarantees, on the same page
+  because the feature is a deterministic *local-root file resolution* rule
   ([`Modules-and-Imports.md`](wiki/Modules-and-Imports.md:103)); imports and
-  ingestion differ only in what is being resolved (source modules vs data).
-  No new wiki page is warranted.
+  ingestion differ only in what is being resolved (source modules vs data). No new
+  wiki page was warranted.
 - [`wiki/Stability-and-Supported-Fragment.md`](wiki/Stability-and-Supported-Fragment.md:1) —
-  **recorded now** as a pending decision, *not* as supported surface.
-- [`wiki/Language-Syntax.md`](wiki/Language-Syntax.md:1) — **recorded now** in the
-  proposed (not-yet-implemented) block, alongside the float syntax proposal.
-- [`wiki/Verification-Scope.md`](wiki/Verification-Scope.md:1) — **not touched
-  now.** Ingestion does not change what is provable (§5.1), so no fragment change
-  is required for I-A. It *will* need an update if the §6 opacity follow-up ever
-  lands.
+  **recorded** with the I-A shipped surface and the I-B/I-C exclusions.
+- [`wiki/Language-Syntax.md`](wiki/Language-Syntax.md:1) — **recorded** for the
+  shipped `ingest(...)` initializer form, alongside the shipped float syntax.
+- [`wiki/Verification-Scope.md`](wiki/Verification-Scope.md:1) — **§4.7 (the float
+  fragment) now exists** in the wiki repo (three commits, unpushed). Ingestion does
+  **not** change what is provable (§5.1), so no ingestion-specific fragment change
+  is required for I-A; the page *will* need an update if the §6 opacity follow-up
+  (#312) lands.
 - `wiki/Home.md` — no navigation change needed; no new pages are created.
 
 ## 14. Acceptance criteria for #306 track 1 (traceability)

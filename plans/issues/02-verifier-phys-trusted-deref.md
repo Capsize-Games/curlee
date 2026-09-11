@@ -59,7 +59,7 @@ Out-of-scope (explicit):
 - Proving bounds on MMIO regions, read-after-write tracking, volatile semantics in the solver,
   bytecode/VM execution of Phys ops (freestanding-only, later issues).
 - Any change to the int/bool MVP logic fragment (scope is pinned by
-  [copilot-instructions.md](.github/copilot-instructions.md:22)).
+  [copilot-instructions.md](.github/copilot-instructions.md:24)).
 
 ## Acceptance criteria
 
