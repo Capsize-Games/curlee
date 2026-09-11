@@ -1,0 +1,4 @@
+tests/fixtures/check_float_reject_contract.curlee:6:19: error: floating-point values are not supported in contracts yet
+  |
+  |   [ requires x >= 1.5; ]
+  |                   ^^^

@@ -1,0 +1,4 @@
+tests/fixtures/check_float_signature_call_assign.curlee:11:9: error: verification cannot model the result of 'h' because its signature involves floating-point values
+  |
+  |     x = h(1.5) + 2;
+  |         ^^^^^^

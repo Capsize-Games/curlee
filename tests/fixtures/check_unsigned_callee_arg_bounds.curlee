@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 review, "also worth checking"): the same
+// "argument not lowered -> obligation dropped" pattern with NO floats. A
+// callee with a non-Int/Bool (U8) parameter used to return from check_call
+// before lowering arguments, so `q[i]`'s bounds obligation vanished. The
+// blocker-2 restructure (lower arguments before any early return) covers this;
+// before the fix this program was accepted (rc 0, no output).
+fn h(u : U8) -> Int [ ensures true; ] { return 0; }
+
+fn f(i : Int) -> Int
+{
+    let q : [U8; 8] = [0; 8];
+    let x : Int = h(q[i]);
+    return x;
+}
+
+fn main() -> Int { return f(0); }

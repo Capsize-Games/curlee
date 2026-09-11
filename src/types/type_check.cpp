@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <curlee/parser/ast.h>
 #include <curlee/types/type_check.h>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -25,6 +27,7 @@ using curlee::parser::BlockStmt;
 using curlee::parser::CallExpr;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
+using curlee::parser::FloatExpr;
 using curlee::parser::Function;
 using curlee::parser::GroupExpr;
 using curlee::parser::GhostLetStmt;
@@ -360,6 +363,12 @@ class Checker
     std::vector<Diagnostic> diags_;
     TypeInfo info_;
     int unsafe_depth_ = 0;
+    // Spans of expressions that are floating-point comparisons (F64 >= F64 =>
+    // Bool, issue #305), recorded at the comparison and consulted by
+    // consumes_float_bool at every position that would consume such a Bool.
+    // Keyed by span (not node id) because the consuming site sees a different
+    // node than the comparison itself (a group/parenthesised condition).
+    std::set<std::pair<std::size_t, std::size_t>> float_bool_spans_;
 
     struct StructInfo
     {
@@ -742,6 +751,12 @@ class Checker
         if (name.is_array())
         {
             const auto elem = core_type_from_name(name.name);
+            if (elem.has_value() && is_float_kind(elem->kind))
+            {
+                error_at(name.span, "array element type '" + std::string(name.name) +
+                                        "' is not supported (float arrays are out of scope)");
+                return std::nullopt;
+            }
             if (!elem.has_value() || !is_array_element_kind(elem->kind))
             {
                 error_at(name.span, "array element type '" + std::string(name.name) +
@@ -901,10 +916,18 @@ class Checker
         // Mirror resolver semantics: declare before checking initializer.
         declare_var(s.name, *declared);
 
-        auto init = check_expr(s.value);
+        // The annotation contextually types a float literal initializer.
+        auto init = check_expr(s.value, *declared);
         if (!init.has_value())
         {
             return;
+        }
+
+        // After the initializer is checked, so a float comparison inside it has
+        // been recorded: a Bool binding may not consume one yet (issue #305).
+        if (declared->kind == TypeKind::Bool)
+        {
+            reject_float_bool_position(s.value);
         }
 
         if (*init != *declared)
@@ -975,19 +998,26 @@ class Checker
             return;
         }
 
-        auto init = check_expr(s.value);
+        std::optional<Type> declared;
+        if (s.type.has_value())
+        {
+            declared = type_from_ast(*s.type);
+            if (!declared.has_value())
+            {
+                return;
+            }
+        }
+
+        // The annotation (when present) contextually types a float literal
+        // initializer (issue #305 §5.2), exactly like an ordinary `let`.
+        auto init = check_expr(s.value, declared);
         if (!init.has_value())
         {
             return;
         }
 
-        if (s.type.has_value())
+        if (declared.has_value())
         {
-            auto declared = type_from_ast(*s.type);
-            if (!declared.has_value())
-            {
-                return;
-            }
             if (*init != *declared)
             {
                 const auto widen = u64_widening_from_int(*declared, *init, s.value);
@@ -1045,10 +1075,17 @@ class Checker
             return;
         }
 
-        auto value_t = check_expr(s.value);
+        auto value_t = check_expr(s.value, target->first);
         if (!value_t.has_value())
         {
             return;
+        }
+
+        // After the RHS is checked, so a float comparison inside it has been
+        // recorded (issue #305): a Bool assignment may not consume one yet.
+        if (target->first.kind == TypeKind::Bool)
+        {
+            reject_float_bool_position(s.value);
         }
 
         if (*value_t != target->first)
@@ -1135,7 +1172,11 @@ class Checker
         }
         check_constant_index_bounds(target->first, s.index, stmt_span);
 
-        const auto value_t = check_expr(s.value);
+        // The element type contextually types a float literal value (a float
+        // array is rejected earlier, so this only matters for diagnostics).
+        const Type elem_type{.kind = *target->first.element_kind,
+                             .name = target->first.element_name};
+        const auto value_t = check_expr(s.value, elem_type);
         if (!value_t.has_value())
         {
             return;
@@ -1143,8 +1184,6 @@ class Checker
 
         // The value must match the element type, with the unsigned-literal
         // adaptation (`rx[i] = 2` on a [U8; N] array, mirroring port_outb).
-        const Type elem_type{.kind = *target->first.element_kind,
-                             .name = target->first.element_name};
         const bool int_literal_for_unsigned =
             value_t->kind == TypeKind::Int && is_phys_element_kind(elem_type.kind);
         if (*value_t != elem_type && !int_literal_for_unsigned)
@@ -1167,10 +1206,17 @@ class Checker
             return;
         }
 
-        auto value_t = check_expr(*s.value);
+        auto value_t = check_expr(*s.value, expected_return);
         if (!value_t.has_value())
         {
             return;
+        }
+
+        // After the return value is checked, so a float comparison inside it has
+        // been recorded (issue #305): a Bool return may not consume one yet.
+        if (expected_return.kind == TypeKind::Bool)
+        {
+            reject_float_bool_position(*s.value);
         }
 
         if (*value_t != expected_return)
@@ -1213,6 +1259,7 @@ class Checker
             error_at(s.cond.span, "if condition type mismatch: expected Bool, got " +
                                       std::string(to_string(*cond_t)));
         }
+        reject_float_bool_position(s.cond, /*condition_position=*/true);
 
         push_scope();
         for (const auto& stmt : s.then_block->stmts)
@@ -1240,6 +1287,7 @@ class Checker
             error_at(s.cond.span, "while condition type mismatch: expected Bool, got " +
                                       std::string(to_string(*cond_t)));
         }
+        reject_float_bool_position(s.cond, /*condition_position=*/true);
 
         push_scope();
         for (const auto& stmt : s.body->stmts)
@@ -1387,10 +1435,35 @@ class Checker
         }
     }
 
-    [[nodiscard]] std::optional<Type> check_expr(const Expr& e)
+    /**
+     * @brief Type-check an expression, optionally under a known float context.
+     *
+     * `float_hint` carries a known float type (F32/F64) down to float *literals*
+     * so that `let x: F32 = 0.5;`, an argument to an `F32`/`F64` parameter and an
+     * `F32`/`F64` return all contextually type the literal (issue #305 §5.2).
+     * Only the nodes that can contain a literal — the literal itself, grouping,
+     * unary and binary expressions — forward the hint; every other node ignores
+     * it. With no known float type, a float literal defaults to F64.
+     */
+    [[nodiscard]] std::optional<Type> check_expr(const Expr& e,
+                                                 std::optional<Type> float_hint = std::nullopt)
     {
-        auto t =
-            std::visit([&](const auto& node) { return check_expr_node(node, e.span); }, e.node);
+        auto t = std::visit(
+            [&](const auto& node) -> std::optional<Type>
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, FloatExpr> || std::is_same_v<Node, GroupExpr> ||
+                              std::is_same_v<Node, curlee::parser::UnaryExpr> ||
+                              std::is_same_v<Node, BinaryExpr>)
+                {
+                    return check_expr_node(node, e.span, float_hint);
+                }
+                else
+                {
+                    return check_expr_node(node, e.span);
+                }
+            },
+            e.node);
         if (t.has_value())
         {
             info_.expr_types.emplace(e.id, *t);
@@ -1401,6 +1474,21 @@ class Checker
     [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::IntExpr&, Span)
     {
         return Type{.kind = TypeKind::Int};
+    }
+
+    // Floating-point literal (issue #305 §5.2): contextually typed. A known
+    // F32/F64 context (annotation, F32/F64 parameter, F32/F64 return) wins;
+    // with no known float type the literal defaults to F64. There are no
+    // suffixes — `1.5f` lexes as `1.5` followed by the identifier `f`, which is
+    // a parse error rather than a suffix.
+    [[nodiscard]] std::optional<Type> check_expr_node(const FloatExpr&, Span,
+                                                      std::optional<Type> float_hint)
+    {
+        if (float_hint.has_value() && is_float_kind(float_hint->kind))
+        {
+            return Type{.kind = float_hint->kind};
+        }
+        return Type{.kind = TypeKind::F64};
     }
 
     [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::BoolExpr&, Span)
@@ -1500,6 +1588,12 @@ class Checker
         {
             return std::nullopt;
         }
+        if (is_float_kind(value_t->kind))
+        {
+            error_at(span, "array literal element type " + std::string(to_string(*value_t)) +
+                               " is not supported (float arrays are out of scope)");
+            return std::nullopt;
+        }
         if (!is_array_element_kind(value_t->kind))
         {
             error_at(span, "array literal element type " +
@@ -1519,9 +1613,10 @@ class Checker
                     .array_len = *count};
     }
 
-    [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::UnaryExpr& e, Span span)
+    [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::UnaryExpr& e, Span span,
+                                                      std::optional<Type> float_hint)
     {
-        const auto rhs = check_expr(*e.rhs);
+        const auto rhs = check_expr(*e.rhs, float_hint);
         if (!rhs.has_value())
         {
             return std::nullopt;
@@ -1530,9 +1625,15 @@ class Checker
         using curlee::lexer::TokenKind;
         if (e.op == TokenKind::Minus)
         {
+            // Unary negation is defined on floats too (issue #305 §5.2):
+            // `-v` is the same F32/F64 type as `v`.
+            if (is_float_kind(rhs->kind))
+            {
+                return *rhs;
+            }
             if (rhs->kind != TypeKind::Int)
             {
-                error_at(span, "unary '-' expects Int");
+                error_at(span, "unary '-' expects Int, F32 or F64");
                 return std::nullopt;
             }
             return Type{.kind = TypeKind::Int};
@@ -1563,16 +1664,143 @@ class Checker
         return std::nullopt;                          // GCOVR_EXCL_LINE
     }
 
-    [[nodiscard]] std::optional<Type> check_expr_node(const BinaryExpr& e, Span span)
+    // The mixed-operand diagnostic for a float binary operator: the language has
+    // no implicit numeric conversions, so F32/F64 with anything else (including
+    // each other) is a hard error naming the explicit conversion to reach for
+    // (issue #305 §5.2, §7).
+    [[nodiscard]] static std::string float_operand_mix_message(const Type& lhs, const Type& rhs)
     {
-        const auto lhs = check_expr(*e.lhs);
-        const auto rhs = check_expr(*e.rhs);
+        const Type& fp = is_float_kind(lhs.kind) ? lhs : rhs;
+        const Type& other = is_float_kind(lhs.kind) ? rhs : lhs;
+        if (is_float_kind(other.kind))
+        {
+            return "cannot mix F32 and F64 operands (no implicit conversion; "
+                   "use f32(...) or f64(...))";
+        }
+        return "cannot mix " + std::string(to_string(other.kind)) + " and " +
+               std::string(to_string(fp.kind)) + " operands (no implicit conversion; use " +
+               (fp.kind == TypeKind::F32 ? "f32" : "f64") + "(...))";
+    }
+
+    // The float arm of the binary-operator rule (issue #305 §5.2): `+ - * /` and
+    // the six comparisons are defined on same-typed F32/F64 operands, while `%`
+    // and the bitwise/shift operators are hard errors on floats.
+    [[nodiscard]] std::optional<Type> check_float_binary(curlee::lexer::TokenKind op,
+                                                         const Type& lhs, const Type& rhs,
+                                                         Span span)
+    {
+        using curlee::lexer::TokenKind;
+        const bool arithmetic = op == TokenKind::Plus || op == TokenKind::Minus ||
+                                op == TokenKind::Star || op == TokenKind::Slash;
+        const bool comparison = op == TokenKind::EqualEqual || op == TokenKind::BangEqual ||
+                                op == TokenKind::Less || op == TokenKind::LessEqual ||
+                                op == TokenKind::Greater || op == TokenKind::GreaterEqual;
+        if (op == TokenKind::Percent)
+        {
+            error_at(span, "'%' is not supported on floating-point operands");
+            return std::nullopt;
+        }
+        if (!arithmetic && !comparison)
+        {
+            // `& | ^ << >>` — the only operators left once `%` and `&&`/`||` are
+            // routed elsewhere.
+            error_at(span, "bitwise operators do not support floating-point operands");
+            return std::nullopt;
+        }
+        if (lhs.kind != rhs.kind)
+        {
+            error_at(span, float_operand_mix_message(lhs, rhs));
+            return std::nullopt;
+        }
+        return Type{.kind = comparison ? TypeKind::Bool : lhs.kind};
+    }
+
+    // True when a Bool-valued expression is (or wraps, via grouping, negation or
+    // `&&`/`||`) a floating-point comparison (issue #305 §4.3 step 6). Such a
+    // Bool carries a rounding margin the verifier cannot reason about until F3
+    // supplies the asymmetric branch facts, so it may not be consumed as a
+    // Boolean value yet.
+    [[nodiscard]] bool consumes_float_bool(const Expr& e) const
+    {
+        if (float_bool_spans_.contains({e.span.start, e.span.end}))
+        {
+            return true;
+        }
+        if (const auto* group = std::get_if<GroupExpr>(&e.node); group != nullptr)
+        {
+            return consumes_float_bool(*group->inner);
+        }
+        if (const auto* unary = std::get_if<curlee::parser::UnaryExpr>(&e.node); unary != nullptr)
+        {
+            return consumes_float_bool(*unary->rhs);
+        }
+        const auto* binary = std::get_if<BinaryExpr>(&e.node);
+        if (binary == nullptr || (binary->op != curlee::lexer::TokenKind::AndAnd &&
+                                  binary->op != curlee::lexer::TokenKind::OrOr))
+        {
+            return false;
+        }
+        const bool lhs_float = consumes_float_bool(*binary->lhs);
+        const bool rhs_float = consumes_float_bool(*binary->rhs);
+        return lhs_float || rhs_float;
+    }
+
+    // Reject a floating-point comparison consumed as a Bool value with a
+    // span-precise hard error — never a silently accepted predicate
+    // (issue #305 §4.3 step 6).
+    //
+    // `condition_position` distinguishes the two cases:
+    //   * an `if`/`while` condition is a LEGAL float-comparison position; the
+    //     verifier simply cannot reason about it until F3 supplies the
+    //     margin-carrying branch facts, so the message says "not implemented
+    //     yet" rather than implying the position itself is out of scope;
+    //   * any other Bool-valued position (binding, assignment, return) is
+    //     permanently out of scope for the current fragment.
+    void reject_float_bool_position(const Expr& e, bool condition_position = false)
+    {
+        if (!consumes_float_bool(e))
+        {
+            return;
+        }
+        if (condition_position)
+        {
+            error_at(e.span,
+                     "verification of floating-point comparisons in conditions is not "
+                     "implemented yet");
+            return;
+        }
+        error_at(e.span, "floating-point comparisons are not supported in this position yet");
+    }
+
+    [[nodiscard]] std::optional<Type> check_expr_node(const BinaryExpr& e, Span span,
+                                                      std::optional<Type> float_hint)
+    {
+        const auto lhs = check_expr(*e.lhs, float_hint);
+        const auto rhs = check_expr(*e.rhs, float_hint);
         if (!lhs.has_value() || !rhs.has_value())
         {
             return std::nullopt;
         }
 
         using curlee::lexer::TokenKind;
+
+        // Floating point (issue #305 §5.2): an operator with an F32/F64 operand
+        // takes the float arm; `&&`/`||` keep the Bool-only rule below.
+        if ((is_float_kind(lhs->kind) || is_float_kind(rhs->kind)) && e.op != TokenKind::AndAnd &&
+            e.op != TokenKind::OrOr)
+        {
+            auto result = check_float_binary(e.op, *lhs, *rhs, span);
+            if (result.has_value() && result->kind == TypeKind::Bool)
+            {
+                // A floating-point comparison (issue #305 §4.3 step 6). Record
+                // its span so the Bool-consuming positions can reject it: F1 has
+                // no margin-carrying branch facts, so the result is not usable as
+                // a Boolean value yet.
+                float_bool_spans_.insert({span.start, span.end});
+            }
+            return result;
+        }
+
         switch (e.op)
         {
         // Arithmetic (issue #274): Int+Int stays Int; U8/U16/U32 operands —
@@ -1820,7 +2048,7 @@ class Checker
                 return Type{.kind = TypeKind::Enum, .name = callee_scoped->lhs};
             }
 
-            const auto arg_t = check_expr(e.args[0]);
+            const auto arg_t = check_expr(e.args[0], *var_it->second.payload);
             if (arg_t.has_value() && *arg_t != *var_it->second.payload)
             {
                 error_at(span, "enum payload type mismatch for '" +
@@ -2330,6 +2558,20 @@ class Checker
             return *var_it->second.payload;
         }
 
+        // Explicit numeric conversions (issue #305 §5.2): `f32(e)` / `f64(e)` are
+        // the ONLY way to move between Int, F32 and F64 — there is no implicit
+        // conversion in either direction, and F32 <-> F64 (lossy one way) must be
+        // spelled out. The float -> Int truncating conversion is computation-only
+        // and out of scope here.
+        if (callee_name == "f32" || callee_name == "f64")
+        {
+            if (!check_builtin_arity(1, callee_name))
+            {
+                return std::nullopt;
+            }
+            return check_numeric_conversion(callee_name, e.args[0], span);
+        }
+
         const auto it = functions_.find(callee_name);
         if (it == functions_.end())
         {
@@ -2348,7 +2590,8 @@ class Checker
 
         for (std::size_t i = 0; i < e.args.size(); ++i)
         {
-            const auto arg_t = check_expr(e.args[i]);
+            // The parameter's type contextually types a float literal argument.
+            const auto arg_t = check_expr(e.args[i], sig.params[i]);
             if (!arg_t.has_value())
             {
                 continue;
@@ -2361,6 +2604,28 @@ class Checker
         }
 
         return sig.result;
+    }
+
+    // `f32(e)` / `f64(e)` (issue #305 §5.2): an explicit numeric conversion from
+    // Int, F32 or F64. Every other argument type is a hard error, the result is
+    // always the named float width, and the argument is checked under that width
+    // so a float literal is typed by the conversion (`f32(1.5)` is F32).
+    [[nodiscard]] std::optional<Type> check_numeric_conversion(std::string_view name,
+                                                               const Expr& arg, Span span)
+    {
+        const TypeKind result_kind = name == "f32" ? TypeKind::F32 : TypeKind::F64;
+        const auto arg_t = check_expr(arg, Type{.kind = result_kind});
+        if (!arg_t.has_value())
+        {
+            return std::nullopt;
+        }
+        if (arg_t->kind != TypeKind::Int && !is_float_kind(arg_t->kind))
+        {
+            error_at(span, std::string(name) + " expects an Int, F32 or F64 argument, got " +
+                               std::string(to_string(*arg_t)));
+            return std::nullopt;
+        }
+        return Type{.kind = result_kind};
     }
 
     [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::PhysExpr& e, Span span)
@@ -2704,9 +2969,10 @@ class Checker
         return Type{.kind = TypeKind::Int};
     }
 
-    [[nodiscard]] std::optional<Type> check_expr_node(const GroupExpr& e, Span)
+    [[nodiscard]] std::optional<Type> check_expr_node(const GroupExpr& e, Span,
+                                                      std::optional<Type> float_hint)
     {
-        return check_expr(*e.inner);
+        return check_expr(*e.inner, float_hint);
     }
 
     [[nodiscard]] std::optional<Type> check_expr_node(const StructLiteralExpr& e, Span span)
@@ -2732,7 +2998,7 @@ class Checker
                 continue;
             }
 
-            const auto init_t = check_expr(*field.value);
+            const auto init_t = check_expr(*field.value, f_it->second);
             if (!init_t.has_value())
             {
                 continue;

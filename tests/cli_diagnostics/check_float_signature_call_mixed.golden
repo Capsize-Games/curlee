@@ -1,0 +1,4 @@
+tests/fixtures/check_float_signature_call_mixed.curlee:11:19: error: verification cannot model the result of 'g' because its signature involves floating-point values
+  |
+  |     let x : Int = g(1.5, 7);
+  |                   ^^^^^^^^^

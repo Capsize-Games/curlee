@@ -80,6 +80,7 @@ int main()
         const TypeKind kinds[] = {
             TypeKind::Int,        TypeKind::Bool,   TypeKind::String, TypeKind::Unit,
             TypeKind::Capability, TypeKind::Struct, TypeKind::Enum,
+            TypeKind::F32,        TypeKind::F64,
         };
         for (std::size_t i = 0; i < (sizeof(kinds) / sizeof(kinds[0])); ++i)
         {

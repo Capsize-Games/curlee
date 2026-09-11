@@ -848,6 +848,14 @@ class Emitter
         chunk_.emit_constant(Value::int_v(value), span);
     }
 
+    // Floating-point values have no VM representation yet (issue #305 phase F1
+    // is lexing/parsing/type-check only); this is a clean hard error rather
+    // than a bogus integer constant.
+    void emit_expr_node(const curlee::parser::FloatExpr&, Span span)
+    {
+        diags_.push_back(error_at(span, "floating-point values are not supported in the VM yet"));
+    }
+
     void emit_expr_node(const BoolExpr& expr, Span span)
     {
         chunk_.emit_constant(Value::bool_v(expr.value), span);

@@ -1083,6 +1083,77 @@ int main(int argc, char** argv)
     const fs::path rel_static_u8_scalar =
         fs::path("tests/fixtures/check_static_u8_scalar.curlee");
     const fs::path rel_static_oob = fs::path("tests/fixtures/check_static_oob.curlee");
+    // Floating-point front end (issue #305, phase F1): F32/F64 type-check so
+    // `check` succeeds, while `build`/`run` reject floats cleanly until F2 lands,
+    // and every out-of-scope float construct is a span-precise hard error.
+    const fs::path rel_float_ok = fs::path("tests/fixtures/check_float_ok.curlee");
+    const fs::path rel_float_reject_ops =
+        fs::path("tests/fixtures/check_float_reject_ops.curlee");
+    const fs::path rel_float_reject_contract =
+        fs::path("tests/fixtures/check_float_reject_contract.curlee");
+    const fs::path rel_float_reject_function_contract =
+        fs::path("tests/fixtures/check_float_reject_function_contract.curlee");
+    const fs::path rel_float_reject_bool_position =
+        fs::path("tests/fixtures/check_float_reject_bool_position.curlee");
+    const fs::path rel_float_reject_refinement =
+        fs::path("tests/fixtures/check_float_reject_refinement.curlee");
+    const fs::path rel_float_reject_ghost =
+        fs::path("tests/fixtures/check_float_reject_ghost.curlee");
+    const fs::path rel_build_float_local =
+        fs::path("tests/fixtures/build_float_local_not_supported.curlee");
+    // Regression (issue #305 review): a float-bearing signature must not skip the
+    // function body. Body-level obligations that do not depend on a float value
+    // (array bounds, integer call-site requires) are still checked.
+    const fs::path rel_float_body_bounds =
+        fs::path("tests/fixtures/check_float_body_bounds.curlee");
+    const fs::path rel_float_body_call_requires =
+        fs::path("tests/fixtures/check_float_body_call_requires.curlee");
+    const fs::path rel_float_main_bounds =
+        fs::path("tests/fixtures/check_float_main_bounds.curlee");
+    const fs::path rel_float_implicit_conversion =
+        fs::path("tests/fixtures/check_float_implicit_conversion.curlee");
+    const fs::path rel_float_predicate =
+        fs::path("tests/fixtures/check_float_predicate.curlee");
+    // Regression (issue #305 F1 review, blocker 1): a float-typed `let`
+    // initializer or assignment RHS must still be walked for obligations
+    // (array bounds), and (blocker 2) a float-signature or non-Int/Bool
+    // parameter callee must still lower its arguments. Every fixture below was
+    // silently accepted (rc 0, no output) before the fix.
+    const fs::path rel_float_let_index_bounds =
+        fs::path("tests/fixtures/check_float_let_index_bounds.curlee");
+    const fs::path rel_float_let_index_bounds_float_fn =
+        fs::path("tests/fixtures/check_float_let_index_bounds_float_fn.curlee");
+    const fs::path rel_float_assign_index_bounds =
+        fs::path("tests/fixtures/check_float_assign_index_bounds.curlee");
+    const fs::path rel_float_callee_arg_bounds =
+        fs::path("tests/fixtures/check_float_callee_arg_bounds.curlee");
+    const fs::path rel_float_callee_arg_assign_bounds =
+        fs::path("tests/fixtures/check_float_callee_arg_assign_bounds.curlee");
+    const fs::path rel_float_callee_int_let_arg_bounds =
+        fs::path("tests/fixtures/check_float_callee_int_let_arg_bounds.curlee");
+    const fs::path rel_unsigned_callee_arg_bounds =
+        fs::path("tests/fixtures/check_unsigned_callee_arg_bounds.curlee");
+    // Regression (issue #305 F1 follow-up FU-1): expressions inside an `unsafe`
+    // block must be given expression ids so TypeInfo resolves their types. A
+    // float binding plus Phys read/write inside `unsafe` (the F1 target shape)
+    // used to be rejected with spurious float/call diagnostics.
+    const fs::path rel_float_unsafe_phys =
+        fs::path("tests/fixtures/check_float_unsafe_phys.curlee");
+    // Regression (issue #305 F1 follow-up FU-2): the "cannot model the result"
+    // guard must not key on the syntactic root. A direct, clause-free
+    // float-signature call initializer leaves the binding soundly unconstrained
+    // (accepted); a compound initializer/RHS or a callee that mixes a modelled
+    // (Int/Bool) parameter with its float one IS needed and fails closed.
+    const fs::path rel_float_signature_call_direct =
+        fs::path("tests/fixtures/check_float_signature_call_direct.curlee");
+    const fs::path rel_float_signature_call_compound =
+        fs::path("tests/fixtures/check_float_signature_call_compound.curlee");
+    const fs::path rel_float_signature_call_mixed =
+        fs::path("tests/fixtures/check_float_signature_call_mixed.curlee");
+    const fs::path rel_float_signature_call_assign =
+        fs::path("tests/fixtures/check_float_signature_call_assign.curlee");
+    const fs::path rel_float_signature_call_assign_direct =
+        fs::path("tests/fixtures/check_float_signature_call_assign_direct.curlee");
     const fs::path rel_run_global_state = fs::path("tests/fixtures/run_global_state.curlee");
     const fs::path rel_run_static_array_vm =
         fs::path("tests/fixtures/run_static_array_vm.curlee");
@@ -2048,6 +2119,219 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-static-oob",
                              {"curlee", "check", rel_static_oob.string()},
                              dir / "check_static_oob.golden", false))
+        {
+            return 1;
+        }
+
+        // Floating-point front end (issue #305, phase F1). The positive fixture
+        // checks cleanly (the verifier models no float value, and nothing asks it
+        // to); `run` and `build` reject floats cleanly until F2 supplies codegen
+        // and VM support; every out-of-scope float construct is a hard error.
+        if (!run_stderr_case("check-float-ok", {"curlee", "check", rel_float_ok.string()},
+                             dir / "check_float_ok.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("run-float-not-supported",
+                             {"curlee", "run", rel_float_ok.string()},
+                             dir / "run_float_not_supported.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("build-float-not-supported",
+                             {"curlee", "build", "--target", "freestanding-c", "-o", "/dev/null",
+                              rel_float_ok.string()},
+                             dir / "build_float_not_supported.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-ops",
+                             {"curlee", "check", rel_float_reject_ops.string()},
+                             dir / "check_float_reject_ops.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-contract",
+                             {"curlee", "check", rel_float_reject_contract.string()},
+                             dir / "check_float_reject_contract.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-function-contract",
+                             {"curlee", "check", rel_float_reject_function_contract.string()},
+                             dir / "check_float_reject_function_contract.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-bool-position",
+                             {"curlee", "check", rel_float_reject_bool_position.string()},
+                             dir / "check_float_reject_bool_position.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-refinement",
+                             {"curlee", "check", rel_float_reject_refinement.string()},
+                             dir / "check_float_reject_refinement.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-ghost",
+                             {"curlee", "check", rel_float_reject_ghost.string()},
+                             dir / "check_float_reject_ghost.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("build-float-local-not-supported",
+                             {"curlee", "build", "--target", "freestanding-c", "-o", "/dev/null",
+                              rel_build_float_local.string()},
+                             dir / "build_float_local_not_supported.golden", false))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 review): a float-bearing signature is still
+        // REGISTERED with the verifier (only its clauses are rejected), so the
+        // body is lowered and obligations that do not depend on a float value
+        // are still checked. All three cases below were silently accepted (rc 0,
+        // no output) before the fix.
+        if (!run_stderr_case("check-float-body-bounds",
+                             {"curlee", "check", rel_float_body_bounds.string()},
+                             dir / "check_float_body_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-body-call-requires",
+                             {"curlee", "check", rel_float_body_call_requires.string()},
+                             dir / "check_float_body_call_requires.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-main-bounds",
+                             {"curlee", "check", rel_float_main_bounds.string()},
+                             dir / "check_float_main_bounds.golden", false))
+        {
+            return 1;
+        }
+        // No implicit numeric conversion between the float widths: an F64 value
+        // cannot initialize an F32 binding (or vice versa) — f32()/f64() are
+        // required. This replaces the former renderer-only
+        // tests/diagnostics/float_implicit_conversion case, which only exercised
+        // the diagnostic renderer on a synthetic message and never lexed,
+        // parsed or type-checked a float.
+        if (!run_stderr_case("check-float-implicit-conversion",
+                             {"curlee", "check", rel_float_implicit_conversion.string()},
+                             dir / "check_float_implicit_conversion.golden", false))
+        {
+            return 1;
+        }
+        // A float value referenced from a predicate (or refined) in a
+        // float-bearing function fails closed with an explicit float diagnostic,
+        // not an incidental "unknown predicate name". This program was silently
+        // accepted before the fix.
+        if (!run_stderr_case("check-float-predicate",
+                             {"curlee", "check", rel_float_predicate.string()},
+                             dir / "check_float_predicate.golden", false))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 F1 review, blockers 1 and 2). Blocker 1: the
+        // float-typed `let`/assignment paths used to return without lowering
+        // (or even walking) the initializer/RHS, dropping array-bounds
+        // obligations. Blocker 2: check_call used to return on a
+        // float-signature (and non-Int/Bool-parameter) callee before lowering
+        // arguments. All of these programs were accepted silently (rc 0) before
+        // the fix.
+        if (!run_stderr_case("check-float-let-index-bounds",
+                             {"curlee", "check", rel_float_let_index_bounds.string()},
+                             dir / "check_float_let_index_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-let-index-bounds-float-fn",
+                             {"curlee", "check", rel_float_let_index_bounds_float_fn.string()},
+                             dir / "check_float_let_index_bounds_float_fn.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-assign-index-bounds",
+                             {"curlee", "check", rel_float_assign_index_bounds.string()},
+                             dir / "check_float_assign_index_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-callee-arg-bounds",
+                             {"curlee", "check", rel_float_callee_arg_bounds.string()},
+                             dir / "check_float_callee_arg_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-callee-arg-assign-bounds",
+                             {"curlee", "check", rel_float_callee_arg_assign_bounds.string()},
+                             dir / "check_float_callee_arg_assign_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-callee-int-let-arg-bounds",
+                             {"curlee", "check", rel_float_callee_int_let_arg_bounds.string()},
+                             dir / "check_float_callee_int_let_arg_bounds.golden", false))
+        {
+            return 1;
+        }
+        // No floats involved: a non-Int/Bool (U8) parameter callee used to skip
+        // argument lowering entirely, dropping the same bounds obligation. The
+        // blocker-2 restructure (lower arguments before every early return)
+        // covers this case too.
+        if (!run_stderr_case("check-unsigned-callee-arg-bounds",
+                             {"curlee", "check", rel_unsigned_callee_arg_bounds.string()},
+                             dir / "check_unsigned_callee_arg_bounds.golden", false))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 F1 follow-up FU-1): the `unsafe` body is walked
+        // for expression ids, so a float binding plus Phys read/write inside
+        // `unsafe` type-checks and verifies cleanly (the twin outside `unsafe`
+        // behaves identically).
+        if (!run_stderr_case("check-float-unsafe-phys",
+                             {"curlee", "check", rel_float_unsafe_phys.string()},
+                             dir / "check_float_unsafe_phys.golden", true))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 F1 follow-up FU-2). Accepted: a direct,
+        // clause-free float-signature call initializer/RHS (unconstrained
+        // binding is sound). Rejected: the same call nested in a larger
+        // expression, or a callee that mixes a modelled (Int) parameter with its
+        // float one.
+        if (!run_stderr_case("check-float-signature-call-direct",
+                             {"curlee", "check", rel_float_signature_call_direct.string()},
+                             dir / "check_float_signature_call_direct.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-assign-direct",
+                             {"curlee", "check", rel_float_signature_call_assign_direct.string()},
+                             dir / "check_float_signature_call_assign_direct.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-compound",
+                             {"curlee", "check", rel_float_signature_call_compound.string()},
+                             dir / "check_float_signature_call_compound.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-mixed",
+                             {"curlee", "check", rel_float_signature_call_mixed.string()},
+                             dir / "check_float_signature_call_mixed.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-assign",
+                             {"curlee", "check", rel_float_signature_call_assign.string()},
+                             dir / "check_float_signature_call_assign.golden", false))
         {
             return 1;
         }

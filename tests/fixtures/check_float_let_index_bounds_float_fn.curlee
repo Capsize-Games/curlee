@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 review, blocker 1): the twin of
+// check_float_body_bounds.curlee with the binding type changed from Int to F64.
+// The float-typed initializer `f64(q[i])` must still discharge the bounds
+// obligation exactly as the Int form does. Before the fix this was accepted
+// (rc 0, no output).
+fn pick(a : F32, i : Int) -> Int
+{
+    let z : F64 = 1.5;
+    let q : [Int; 8] = [0; 8];
+    let v : F64 = f64(q[i]);
+    return 0;
+}
+
+fn main() -> Int
+{
+    return pick(1.5, 0);
+}

@@ -34,6 +34,7 @@ using curlee::parser::GhostLetStmt;
 using curlee::parser::IfStmt;
 using curlee::parser::IndexAssignStmt;
 using curlee::parser::IndexExpr;
+using curlee::parser::FloatExpr;
 using curlee::parser::IntExpr;
 using curlee::parser::LetStmt;
 using curlee::parser::MatchStmt;
@@ -1799,6 +1800,16 @@ class CEmitter
         // write() values (e.g. 0xFF88_00) and phys() addresses; strip them for
         // valid C. Ordinary decimal Int literals never contain underscores.
         return strip_underscores(expr.lexeme);
+    }
+
+    // Floating-point values have no freestanding C representation yet (issue
+    // #305 phase F1 is lexing/parsing/type-check only); this is a clean hard
+    // error rather than an invented integer.
+    std::string emit_expr_node(const FloatExpr&, Span span)
+    {
+        push_error(span,
+                   "floating-point values are not supported in the freestanding target yet");
+        return "0";
     }
 
     std::string emit_expr_node(const BoolExpr& expr, Span span)

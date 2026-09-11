@@ -7,6 +7,7 @@
 #include <optional>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <variant>
 #include <vector>
 #include <z3++.h>
@@ -56,6 +57,12 @@ struct LoweringContext
     // Only used by the verifier's expression lowering (predicates are
     // Int/Bool-only and cannot reference array elements).
     std::unordered_map<std::string_view, z3::expr> array_vars;
+
+    // Names whose type is F32/F64 in the current scope (issue #305). The verifier
+    // has no float carrier, so float values never enter int_vars/bool_vars; this
+    // set lets predicate lowering report an explicit float diagnostic instead of
+    // an incidental "unknown predicate name".
+    std::unordered_set<std::string_view> float_vars;
 
     // Ghost function signatures used to lower predicate calls to uninterpreted
     // function applications. Null when the context is not wired to a verifier

@@ -129,6 +129,16 @@ void assign_expr_ids_stmt(curlee::parser::Stmt& stmt, std::size_t& next_id)
                     }
                 }
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
+            {
+                // `unsafe { ... }` is a compound statement: walk its body like a
+                // block so every expression inside it gets an id. Without this,
+                // expressions in an unsafe body keep id 0 and TypeInfo cannot
+                // report their types, which made the verifier treat a float
+                // binding inside `unsafe` as non-float and reject it (issue #305
+                // F1 follow-up FU-1).
+                assign_expr_ids_block(*node.body, next_id);
+            }
         },
         stmt.node);
 }
@@ -1453,6 +1463,16 @@ class Parser
             pred.span = lit.span;
             pred.node = PredInt{.lexeme = lit.lexeme};
             return pred;
+        }
+
+        // Float literals are not part of the verification fragment yet (issue
+        // #305: predicates lower to Int/Bool only until the real + error-term
+        // abstraction lands in F3), so a float literal in a contract is a
+        // hard error with a precise span rather than a silently ignored clause.
+        if (match(TokenKind::FloatLiteral))
+        {
+            const Token lit = previous();
+            return error_at(lit, "floating-point values are not supported in contracts yet");
         }
 
         if (match(TokenKind::KwTrue) || match(TokenKind::KwFalse))
@@ -3164,6 +3184,18 @@ class Parser
             return expr;
         }
 
+        // Floating-point literal (issue #305): `DIGITS '.' DIGITS [exp]` or
+        // `DIGITS exp`. Owning the lexeme like IntExpr because it is preserved
+        // verbatim for display/type-checking (F1 has no float codegen).
+        if (match(TokenKind::FloatLiteral))
+        {
+            const Token lit = previous();
+            Expr expr;
+            expr.span = lit.span;
+            expr.node = FloatExpr{.lexeme = std::string(lit.lexeme)};
+            return expr;
+        }
+
         // Hex/underscore integer literals (PhysAddrLiteral) are wrapped as
         // constant Int expressions so they can appear in general expression
         // positions — e.g. the constant offset of a runtime port
@@ -3733,6 +3765,7 @@ class Dumper
     }
 
     void dump_expr_node(const IntExpr& e) { out_ << e.lexeme; }
+    void dump_expr_node(const FloatExpr& e) { out_ << e.lexeme; }
     void dump_expr_node(const BoolExpr& e) { out_ << (e.value ? "true" : "false"); }
     void dump_expr_node(const StringExpr& e) { out_ << e.lexeme; }
     void dump_expr_node(const NameExpr& e) { out_ << e.name; }
