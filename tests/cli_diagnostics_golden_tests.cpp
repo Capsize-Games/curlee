@@ -1196,6 +1196,19 @@ int main(int argc, char** argv)
     // (rc 0); every function exit path must now discharge it.
     const fs::path rel_float_div_floor_buffered =
         fs::path("tests/fixtures/check_float_div_floor_buffered.curlee");
+    // Issue #305 phase F3 soundness fix (negation role): `prove(!A)` must be
+    // `!assume(A)` (the contrapositive of `A => assume(A)`), NOT `deny(A)`,
+    // which is only necessary for `!A`. The three must-fail fixtures below were
+    // all silently accepted (rc 0) before the fix; the positive control pins
+    // that the provable negated and non-negated fragments are unweakened.
+    const fs::path rel_float_neg_clause_repro =
+        fs::path("tests/fixtures/check_float_neg_clause_repro.curlee");
+    const fs::path rel_float_neg_clause_boundary_mid1 =
+        fs::path("tests/fixtures/check_float_neg_clause_boundary_mid1.curlee");
+    const fs::path rel_float_neg_clause_boundary_mid100 =
+        fs::path("tests/fixtures/check_float_neg_clause_boundary_mid100.curlee");
+    const fs::path rel_float_neg_clause_ok =
+        fs::path("tests/fixtures/check_float_neg_clause_ok.curlee");
     const fs::path rel_run_global_state = fs::path("tests/fixtures/run_global_state.curlee");
     const fs::path rel_run_static_array_vm =
         fs::path("tests/fixtures/run_static_array_vm.curlee");
@@ -2446,6 +2459,38 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-float-div-floor-buffered",
                              {"curlee", "check", rel_float_div_floor_buffered.string()},
                              dir / "check_float_div_floor_buffered.golden", false))
+        {
+            return 1;
+        }
+        // Issue #305 phase F3 negation-role fix: `prove(!A)` must be
+        // `!assume(A)`, not `deny(A)`. The reproducer and the four-operator x
+        // both-orientation boundary families were all accepted (rc 0, no output)
+        // before the fix; they must now FAIL. Each `boundary_*` fixture holds
+        // four functions covering `>`, `>=`, `<`, `<=` with the boundary pair in
+        // both operand orientations.
+        if (!run_stderr_case("check-float-neg-clause-repro",
+                             {"curlee", "check", rel_float_neg_clause_repro.string()},
+                             dir / "check_float_neg_clause_repro.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-neg-clause-boundary-mid1",
+                             {"curlee", "check", rel_float_neg_clause_boundary_mid1.string()},
+                             dir / "check_float_neg_clause_boundary_mid1.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-neg-clause-boundary-mid100",
+                             {"curlee", "check", rel_float_neg_clause_boundary_mid100.string()},
+                             dir / "check_float_neg_clause_boundary_mid100.golden", false))
+        {
+            return 1;
+        }
+        // Positive control: a true negated clause, negations over `>=`/`<=`,
+        // and the unchanged non-negated `&&`/`||` fragment all still verify.
+        if (!run_stderr_case("check-float-neg-clause-ok",
+                             {"curlee", "check", rel_float_neg_clause_ok.string()},
+                             dir / "check_float_neg_clause_ok.golden", true))
         {
             return 1;
         }

@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 soundness regression (executed false proof #4, the
+// negation role bug): `prove(!A)` was set to `deny(A)`, which is only a
+// NECESSARY consequence of `!A`, never a sufficient one. The two literals
+// straddle the midpoint between 1.0 and its + neighbour: the `ensures` literal
+// rounds down to 1.0 and the returned literal rounds up to 1.0 + 2^-52, so at
+// runtime `result > d_lo` is TRUE and the negated clause is FALSE (the `main`
+// oracle below returns 1). Before the fix `deny(result > d_lo)` — trivially
+// satisfiable here — discharged the clause (rc 0, no output).
+fn f() -> F64
+  [ requires true;
+    ensures !(result > 1.00000000000000011102230246251565404236306680908203125); ]
+{
+    return 1.00000000000000011102230246251565404236326680908203125;
+}
+
+fn main() -> Int
+{
+    let r : F64 = f();
+    if (r > 1.00000000000000011102230246251565404236306680908203125)
+    {
+        return 1;
+    }
+    return 0;
+}

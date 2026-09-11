@@ -2197,10 +2197,15 @@ class Verifier
                     {
                         return false;
                     }
-                    // assume(!A) = deny(A) and deny(!A) = assume(A): the
-                    // not-taken side of a float comparison IS the sound
-                    // consequence of the negated comparison.
-                    out = BranchFacts{inner->deny, inner->deny, inner->assume};
+                    // Negation role composition, mirroring the predicate
+                    // lowering site (predicate_lowering.cpp):
+                    //   assume(!A) = deny(A)      `!A => deny(A)`
+                    //   prove(!A)  = !assume(A)   contrapositive of
+                    //                             `A => assume(A)`
+                    //   deny(!A)   = assume(A)    `!!A = A` and `A => assume(A)`
+                    // `deny(A)` is only necessary for `!A`, never sufficient,
+                    // so it must not stand in for `prove(!A)`.
+                    out = BranchFacts{inner->deny, !inner->assume, inner->assume};
                     return true;
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
@@ -4162,6 +4167,20 @@ class Verifier
             // float value itself is modellable.
             check_expr_for_calls(s.value);
             bool modelled = false;
+            // KNOWN LIMITATION (issue #305 F3 review, low severity; recorded, not
+            // fixed): a BARE `let t: F64 = f64(n);` whose root is a direct
+            // `f32()`/`f64()` conversion matches `is_handled_direct_call` (the
+            // builtin conversion is not in `functions_`), so `lower_expr` is
+            // skipped and the §5.2 Int -> float exactness obligation is never
+            // buffered — rc 0, whereas `f64(n) + 0.0`, `t = f64(n);` and
+            // `return f64(n);` all raise it. This is soundness-neutral today: an
+            // unused binding owes nothing, and every *use* of `t` (ordering,
+            // comparison, return, refinement, float callee argument) hits the
+            // `float_vars` fail-closed guard or a conversion/return obligation
+            // (verified: each shape errors), so it cannot be turned into a false
+            // proof. Fixing it means lowering the direct conversion call here,
+            // which changes the accepted set for lossy-but-discarded conversions;
+            // that scope change is deliberately left to a follow-up.
             if (!is_handled_direct_call(s.value))
             {
                 auto lowered = lower_expr(s.value);

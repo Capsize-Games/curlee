@@ -2799,6 +2799,72 @@ fn main() -> Int
     }
 
     {
+        // float_neg_clause_boundary_fails (issue #305 phase F3, the negation
+        // role bug): `prove(!A)` was set to `deny(A)`, which is only a NECESSARY
+        // consequence of `!A`, so `ensures !(result > d_lo)` was discharged from
+        // a relation far weaker than the claim. The two literals straddle the
+        // midpoint between 1.0 and its + neighbour (RN -> 1.0 vs 1.0 + 2^-52),
+        // so `result > d_lo` is TRUE at runtime and the negated clause is false.
+        // It was accepted (Verified) before this fix.
+        const std::string source =
+            "fn f() -> F64\n"
+            "  [ requires true;\n"
+            "    ensures !(result > "
+            "1.00000000000000011102230246251565404236306680908203125); ]\n"
+            "{\n"
+            "  return 1.00000000000000011102230246251565404236326680908203125;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto rejected = verify_program(source, "float negated clause boundary");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(rejected))
+        {
+            fail("the negated-clause boundary false proof must NOT discharge");
+        }
+        const auto& neg_diags = std::get<std::vector<curlee::diag::Diagnostic>>(rejected);
+        if (!has_message_substr(neg_diags, "ensures clause not satisfied"))
+        {
+            fail("expected the negated-clause boundary case to fail its ensures clause");
+        }
+    }
+
+    {
+        // float_neg_clause_provable_ok: the provable negated fragment is
+        // unweakened by the fix. For `v in [-1,0]`, `assume(v > 0.0)` is false,
+        // so `prove(!(v > 0.0)) = !assume(v > 0.0)` is true. Negations whose
+        // operands are `>=`/`<=`, and `!` composed with `&&`/`||`, are covered in
+        // the same program.
+        const std::string source =
+            "fn neg_gt(v : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 0.0;\n"
+            "    ensures !(result > 0.0); ]\n"
+            "{ return v; }\n"
+            "fn neg_ge(v : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 0.0;\n"
+            "    ensures !(result >= 1.0); ]\n"
+            "{ return v; }\n"
+            "fn neg_le(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 1.0;\n"
+            "    ensures !(result <= -1.0); ]\n"
+            "{ return v; }\n"
+            "fn mixed(v : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 0.0;\n"
+            "    ensures !(result > 0.0) && result >= -1.0; ]\n"
+            "{ return v; }\n"
+            "fn or_case(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 1.0;\n"
+            "    ensures result <= 0.5 || result >= 0.5; ]\n"
+            "{ return v; }\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float provable negated clauses");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("the provable negated and non-negated float fragments must verify");
+        }
+    }
+
+    {
         // float_compare_bool_binding_rejected (B2): a float comparison consumed
         // as a Bool VALUE has no fact position to attach the margin pair to, so
         // it is a span-precise hard error — here from the front end, which is the

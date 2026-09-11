@@ -810,8 +810,27 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                     {
                         return error_at(pred.span, "'!' expects Bool predicate");
                     }
-                    // assume(!A) = deny(A); prove(!A) = deny(A); deny(!A) = assume(A).
-                    const BranchFacts f{typed.facts->deny, typed.facts->deny,
+                    // Negation composes the three roles by the defining
+                    // implications of `BranchFacts` (header docs):
+                    //   A  =>  assume(A)        (so  !A  =>  deny(A), and by
+                    //                            contraposition  !assume(A) => !A)
+                    //   !A =>  deny(A)          (assume/deny dualities below)
+                    //   prove(A) => A
+                    //
+                    //   assume(!A) = deny(A)     `!A` implies it, since
+                    //                            `!A => deny(A)`.
+                    //   prove(!A)  = !assume(A)  the contrapositive of
+                    //                            `A => assume(A)` is exactly
+                    //                            `!assume(A) => !A`: a SUFFICIENT
+                    //                            condition for the negated clause.
+                    //   deny(!A)   = assume(A)   `!!A = A` and `A => assume(A)`.
+                    //
+                    // `deny(A)` is only a NECESSARY consequence of `!A`, never a
+                    // sufficient one, so it must NOT be used as `prove(!A)`: that
+                    // was the false-proof defect (issue #305 phase F3; the old
+                    // `{deny, deny, assume}` discharged `ensures !(…)` from a
+                    // relation strictly weaker than the claim).
+                    const BranchFacts f{typed.facts->deny, !typed.facts->assume,
                                         typed.facts->assume};
                     return TypedExpr{f.assume, PredType::Bool, false, std::nullopt, f};
                 }
@@ -864,6 +883,26 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
 
                 // `&&`/`||` combine Boolean facts; float sub-formulas contribute
                 // their margin-carrying assume/deny sides (§4.3 step 6).
+                //
+                // Re-derived from the role definitions (A => assume(A),
+                // prove(A) => A, !A => deny(A)):
+                //
+                //   assume(A && B) = assume(A) && assume(B)
+                //       A && B => assume(A), A && B => assume(B).
+                //   prove(A && B)  = prove(A) && prove(B)
+                //       prove(A) => A, prove(B) => B, so the conjunction => A && B.
+                //   deny(A && B)   = deny(A) || deny(B)
+                //       !(A && B) = !A || !B, and !A => deny(A), !B => deny(B).
+                //
+                //   assume(A || B) = assume(A) || assume(B)
+                //       A => assume(A), B => assume(B).
+                //   prove(A || B)  = prove(A) || prove(B)
+                //       either disjunct is sufficient for A || B.
+                //   deny(A || B)   = deny(A) && deny(B)
+                //       !(A || B) = !A && !B.
+                //
+                // The AND/OR rows are unchanged: the derivation confirms the
+                // existing terms are already exactly the strongest sound views.
                 if (node.op == TokenKind::AndAnd || node.op == TokenKind::OrOr)
                 {
                     if (left.type != PredType::Bool || right.type != PredType::Bool ||
