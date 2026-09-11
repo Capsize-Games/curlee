@@ -267,9 +267,12 @@ target_link_libraries(curlee_cli_diagnostics_golden_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_diagnostics_golden_tests)
 
 # Issue #311 phase I-A robustness: no `ingest(...)` failure may abort the
-# process. Directory / symlink / unreadable-file / NUL-path cases build their
-# filesystem objects in a temp tree and assert a span-precise non-zero-exit
-# diagnostic.
+# process. Directory / symlink / FIFO / unreadable-file / NUL-path cases build
+# their filesystem objects in a temp tree and assert a span-precise
+# non-zero-exit diagnostic. The same binary also carries the phase I-A TOCTOU
+# regression, whose bounded racing harness needs threads.
+find_package(Threads REQUIRED)
+
 add_executable(curlee_ingest_robustness_tests
   tests/ingest_robustness_tests.cpp
   src/bundle/bundle.cpp
@@ -294,12 +297,12 @@ add_executable(curlee_ingest_robustness_tests
   src/vm/chunk_codec.cpp
 )
 target_include_directories(curlee_ingest_robustness_tests PRIVATE include)
-target_link_libraries(curlee_ingest_robustness_tests PRIVATE Z3::Z3)
+target_link_libraries(curlee_ingest_robustness_tests PRIVATE Z3::Z3 Threads::Threads)
 curlee_add_build_info(curlee_ingest_robustness_tests)
 
 add_test(NAME curlee_ingest_robustness_tests COMMAND curlee_ingest_robustness_tests)
 set_tests_properties(curlee_ingest_robustness_tests
-                     PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+                     PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} TIMEOUT 300)
 
 add_executable(curlee_python_runner_fake_error
   tests/python_runner_fake_error.cpp

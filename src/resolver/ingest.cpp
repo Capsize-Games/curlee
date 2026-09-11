@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: MIT
+#include <array>
+#include <cerrno>
 #include <cstdint>
 #include <curlee/interop/npy_reader.h>
 #include <curlee/resolver/ingest.h>
+#include <fcntl.h>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <sys/stat.h>
+#include <unistd.h>
 #include <vector>
 
 namespace curlee::resolver
@@ -167,6 +170,69 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
     return true;
 }
 
+// A descriptor that is closed however `ingest_one` returns (issue #306 phase
+// I-A). The whole point of the fix is that the containment check, the
+// regularity check and the byte read all operate on ONE already-open object;
+// reading through the descriptor, never re-opening the name, is what makes the
+// check and the read share a filesystem object.
+class OpenDescriptor
+{
+public:
+    explicit OpenDescriptor(int fd) noexcept : fd_(fd)
+    {
+    }
+    ~OpenDescriptor()
+    {
+        if (fd_ >= 0)
+        {
+            ::close(fd_);
+        }
+    }
+    OpenDescriptor(const OpenDescriptor&) = delete;
+    OpenDescriptor& operator=(const OpenDescriptor&) = delete;
+    OpenDescriptor(OpenDescriptor&&) = delete;
+    OpenDescriptor& operator=(OpenDescriptor&&) = delete;
+
+    [[nodiscard]] int get() const noexcept
+    {
+        return fd_;
+    }
+
+private:
+    int fd_;
+};
+
+// True when the object behind `fd` really lives inside canonical `parent`.
+// `/proc/self/fd/N` is a symlink to the real path of the object that was
+// actually opened, so containment is re-established from the DESCRIPTOR, not
+// from the name: a swap of an intermediate directory for an escaping symlink
+// cannot hide behind the by-name canonical path. `fallback_name` — already
+// canonical and validated above and pinned to this descriptor by the
+// `(st_dev, st_ino)` identity check — is used only if `/proc/self` is not
+// available on this host.
+[[nodiscard]] bool descriptor_within(int fd, const fs::path& parent, const fs::path& fallback_name)
+{
+    std::string buffer(4096, '\0');
+    const std::string link = "/proc/self/fd/" + std::to_string(fd);
+    const ssize_t n = ::readlink(link.c_str(), buffer.data(), buffer.size());
+    if (n < 0)
+    {
+        return path_within(fallback_name, parent);
+    }
+    if (static_cast<std::size_t>(n) >= buffer.size())
+    {
+        return false; // Truncated real path: containment cannot be established.
+    }
+    buffer.resize(static_cast<std::size_t>(n));
+    std::error_code ec;
+    const fs::path real = fs::weakly_canonical(fs::path(buffer), ec);
+    if (ec)
+    {
+        return false;
+    }
+    return path_within(real, parent);
+}
+
 // The declared type as it appears in diagnostics, e.g. `[U8; 65536]`.
 [[nodiscard]] std::string declared_display(const parser::TypeName& type, std::uint64_t length)
 {
@@ -255,36 +321,90 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
         return fail(span, "ingest path resolves outside the declaring directory: '" +
                               arr->ingest_path + "'");
     }
-    // Reject a directory / FIFO / device BEFORE reading: `std::ifstream` opens
-    // a directory successfully on Linux and the `istreambuf_iterator` read
-    // then throws `std::ios_base::failure`, which used to terminate the
-    // process (SIGABRT).
-    const fs::file_status status = fs::status(resolved_canon, ec);
-    if (!ec && !fs::is_regular_file(status))
+    // Check and read must share ONE filesystem object (issue #306 phase I-A).
+    // Everything up to here is by NAME: canonicalise the resolved path and
+    // confirm it stays inside the declaring directory. If the payload were
+    // then re-opened by name, a concurrent writer inside the declaring
+    // directory could swap the blob for an escaping symlink between the
+    // containment check and the open, and the OUTSIDE file's bytes would be
+    // ingested with no diagnostic (reproduced: silent `curlee run: result
+    // 41`). So the object is opened exactly once, and every later step — the
+    // regularity check, the containment re-check and the byte read — uses that
+    // one descriptor. Defence in depth, in order:
+    //   * `::stat` by name first: it never blocks on a FIFO and keeps the
+    //     previous "not a regular file" diagnostic for a directory / FIFO /
+    //     device, before any open happens;
+    //   * `open(..., O_NOFOLLOW | O_NONBLOCK)`: a final-component symlink that
+    //     appeared after the check fails with ELOOP, and a FIFO cannot block;
+    //   * `fstat`: the descriptor must be a regular file AND the same
+    //     `(st_dev, st_ino)` the check saw — otherwise the name was swapped
+    //     and we refuse to read;
+    //   * containment is re-established from the descriptor itself.
+    // Every failure fails closed; the payload is read through this descriptor.
+    struct stat check_stat
+    {
+    };
+    const bool check_stat_ok = ::stat(resolved_canon.c_str(), &check_stat) == 0;
+    if (check_stat_ok && !S_ISREG(check_stat.st_mode))
     {
         return fail(span, "ingest: cannot open '" + arr->ingest_path + "' (not a regular file)");
     }
 
+    const OpenDescriptor fd(
+        ::open(resolved_canon.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+    if (fd.get() < 0)
+    {
+        return fail(span, "ingest: cannot open '" + arr->ingest_path + "'");
+    }
+    struct stat fd_stat
+    {
+    };
+    if (::fstat(fd.get(), &fd_stat) != 0)
+    {
+        return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
+    }
+    if (!S_ISREG(fd_stat.st_mode))
+    {
+        return fail(span, "ingest: cannot open '" + arr->ingest_path + "' (not a regular file)");
+    }
+    if (!check_stat_ok || check_stat.st_dev != fd_stat.st_dev ||
+        check_stat.st_ino != fd_stat.st_ino)
+    {
+        return fail(span, "ingest: '" + arr->ingest_path +
+                              "' changed during the check (refusing to read)");
+    }
+    if (!descriptor_within(fd.get(), source_canon, resolved_canon))
+    {
+        return fail(span, "ingest: '" + arr->ingest_path +
+                              "' changed during the check (refusing to read)");
+    }
+
+    // Read the bytes through the descriptor that was verified — never by
+    // re-opening the name. `O_NONBLOCK` is a no-op for a regular file and is
+    // only there so a FIFO could never block the open above.
     std::vector<std::uint8_t> bytes;
     {
-        std::ifstream in(resolved_canon, std::ios::binary);
-        if (!in)
+        std::array<char, 64 * 1024> buffer{};
+        for (;;)
         {
-            return fail(span, "ingest: cannot open '" + arr->ingest_path + "'");
-        }
-        try
-        {
-            bytes.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-        }
-        catch (const std::exception&)
-        {
-            // Defense in depth: the regular-file check above should make this
-            // unreachable, but no ingest input may ever abort the process.
-            return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
-        }
-        if (in.bad())
-        {
-            return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
+            const ssize_t n = ::read(fd.get(), buffer.data(), buffer.size());
+            if (n < 0)
+            {
+                if (errno == EINTR)
+                {
+                    continue;
+                }
+                // Defense in depth: an already-open regular file on a healthy
+                // filesystem should not fail here, but no ingest input may
+                // ever abort the process.
+                return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
+            }
+            if (n == 0)
+            {
+                break;
+            }
+            bytes.insert(bytes.end(), buffer.begin(),
+                         buffer.begin() + static_cast<std::ptrdiff_t>(n));
         }
     }
 
