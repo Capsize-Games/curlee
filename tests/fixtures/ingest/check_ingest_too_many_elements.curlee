@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §3.3: the element cap. 131072 `|u1` elements is 131072 payload
+// bytes — inside the 512 KiB byte cap — so this isolates the element cap:
+//   ingest oversized: 131072 elements exceeds the 65536-element limit
+
+static w: [U8; 131072] = ingest("too_many_elements.npy");

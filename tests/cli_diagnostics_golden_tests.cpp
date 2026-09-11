@@ -1083,6 +1083,11 @@ int main(int argc, char** argv)
     const fs::path rel_static_u8_scalar =
         fs::path("tests/fixtures/check_static_u8_scalar.curlee");
     const fs::path rel_static_oob = fs::path("tests/fixtures/check_static_oob.curlee");
+    // Constant-array ingestion fixtures (issue #306 track 1 / #311, phase I-A)
+    // live next to their `.npy` blobs, because an ingest path resolves relative
+    // to the declaring source file's directory (import root #1) and `..` is
+    // rejected by design.
+    const fs::path ingest_dir = fs::path("tests/fixtures/ingest");
     // Floating-point support (issue #305): the F1 front end type-checks F32/F64
     // and rejects every out-of-scope float construct with a span-precise hard
     // error; the F2 codegen/VM work makes float programs RUN and EMIT (x86_64),
@@ -2174,6 +2179,203 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-static-oob",
                              {"curlee", "check", rel_static_oob.string()},
                              dir / "check_static_oob.golden", false))
+        {
+            return 1;
+        }
+
+        // ------------------------------------------------------------------
+        // Build-time constant-array ingestion (issue #306 track 1, implemented
+        // as issue #311, phase I-A — integer element kinds only).
+        //
+        // Every rejection below is a span-precise HARD error with no partial
+        // ingest: the reader validates the `.npy` v1.0 accepted subset, then the
+        // resolver-level pass compares the declared `[T; N]` against the blob
+        // (element kind, then shape), enforces the element/byte ceilings and the
+        // `[U64; N]` value domain, and the VM path enforces its u16
+        // constant-index ceiling.
+        //
+        // The value round trip is asserted here (`run_ingest_u8_16` prints a
+        // value derived from several elements), because the `tests/run` harness
+        // only asserts success.
+        //
+        // Golden files: ingest_wrong_position.golden, ingest_non_literal.golden,
+        // ingest_missing_file.golden, ingest_unsafe_path.golden,
+        // ingest_absolute_path.golden, ingest_bad_magic.golden,
+        // ingest_bad_version.golden, ingest_bad_dtype.golden,
+        // ingest_fortran.golden, ingest_rank3.golden, ingest_truncated.golden,
+        // ingest_trailing.golden, ingest_shape_mismatch.golden,
+        // ingest_kind_mismatch.golden, ingest_too_many_elements.golden,
+        // ingest_too_many_bytes.golden, ingest_u64_over_2_32.golden,
+        // ingest_u64_over_2_63.golden, ingest_u64_ok.golden,
+        // ingest_define_len_ok.golden, ingest_define_len_mismatch.golden,
+        // run_ingest_u8_16.stdout.golden, run_ingest_u8_16.stderr.golden,
+        // run_ingest_kinds.stdout.golden, run_ingest_kinds.stderr.golden,
+        // run_ingest_u8_5000.stdout.golden, run_ingest_u8_5000.stderr.golden,
+        // run_vm_ceiling.stderr.golden.
+        // ------------------------------------------------------------------
+        auto ingest_check = [&](const std::string& case_name, const std::string& fixture,
+                                const fs::path& golden) -> bool
+        {
+            return run_stderr_case("ingest-" + case_name,
+                                   {"curlee", "check", (ingest_dir / fixture).string()}, golden,
+                                   false);
+        };
+
+        // Positional and argument-shape errors.
+        if (!ingest_check("wrong-position", "check_ingest_wrong_position.curlee",
+                          dir / "ingest_wrong_position.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("non-literal", "check_ingest_non_literal.curlee",
+                          dir / "ingest_non_literal.golden"))
+        {
+            return 1;
+        }
+        // Path resolution: missing file, `..` escape, absolute path.
+        if (!ingest_check("missing-file", "check_ingest_missing_file.curlee",
+                          dir / "ingest_missing_file.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("unsafe-path", "check_ingest_unsafe_path.curlee",
+                          dir / "ingest_unsafe_path.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("absolute-path", "check_ingest_absolute_path.curlee",
+                          dir / "ingest_absolute_path.golden"))
+        {
+            return 1;
+        }
+        // Format subset: magic, version, descriptor, order, rank.
+        if (!ingest_check("bad-magic", "check_ingest_bad_magic.curlee",
+                          dir / "ingest_bad_magic.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("bad-version", "check_ingest_bad_version.curlee",
+                          dir / "ingest_bad_version.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("bad-dtype", "check_ingest_bad_dtype.curlee",
+                          dir / "ingest_bad_dtype.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("fortran", "check_ingest_fortran.curlee",
+                          dir / "ingest_fortran.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("rank3", "check_ingest_rank3.curlee", dir / "ingest_rank3.golden"))
+        {
+            return 1;
+        }
+        // Payload length: truncated / over-long.
+        if (!ingest_check("truncated", "check_ingest_truncated.curlee",
+                          dir / "ingest_truncated.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("trailing", "check_ingest_trailing.curlee",
+                          dir / "ingest_trailing.golden"))
+        {
+            return 1;
+        }
+        // Declared-vs-blob agreement: shape and element kind.
+        if (!ingest_check("shape-mismatch", "check_ingest_shape_mismatch.curlee",
+                          dir / "ingest_shape_mismatch.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("kind-mismatch", "check_ingest_kind_mismatch.curlee",
+                          dir / "ingest_kind_mismatch.golden"))
+        {
+            return 1;
+        }
+        // Ceilings, stated in elements AND bytes.
+        if (!ingest_check("too-many-elements", "check_ingest_too_many_elements.curlee",
+                          dir / "ingest_too_many_elements.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("too-many-bytes", "check_ingest_too_many_bytes.curlee",
+                          dir / "ingest_too_many_bytes.golden"))
+        {
+            return 1;
+        }
+        // The `[U64; N]` value domain.
+        if (!ingest_check("u64-over-2-32", "check_ingest_u64_over_2_32.curlee",
+                          dir / "ingest_u64_over_2_32.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("u64-over-2-63", "check_ingest_u64_over_2_63.curlee",
+                          dir / "ingest_u64_over_2_63.golden"))
+        {
+            return 1;
+        }
+        // The accepted top of the `[U64; N]` domain checks cleanly (empty stderr).
+        if (!run_stderr_case("ingest-u64-ok",
+                             {"curlee", "check", (ingest_dir / "check_ingest_u64.curlee").string()},
+                             dir / "ingest_u64_ok.golden", true))
+        {
+            return 1;
+        }
+        // A `--define`-folded `N` (issue #296 rules): the blob must match the
+        // FOLDED value. The goldens are ingest_define_len_ok.golden (empty) and
+        // ingest_define_len_mismatch.golden.
+        if (!run_stderr_case(
+                "ingest-define-len-ok",
+                {"curlee", "check", "--define", "W_LEN=16",
+                 (ingest_dir / "check_ingest_define_len.curlee").string()},
+                dir / "ingest_define_len_ok.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case(
+                "ingest-define-len-mismatch",
+                {"curlee", "check", "--define", "W_LEN=15",
+                 (ingest_dir / "check_ingest_define_len.curlee").string()},
+                dir / "ingest_define_len_mismatch.golden", false))
+        {
+            return 1;
+        }
+        // The round trip: the printed line IS the value assertion.
+        if (!run_stdio_case("run-ingest-u8-16",
+                            {"curlee", "run", (ingest_dir / "run_ingest_u8_16.curlee").string()},
+                            dir / "run_ingest_u8_16.stdout.golden",
+                            dir / "run_ingest_u8_16.stderr.golden", true))
+        {
+            return 1;
+        }
+        // Every accepted integer element kind, plus a rank-2 blob (row-major
+        // flattening) and a negative `<i8` element.
+        if (!run_stdio_case("run-ingest-kinds",
+                            {"curlee", "run", (ingest_dir / "run_ingest_kinds.curlee").string()},
+                            dir / "run_ingest_kinds.stdout.golden",
+                            dir / "run_ingest_kinds.stderr.golden", true))
+        {
+            return 1;
+        }
+        // 5000 elements: ingestion is NOT subject to the 4096-element
+        // repeat-list cap. `--fuel` is raised because the VM's array lowering is
+        // per-element (the same per-element cost that produces the ceiling).
+        if (!run_stdio_case("run-ingest-u8-5000",
+                            {"curlee", "run", "--fuel", "400000",
+                             (ingest_dir / "run_ingest_u8_5000.curlee").string()},
+                            dir / "run_ingest_u8_5000.stdout.golden",
+                            dir / "run_ingest_u8_5000.stderr.golden", true))
+        {
+            return 1;
+        }
+        // 40000 elements: above the u16 constant-index ceiling (32766), so the
+        // VM path must REPORT it rather than wrap the constant index silently.
+        if (!run_stderr_case("run-vm-ceiling",
+                             {"curlee", "run", (ingest_dir / "run_vm_ceiling.curlee").string()},
+                             dir / "run_vm_ceiling.stderr.golden", false))
         {
             return 1;
         }

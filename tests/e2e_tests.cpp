@@ -4,6 +4,7 @@
 #include <curlee/compiler/emitter.h>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
+#include <curlee/resolver/ingest.h>
 #include <curlee/resolver/resolver.h>
 #include <curlee/source/source_file.h>
 #include <curlee/types/type_check.h>
@@ -56,6 +57,15 @@ static void check_program(const fs::path& path, bool run_vm)
     }
 
     auto program = std::move(std::get<curlee::parser::Program>(parsed));
+
+    // Constant-array ingestion (issue #311) runs between parse and resolve, the
+    // same place the CLI runs it: the resolver layer owns the file read and the
+    // blob path resolves relative to this source file's directory.
+    if (const auto ingest_err = curlee::resolver::apply_ingest(program, file))
+    {
+        fail("ingest failed for " + path.string() + ": " + ingest_err->message);
+    }
+
     const auto resolved = curlee::resolver::resolve(program, file);
     if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(resolved))
     {

@@ -196,9 +196,21 @@ struct IndexExpr
  * @brief Fixed-size array repeat literal: `[v; N]`.
  *
  * Builds an array of length `N` (a compile-time literal) whose every element
- * is `v`. This is the only array literal form in the MVP (element-wise
- * `[1, 2, 3]` is out of scope). It is only valid as a `let` initializer for a
- * `[T; N]` binding.
+ * is `v`. Element-wise `[1, 2, 3]` remains out of scope for Curlee source, but
+ * this node also carries the fourth, *ingested* form below. It is only valid
+ * as a `let` initializer for a `[T; N]` binding or as a module-level
+ * `static` array initializer.
+ *
+ * **Ingested form (issue #306 track 1 / #311, phase I-A).** `ingest("p.npy")`
+ * is legal only as a module-level `static` array initializer. The parser
+ * produces this node with `is_ingest == true`, `ingest_path` holding the
+ * literal path and a placeholder `"0"` repeat value, so the existing
+ * type-checker adaptation (`[v; N]` with an Int literal `v` adapts to any
+ * unsigned array element kind) accepts the declared element type as
+ * authoritative. The resolver-level ingestion pass then reads and validates
+ * the blob and fills `ingest_elements` and `count_lexeme` — replacing the
+ * placeholder. No partial ingest: the pass either fills the node completely
+ * or the compilation fails.
  */
 struct ArrayLiteralExpr
 {
@@ -209,6 +221,20 @@ struct ArrayLiteralExpr
     // folds to `"16384"`). Owning, like IntExpr::lexeme, because synthesized
     // folded values do not alias the source buffer.
     std::string count_lexeme;
+
+    // True for the `ingest("…")` form (issue #311). The parser sets this and
+    // `ingest_path`; the ingestion pass fills `ingest_elements` (and rewrites
+    // `count_lexeme` to the declared length) or fails the compilation.
+    bool is_ingest = false;
+    // The literal path as written in the source (surrounding quotes removed),
+    // resolved relative to the declaring source file's directory.
+    std::string ingest_path;
+    // The ingested payload, one entry per element, in row-major order. Each
+    // entry is a raw little-endian bit pattern in the low bits of the value:
+    // an unsigned magnitude for `|u1`/`<u2`/`<u4`/`<u8`, and a two's
+    // complement `int64_t` bit pattern for `<i8` (which is why the emitters
+    // reinterpret rather than reformat). Empty when `is_ingest` is false.
+    std::vector<std::uint64_t> ingest_elements;
 };
 
 /** @brief Unary expression (e.g. `-x`). */

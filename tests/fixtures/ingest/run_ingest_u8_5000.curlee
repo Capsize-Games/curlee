@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311: ingestion is deliberately NOT subject to the 4096-element
+// repeat-list cap enforced by the `[v; N]` codegen path
+// (`static array 'x': invalid length '5000'`). 5000 ingested elements must load
+// and run; the value assertion is the cli_diagnostics golden
+// `tests/cli_diagnostics/run_ingest_u8_5000.stdout.golden`.
+//
+//   w[4998] * 100 + w[4999] == (4998 % 256) * 100 + (4999 % 256)
+//                           == 134 * 100 + 135 == 13535
+
+static w: [U8; 5000] = ingest("w_u8_5000.npy");
+
+fn main() -> Int {
+  return w[4998] * 100 + w[4999];
+}

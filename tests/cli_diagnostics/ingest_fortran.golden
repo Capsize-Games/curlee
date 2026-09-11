@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_fortran.curlee:8:22: error: ingest format: fortran_order must be false
+  |
+  | static m: [U8; 16] = ingest("fortran.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^

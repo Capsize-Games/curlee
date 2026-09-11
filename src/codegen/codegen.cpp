@@ -1290,6 +1290,40 @@ class CEmitter
     // write the symbol before `curlee_main` runs and Curlee reads it back via
     // a normal name reference. The initializer is the default value (e.g. 0
     // for the PVH build that has no boot.S).
+    // Issue #311: an ingested module-level static array emits a REAL braced
+    // initializer list (`static uint8_t w[16] = {1, 2, 3};`) instead of the
+    // `[v; N]` repeat form. Ingestion is deliberately NOT subject to the
+    // 4096-element repeat-list cap above: its own documented ceilings (65536
+    // elements / 512 KiB payload, enforced by the reader) are the limit. Note
+    // the PVH load-size risk: a literal list lands in `.data`/`.rodata`, unlike
+    // the `{0}` zero-fill the freestanding CI exercises (spec §4.5, §10).
+    [[nodiscard]] std::string
+    braced_initializer_from_ingest(const ArrayLiteralExpr& arr,
+                                  const curlee::parser::TypeName& type) const
+    {
+        // `Int` elements are signed: a `<i8` payload is a two's complement bit
+        // pattern, so it is reinterpreted (not reformatted) to a signed decimal.
+        const bool is_signed = type.name == "Int";
+        std::string list = "{";
+        for (std::size_t i = 0; i < arr.ingest_elements.size(); ++i)
+        {
+            if (i != 0)
+            {
+                list += ", ";
+            }
+            if (is_signed)
+            {
+                list += std::to_string(static_cast<std::int64_t>(arr.ingest_elements[i]));
+            }
+            else
+            {
+                list += std::to_string(arr.ingest_elements[i]);
+            }
+        }
+        list += "}";
+        return list;
+    }
+
     void emit_statics()
     {
         for (const auto& s : program_->statics)
@@ -1299,6 +1333,22 @@ class CEmitter
                 const std::string elem_c = c_type_for_type_name(s.type);
                 const std::string len = strip_underscores(*s.type.array_len);
                 const auto* arr = std::get_if<ArrayLiteralExpr>(&s.value.node);
+                if (arr != nullptr && arr->is_ingest)
+                {
+                    // The ingestion pass either filled the element list or
+                    // failed the compilation (no partial ingest), so an empty
+                    // list here means the pass never ran for this module.
+                    if (arr->ingest_elements.empty())
+                    {
+                        push_error(s.span, "static array '" + std::string(s.name) +
+                                               "': ingest initializer was not resolved");
+                        return;
+                    }
+                    writer_.line((s.is_extern ? "" : "static ") + elem_c + " " +
+                                 std::string(s.name) + "[" + len + "] = " +
+                                 braced_initializer_from_ingest(*arr, s.type) + ";");
+                    continue;
+                }
                 if (arr == nullptr || arr->value == nullptr)
                 {
                     push_error(s.span, "static array '" + std::string(s.name) +
@@ -1608,6 +1658,14 @@ class CEmitter
             const std::string elem_c = c_type_for_type_name(stmt.type);
             const std::string len = strip_underscores(*stmt.type.array_len);
             const auto* arr = std::get_if<ArrayLiteralExpr>(&stmt.value.node);
+            if (arr != nullptr && arr->is_ingest)
+            {
+                // `ingest(...)` is only legal as a module-level static array
+                // initializer (the parser enforces this); defense in depth.
+                push_error(span, "ingest is only allowed as a module-level static array "
+                                 "initializer");
+                return;
+            }
             if (arr == nullptr || arr->value == nullptr)
             {
                 push_error(span, "array '" + std::string(stmt.name) +

@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_wrong_position.curlee:9:21: error: ingest is only allowed as a module-level static array initializer
+  |
+  |   let w: [U8; 16] = ingest("w_u8_16.npy");
+  |                     ^^^^^^^^^^^^^^^^^^^^^

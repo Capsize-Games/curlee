@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_bad_dtype.curlee:7:22: error: ingest format: unsupported descriptor '>u2'
+  |
+  | static w: [U16; 4] = ingest("big_endian.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^

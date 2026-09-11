@@ -156,7 +156,8 @@ int main(int argc, char** argv)
     // unsigned_widen.expected, u64_widen.expected, array.expected,
     // phys_read_runtime.expected, phys_write_runtime.expected,
     // static_state.expected, addr_of.expected, shadow_arrays.expected,
-    // extern_static.expected, define_array.expected, float.expected.
+    // extern_static.expected, define_array.expected, float.expected,
+    // ingest_u8_16.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -164,7 +165,7 @@ int main(int argc, char** argv)
           "while_loop_unit", "multi_function", "extern_fn", "assign", "bitwise",
           "io_port", "io_port_runtime", "unsigned_widen", "u64_widen", "array",
           "phys_read_runtime", "phys_write_runtime", "static_state", "addr_of",
-          "shadow_arrays", "extern_static", "float"})
+          "shadow_arrays", "extern_static", "float", "ingest_u8_16"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));
@@ -208,6 +209,48 @@ int main(int argc, char** argv)
         if (small == large)
         {
             fail("define builds must emit different C for different BUF_W");
+        }
+    }
+
+    // Constant-array ingestion (issue #311) on the freestanding path.
+    {
+        // Ingestion is NOT subject to the 4096-element repeat-list cap: 5000
+        // ingested elements must emit a real braced initializer list.
+        auto build_fixture = [&](const std::string& relative) -> std::string
+        {
+            std::string out;
+            std::string err;
+            const int rc = run_cli({"curlee", "build", "-o", "-", relative}, out, err);
+            if (rc != 0)
+            {
+                fail("build failed for " + relative + ":\n" + err);
+            }
+            return out;
+        };
+
+        const std::string large = build_fixture("tests/fixtures/ingest/run_ingest_u8_5000.curlee");
+        if (large.find("static uint8_t w[5000] = {") == std::string::npos)
+        {
+            fail("expected a 5000-element braced initializer list, got:\n" + large);
+        }
+
+        // A `[U64; N]` element just below 2^32 (the top of the accepted value
+        // domain) must survive codegen at full width. Elements >= 2^32 are
+        // rejected by the reader (spec §3.2), so this is the widest value the
+        // pipeline can carry: the full 64-bit `<u8` range is Phase I-C work.
+        const std::string u64 = build_fixture("tests/fixtures/ingest/check_ingest_u64.curlee");
+        if (u64.find("static uint64_t u[8] = {1, 2, 3, 4, 5, 6, 7, 4294967295};") ==
+            std::string::npos)
+        {
+            fail("expected the full-width uint64_t braced list, got:\n" + u64);
+        }
+
+        // The rank-2 fixture must flatten row-major into a single dimension.
+        const std::string rank2 =
+            build_fixture("tests/fixtures/ingest/run_ingest_kinds.curlee");
+        if (rank2.find("static uint8_t m[16] = {") == std::string::npos)
+        {
+            fail("expected the rank-2 blob to emit [16], got:\n" + rank2);
         }
     }
 

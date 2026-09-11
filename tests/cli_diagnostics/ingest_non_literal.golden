@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_non_literal.curlee:8:29: error: ingest path must be a string literal
+  |
+  | static w: [U8; 16] = ingest(n);
+  |                             ^

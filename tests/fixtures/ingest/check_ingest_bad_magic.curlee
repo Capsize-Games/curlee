@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §4.3: byte 0 of the magic is 0x94 instead of 0x93.
+//   ingest format: not a .npy file (bad magic)
+
+static w: [U8; 16] = ingest("bad_magic.npy");

@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_kind_mismatch.curlee:8:22: error: ingest element type mismatch: blob is '<u4', declared [U64; 8]
+  |
+  | static w: [U64; 8] = ingest("kind_mismatch.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^
