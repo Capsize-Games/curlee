@@ -8,11 +8,6 @@ tests/fixtures/check_float_div_no_floor.curlee:11:12: error: floating-point magn
   |     return a / 0.0;
   |            ^^^^^^^
 note: hint: add or strengthen preconditions/refinements to satisfy this contract
-tests/fixtures/check_float_div_no_floor.curlee:11:12: error: floating-point division requires a positive divisor floor (|r_b| - e_b >= rho > 0): the divisor can reach zero and Inf is not modelled
-  |
-  |     return a / 0.0;
-  |            ^^^^^^^
-note: hint: add or strengthen preconditions/refinements to satisfy this contract
 tests/fixtures/check_float_div_no_floor.curlee:9:13: error: ensures clause not satisfied
   |
   |     ensures result >= 0.0; ]

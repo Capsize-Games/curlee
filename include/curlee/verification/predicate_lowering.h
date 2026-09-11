@@ -5,6 +5,7 @@
 #include <curlee/parser/ast.h>
 #include <curlee/types/type.h>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_map>
 #include <unordered_set>
@@ -93,6 +94,32 @@ struct BranchFacts
     z3::expr deny;
 };
 
+/** @brief Diagnostic message for the §4.3 step-3 positive divisor floor. */
+inline constexpr std::string_view kFloatDivisorFloorMessage =
+    "floating-point division requires a positive divisor floor (|r_b| - e_b >= rho > 0): the "
+    "divisor can reach zero and Inf is not modelled";
+
+/** @brief Diagnostic message for the §5.2 Int -> float exactness obligation. */
+inline constexpr std::string_view kIntToFloatExactnessMessage =
+    "Int -> floating-point conversion is exact only for a value within the format's exact-integer "
+    "limit";
+
+/**
+ * @brief A float obligation discovered while lowering, owed to the verifier
+ * (issue #305 phase F3).
+ *
+ * `goal` must be proved from the facts in force; a SAT counterexample is a
+ * verification failure. `message` names the obligation precisely (the divisor
+ * floor vs. the Int -> float exactness limit) so the two are never conflated,
+ * and `model_vars` are the variables a failure model should mention.
+ */
+struct FloatObligation
+{
+    z3::expr goal;
+    std::string message;
+    std::vector<z3::expr> model_vars;
+};
+
 /**
  * @brief Context used when lowering predicates to Z3 expressions.
  *
@@ -138,11 +165,13 @@ struct LoweringContext
     std::vector<FloatTerm>* float_term_log = nullptr;
 
     // Extra obligations the float lowering itself discovered and that the
-    // verifier must discharge with the ordinary solver path — today the §4.3
-    // step-3 positive divisor floor `|r_b| − e_b > 0` of a float division. A SAT
-    // answer is a *verification failure* (with a model), not a hard error: the
-    // construct is in axis, its proof obligation just fails.
-    std::vector<z3::expr>* float_extra_obligations = nullptr;
+    // verifier must discharge with the ordinary solver path — the §4.3 step-3
+    // positive divisor floor `|r_b| − e_b > 0` of a float division, and the
+    // §5.2 Int -> float exactness limit of `f32(x)`/`f64(x)`. Each carries its
+    // own diagnostic message so the two are never conflated. A SAT answer is a
+    // *verification failure* (with a model), not a hard error: the construct is
+    // in fragment, its proof obligation just fails.
+    std::vector<FloatObligation>* float_extra_obligations = nullptr;
 
     // Ghost function signatures used to lower predicate calls to uninterpreted
     // function applications. Null when the context is not wired to a verifier

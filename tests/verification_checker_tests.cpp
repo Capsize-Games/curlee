@@ -3022,6 +3022,214 @@ fn main() -> Int
         }
     }
 
+    {
+        // Issue #305 phase F3 soundness fix — strict float comparisons need a
+        // STRICT `prove` margin. Executed false proof #1: `v == 0.0` exactly,
+        // yet the non-strict prove margin discharged `result > 0.0` (and the
+        // `<` mirror) at HEAD f654fee.
+        const std::string gt_source =
+            "fn f(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 0.0;\n"
+            "    ensures result > 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto gt_res = verify_program(gt_source, "strict float prove margin (>)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(gt_res))
+        {
+            fail("a strict `>` clause with no margin must NOT discharge");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(gt_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the strict `>` clause to fail its ensures");
+        }
+
+        const std::string lt_source =
+            "fn f(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 0.0;\n"
+            "    ensures result < 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto lt_res = verify_program(lt_source, "strict float prove margin (<)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(lt_res))
+        {
+            fail("a strict `<` clause with no margin must NOT discharge");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(lt_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the strict `<` clause to fail its ensures");
+        }
+    }
+
+    {
+        // Executed false proof #2: the `deny` side of a strict `>` must be
+        // NON-strict. With `a == b == 1.0` the else branch runs and returns
+        // 5.0; the strict deny `<` (`1 < 1`) was a contradiction that let the
+        // else branch prove `result <= 0.0`.
+        const std::string source =
+            "fn branch(a : F64, b : F64) -> F64\n"
+            "  [ requires a >= 1.0 && a <= 1.0;\n"
+            "    requires b >= 1.0 && b <= 1.0;\n"
+            "    ensures result <= 0.0; ]\n"
+            "{\n"
+            "  if (a > b)\n"
+            "  {\n"
+            "    return 0.0;\n"
+            "  }\n"
+            "  else\n"
+            "  {\n"
+            "    return 5.0;\n"
+            "  }\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "strict float deny margin (else leak)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("the else branch of a strict `>` must not prove an impossible clause");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the else-branch clause to fail its ensures");
+        }
+
+        // The same deny fact is installed on the `while` exit path (the
+        // reviewer could not construct this case): with `a == b == 1.0` the
+        // condition is false, the body never runs, and the post-loop state must
+        // stay consistent so `return 5.0` cannot prove `result <= 0.0`.
+        const std::string while_source =
+            "fn w(a : F64, b : F64) -> F64\n"
+            "  [ requires a >= 1.0 && a <= 1.0;\n"
+            "    requires b >= 1.0 && b <= 1.0;\n"
+            "    ensures result <= 0.0; ]\n"
+            "{\n"
+            "  let x : F64 = a;\n"
+            "  while (x > b)\n"
+            "    [ invariant x >= 1.0 && x <= 1.0; ]\n"
+            "  {\n"
+            "    x = b;\n"
+            "  }\n"
+            "  return 5.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto while_res = verify_program(while_source, "strict float deny margin (while)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(while_res))
+        {
+            fail("a `while` exit must not install a contradictory strict deny fact");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(while_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the while-deny case to fail its ensures");
+        }
+    }
+
+    {
+        // Positive controls: the strictness correction must not reject a
+        // legitimately provable strict clause, and must leave the non-strict
+        // `>=`/`<=` fragment exactly as provable as before.
+        const std::string strict_source =
+            "fn gt(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result > 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn lt(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result < 10.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto strict_res = verify_program(strict_source, "strict float margin positive");
+        if (!std::holds_alternative<curlee::verification::Verified>(strict_res))
+        {
+            fail("a strict clause with a genuine margin must still verify");
+        }
+
+        const std::string nonstrict_source =
+            "fn ge(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn le(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result <= 10.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto nonstrict_res = verify_program(nonstrict_source, "non-strict float margin");
+        if (!std::holds_alternative<curlee::verification::Verified>(nonstrict_res))
+        {
+            fail("the non-strict `>=`/`<=` fragment must not be weakened");
+        }
+    }
+
+    {
+        // Issue #305 phase F3 fix — buffered obligations are discharged on every
+        // function exit path, and each obligation carries its own message.
+        //
+        // (a) The §4.3 step-3 divisor floor of a division in an Int-returning
+        // function: dropped at HEAD f654fee (rc 0), now a verification failure
+        // reported with the divisor-floor message.
+        const std::string floor_source =
+            "fn f(a : F64) -> Int\n"
+            "  [ requires true;\n"
+            "    ensures result >= 0; ]\n"
+            "{\n"
+            "  let t : F64 = a / 0.0;\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto floor_res = verify_program(floor_source, "buffered divisor floor");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(floor_res))
+        {
+            fail("the buffered divisor-floor obligation must be discharged");
+        }
+        const auto& floor_diags = std::get<std::vector<curlee::diag::Diagnostic>>(floor_res);
+        if (!has_message_substr(floor_diags, "floating-point division requires a positive divisor"))
+        {
+            fail("expected the divisor-floor message");
+        }
+
+        // (b) The §5.2 Int -> float exactness limit of `f64(n)` in an
+        // Int-returning function: also dropped at HEAD, now a failure reported
+        // with its OWN message (never the divisor-floor wording).
+        const std::string exact_source =
+            "fn f(n : Int) -> Int\n"
+            "  [ requires true;\n"
+            "    ensures result >= 0; ]\n"
+            "{\n"
+            "  let t : F64 = f64(n) + 0.0;\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto exact_res = verify_program(exact_source, "buffered int-to-float exactness");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(exact_res))
+        {
+            fail("the buffered Int -> float exactness obligation must be discharged");
+        }
+        const auto& exact_diags = std::get<std::vector<curlee::diag::Diagnostic>>(exact_res);
+        if (!has_message_substr(exact_diags, "Int -> floating-point conversion is exact only"))
+        {
+            fail("expected the Int -> float exactness message");
+        }
+        if (has_message_substr(exact_diags, "positive divisor floor"))
+        {
+            fail("the Int -> float exactness obligation must not be mislabelled as a "
+                 "divisor floor");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

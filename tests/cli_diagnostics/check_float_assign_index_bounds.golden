@@ -5,3 +5,10 @@ tests/fixtures/check_float_assign_index_bounds.curlee:10:13: error: array index 
 note: model:
 i@0 = (- 1)
 note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_assign_index_bounds.curlee:11:5: error: Int -> floating-point conversion is exact only for a value within the format's exact-integer limit
+  |
+  |     return 0;
+  |     ^^^^^^^^^
+note: model:
+select = (- 9007199254740993)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
