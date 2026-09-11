@@ -96,10 +96,17 @@ using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagno
  *   F64 are rejected there with the §5.5 reasoned diagnostic (x87 excess
  *   precision breaks the single-rounding model and `runtime/libgcc32_helpers.c`
  *   ships no soft-float helpers); only x86_64 emits float C.
+ * @param freestanding_link True for the x86_64 `curlee build --link` kernel
+ *   target, which compiles the emitted C with the boot flag set
+ *   `-mno-sse -mno-sse2` (the boot stub never sets `CR4.OSFXSR`). That forces
+ *   x87/80-bit excess precision, so F32/F64 are rejected with a reasoned
+ *   span-precise diagnostic instead of emitting a kernel that disagrees with
+ *   the verified VM (issue #314; the `--target freestanding-c` path leaves this
+ *   false and still emits float C for a consumer that compiles with SSE2).
  */
 [[nodiscard]] CodegenResult
 codegen_freestanding_c(const curlee::parser::Program& program,
                        const curlee::types::TypeInfo* type_info = nullptr,
-                       bool freestanding_i386 = false);
+                       bool freestanding_i386 = false, bool freestanding_link = false);
 
 } // namespace curlee::codegen

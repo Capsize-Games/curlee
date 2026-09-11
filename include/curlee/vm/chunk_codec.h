@@ -42,6 +42,8 @@ struct ChunkDecodeError
  * - u64 constants_len, then constants:
  *     - u8 kind (0=int,1=bool,2=string,3=unit,4=f32,5=f64)
  *     - payload depending on kind
+ *     - kinds 4/5 are v2-only: a v1 chunk carrying one is rejected as an
+ *       "unknown constant kind" (the pre-F2 behaviour), never decoded
  *     - string payload is: u64 len, then bytes
  *     - f32 payload is: u32 IEEE-754 binary32 bit pattern
  *     - f64 payload is: u64 IEEE-754 binary64 bit pattern

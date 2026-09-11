@@ -486,6 +486,13 @@ std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_
 
         if (*kind == 4)
         {
+            // Kinds 4/5 are v2-only (issue #305 review): a v1 chunk predates the
+            // float kinds, so a v1 chunk carrying one is rejected exactly as it
+            // was before F2 ("unknown constant kind") instead of being decoded.
+            if (v1)
+            {
+                return ChunkDecodeError{"unknown constant kind"};
+            }
             const auto raw = r.read_u32();
             if (!raw.has_value())
             {
@@ -497,6 +504,10 @@ std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_
 
         if (*kind == 5)
         {
+            if (v1)
+            {
+                return ChunkDecodeError{"unknown constant kind"};
+            }
             const auto raw = r.read_u64();
             if (!raw.has_value())
             {

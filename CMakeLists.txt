@@ -947,6 +947,17 @@ target_include_directories(curlee_vm_tests PRIVATE include)
 
 add_test(NAME curlee_vm_tests COMMAND curlee_vm_tests)
 
+# Focused F32/F64 opcode coverage (issue #305 phase F2 review): drives the
+# float opcodes through the VM API directly, because a float comparison's Bool
+# result cannot be observed through the language today.
+add_executable(curlee_vm_float_tests
+  tests/vm_float_tests.cpp
+  src/vm/vm.cpp
+)
+target_include_directories(curlee_vm_float_tests PRIVATE include)
+
+add_test(NAME curlee_vm_float_tests COMMAND curlee_vm_float_tests)
+
 add_executable(curlee_vm_internal_io_unit_tests
   tests/vm_internal_io_unit_tests.cpp
 )
