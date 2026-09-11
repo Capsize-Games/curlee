@@ -1181,6 +1181,28 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
     )
   endforeach()
 
+  # Float codegen compile smoke (issue #305 phase F2): F32/F64 emit `float`/
+  # `double`, so the emitted C is compiled WITHOUT the kernel boot flag set.
+  # -mno-sse cannot express a float-typed signature at all on the x86_64 SysV
+  # ABI ("SSE register return with SSE disabled"); -ffp-contract=off pins the
+  # non-contracted IEEE arithmetic the VM's float opcodes compute. Registered
+  # separately from the ${_fixture} loop above, which keeps the boot flags.
+  set(_float_workdir "${CMAKE_BINARY_DIR}/codegen_smoke_float")
+  file(MAKE_DIRECTORY "${_float_workdir}")
+  add_test(
+    NAME curlee_codegen_compile_float
+    COMMAND ${CMAKE_COMMAND}
+      -Dcurlee_binary=$<TARGET_FILE:curlee>
+      -Dcurlee_fixture=${CMAKE_SOURCE_DIR}/tests/codegen/float.curlee
+      -Dcurlee_cc=${CURLEE_FREESTANDING_CC}
+      -Dcurlee_workdir=${_float_workdir}
+      -Dcurlee_extra_flags=-ffp-contract=off
+      -P ${CMAKE_SOURCE_DIR}/cmake/codegen_compile_smoke.cmake
+  )
+  set_tests_properties(curlee_codegen_compile_float PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
   # Extern-static handoff smoke (issue #297): a hand-written .S stub (the
   # boot.S analogue) writes a fixed value into the externally-linkable Curlee
   # static BEFORE the Curlee entry point runs; the entry point reads it back

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <curlee/source/span.h>
 #include <curlee/vm/bytecode.h>
 #include <curlee/vm/chunk_codec.h>
@@ -16,6 +17,40 @@ namespace curlee::vm
 
 namespace
 {
+
+// Float constant payloads are serialized as their IEEE-754 bit patterns
+// (little-endian via append_u32/append_u64), not as decimal text, so a float
+// constant round-trips bit-exactly through encode/decode. F32 uses 4 bytes
+// (the binary32 encoding) and F64 uses 8 (binary64). The width is part of the
+// constant kind, mirroring the VM's ValueKind width tag (issue #305 phase F2;
+// see the compatibility note in include/curlee/vm/chunk_codec.h).
+float bits_to_float(std::uint32_t bits)
+{
+    float out = 0.0F;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+
+std::uint32_t float_to_bits(float value)
+{
+    std::uint32_t out = 0;
+    std::memcpy(&out, &value, sizeof(out));
+    return out;
+}
+
+double bits_to_double(std::uint64_t bits)
+{
+    double out = 0.0;
+    std::memcpy(&out, &bits, sizeof(out));
+    return out;
+}
+
+std::uint64_t double_to_bits(double value)
+{
+    std::uint64_t out = 0;
+    std::memcpy(&out, &value, sizeof(out));
+    return out;
+}
 
 void append_u8(std::vector<std::uint8_t>& out, std::uint8_t v)
 {
@@ -162,6 +197,20 @@ std::vector<std::uint8_t> encode_chunk(const Chunk& chunk)
             append_u8(out, 2);
             append_u64(out, static_cast<std::uint64_t>(c.string_value.size()));
             out.insert(out.end(), c.string_value.begin(), c.string_value.end());
+            continue;
+        }
+        if (c.kind == ValueKind::F32)
+        {
+            // kind 4: binary32 bit pattern (4 bytes).
+            append_u8(out, 4);
+            append_u32(out, float_to_bits(static_cast<float>(c.float_value)));
+            continue;
+        }
+        if (c.kind == ValueKind::F64)
+        {
+            // kind 5: binary64 bit pattern (8 bytes).
+            append_u8(out, 5);
+            append_u64(out, double_to_bits(c.float_value));
             continue;
         }
 
@@ -432,6 +481,28 @@ std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_
         if (*kind == 3)
         {
             constants.push_back(Value::unit_v());
+            continue;
+        }
+
+        if (*kind == 4)
+        {
+            const auto raw = r.read_u32();
+            if (!raw.has_value())
+            {
+                return ChunkDecodeError{"truncated f32 constant"};
+            }
+            constants.push_back(Value::f32_v(bits_to_float(*raw)));
+            continue;
+        }
+
+        if (*kind == 5)
+        {
+            const auto raw = r.read_u64();
+            if (!raw.has_value())
+            {
+                return ChunkDecodeError{"truncated f64 constant"};
+            }
+            constants.push_back(Value::f64_v(bits_to_double(*raw)));
             continue;
         }
 

@@ -77,7 +77,9 @@ static void check_program(const fs::path& path, bool run_vm)
 
     if (run_vm)
     {
-        const auto emitted = curlee::compiler::emit_bytecode(program);
+        // The float opcodes are width- and operator-specific, so the emitter
+        // needs the type checker's expression types (issue #305 phase F2).
+        const auto emitted = curlee::compiler::emit_bytecode(program, &type_info);
         if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(emitted))
         {
             fail("bytecode emit failed for " + path.string());

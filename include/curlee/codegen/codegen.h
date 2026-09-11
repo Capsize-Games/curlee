@@ -3,6 +3,7 @@
 
 #include <curlee/diag/diagnostic.h>
 #include <curlee/parser/ast.h>
+#include <curlee/types/type_check.h>
 #include <string>
 #include <variant>
 #include <vector>
@@ -87,6 +88,18 @@ using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagno
  *    which file each (possibly imported) function came from and renders spans
  *    against that file.
  */
-[[nodiscard]] CodegenResult codegen_freestanding_c(const curlee::parser::Program& program);
+/**
+ * @param type_info Optional expression types recorded by the type checker. Used
+ *   to type a float literal as F32 or F64 (issue #305 phase F2): an F32 literal
+ *   must carry the `f` suffix, otherwise C would double-round it.
+ * @param freestanding_i386 True for the `--arch i386` freestanding target. F32/
+ *   F64 are rejected there with the §5.5 reasoned diagnostic (x87 excess
+ *   precision breaks the single-rounding model and `runtime/libgcc32_helpers.c`
+ *   ships no soft-float helpers); only x86_64 emits float C.
+ */
+[[nodiscard]] CodegenResult
+codegen_freestanding_c(const curlee::parser::Program& program,
+                       const curlee::types::TypeInfo* type_info = nullptr,
+                       bool freestanding_i386 = false);
 
 } // namespace curlee::codegen

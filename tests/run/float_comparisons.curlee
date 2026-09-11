@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// F2 (issue #305): the six float comparisons execute in the VM and push Bool.
+// They appear as expression statements because a float comparison in an
+// `if`/`while` condition is still a verifier hard error until phase F3 (see
+// plans/issues/10-float-type-verification.md §5.6); the runtime opcodes
+// themselves are IEEE-exact and independent of that decision.
+fn main() -> Int
+{
+    let a : F64 = 1.5;
+    let b : F64 = 2.25;
+    a == b;
+    a != b;
+    a < b;
+    a <= b;
+    a > b;
+    a >= b;
+    return 0;
+}

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <curlee/source/span.h>
@@ -128,6 +129,11 @@ static void expect_roundtrip(const curlee::vm::Chunk& expected,
         case curlee::vm::ValueKind::Bool:
             expect(a.bool_value == b.bool_value, what + ": bool constant");
             break;
+        case curlee::vm::ValueKind::F32:
+        case curlee::vm::ValueKind::F64:
+            // Bit-exact: the codec serializes the IEEE-754 bit pattern.
+            expect(a.float_value == b.float_value, what + ": float constant");
+            break;
         case curlee::vm::ValueKind::String:
             expect_eq(a.string_value, b.string_value, what + ": string constant");
             break;
@@ -214,6 +220,10 @@ static std::vector<std::uint8_t> encode_chunk_v1(const curlee::vm::Chunk& chunk)
         case curlee::vm::ValueKind::Enum:
             fail("v1 encoder does not support enum constants");
             break;
+        case curlee::vm::ValueKind::F32:
+        case curlee::vm::ValueKind::F64:
+            fail("v1 encoder does not support float constants");
+            break;
         }
     }
 
@@ -238,6 +248,37 @@ int main()
     {
         const auto bytes = curlee::vm::encode_chunk(chunk);
         expect_roundtrip(chunk, bytes, "v2 roundtrip");
+    }
+
+    // v2 float roundtrip (issue #305 phase F2). Float constants serialize as
+    // their IEEE-754 bit patterns (kind 4 = binary32, kind 5 = binary64), so
+    // decode is bit-exact. Floats are deliberately NOT added to the shared
+    // `chunk` above: the v1 encoder test below pins the legacy format, which
+    // predates the float kinds.
+    {
+        Chunk fc;
+        fc.max_locals = 1;
+        fc.code = {0x01};
+        fc.spans = {Span{.start = 0, .end = 1}};
+        fc.constants = {Value::f32_v(0.1F), Value::f64_v(0.1), Value::f64_v(-0.0),
+                        Value::f32_v(1.0F / 3.0F), Value::f64_v(1.0e308)};
+
+        const auto bytes = curlee::vm::encode_chunk(fc);
+        expect_roundtrip(fc, bytes, "v2 float roundtrip");
+
+        const auto decoded = curlee::vm::decode_chunk(bytes);
+        const auto& got = std::get<Chunk>(decoded);
+        expect(got.constants[0].kind == curlee::vm::ValueKind::F32 &&
+                   got.constants[0].float_value == static_cast<double>(0.1F),
+               "f32 constant bit roundtrip");
+        expect(got.constants[1].kind == curlee::vm::ValueKind::F64 &&
+                   got.constants[1].float_value == 0.1,
+               "f64 constant bit roundtrip");
+        expect(got.constants[2].float_value == 0.0 && std::signbit(got.constants[2].float_value),
+               "negative zero constant roundtrip");
+        expect(got.constants[3].float_value == static_cast<double>(1.0F / 3.0F),
+               "f32 one-third constant bit roundtrip");
+        expect(got.constants[4].float_value == 1.0e308, "large f64 constant roundtrip");
     }
 
     // v1 decode compatibility.
@@ -450,6 +491,29 @@ int main()
         append_u8(bytes, 2);
         append_u64(bytes, 1);
         expect_decode_err(bytes, "truncated string constant");
+    }
+    {
+        auto bytes = append_magic_and_ver(2);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 1);
+        append_u8(bytes, 4);
+        append_u8(bytes, 0);
+        expect_decode_err(bytes, "truncated f32 constant");
+    }
+    {
+        auto bytes = append_magic_and_ver(2);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 1);
+        append_u8(bytes, 5);
+        // Fewer than the 8 payload bytes a binary64 constant needs.
+        append_u8(bytes, 0);
+        append_u8(bytes, 0);
+        append_u8(bytes, 0);
+        expect_decode_err(bytes, "truncated f64 constant");
     }
     {
         auto bytes = append_magic_and_ver(2);

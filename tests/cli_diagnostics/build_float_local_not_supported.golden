@@ -1,4 +1,0 @@
-tests/fixtures/build_float_local_not_supported.curlee:6:19: error: floating-point values are not supported in the freestanding target yet
-  |
-  |     let x : F64 = 1.5;
-  |                   ^^^

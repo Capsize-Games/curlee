@@ -802,7 +802,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   std::vector<curlee::bundle::ImportPin>* out_import_pins = nullptr,
                   std::vector<std::uint8_t>* out_bytecode = nullptr,
                   std::string* out_c_source = nullptr,
-                  const std::vector<curlee::parser::BuildDefine>& defines = {})
+                  const std::vector<curlee::parser::BuildDefine>& defines = {},
+                  bool freestanding_i386 = false)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -1311,7 +1312,11 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
-        const auto emitted = curlee::codegen::codegen_freestanding_c(program);
+        // The type info is required for the float literal widths (issue #305
+        // phase F2): an F32 literal must carry the `f` suffix. The i386 flag
+        // makes the freestanding target reject F32/F64 with the §5.5 reason.
+        const auto emitted = curlee::codegen::codegen_freestanding_c(
+            program, last_type_info.has_value() ? &*last_type_info : nullptr, freestanding_i386);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             // Codegen diagnostics carry the name of the function whose body
@@ -1394,7 +1399,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             }
         }
 
-        const auto emitted = compiler::emit_bytecode(program);
+        const auto emitted = compiler::emit_bytecode(
+            program, last_type_info.has_value() ? &*last_type_info : nullptr);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(emitted), file,
@@ -1439,7 +1445,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
-        const auto emitted = compiler::emit_bytecode(program);
+        const auto emitted = compiler::emit_bytecode(
+            program, last_type_info.has_value() ? &*last_type_info : nullptr);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(emitted), file,
@@ -1999,7 +2006,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     const int rc =
         cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
                       diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
-                      defines);
+                      defines, /*freestanding_i386=*/arch == "i386");
     if (rc != kExitOk)
     {
         return rc;
