@@ -288,6 +288,59 @@ int main()
         expect_roundtrip(c1, bytes, "v1 decode");
     }
 
+    // Kinds 4/5 (F32/F64) are v2-only (issue #305 review). A v1 chunk carrying
+    // one must be rejected as an unknown kind — the pre-F2 behaviour — even when
+    // the payload bytes are well-formed, so the gate is the version and not the
+    // payload length.
+    {
+        auto bytes = append_magic_and_ver(1);
+        append_u32(bytes, 0);           // max_locals
+        append_u32(bytes, 0);           // code_len
+        append_u32(bytes, 0);           // spans_len
+        append_u32(bytes, 1);           // constants_len
+        append_u8(bytes, 4);            // kind: f32
+        append_u32(bytes, 0x3F800000U); // payload: 1.0f (valid, must not be read)
+        expect_decode_err(bytes, "unknown constant kind");
+    }
+    {
+        auto bytes = append_magic_and_ver(1);
+        append_u32(bytes, 0);
+        append_u32(bytes, 0);
+        append_u32(bytes, 0);
+        append_u32(bytes, 1);
+        append_u8(bytes, 5);                      // kind: f64
+        append_u64(bytes, 0x3FF0000000000000ULL); // payload: 1.0 (valid)
+        expect_decode_err(bytes, "unknown constant kind");
+    }
+
+    // ...and the same kinds decode in a v2 chunk (the additive F2 change).
+    {
+        auto bytes = append_magic_and_ver(2);
+        append_u64(bytes, 0); // max_locals
+        append_u64(bytes, 0); // code_len
+        append_u64(bytes, 0); // spans_len
+        append_u64(bytes, 2); // constants_len
+        append_u8(bytes, 4);
+        append_u32(bytes, 0x3F800000U); // 1.0f
+        append_u8(bytes, 5);
+        append_u64(bytes, 0x3FF0000000000000ULL); // 1.0
+
+        const auto decoded = curlee::vm::decode_chunk(bytes);
+        const auto* err = std::get_if<curlee::vm::ChunkDecodeError>(&decoded);
+        if (err != nullptr)
+        {
+            fail("v2 chunk with float kinds should decode: " + err->message);
+        }
+        const auto& got = std::get<Chunk>(decoded);
+        expect_eq(got.constants.size(), std::size_t{2}, "v2 float kinds: constant count");
+        expect(got.constants[0].kind == curlee::vm::ValueKind::F32 &&
+                   got.constants[0].float_value == 1.0,
+               "v2 f32 constant decoded");
+        expect(got.constants[1].kind == curlee::vm::ValueKind::F64 &&
+                   got.constants[1].float_value == 1.0,
+               "v2 f64 constant decoded");
+    }
+
     // Header / version errors.
     {
         const std::vector<std::uint8_t> bytes;

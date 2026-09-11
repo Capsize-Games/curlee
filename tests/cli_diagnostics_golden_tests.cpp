@@ -1102,6 +1102,14 @@ int main(int argc, char** argv)
     const fs::path rel_float_reject_ghost =
         fs::path("tests/fixtures/check_float_reject_ghost.curlee");
     const fs::path rel_build_float_local = fs::path("tests/fixtures/build_float_local.curlee");
+    // F2 follow-up (issue #305, found by the F2 verification review): the
+    // x86_64 `build --link` kernel target compiles the emitted C with
+    // -mno-sse -mno-sse2, which silently falls back to x87 for a float program
+    // that needs no SSE register class (all-Int signatures) and computes
+    // different bits from the verified VM. The link target now rejects F32/F64
+    // (issue #314 tracks enabling SSE on the boot path).
+    const fs::path rel_build_float_link_not_supported =
+        fs::path("tests/fixtures/build_float_link_not_supported.curlee");
     // Regression (issue #305 review): a float-bearing signature must not skip the
     // function body. Body-level obligations that do not depend on a float value
     // (array bounds, integer call-site requires) are still checked.
@@ -2175,6 +2183,19 @@ int main(int argc, char** argv)
                              {"curlee", "build", "--target", "freestanding-c", "--arch", "i386",
                               "-o", "/dev/null", rel_build_float_local.string()},
                              dir / "build_float_i386_not_supported.stderr.golden", false))
+        {
+            return 1;
+        }
+        // F2 follow-up: the x86_64 `--link` kernel target also compiles without
+        // SSE (the boot stub never sets CR4.OSFXSR), so x87/80-bit excess
+        // precision would make a float kernel disagree with the verified VM.
+        // `--link` now fails closed with a span-precise diagnostic and never
+        // invokes cc or writes an artifact (issue #314 lifts this once SSE is
+        // enabled on the boot path).
+        if (!run_stderr_case("build-float-link-not-supported",
+                             {"curlee", "build", "--link", "-o", "curlee_link_float_reject.elf",
+                              rel_build_float_link_not_supported.string()},
+                             dir / "build_float_link_not_supported.stderr.golden", false))
         {
             return 1;
         }

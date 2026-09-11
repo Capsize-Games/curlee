@@ -803,7 +803,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   std::vector<std::uint8_t>* out_bytecode = nullptr,
                   std::string* out_c_source = nullptr,
                   const std::vector<curlee::parser::BuildDefine>& defines = {},
-                  bool freestanding_i386 = false)
+                  bool freestanding_i386 = false, bool freestanding_link = false)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -1314,9 +1314,12 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
         // The type info is required for the float literal widths (issue #305
         // phase F2): an F32 literal must carry the `f` suffix. The i386 flag
-        // makes the freestanding target reject F32/F64 with the §5.5 reason.
+        // makes the freestanding target reject F32/F64 with the §5.5 reason; the
+        // link flag does the same for the x86_64 kernel target, which compiles
+        // the emitted C with the -mno-sse boot flag set (issue #314).
         const auto emitted = curlee::codegen::codegen_freestanding_c(
-            program, last_type_info.has_value() ? &*last_type_info : nullptr, freestanding_i386);
+            program, last_type_info.has_value() ? &*last_type_info : nullptr, freestanding_i386,
+            freestanding_link);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             // Codegen diagnostics carry the name of the function whose body
@@ -2002,11 +2005,16 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
               const std::string& arch, DiagOutputFormat diag_format,
               const std::vector<curlee::parser::BuildDefine>& defines)
 {
+    const bool is_i386 = (arch == "i386");
     std::string c_source;
     const int rc =
         cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
                       diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
-                      defines, /*freestanding_i386=*/arch == "i386");
+                      defines, /*freestanding_i386=*/is_i386,
+                      // Issue #314: the x86_64 --link kernel target compiles the
+                      // emitted C with -mno-sse -mno-sse2, so codegen fails closed
+                      // on F32/F64 (span-precise) before any artifact is written.
+                      /*freestanding_link=*/link);
     if (rc != kExitOk)
     {
         return rc;
@@ -2081,8 +2089,6 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 #endif
         return fs::path("runtime") / name;
     };
-
-    const bool is_i386 = (arch == "i386");
 
     // The 32-bit target uses its own boot stub: crt0.S switches to long mode
     // (64-bit kernel), crt0_i386.S stays in 32-bit protected mode.
@@ -2179,6 +2185,12 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     //    it — but gcc would otherwise use SSE instructions for 16-byte
     //    aligned `{0}` zero-fills of array locals (issue #278), which #UD
     //    without OSFXSR. Real kernels (e.g. Linux) compile with -mno-sse too.
+    //
+    //    Because these flags are in force, an F32/F64 program is rejected by
+    //    codegen before this point (issue #314): with no SSE register class the
+    //    compiler silently falls back to x87 (__FLT_EVAL_METHOD__ == 2) and
+    //    computes different bits from the verified VM. Enabling SSE in the boot
+    //    path is issue #314's scope; until then this command fails closed.
     {
         const std::string cmd = shell_quote(cc) +
                                 " -ffreestanding -fno-builtin -nostdlib -std=c11 "

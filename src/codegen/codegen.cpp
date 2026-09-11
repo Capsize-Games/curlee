@@ -464,6 +464,7 @@ class CEmitter
   public:
     void set_type_info(const curlee::types::TypeInfo* type_info) { type_info_ = type_info; }
     void set_freestanding_i386(bool i386) { i386_target_ = i386; }
+    void set_freestanding_link(bool link) { link_target_ = link; }
 
     CodegenResult run(const Program& program)
     {
@@ -600,9 +601,18 @@ class CEmitter
 
     // True for `--arch i386`: F32/F64 are rejected before emission (§5.5).
     bool i386_target_ = false;
-    // Latch so the i386 float rejection is reported exactly once, at the first
+    // True for the x86_64 `curlee build --link` kernel target. cmd_build
+    // compiles the emitted C with the boot flag set -mno-sse -mno-sse2 (the
+    // boot stub never sets CR4.OSFXSR), which forces x87/80-bit excess precision
+    // and would make the kernel disagree with the verified VM, so F32/F64 are
+    // rejected exactly as i386's are (issue #314).
+    bool link_target_ = false;
+    // Latch so the no-SSE float rejection is reported exactly once, at the first
     // float use (a precise span), rather than once per lowering site.
-    bool i386_float_reported_ = false;
+    bool float_reject_reported_ = false;
+
+    /** @brief True when this target compiles the emitted C without SSE. */
+    [[nodiscard]] bool float_rejected() const { return i386_target_ || link_target_; }
 
     std::unordered_map<std::string_view, const StructDecl*> structs_;
     std::unordered_map<std::string_view, const EnumDecl*> enums_;
@@ -714,22 +724,44 @@ class CEmitter
     }
 
     /**
-     * @brief Reject F32/F64 on the i386 freestanding target (issue #305 §5.5).
+     * @brief Reject F32/F64 on a freestanding target that compiles without SSE.
      *
-     * Reported once, at the first float use, with that use's span. Two
-     * independently sufficient reasons: (1) the boot path disables SSE
-     * (scripts/freestanding_ci.sh) and x87 evaluates float/double at 80-bit
-     * excess precision, which invalidates the single-rounding error model;
-     * (2) int64_t <-> double conversions need libgcc soft-float helpers that
-     * runtime/libgcc32_helpers.c does not ship. Lifting this is phase F5.
+     * Reported once, at the first float use, with that use's span.
+     *
+     * i386 (issue #305 §5.5) has two independently sufficient reasons: (1) the
+     * boot path disables SSE (scripts/freestanding_ci.sh) and x87 evaluates
+     * float/double at 80-bit excess precision, which invalidates the
+     * single-rounding error model; (2) int64_t <-> double conversions need
+     * libgcc soft-float helpers that runtime/libgcc32_helpers.c does not ship.
+     * Lifting this is phase F5.
+     *
+     * The x86_64 `build --link` target has the same single-rounding problem one
+     * level up: `cmd_build` compiles the kernel with the boot flag set
+     * `-mno-sse -mno-sse2` (the boot stub never sets CR4.OSFXSR), so a float
+     * program falls back to x87 and computes different bits from the verified VM
+     * (measured on an F32 chain: 0x…e254d851 under x87 vs 0x…e254d850 for the VM
+     * and an SSE compile). Lifting this requires enabling SSE on the boot path:
+     * issue #314.
      */
-    void reject_float_for_i386(Span span)
+    void reject_float_for_no_sse(Span span)
     {
-        if (!i386_target_ || i386_float_reported_)
+        if (!float_rejected() || float_reject_reported_)
         {
             return;
         }
-        i386_float_reported_ = true;
+        float_reject_reported_ = true;
+        if (link_target_ && !i386_target_)
+        {
+            push_error(span,
+                       "F32/F64 are not supported by curlee build --link on x86_64: the "
+                       "kernel is compiled with the boot flag set -mno-sse -mno-sse2 (the "
+                       "boot stub never sets CR4.OSFXSR), which forces x87 and evaluates "
+                       "float/double at 80-bit excess precision, so the single-rounding "
+                       "model does not hold and the kernel would not agree with the "
+                       "verified VM; supported path: --target freestanding-c compiled by "
+                       "the consumer with SSE2 and -ffp-contract=off");
+            return;
+        }
         push_error(span,
                    "F32/F64 are not supported on the i386 freestanding target: the boot "
                    "path disables SSE and x87 computes float/double at 80-bit excess "
@@ -957,10 +989,12 @@ class CEmitter
 
         if (type_name.name == "F32" || type_name.name == "F64")
         {
-            // x86_64 emits the matching C type; the i386 target rejects the
-            // type here, at the annotation's own span (§5.5).
-            reject_float_for_i386(type_name.span);
-            if (i386_target_)
+            // A target that compiles without SSE (i386, or the x86_64 `--link`
+            // boot flag set) rejects the type here, at the annotation's own span
+            // (§5.5 / issue #314); an SSE-capable x86_64 target emits the
+            // matching C type.
+            reject_float_for_no_sse(type_name.span);
+            if (float_rejected())
             {
                 return "int64_t";
             }
@@ -1884,8 +1918,8 @@ class CEmitter
     // `inf` spelling the front-end never accepted.
     std::string emit_expr_node(const FloatExpr& expr, Span span)
     {
-        reject_float_for_i386(span);
-        if (i386_target_)
+        reject_float_for_no_sse(span);
+        if (float_rejected())
         {
             return "0";
         }
@@ -2228,8 +2262,8 @@ class CEmitter
             // because f32/f64 are in the resolver's builtin call surface.
             if (callee_name->name == "f32" || callee_name->name == "f64")
             {
-                reject_float_for_i386(span);
-                if (i386_target_)
+                reject_float_for_no_sse(span);
+                if (float_rejected())
                 {
                     return "0";
                 }
@@ -2809,11 +2843,12 @@ class CEmitter
 
 CodegenResult codegen_freestanding_c(const curlee::parser::Program& program,
                                      const curlee::types::TypeInfo* type_info,
-                                     bool freestanding_i386)
+                                     bool freestanding_i386, bool freestanding_link)
 {
     CEmitter emitter;
     emitter.set_type_info(type_info);
     emitter.set_freestanding_i386(freestanding_i386);
+    emitter.set_freestanding_link(freestanding_link);
     return emitter.run(program);
 }
 
