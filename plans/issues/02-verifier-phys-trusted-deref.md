@@ -23,7 +23,7 @@ silently assumed — it is structurally modeled).
 
 ## Design
 
-In the Z3 lowering ([`checker_impl.ipp`](src/verification/checker_impl.ipp:169), predicates in
+In the Z3 lowering ([`checker.cpp`](src/verification/checker.cpp:169), predicates in
 [`predicate_lowering.h`](include/curlee/verification/predicate_lowering.h)):
 
 - `Phys<T>` lowers to an **opaque Z3 sort** (one fresh sort per `(element kind)`).
@@ -74,7 +74,7 @@ Out-of-scope (explicit):
 
 ## Verification plan
 
-- Unit tests in `tests/types_extra_tests.ipp` / `tests/verification` fixtures:
+- Unit tests in `tests/types_extra_tests.cpp` / `tests/verification` fixtures:
   - `check_phys_framebuffer.curlee` (positive — must pass)
   - `check_phys_read_contract.curlee` (negative — opaque-value note)
   - `check_phys_nonliteral_addr.curlee` (negative — constant-literal error)
