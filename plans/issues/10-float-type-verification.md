@@ -41,7 +41,7 @@ Array` ([`type.h`](include/curlee/types/type.h:19)) and the only numeric core
 types resolvable from source names are `Int, Bool, String, Unit, U8, U16, U32,
 U64` ([`type.h`](include/curlee/types/type.h:210)). The arithmetic type rule is
 literally "arithmetic operators expect Int operands"
-([`type_check_impl.ipp`](src/types/type_check_impl.ipp:813)), and the predicate
+([`type_check.cpp`](src/types/type_check.cpp:813)), and the predicate
 type system has exactly two sorts, `Int` and `Bool`
 ([`predicate_lowering.h`](include/curlee/verification/predicate_lowering.h:43)).
 
@@ -173,10 +173,8 @@ the issue explicitly demands.
   loads and jumps as well, with a fail-closed policy for unbounded loops
   ([`cost_model.h`](include/curlee/verification/cost_model.h:70)). The float
   error budget is derived per operator from the expression tree (§4.3 step 3).
-- **Citation caution:** `src/verification/checker_impl.ipp` is a **stale
-  snapshot that is not compiled** — its own header says so
-  ([`checker_impl.ipp`](src/verification/checker_impl.ipp:3)) — so every
-  verifier citation in this doc points at `src/verification/checker.cpp`.
+- **Citation rule:** `src/verification/checker.cpp` is the live verifier
+  implementation, so every verifier citation in this document points there.
 
 ### 2.4 Z3 version, and whether FPA is reachable in this build
 
@@ -1002,7 +1000,7 @@ repo's standard ones ([`copilot-instructions.md`](.github/copilot-instructions.m
 - **Files likely touched:** `include/curlee/lexer/token.h`,
   `src/lexer/lexer.cpp`, `include/curlee/parser/ast.h`, `src/parser/parser.cpp`,
   `include/curlee/types/type.h`, `src/types/type_check.cpp`,
-  `src/types/type_check_impl.ipp`.
+  `src/types/type_check.cpp`.
 - **Acceptance criteria:** `FloatLiteral` token kind with correct lexing of
   `1.5`, `0.5`, `1.0e-3`, `2e10`, rejects `1.` and `1e`; `F32`/`F64` resolve from
   names; arithmetic/compare arity+type rules implemented; `%`/bitwise on floats
@@ -1041,7 +1039,7 @@ repo's standard ones ([`copilot-instructions.md`](.github/copilot-instructions.m
 - **Files likely touched:** `src/codegen/codegen.cpp`,
   `include/curlee/codegen/codegen.h`, `include/curlee/vm/value.h`,
   `include/curlee/vm/bytecode.h`, `src/compiler/emitter.cpp`,
-  `src/compiler/emitter_impl.ipp`, `src/vm/vm.cpp`, `src/vm/vm_impl.ipp`,
+  `src/compiler/emitter.cpp`, `src/vm/vm.cpp`, `src/vm/vm.cpp`,
   `src/vm/chunk_codec.cpp`.
 - **Acceptance criteria:** `F32→float`, `F64→double` in the C mapping
   (**x86_64 only**, per §5.5); float literals emitted with a decimal/exponent
@@ -1101,9 +1099,7 @@ repo's standard ones ([`copilot-instructions.md`](.github/copilot-instructions.m
   are at [`checker.cpp`](src/verification/checker.cpp:3276) and
   [`checker.cpp`](src/verification/checker.cpp:4352). `cost_model.cpp` is **not**
   touched (M11: the error budget is derived per operator, not from the WCET
-  model). **Citations in this phase must be to `checker.cpp`** — never to
-  `src/verification/checker_impl.ipp`, which is a stale, non-compiled snapshot
-  ([`checker_impl.ipp`](src/verification/checker_impl.ipp:3)).
+  model). Citations in this phase must be to the live `checker.cpp`.
 - **Acceptance criteria:**
   1. float predicates lower to a **distinctly tagged** `(r, e)` carrier — `Real`
      plus an `Int` error term — and a float atom in an `Int`/`Bool` position is a
@@ -1214,7 +1210,7 @@ and either SSE enablement or shipped soft-float helpers.
   and the **sort-tag slip-through** (`float_atom_in_int_position_rejected`).
   Added to
   [`tests/verification_checker_tests.cpp`](tests/verification_checker_tests.cpp) /
-  [`tests/verification_checker_tests.ipp`](tests/verification_checker_tests.ipp)
+  [`tests/verification_checker_tests.cpp`](tests/verification_checker_tests.cpp)
   and
   [`tests/verification_predicate_lowering_tests.cpp`](tests/verification_predicate_lowering_tests.cpp)
   (see the F3 anchor note above; `tests/verification/` is not a real directory).
@@ -1338,7 +1334,7 @@ is auditable alongside the evidence log above.
 | M13 | §5.4 restated against the compatibility policy's own names (`bundle_format_backward_compatibility_within_major`, `internal_vm_bytecode_layout`, `diagnostic_wording_stability`, `bundle.format_version`), dropping the "container" wording. |
 | M14 | §5.6 subnormal row reworded to the enforceable rule (subnormal literals rejected; subnormal-range results/bounds ⇒ verification failure via B1). |
 | M15 | Terminology sweep: bare `Float` replaced by `F32`/`F64` where it denotes the type family. |
-| M16 | Discharge citation re-anchored to `check_obligation` ([`checker.cpp`](src/verification/checker.cpp:2447), `solver_.add(!obligation)` at [`checker.cpp`](src/verification/checker.cpp:2460)); explicit caution added that `checker_impl.ipp` is a stale, non-compiled snapshot ([`checker_impl.ipp`](src/verification/checker_impl.ipp:3)) and must not be cited. |
+| M16 | Discharge citation re-anchored to live `check_obligation` ([`checker.cpp`](src/verification/checker.cpp:2447), `solver_.add(!obligation)` at [`checker.cpp`](src/verification/checker.cpp:2460)). |
 | M17 | §12 and §14 restate #305 AC1 as **x86_64 freestanding** for the F1/F2 follow-up issues. |
 | — | Unchanged by review, deliberately: the recommendation (option (b)), the `Real`+error abstraction's core margin rule, the IEEE-754 table's spirit, `F32`/`F64` naming, the literal syntax/defaulting rules, the `.npy` decision (sibling doc), the provenance boundaries. |
 

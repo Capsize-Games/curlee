@@ -362,7 +362,7 @@ extern fn __vec_get_int(v: Vec<Int>, i: Int) -> Int [ fuel 1; ];
 
 Introduce `include/curlee/verification/cost_model.h` defining a per-AST-node
 cost function `cost_of_stmt(const Stmt&) -> z3::expr` mirroring the emitter's
-instruction encoding (`emitter_impl.ipp`). Each statement lowers to a symbolic
+instruction encoding (`emitter.cpp`). Each statement lowers to a symbolic
 cost expression in terms of its inputs:
 
 | Construct | Cost formula |

@@ -5,7 +5,7 @@ LLM's system prompt to teach it Curlee — no other context needed. This is
 the deliverable for issue #237.
 
 Verified against a real build (see `.roo/rules/rules.md`, this repo's own
-CI, and `tests/**/*.curlee`) as of 2026-08-28. If a claim here ever
+CI, and `tests/**/*.curlee`) as of 2026-09-12. If a claim here ever
 contradicts `tests/**/*.curlee`, the tests are the source of truth — file
 an issue rather than trust this doc blindly.
 
@@ -28,7 +28,27 @@ construct below over guessing.
 - `Unit` — like void.
 - `U8` / `U16` / `U32` / `U64` — unsigned fixed-width (freestanding-target
   builds only; array element types work everywhere).
+- `F32` / `F64` — width-explicit floating point. Use `f32(...)` and
+  `f64(...)` for explicit conversions; there are no implicit mixed-width or
+  integer/float conversions. Float arrays are not supported. Float programs
+  work in the VM and freestanding C output, but `build --link` rejects them
+  until the x86-64 boot path enables the required SSE state.
 - `struct` — records. `enum` — tagged unions.
+
+### Immutable numeric data (`ingest`)
+
+A module-level static integer array can be populated from a relative NumPy
+`.npy` file at compile time:
+
+```curlee
+static weights: [U8; 16] = ingest("weights.npy");
+```
+
+The declared element kind and element count must exactly match the file.
+Supported ingested element kinds are the fixed-width integer array kinds;
+float arrays and verifier-visible reasoning over ingested element values are
+not yet supported. Treat the path as source-relative and do not invent dynamic
+file-loading syntax.
 
 ### Functions
 

@@ -605,7 +605,7 @@ flowchart LR
   needed — a string literal already lexes, so likely none),
   `include/curlee/parser/ast.h`, `src/parser/parser.cpp` (static initializer
   form), `src/resolver/module_loader.cpp` (path resolution root),
-  `src/types/type_check_impl.ipp` (initializer↔array type agreement),
+  `src/types/type_check.cpp` (initializer↔array type agreement),
   `src/codegen/codegen.cpp` (braced initializer branch + cap handling),
   `src/compiler/emitter*.{cpp,ipp}` (VM lowering via existing array opcodes),
   `src/cli/cli_impl.ipp` (optional `--ingest-root` / `--ingest-hash`),

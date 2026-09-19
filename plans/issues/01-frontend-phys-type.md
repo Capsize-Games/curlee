@@ -76,9 +76,9 @@ Out-of-scope (explicit):
 
 - Add fixtures under `tests/fixtures/` (positive + one per negative case) and golden files under
   `tests/diagnostics/`.
-- Unit tests: `tests/lexer_tests.cpp` (KwPhys), `tests/parser_internal_tests.cpp` / `tests/parser_tests.ipp`
-  (new nodes), `tests/types_tests.ipp` (new kinds + gating rules), `tests/resolver_tests.cpp`,
-  `tests/lsp_internal_tests.ipp` (hover/dump).
+- Unit tests: `tests/lexer_tests.cpp` (KwPhys), `tests/parser_internal_tests.cpp` / `tests/parser_tests.cpp`
+  (new nodes), `tests/types_tests.cpp` (new kinds + gating rules), `tests/resolver_tests.cpp`,
+  `tests/lsp_internal_tests.cpp` (hover/dump).
 - Run: `ctest --preset linux-debug --output-on-failure` (focused subset first:
   lexer/parser/types/resolver/lsp).
 

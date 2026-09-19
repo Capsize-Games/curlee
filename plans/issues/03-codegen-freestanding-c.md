@@ -29,7 +29,7 @@ namespace curlee::codegen {
 ```
 
 Emission rules (walk the AST like the emitter in
-[`emitter_impl.ipp`](src/compiler/emitter_impl.ipp:100), but produce C text):
+[`emitter.cpp`](src/compiler/emitter.cpp:100), but produce C text):
 
 | Curlee | Emitted C |
 | --- | --- |
