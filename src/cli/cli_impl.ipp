@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <curlee/bundle/bundle.h>
 #include <curlee/cli/cli.h>
+#include <curlee/cli/dependency_id.h>
 #include <curlee/codegen/codegen.h>
 #include <curlee/compiler/emitter.h>
 #include <curlee/diag/render.h>
@@ -468,64 +469,6 @@ std::string hash_text(std::string_view value)
     return curlee::bundle::hash_bytes(bytes);
 }
 
-bool is_relative_inside(const std::filesystem::path& absolute_path,
-                        const std::filesystem::path& absolute_root)
-{
-    const auto rel = absolute_path.lexically_relative(absolute_root);
-    if (rel.empty())
-    {
-        return false;
-    }
-
-    const auto it = rel.begin();
-    if (it != rel.end() && *it == "..")
-    {
-        return false;
-    }
-
-    return true;
-}
-
-std::optional<std::string>
-stable_dependency_id_for_path(const std::filesystem::path& module_path,
-                              const std::filesystem::path& entry_dir,
-                              const std::vector<std::filesystem::path>& stdlib_roots)
-{
-    namespace fs = std::filesystem;
-
-    const fs::path abs_module = fs::absolute(module_path).lexically_normal();
-    const fs::path abs_entry = fs::absolute(entry_dir).lexically_normal();
-
-    auto format_rel = [](std::string_view prefix, const fs::path& rel_path) -> std::string
-    {
-        std::string rel = rel_path.generic_string();
-        if (ends_with(rel, ".curlee"))
-        {
-            rel.resize(rel.size() - std::string_view(".curlee").size());
-        }
-        return std::string(prefix) + rel;
-    };
-
-    if (is_relative_inside(abs_module, abs_entry))
-    {
-        return format_rel("entry/", abs_module.lexically_relative(abs_entry));
-    }
-
-    for (std::size_t i = 0; i < stdlib_roots.size(); ++i)
-    {
-        const fs::path abs_stdlib = fs::absolute(stdlib_roots[i]).lexically_normal();
-        if (!is_relative_inside(abs_module, abs_stdlib))
-        {
-            continue;
-        }
-
-        return format_rel("stdlib" + std::to_string(i) + "/",
-                          abs_module.lexically_relative(abs_stdlib));
-    }
-
-    return std::nullopt;
-}
-
 bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, std::string& error)
 {
     std::ifstream in(path, std::ios::binary);
@@ -955,7 +898,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             if (!dependency_id_by_path.contains(key))
             {
                 const auto dependency_id =
-                    stable_dependency_id_for_path(stable_file.path, entry_dir, stdlib_roots);
+                    detail::stable_dependency_id_for_path(
+                        stable_file.path, entry_dir, stdlib_roots);
                 if (!dependency_id.has_value())
                 {
                     const diag::Diagnostic d{
