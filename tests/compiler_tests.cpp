@@ -183,6 +183,34 @@ int main()
     }
 
     {
+        // Regression for issue #303: ArraySet pushes Unit as its opcode
+        // result, but an index-assignment statement must not leak that value
+        // across a function return. In particular, two calls used directly as
+        // Add operands must leave exactly their two Int results on the stack.
+        const std::string source = R"(fn f(j: Int) -> Int {
+    let arr: [Int; 20] = [0; 20];
+    arr[0] = 1;
+    return arr[j];
+}
+fn main() -> Int {
+    return f(0) + f(1);
+}
+)";
+
+        const auto chunk = compile_to_chunk(source);
+        const auto res = run_chunk(chunk);
+        if (!res.ok)
+        {
+            fail("expected inline addition of array-returning calls to run: " +
+                 res.error);
+        }
+        if (!(res.value == curlee::vm::Value::int_v(1)))
+        {
+            fail("expected inline call addition to equal 1");
+        }
+    }
+
+    {
         // Bitwise + modulo emission (issue #270): the VM emitter must lower
         // & | ^ ~ << >> % to their opcodes (compile + run end to end).
         const std::string source = "fn main() -> Int {\n"
