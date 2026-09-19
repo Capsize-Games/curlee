@@ -3898,6 +3898,12 @@ class Verifier
         const auto* func = current_function_->decl;
         if (func == nullptr || func->ensures.empty())
         {
+            // A return expression still carries local safety obligations even
+            // when there is no postcondition to discharge.  In particular,
+            // IndexExpr lowering is what proves 0 <= index < array length.
+            // Returning early here used to let a bare `return q[i];` bypass
+            // that proof entirely (issue #313).
+            walk_expr_for_obligations(*s.value);
             drain_pending_float_obligations(span);
             return;
         }

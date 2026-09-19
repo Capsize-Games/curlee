@@ -1037,6 +1037,8 @@ int main(int argc, char** argv)
     const fs::path rel_array_oob_neg = fs::path("tests/fixtures/check_array_oob_neg.curlee");
     const fs::path rel_array_oob_unproven =
         fs::path("tests/fixtures/check_array_oob_unproven.curlee");
+    const fs::path rel_array_oob_return_unproven =
+        fs::path("tests/fixtures/check_array_oob_return_unproven.curlee");
     const fs::path rel_array_len_mismatch =
         fs::path("tests/fixtures/check_array_len_mismatch.curlee");
     const fs::path rel_array_elem_mismatch =
@@ -1987,6 +1989,16 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-array-oob-unproven",
                              {"curlee", "check", rel_array_oob_unproven.string()},
                              dir / "check_array_oob_unproven.golden", false))
+        {
+            return 1;
+        }
+        // Issue #313: returning an indexed element directly, without an
+        // `ensures` clause, must not bypass the same bounds obligation.
+        if (!run_stderr_case("check-array-oob-return-unproven",
+                             {"curlee", "check",
+                              rel_array_oob_return_unproven.string()},
+                             dir / "check_array_oob_return_unproven.golden",
+                             false))
         {
             return 1;
         }
