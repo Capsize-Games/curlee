@@ -518,6 +518,34 @@ class Emitter
         std::visit([&](const auto& node) { emit_stmt_node(node, stmt.span); }, stmt.node);
     }
 
+    std::optional<std::uint16_t> find_slot(std::string_view name) const
+    {
+        if (const auto local = locals_.find(name); local != locals_.end())
+        {
+            return local->second;
+        }
+        if (const auto global = globals_.find(name); global != globals_.end())
+        {
+            return global->second;
+        }
+        return std::nullopt;
+    }
+
+    bool emit_named_slot(std::string_view name, OpCode op, Span span)
+    {
+        const auto slot = find_slot(name);
+        if (!slot)
+        {
+            diags_.push_back(error_at(
+                span,
+                "unknown name '" + std::string(name) +
+                    "' in runnable code"));
+            return false;
+        }
+        chunk_.emit_local(op, *slot, span);
+        return true;
+    }
+
     void emit_stmt_node(const LetStmt& stmt, Span span)
     {
         // Fixed-size arrays (issue #300, the VM half of #278): `let q: [T; N] =
@@ -561,24 +589,9 @@ class Emitter
         // binding (local or static global slot), evaluate the index and the
         // value, then ArraySet — which bounds-checks at the access site, the
         // VM's runtime mirror of the verifier's per-access obligation.
-        auto it = locals_.find(stmt.name);
-        if (it != locals_.end())
+        if (!emit_named_slot(stmt.name, OpCode::LoadLocal, span))
         {
-            chunk_.emit_local(OpCode::LoadLocal, it->second, span);
-        }
-        else
-        {
-            auto git = globals_.find(stmt.name);
-            if (git != globals_.end())
-            {
-                chunk_.emit_local(OpCode::LoadLocal, git->second, span);
-            }
-            else
-            {
-                diags_.push_back(error_at(
-                    span, "unknown name '" + std::string(stmt.name) + "' in runnable code"));
-                return;
-            }
+            return;
         }
 
         emit_expr(stmt.index);
@@ -592,6 +605,12 @@ class Emitter
             return;
         }
         chunk_.emit(OpCode::ArraySet, span);
+        // ArraySet is an expression-shaped VM primitive and leaves Unit on the
+        // operand stack. Index assignment is a statement, so discard that
+        // result. Otherwise every assignment leaks a Unit into its caller's
+        // stack frame and a later inline expression can consume the stale
+        // value (issue #303).
+        chunk_.emit(OpCode::Pop, span);
     }
 
     void emit_stmt_node(const AssignStmt& stmt, Span span)
@@ -608,20 +627,7 @@ class Emitter
             return;
         }
 
-        auto it = locals_.find(stmt.name);
-        if (it != locals_.end())
-        {
-            chunk_.emit_local(OpCode::StoreLocal, it->second, span);
-            return;
-        }
-        auto git = globals_.find(stmt.name);
-        if (git != globals_.end())
-        {
-            chunk_.emit_local(OpCode::StoreLocal, git->second, span);
-            return;
-        }
-        diags_.push_back(error_at(span, "unknown name '" + std::string(stmt.name) +
-                                            "' in runnable code"));
+        emit_named_slot(stmt.name, OpCode::StoreLocal, span);
     }
 
     void emit_stmt_node(const ReturnStmt& stmt, Span span)
@@ -957,6 +963,9 @@ class Emitter
             chunk_.emit_constant(
                 Value::int_v(static_cast<std::int64_t>(arr.ingest_elements[i])), span);
             chunk_.emit(OpCode::ArraySet, span);
+            // Keep synthesized ingest initialization stack-neutral for the
+            // same reason as a source-level index-assignment statement.
+            chunk_.emit(OpCode::Pop, span);
         }
     }
 
@@ -1129,22 +1138,14 @@ class Emitter
 
     void emit_expr_node(const NameExpr& expr, Span span)
     {
-        auto it = locals_.find(expr.name);
-        if (it != locals_.end())
+        const auto slot = find_slot(expr.name);
+        if (!slot)
         {
-            chunk_.emit_local(OpCode::LoadLocal, it->second, span);
+            diags_.push_back(error_at(
+                span, "unknown name '" + std::string(expr.name) + "'"));
             return;
         }
-        // Module-level static reads load the persistent global slot (issue
-        // #287); the local lookup first makes a shadowing `let` win, matching
-        // the type checker's scope resolution.
-        auto git = globals_.find(expr.name);
-        if (git != globals_.end())
-        {
-            chunk_.emit_local(OpCode::LoadLocal, git->second, span);
-            return;
-        }
-        diags_.push_back(error_at(span, "unknown name '" + std::string(expr.name) + "'"));
+        chunk_.emit_local(OpCode::LoadLocal, *slot, span);
     }
 
     void emit_expr_node(const MemberExpr& expr, Span span)
