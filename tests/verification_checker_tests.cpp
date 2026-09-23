@@ -3561,6 +3561,150 @@ fn main() -> Int
         }
     }
 
+    {
+        // Array-bounds obligation inside a callee via a ref-array
+        // parameter: a `&mut [U8; N]` parameter's bounds obligation uses
+        // its declared N exactly like a local array, once bound via
+        // declare_array_var — a properly invariant-covered loop needs no
+        // guard.
+        const std::string source =
+            "fn fill(buf: &mut [U8; 8], v: U8) -> Unit\n"
+            "{\n"
+            "  let i: Int = 0;\n"
+            "  while (i < 8)\n"
+            "    [ invariant 0 <= i && i <= 8;\n"
+            "      decreases 8 - i; ]\n"
+            "  {\n"
+            "    buf[i] = v;\n"
+            "    i = i + 1;\n"
+            "  }\n"
+            "  return;\n"
+            "}\n"
+            "static SEED: [U8; 1] = [5; 1];\n"
+            "static ARR: [U8; 8] = [0; 8];\n"
+            "fn main() -> Int {\n"
+            "  let v: U8 = SEED[0];\n"
+            "  fill(&mut ARR, v);\n"
+            "  return 0;\n"
+            "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "ref-array bounds via &mut param", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for the invariant-covered "
+                "&mut ref-array param loop");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array access for the invariant-covered "
+                "&mut ref-array param loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // Negative control for the test above: the same shape with NO
+        // invariant, so the loop condition (`i < 100`) outruns the
+        // parameter's declared length (8) — one unproven access, exactly
+        // like the pre-existing local-array case above, confirming the
+        // obligation is really keyed off the parameter's own N and not
+        // silently skipped or silently always-proven for a ref parameter.
+        const std::string source =
+            "fn fill(buf: &mut [U8; 8], v: U8) -> Unit\n"
+            "{\n"
+            "  let i: Int = 0;\n"
+            "  while (i < 100) { buf[i] = v; i = i + 1; }\n"
+            "  return;\n"
+            "}\n"
+            "static SEED: [U8; 1] = [5; 1];\n"
+            "static ARR: [U8; 8] = [0; 8];\n"
+            "fn main() -> Int {\n"
+            "  let v: U8 = SEED[0];\n"
+            "  fill(&mut ARR, v);\n"
+            "  return 0;\n"
+            "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "unguarded &mut ref-array param loop", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the unguarded "
+                "&mut ref-array param loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "unguarded &mut ref-array param loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // Narrowing-store obligation inside a callee via a ref-array
+        // parameter: an unconstrained Int stored into a `&mut [U8; N]`
+        // element's own width is a proof obligation exactly like a local
+        // `[U8; N]` array's own narrowing-store check
+        // (cli_check_narrowing_tests.cpp) — this is verified once, per
+        // the callee's own body, independent of any particular call
+        // site's argument.
+        const std::string source =
+            "fn store_unchecked(buf: &mut [U8; 4], v: Int) -> Unit\n"
+            "{\n"
+            "  buf[0] = v;\n"
+            "  return;\n"
+            "}\n"
+            "static ARR: [U8; 4] = [0; 4];\n"
+            "fn main() -> Int { store_unchecked(&mut ARR, 300); "
+            "return 0; }\n";
+        const auto verified =
+            verify_program(source, "unconstrained store through &mut param");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for an unconstrained store "
+                "through a &mut ref-array parameter");
+        }
+        const auto& diags =
+            std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(
+                diags, "narrowing store out of range for 'buf' (U8, max 255)"))
+        {
+            fail("expected the ref-array param narrowing diagnostic to name "
+                "'buf' exactly like a local array would");
+        }
+    }
+
+    {
+        // Width-based range fact inside a callee via a `&`-read-only
+        // ref-array parameter: a U8 element read through `&[U8; N]`
+        // carries its width's range fact (0 <= x < 256) the same way a
+        // local/static U8 array's read already does — proving t[x]'s own
+        // bounds obligation with no explicit contract, purely from the
+        // read value's declared width.
+        const std::string source = "fn probe(buf: &[U8; 4]) -> Int\n"
+                                   "{\n"
+                                   "  let x: U8 = buf[0];\n"
+                                   "  let t: [U8; 256] = [0; 256];\n"
+                                   "  return t[x] + 0;\n"
+                                   "}\n"
+                                   "static ARR: [U8; 4] = [0; 4];\n"
+                                   "fn main() -> Int { return probe(&ARR); }\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "width fact through & ref-array param", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for a width fact read "
+                "through a & ref-array param");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array access when indexing by a "
+                "value read through a & ref-array param, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

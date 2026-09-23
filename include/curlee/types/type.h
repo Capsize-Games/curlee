@@ -69,6 +69,13 @@ struct Type
     // For the fixed-size array type `[T; N]`, the compile-time length.
     // Unset for all other kinds.
     std::optional<std::uint64_t> array_len = std::nullopt;
+    // `&[T; N]` / `&mut [T; N]` parameter types (this ticket): `is_ref` marks
+    // an Array-kind type as a by-reference parameter rather than an
+    // ordinary local/static array value, and `is_mut` distinguishes
+    // `&mut` (writable) from `&` (read-only). Both are always false
+    // outside a parameter type — mirrors `TypeName::is_ref`/`is_mut`.
+    bool is_ref = false;
+    bool is_mut = false;
 };
 
 [[nodiscard]] constexpr bool operator==(Type a, Type b)
@@ -96,7 +103,8 @@ struct Type
     if (a.kind == TypeKind::Array)
     {
         return a.element_kind == b.element_kind && a.element_name == b.element_name &&
-               a.array_len == b.array_len;
+               a.array_len == b.array_len && a.is_ref == b.is_ref &&
+               a.is_mut == b.is_mut;
     }
     return true;
 }

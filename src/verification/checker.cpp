@@ -574,10 +574,23 @@ std::optional<std::string> int_literal_to_decimal(std::string_view lexeme)
     return value;
 }
 
+// A `&[T; N]` / `&mut [T; N]` parameter's array shape (this ticket). Kept as
+// a parallel, per-parameter optional vector on FunctionSig (below) rather
+// than widening `params` itself, since `params` is compared against with
+// plain `== TypeKind::Int`-style checks throughout this file; only a ref
+// parameter's slot in `param_array_info` is set.
+struct ArrayRefInfo
+{
+    TypeKind elem_kind = TypeKind::Int;
+    std::uint64_t len = 0;
+    bool is_mut = false;
+};
+
 struct FunctionSig
 {
     const Function* decl = nullptr;
     std::vector<TypeKind> params;
+    std::vector<std::optional<ArrayRefInfo>> param_array_info;
     TypeKind result = TypeKind::Unit;
 
     // True when a parameter or the result is F32/F64 (issue #305). The function
@@ -948,14 +961,24 @@ class Verifier
 
     std::optional<TypeKind> supported_type(const curlee::parser::TypeName& name)
     {
-        // Fixed-size arrays are local bindings only: they cannot appear in
-        // function signatures, so they never reach the signature collector.
-        // Defense in depth: reject them here rather than mis-model them.
+        // Fixed-size arrays are local bindings, or — by reference (this
+        // ticket) — parameters: `&[T; N]` / `&mut [T; N]`. A non-ref array
+        // still cannot appear in a signature (defense in depth: the type
+        // checker already rejects it upstream). collect_signatures below
+        // reads `name.array_len`/`element_kind`/`is_mut` itself to fill in
+        // FunctionSig::param_array_info; this function only reports the
+        // scalar TypeKind used by the pre-existing Int/Bool-only checks.
         if (name.is_array())
         {
-            diags_.push_back(error_at(name.span, "array types are only supported as local 'let' "
-                                                 "bindings in the MVP"));
-            return std::nullopt;
+            if (!name.is_ref)
+            {
+                diags_.push_back(error_at(
+                    name.span,
+                    "array types are only supported as local 'let' bindings "
+                    "in the MVP"));
+                return std::nullopt;
+            }
+            return TypeKind::Array;
         }
 
         // Capability types (e.g. `cap io.stdout`) are not part of the verification logic
@@ -1063,6 +1086,35 @@ class Verifier
         }
     }
 
+    // The array shape of a `&[T; N]` / `&mut [T; N]` parameter (this ticket),
+    // or std::nullopt for a non-ref parameter. Mirrors collect_globals'
+    // own validation of a static array's element kind/length (defense in
+    // depth: the type checker already validated this upstream) so a
+    // malformed ref param fails collect_signatures instead of silently
+    // producing a zero-length/wrong-kind ArrayMeta later.
+    std::optional<ArrayRefInfo>
+    ref_array_info(const curlee::parser::TypeName& type_name)
+    {
+        if (!type_name.is_ref)
+        {
+            return std::nullopt;
+        }
+        const auto elem = curlee::types::core_type_from_name(type_name.name);
+        const auto len = type_name.array_len.has_value()
+                             ? parse_array_length_lexeme(*type_name.array_len)
+                             : std::optional<std::uint64_t>{};
+        if (!elem.has_value() || !is_array_element_kind(elem->kind) ||
+            !len.has_value() || *len == 0)
+        {
+            diags_.push_back(
+                error_at(type_name.span, "unsupported by-reference array "
+                                        "parameter type"));
+            return std::nullopt;
+        }
+        return ArrayRefInfo{
+            .elem_kind = elem->kind, .len = *len, .is_mut = type_name.is_mut};
+    }
+
     void collect_signatures(const curlee::parser::Program& program)
     {
         for (const auto& f : program.functions)
@@ -1092,6 +1144,12 @@ class Verifier
                     break;
                 }
                 sig.params.push_back(*param_t);
+                sig.param_array_info.push_back(ref_array_info(p.type));
+                if (p.type.is_ref && !sig.param_array_info.back().has_value())
+                {
+                    ok = false;
+                    break;
+                }
             }
 
             // A float-bearing signature is accepted (see supported_type). Its own
@@ -3999,6 +4057,44 @@ class Verifier
     // Returns (via out param) the fresh call-result symbol when the callee has
     // a scalar result, so a `let y = f(x);` binding can alias the result and
     // inherit the callee's ensures facts.
+    // Ref-array aliasing soundness (this ticket): across a call, the caller
+    // forgets what it knew about the elements of every array passed as
+    // `&mut` — rebinding it to a fresh, unconstrained array-sort term via
+    // declare_array_var (same shape, no ingest/const facts), exactly as
+    // if it had just been freshly declared. A `&`-passed (read-only)
+    // array's facts are left alone: the callee cannot have modified it,
+    // so there is nothing to forget. This is required regardless of
+    // whether the call gets full requires/ensures inheritance below,
+    // since it is a soundness property of the CALLER's own remaining
+    // facts, not a contract-inheritance nicety.
+    void forget_mut_ref_array_facts(const CallExpr& call,
+                                    const FunctionSig& sig)
+    {
+        const std::size_t n =
+            std::min(call.args.size(), sig.param_array_info.size());
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const auto& info = sig.param_array_info[i];
+            if (!info.has_value() || !info->is_mut)
+            {
+                continue;
+            }
+            const auto* ref_arg =
+                std::get_if<curlee::parser::RefArgExpr>(&call.args[i].node);
+            if (ref_arg == nullptr)
+            {
+                continue;
+            }
+            const auto meta_it = array_meta_.find(ref_arg->name);
+            if (meta_it == array_meta_.end())
+            {
+                continue;
+            }
+            declare_array_var(ref_arg->name, meta_it->second.elem_kind,
+                              meta_it->second.len);
+        }
+    }
+
     void check_call(const CallExpr& call, std::optional<z3::expr>* out_result = nullptr)
     {
         const auto* callee_name = std::get_if<NameExpr>(&call.callee->node);
@@ -4057,6 +4153,11 @@ class Verifier
         {
             if (k != TypeKind::Int && k != TypeKind::Bool)
             {
+                // Ref-array parameters (this ticket) are one of the non-scalar
+                // kinds this MVP gate bails out on below; forgetting a
+                // `&mut` argument's facts is required regardless, so it
+                // runs before the early return.
+                forget_mut_ref_array_facts(call, sig);
                 // The callee has non-scalar parameters (e.g. unsigned element kinds). If an
                 // argument derives from an opaque read, any contract on that parameter
                 // cannot be proven - fail loudly instead of silently skipping.
@@ -6258,6 +6359,27 @@ class Verifier
             // provable like any other parameter.
             opaque_global_vars_.erase(param.name);
             opaque_read_vars_.erase(param.name);
+
+            // `&[T; N]` / `&mut [T; N]` (this ticket): bind the parameter as
+            // an ordinary array via declare_array_var, exactly like a local
+            // `let`/module `static` array. The array-bounds obligation
+            // (keyed off array_meta_[name].len), the narrowing-store
+            // obligation, and the width-based read facts all key off this
+            // same per-name ArrayMeta, so none of them need special-casing
+            // for a ref parameter beyond this binding — they apply
+            // automatically.
+            // A caller's ingested/const min/max or exact-value facts do
+            // NOT carry in: this function is verified once, independent of
+            // any specific call site (check_call below only ever forgets
+            // facts on a `&mut` argument; it has no cheap way to hand this
+            // callee's OWN single verification pass a particular caller's
+            // array content).
+            if (param_kind == TypeKind::Array)
+            {
+                const auto& info = sig_it->second.param_array_info[i];
+                declare_array_var(param.name, info->elem_kind, info->len);
+                continue;
+            }
 
             // Phys<T> parameters are opaque pointers; record their element kind so that
             // read()/write() on the parameter can be lowered.

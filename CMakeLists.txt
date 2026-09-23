@@ -1803,6 +1803,20 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
   set_tests_properties(curlee_verify_nes_palette PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
+
+  # By-reference array parameters: `clear(buf: &mut [U8; N], c:
+  # U8)` on a static framebuffer proves its own loop's bounds obligation
+  # with no runtime guard under `--strict-loops`, and the write through
+  # `&mut` is visible to the caller with the verifier's proof, the VM, and
+  # the compiled-and-executed emitted C all agreeing. Same gating as the
+  # other C-toolchain-dependent tests in this block (needs a host `cc`).
+  add_test(
+    NAME curlee_verify_ref_array
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_ref_array.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_ref_array PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
 endif()
 
 # --- Freestanding runtime (runtime/rt.c + runtime/rt.h) ---

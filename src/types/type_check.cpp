@@ -45,6 +45,11 @@ using curlee::parser::RuntimePhysWriteExpr;
 using curlee::parser::ScopedNameExpr;
 using curlee::parser::Stmt;
 using curlee::parser::StructLiteralExpr;
+using curlee::parser::PhysReadExpr;
+using curlee::parser::PhysWriteExpr;
+using curlee::parser::PortIOExpr;
+using curlee::parser::RefArgExpr;
+using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
@@ -371,6 +376,7 @@ class Checker
                 continue;
             }
             functions_.emplace(f.name, *sig);
+            function_bodies_.emplace(f.name, &f);
         }
 
         for (const auto& f : program.functions)
@@ -387,6 +393,17 @@ class Checker
 
   private:
     std::unordered_map<std::string_view, FunctionType> functions_;
+    // Ref-array aliasing (Rule B below): each function's AST, keyed by
+    // name, so a call site can inspect the CALLEE's own body
+    // without re-checking it. Populated in the same signature-collection
+    // pass as `functions_`, so it is complete before any body is checked
+    // regardless of declaration order.
+    std::unordered_map<std::string_view, const Function*> function_bodies_;
+    // Memoized result of collect_direct_array_names() over a function's
+    // whole body, keyed by function name. A pure syntactic property of the
+    // AST (not of check order), so it is safe to fill in lazily and reuse.
+    std::unordered_map<std::string_view, std::unordered_set<std::string_view>>
+        direct_global_refs_cache_;
     // Module-level mutable state (issue #287): name -> declared type. Populated
     // before function bodies are checked so reads/assignments resolve; the
     // resolver already reports duplicate names in the root scope.
@@ -862,7 +879,9 @@ class Checker
                         .name = {},
                         .element_kind = elem->kind,
                         .element_name = name.name,
-                        .array_len = *len};
+                        .array_len = *len,
+                        .is_ref = name.is_ref,
+                        .is_mut = name.is_mut};
         }
 
         // MVP: capability types are introduced by the explicit `cap <name>` syntax.
@@ -938,10 +957,16 @@ class Checker
 
         for (const auto& p : f.params)
         {
-            if (p.type.is_array())
+            // Arrays may cross a function boundary only by reference
+            // (this ticket): `&[T; N]` / `&mut [T; N]`. An array parameter
+            // without `&`/`&mut` is still rejected, matching the pre-existing
+            // by-value restriction (no slices/borrows/copies).
+            if (p.type.is_array() && !p.type.is_ref)
             {
-                error_at(p.type.span, "array types are only supported as local 'let' "
-                                      "bindings in the MVP (not as parameters)");
+                error_at(p.type.span,
+                        "array types are only supported as local 'let' "
+                        "bindings or by-reference parameters "
+                        "('&[T; N]' / '&mut [T; N]') in the MVP");
                 return std::nullopt;
             }
             auto pt = type_from_ast(p.type);
@@ -1264,12 +1289,29 @@ class Checker
                                     "or 'const')");
             return;
         }
-        if (!target->second)
+        // A `&mut [T; N]` parameter (this ticket) is the one read-only
+        // binding whose ELEMENTS may still be written: that is the whole
+        // point of `&mut`. `is_mut` is only ever set together with
+        // `is_ref` (never on a local/static array's own Type), so this
+        // check alone is enough to identify it.
+        const bool is_mut_ref_array = target->first.kind == TypeKind::Array &&
+                                      target->first.is_mut;
+        if (!target->second && !is_mut_ref_array)
         {
-            error_at(stmt_span,
-                     "cannot assign to '" + std::string(s.name) +
-                         "': parameters and ghost snapshots are read-only "
-                         "(assignment targets must be local 'let' bindings)");
+            if (target->first.kind == TypeKind::Array && target->first.is_ref)
+            {
+                error_at(stmt_span,
+                         "cannot assign to '" + std::string(s.name) +
+                             "': '&' is read-only (use '&mut' to write)");
+            }
+            else
+            {
+                error_at(stmt_span,
+                         "cannot assign to '" + std::string(s.name) +
+                             "': parameters and ghost snapshots are "
+                             "read-only (assignment targets must be local "
+                             "'let' bindings)");
+            }
             return;
         }
         if (target->first.kind != TypeKind::Array)
@@ -2174,6 +2216,265 @@ class Checker
         return fit->second;
     }
 
+    // Ref-array aliasing (Rule B below): every array-binding name
+    // syntactically written in `e` — a NameExpr or RefArgExpr naming
+    // a `globals_` entry — is inserted into `out`. Mirrors
+    // assign_expr_ids_program's per-node-kind Expr recursion (parser.cpp)
+    // so a name buried in a nested call argument, operand or field is
+    // still found; filtering to `globals_` here (rather than in a
+    // separate pass) keeps the result directly usable without a type walk.
+    void collect_direct_array_names(
+        const Expr& e, std::unordered_set<std::string_view>& out) const
+    {
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, NameExpr> ||
+                              std::is_same_v<Node, RefArgExpr>)
+                {
+                    if (globals_.contains(node.name))
+                    {
+                        out.insert(node.name);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, UnaryExpr>)
+                {
+                    collect_direct_array_names(*node.rhs, out);
+                }
+                else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                {
+                    collect_direct_array_names(*node.lhs, out);
+                    collect_direct_array_names(*node.rhs, out);
+                }
+                else if constexpr (std::is_same_v<Node, CallExpr>)
+                {
+                    collect_direct_array_names(*node.callee, out);
+                    for (const auto& arg : node.args)
+                    {
+                        collect_direct_array_names(arg, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, MemberExpr> ||
+                                   std::is_same_v<Node, PhysReadExpr>)
+                {
+                    collect_direct_array_names(*node.base, out);
+                }
+                else if constexpr (std::is_same_v<Node, PhysWriteExpr>)
+                {
+                    collect_direct_array_names(*node.base, out);
+                    collect_direct_array_names(*node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, PortIOExpr>)
+                {
+                    collect_direct_array_names(*node.port, out);
+                    if (node.value != nullptr)
+                    {
+                        collect_direct_array_names(*node.value, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
+                {
+                    collect_direct_array_names(*node.addr, out);
+                }
+                else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
+                {
+                    collect_direct_array_names(*node.addr, out);
+                    collect_direct_array_names(*node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, AddrOfExpr>)
+                {
+                    if (node.target != nullptr)
+                    {
+                        collect_direct_array_names(*node.target, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, GroupExpr>)
+                {
+                    collect_direct_array_names(*node.inner, out);
+                }
+                else if constexpr (std::is_same_v<Node, StructLiteralExpr>)
+                {
+                    for (const auto& f : node.fields)
+                    {
+                        if (f.value != nullptr)
+                        {
+                            collect_direct_array_names(*f.value, out);
+                        }
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, IndexExpr>)
+                {
+                    collect_direct_array_names(*node.base, out);
+                    collect_direct_array_names(*node.index, out);
+                }
+                else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
+                {
+                    if (node.value != nullptr)
+                    {
+                        collect_direct_array_names(*node.value, out);
+                    }
+                    for (const auto& el : node.list_elements)
+                    {
+                        collect_direct_array_names(el, out);
+                    }
+                }
+            },
+            e.node);
+    }
+
+    // Statement-level counterpart of collect_direct_array_names(Expr):
+    // mirrors assign_expr_ids_stmt's per-node-kind Stmt recursion, plus
+    // IndexAssignStmt's own `name` (an element WRITE by name, which
+    // — unlike a read — is not reachable via any nested Expr).
+    void collect_direct_array_names(
+        const Stmt& s, std::unordered_set<std::string_view>& out) const
+    {
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, LetStmt> ||
+                              std::is_same_v<Node, GhostLetStmt> ||
+                              std::is_same_v<Node, AssignStmt>)
+                {
+                    collect_direct_array_names(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
+                {
+                    if (globals_.contains(node.name))
+                    {
+                        out.insert(node.name);
+                    }
+                    collect_direct_array_names(node.index, out);
+                    collect_direct_array_names(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                {
+                    if (node.value.has_value())
+                    {
+                        collect_direct_array_names(*node.value, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, ExprStmt>)
+                {
+                    collect_direct_array_names(node.expr, out);
+                }
+                else if constexpr (std::is_same_v<Node, BlockStmt>)
+                {
+                    collect_direct_array_names(*node.block, out);
+                }
+                else if constexpr (std::is_same_v<Node, IfStmt>)
+                {
+                    collect_direct_array_names(node.cond, out);
+                    collect_direct_array_names(*node.then_block, out);
+                    if (node.else_block != nullptr)
+                    {
+                        collect_direct_array_names(*node.else_block, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, WhileStmt>)
+                {
+                    collect_direct_array_names(node.cond, out);
+                    collect_direct_array_names(*node.body, out);
+                }
+                else if constexpr (std::is_same_v<Node, MatchStmt>)
+                {
+                    collect_direct_array_names(node.value, out);
+                    for (const auto& arm : node.arms)
+                    {
+                        if (arm.body != nullptr)
+                        {
+                            collect_direct_array_names(*arm.body, out);
+                        }
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, UnsafeStmt>)
+                {
+                    collect_direct_array_names(*node.body, out);
+                }
+            },
+            s.node);
+    }
+
+    void collect_direct_array_names(
+        const curlee::parser::Block& b,
+        std::unordered_set<std::string_view>& out) const
+    {
+        for (const auto& stmt : b.stmts)
+        {
+            collect_direct_array_names(stmt, out);
+        }
+    }
+
+    // Memoized set of `globals_` names syntactically written anywhere in
+    // `fn_name`'s own body (Rule B below). A pure AST property, safe to
+    // compute lazily regardless of check order (see function_bodies_).
+    [[nodiscard]] const std::unordered_set<std::string_view>&
+    direct_global_refs(std::string_view fn_name)
+    {
+        if (const auto cached = direct_global_refs_cache_.find(fn_name);
+            cached != direct_global_refs_cache_.end())
+        {
+            return cached->second;
+        }
+        std::unordered_set<std::string_view> refs;
+        const auto it = function_bodies_.find(fn_name);
+        if (it != function_bodies_.end())
+        {
+            collect_direct_array_names(it->second->body, refs);
+        }
+        auto emplaced =
+            direct_global_refs_cache_.emplace(fn_name, std::move(refs));
+        return emplaced.first->second;
+    }
+
+    // Ref-array aliasing (this ticket). Rule A: the same array may not be
+    // passed twice in one call when either corresponding parameter is
+    // `&mut` — two independent Z3 array-sort terms for what is actually
+    // one runtime array would let the callee "prove" facts that do not
+    // hold (see Rule B's comment for the same soundness concern). Rule B:
+    // a callee may not directly name (read, write, or forward by
+    // reference) a module static that this call also passes to it as
+    // `&mut` — the callee's own body-check gives that static's global
+    // term and the `&mut` parameter's term no relationship, so a proof
+    // that one is unaffected by writes through the other would be sound
+    // in the verifier's model but false at runtime if they alias. Both
+    // rules are checked once, here, syntactically (by argument name),
+    // which is sufficient because scope resolution guarantees one name
+    // names one binding within a single argument list.
+    void check_ref_arg_aliasing(const CallExpr& e,
+                               std::string_view callee_name, Span span)
+    {
+        const auto& refs = direct_global_refs(callee_name);
+        for (std::size_t i = 0; i < e.args.size(); ++i)
+        {
+            const auto* ref_i = std::get_if<RefArgExpr>(&e.args[i].node);
+            if (ref_i == nullptr)
+            {
+                continue;
+            }
+            if (ref_i->is_mut && refs.contains(ref_i->name))
+            {
+                error_at(span, "'" + std::string(callee_name) + "' names '" +
+                                   std::string(ref_i->name) +
+                                   "' directly; it cannot also be passed to "
+                                   "it as '&mut'");
+            }
+            for (std::size_t j = i + 1; j < e.args.size(); ++j)
+            {
+                const auto* ref_j = std::get_if<RefArgExpr>(&e.args[j].node);
+                if (ref_j != nullptr && ref_j->name == ref_i->name &&
+                    (ref_i->is_mut || ref_j->is_mut))
+                {
+                    error_at(span, "'" + std::string(ref_i->name) +
+                                       "' is passed twice in one call and "
+                                       "at least one parameter is '&mut'");
+                }
+            }
+        }
+    }
+
     [[nodiscard]] std::optional<Type> check_expr_node(const CallExpr& e, Span span)
     {
         if (is_python_ffi_call(*e.callee))
@@ -2772,6 +3073,11 @@ class Checker
             return std::nullopt;
         }
 
+        // Ref-array aliasing (this ticket): checked once per call, ahead of
+        // the per-argument type loop below (which only ever compares one
+        // argument against its own parameter and cannot see across them).
+        check_ref_arg_aliasing(e, callee_name, span);
+
         for (std::size_t i = 0; i < e.args.size(); ++i)
         {
             // The parameter's type contextually types a float literal argument.
@@ -3152,6 +3458,39 @@ class Checker
         // A descriptor's U64 `addr` field is reachable via the Int -> U64
         // widening (issue #277).
         return Type{.kind = TypeKind::Int};
+    }
+
+    [[nodiscard]] std::optional<Type>
+    check_expr_node(const RefArgExpr& e, Span span)
+    {
+        // `&a` / `&mut a` (this ticket): the target must be a plain array
+        // binding name, resolving through lookup_var to TypeKind::Array —
+        // the same rule as addr_of's target above, but for an ordinary
+        // by-reference call argument rather than a raw address.
+        const auto target_t = lookup_var(e.name);
+        if (!target_t.has_value())
+        {
+            error_at(span, "unknown name '" + std::string(e.name) + "'");
+            return std::nullopt;
+        }
+        if (target_t->kind != TypeKind::Array)
+        {
+            error_at(span, "'&'/'&mut' expects a fixed-size array binding, "
+                           "got '" + std::string(e.name) + "' of type " +
+                               std::string(to_string(*target_t)));
+            return std::nullopt;
+        }
+        if (e.is_mut && immutable_globals_.contains(e.name))
+        {
+            error_at(span, "cannot pass '" + std::string(e.name) +
+                               "' as '&mut': this array is immutable "
+                               "(ingested or 'const')");
+            return std::nullopt;
+        }
+        Type ref_t = *target_t;
+        ref_t.is_ref = true;
+        ref_t.is_mut = e.is_mut;
+        return ref_t;
     }
 
     [[nodiscard]] std::optional<Type> check_expr_node(const GroupExpr& e, Span,

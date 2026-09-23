@@ -52,6 +52,7 @@ using curlee::parser::PhysReadExpr;
 using curlee::parser::PhysWriteExpr;
 using curlee::parser::PortIOExpr;
 using curlee::parser::Program;
+using curlee::parser::RefArgExpr;
 using curlee::parser::RuntimePhysReadExpr;
 using curlee::parser::RuntimePhysWriteExpr;
 using curlee::parser::ReturnStmt;
@@ -739,6 +740,14 @@ class CEmitter
 
     std::unordered_map<std::string_view, PhysVar> phys_vars_;
 
+    // `&[T; N]` / `&mut [T; N]` (this ticket): the current function's own
+    // ref-array parameters' declared lengths, keyed by parameter name.
+    // guard_index's usual `sizeof(base)/sizeof(base[0])` trick only works
+    // for a genuine C array — a ref parameter lowers to a POINTER
+    // (params_c_list), so `sizeof` would give the pointer's own size, not
+    // the array's length. Consulted there instead for any name in this map.
+    std::unordered_map<std::string_view, std::uint64_t> ref_array_param_lens_;
+
     // C return type of the function currently being emitted ("" outside a
     // function). Used to guard against emitting `return <expr>;` from a
     // void-mapped return type.
@@ -920,10 +929,13 @@ class CEmitter
                 continue;
             }
             // Parameters: Phys<T> is fine (uintN_t*); capabilities are dropped;
-            // Unit/String/Vec/Set are rejected.
+            // Unit/String/Vec/Set are rejected. `&[T; N]` / `&mut [T; N]`
+            // (this ticket) is also fine, mirroring Phys<T> — both lower to a
+            // pointer (params_c_list), which type_is_storable does not model.
             for (const auto& p : f.params)
             {
-                if (p.type.is_capability || p.type.name == "Phys")
+                if (p.type.is_capability || p.type.name == "Phys" ||
+                    p.type.is_ref)
                 {
                     continue;
                 }
@@ -1659,6 +1671,7 @@ class CEmitter
         // Contracts are enforced by verification before emission; they are not
         // carried into the emitted C (the verifier is the gate).
         phys_vars_.clear();
+        ref_array_param_lens_.clear();
 
         const std::string ret = return_c_type(fn);
         current_return_c_type_ = ret;
@@ -1677,7 +1690,13 @@ class CEmitter
         // Unit are also rejected.
         for (const auto& p : fn.params)
         {
-            if (p.type.is_capability || p.type.name == "Phys")
+            // `&[T; N]` / `&mut [T; N]` (this ticket) lowers to a pointer
+            // parameter (params_c_list below), mirroring the existing
+            // Phys<T> pointer precedent skipped here — neither has a
+            // storable-as-a-VALUE C representation, but both have a valid
+            // parameter representation.
+            if (p.type.is_capability || p.type.name == "Phys" ||
+                p.type.is_ref)
             {
                 continue;
             }
@@ -1699,6 +1718,31 @@ class CEmitter
             {
                 phys_vars_.emplace(p.name,
                                    PhysVar{.element_kind = *p.type.type_arg, .addr_text = {}});
+            }
+        }
+
+        // Track ref-array parameter lengths (this ticket) for guard_index's
+        // sizeof-replacement below. The length was validated by the type
+        // checker/verifier (positive integer literal); this is defense in
+        // depth against a malformed lexeme, mirroring the array-let sites.
+        for (const auto& p : fn.params)
+        {
+            if (!p.type.is_ref || !p.type.array_len.has_value())
+            {
+                continue;
+            }
+            const std::string len = strip_underscores(*p.type.array_len);
+            try
+            {
+                ref_array_param_lens_.emplace(p.name, std::stoull(len));
+            }
+            catch (const std::exception&)
+            {
+                push_error(p.type.span,
+                          "by-reference array parameter '" +
+                              std::string(p.name) + "': invalid length '" +
+                              len + "'");
+                return;
             }
         }
 
@@ -1808,6 +1852,18 @@ class CEmitter
             {
                 parts.push_back(std::string(c_type_for_phys_element(*p.type.type_arg)) + "* " +
                                 std::string(p.name));
+                continue;
+            }
+
+            // `&[T; N]` / `&mut [T; N]` (this ticket): a pointer parameter,
+            // mirroring the Phys<T>* precedent above — no copy either way,
+            // and C does not distinguish `&`/`&mut` here (the verifier is
+            // the actual read/write gate, exactly as for every other type
+            // this file emits without a runtime check).
+            if (p.type.is_ref)
+            {
+                parts.push_back(c_type_for_type_name(p.type) + "* " +
+                               std::string(p.name));
                 continue;
             }
 
@@ -2101,7 +2157,11 @@ class CEmitter
     // iteration; otherwise returns it unchanged. `base` is the emitted
     // array text, reused for the guard's `len` argument
     // (`sizeof(base)/sizeof(base[0])` — the array's own declared C size, so
-    // the guard can never disagree with the actual storage).
+    // the guard can never disagree with the actual storage) — EXCEPT for a
+    // `&[T; N]` / `&mut [T; N]` parameter (this ticket), which lowers to a
+    // POINTER: `sizeof` there would give the pointer's own size, not the
+    // array's length, so ref_array_param_lens_ supplies the declared N as
+    // a literal instead.
     std::string guard_index(Span span, const std::string& base,
                             const std::string& index,
                             std::string_view array_name)
@@ -2112,8 +2172,14 @@ class CEmitter
         }
         const std::string msg =
             escape_c_string(bounds_guard_message(array_name, span));
-        return "curlee_bounds_guard(" + index + ", (int64_t)(sizeof(" + base +
-               ") / sizeof((" + base + ")[0])), \"" + msg + "\")";
+        const auto ref_len = ref_array_param_lens_.find(array_name);
+        const std::string sizeof_expr =
+            "(sizeof(" + base + ") / sizeof((" + base + ")[0]))";
+        const std::string len_expr = ref_len != ref_array_param_lens_.end()
+                                         ? std::to_string(ref_len->second)
+                                         : sizeof_expr;
+        return "curlee_bounds_guard(" + index + ", (int64_t)" + len_expr +
+              ", \"" + msg + "\")";
     }
 
     // Same rationale as bounds_guard_message, for a narrowing store's
@@ -3256,6 +3322,16 @@ class CEmitter
             return "0";
         }
         return "(int64_t)(uintptr_t)(" + target + ")";
+    }
+
+    std::string emit_expr_node(const RefArgExpr& expr, Span)
+    {
+        // `&a` / `&mut a` (this ticket): a C array already decays to a
+        // pointer when passed to a function expecting one (params_c_list
+        // emits a ref-array parameter as `T*`, mirroring the existing
+        // Phys<T>* precedent), so the bare identifier is the whole
+        // argument — no explicit `&`, no copy, identical for `&`/`&mut`.
+        return std::string(expr.name);
     }
 };
 

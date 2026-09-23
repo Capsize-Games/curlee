@@ -506,7 +506,7 @@ int main()
         const auto param_diags = type_check_should_fail(
             "fn f(q: [Int; 8]) -> Int { return 0; } fn main() -> Int { return 0; }",
             "array parameter");
-        if (!has_diag_containing(param_diags, "not as parameters"))
+        if (!has_diag_containing(param_diags, "by-reference parameters"))
         {
             fail("expected array parameter diagnostic");
         }
@@ -538,6 +538,117 @@ int main()
         {
             fail("expected unsupported array element kind diagnostic");
         }
+    }
+
+    {
+        // By-reference array parameters (this ticket): `&[T; N]` / `&mut
+        // [T; N]` parameters with `&a` / `&mut a` call arguments type-check,
+        // for both a local `let` array and (read-only, via `&`) a `const`
+        // array.
+        (void)type_check_should_succeed(
+            "const A: [U8; 4] = [0; 4]; "
+            "fn r(buf: &[U8; 4]) -> Int { return 0; } "
+            "fn w(buf: &mut [U8; 4]) -> Int { return 0; } "
+            "fn main() -> Int { "
+            "  let a: [U8; 4] = [0; 4]; "
+            "  r(&a); w(&mut a); r(&A); "
+            "  return 0; "
+            "}",
+            "ref-array param accepts & and &mut");
+    }
+
+    {
+        // A length mismatch between the argument's array and the declared
+        // `&mut [T; N]` parameter is a type error (acceptance criterion).
+        const auto diags = type_check_should_fail(
+            "fn f(buf: &mut [U8; 4]) -> Int { return 0; } "
+            "fn main() -> Int { let a: [U8; 8] = [0; 8]; "
+            "f(&mut a); return 0; }",
+            "wrong-length ref-array argument");
+        if (!has_diag_containing(diags, "argument type mismatch"))
+        {
+            fail("expected wrong-length ref-array argument diagnostic");
+        }
+    }
+
+    {
+        // The argument's own `&`/`&mut` marker must exactly match the
+        // parameter's: no implicit `&mut`-to-`&` coercion, and `&` cannot
+        // stand in for a declared `&mut`.
+        const auto mut_to_ref = type_check_should_fail(
+            "fn f(buf: &[U8; 4]) -> Int { return 0; } "
+            "fn main() -> Int { let a: [U8; 4] = [0; 4]; "
+            "f(&mut a); return 0; }",
+            "&mut argument for a & parameter");
+        if (!has_diag_containing(mut_to_ref, "argument type mismatch"))
+        {
+            fail("expected &mut-for-& mismatch diagnostic");
+        }
+        const auto ref_to_mut = type_check_should_fail(
+            "fn f(buf: &mut [U8; 4]) -> Int { return 0; } "
+            "fn main() -> Int { let a: [U8; 4] = [0; 4]; f(&a); return 0; }",
+            "& argument for a &mut parameter");
+        if (!has_diag_containing(ref_to_mut, "argument type mismatch"))
+        {
+            fail("expected &-for-&mut mismatch diagnostic");
+        }
+    }
+
+    {
+        // Passing an immutable (const) array as `&mut` is rejected: its
+        // content is compile-time-fixed, so a runtime write
+        // through the reference would violate its own advertised
+        // immutability.
+        const auto diags = type_check_should_fail(
+            "const A: [U8; 4] = [0; 4]; "
+            "fn f(buf: &mut [U8; 4]) -> Int { return 0; } "
+            "fn main() -> Int { f(&mut A); return 0; }",
+            "&mut on a const array");
+        if (!has_diag_containing(diags,
+                                 "this array is immutable (ingested or "
+                                 "'const')"))
+        {
+            fail("expected &mut-on-const-array diagnostic");
+        }
+    }
+
+    {
+        // Aliasing Rule A (this ticket): the same array cannot be passed
+        // twice in one call when either corresponding parameter is `&mut`.
+        // Rejected example, as the ticket asks for.
+        const auto diags = type_check_should_fail(
+            "fn f(a: &mut [U8; 4], b: &mut [U8; 4]) -> Int { return 0; } "
+            "fn main() -> Int { let x: [U8; 4] = [0; 4]; "
+            "f(&mut x, &mut x); return 0; }",
+            "same array passed twice as &mut");
+        if (!has_diag_containing(diags, "is passed twice in one call"))
+        {
+            fail("expected Rule A aliasing diagnostic");
+        }
+    }
+
+    {
+        // Aliasing Rule B (this ticket): a callee cannot read or write by
+        // name a module static that this call also passes to it as
+        // `&mut`. Rejected example, as the ticket asks for.
+        const auto diags = type_check_should_fail(
+            "static G: [U8; 4] = [0; 4]; "
+            "fn f(buf: &mut [U8; 4]) -> Int { let v: U8 = G[0]; return 0; } "
+            "fn main() -> Int { f(&mut G); return 0; }",
+            "static also named directly by the callee, passed as &mut");
+        if (!has_diag_containing(diags, "names 'G' directly"))
+        {
+            fail("expected Rule B aliasing diagnostic");
+        }
+        // Same callee, a DIFFERENT array as the &mut argument: Rule B only
+        // fires when the &mut argument IS the static the callee names, so
+        // this must still type-check.
+        (void)type_check_should_succeed(
+            "static G: [U8; 4] = [0; 4]; "
+            "fn f(buf: &mut [U8; 4]) -> Int { let v: U8 = G[0]; return 0; } "
+            "fn main() -> Int { let y: [U8; 4] = [0; 4]; "
+            "f(&mut y); return 0; }",
+            "Rule B does not fire for an unrelated &mut argument");
     }
 
     {
