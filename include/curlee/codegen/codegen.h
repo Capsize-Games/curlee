@@ -44,6 +44,21 @@ enum class Target
 using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagnostic>>;
 
 /**
+ * @brief A narrowing store codegen must guard at runtime: the verifier
+ * could not prove it sound for every loop iteration (mirrors
+ * `curlee::verification::UnprovenNarrowingStore` by shape, not by including
+ * that header — codegen only depends on `curlee::source::Span` and
+ * `curlee::types::TypeKind`, both already-neutral types, the same way it
+ * depends on `curlee::source::Span` alone for `unproven_array_accesses`
+ * below rather than including the verification headers).
+ */
+struct UnprovenNarrowingStore
+{
+    curlee::source::Span span;
+    curlee::types::TypeKind elem_kind;
+};
+
+/**
  * @brief Emit freestanding C from a verified Program.
  *
  * @param program The fully checked and verified program AST.
@@ -113,12 +128,18 @@ using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagno
  *   `curlee_panic`, runtime/rt.h) instead of the plain unguarded C index;
  *   every other access is unaffected. Null (the default) emits no guards,
  *   matching the pre-existing output byte-for-byte.
+ * @param unproven_narrowing_stores Same idea as `unproven_array_accesses`,
+ *   for a store into an unsigned array element (`U8`/`U16`/`U32`/`U64`)
+ *   the verifier could not prove fits that element's width for every loop
+ *   iteration. Each listed store gets a runtime range guard instead of the
+ *   plain unguarded C assignment.
  */
 [[nodiscard]] CodegenResult codegen_freestanding_c(
     const curlee::parser::Program& program,
     const curlee::types::TypeInfo* type_info = nullptr,
     bool freestanding_i386 = false, bool freestanding_link = false,
-    const std::vector<curlee::source::Span>* unproven_array_accesses =
+    const std::vector<curlee::source::Span>* unproven_array_accesses = nullptr,
+    const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores =
         nullptr);
 
 } // namespace curlee::codegen
