@@ -176,6 +176,73 @@ unconditionally (`ArrayValue::element_name` in `include/curlee/vm/value.h`)
 check already applies — so an accepted-but-unproven program's runtime
 behavior can never disagree between `run` and the emitted C's guard.
 
+## Range facts and widening for U8/U16/U32
+
+Reading a `U8`/`U16`/`U32` value used to give the verifier nothing to work
+with: `t: [U8; N]` and `q: [Int; 256]`, `q[t[i]]` failed to type-check at
+all (an array index had to be exactly `Int`), and even the widened form
+`q[t[i] + 0]` could not prove `t[i] < 256` — the read carried no fact
+bounding it, so the same width the narrowing-store obligation above
+*enforces on write* was invisible on *read*.
+
+**Widening.** `U8`/`U16`/`U32` now stand in for a plain `Int` anywhere one
+is expected: a `let` initializer, an assignment, a call argument, a
+return value, or an array index (`type_check.cpp`'s `widens_to_int`,
+applied at each of those five sites). This is the exact same widening
+`+`/`-`/comparisons already gave these widths (`is_widening_unsigned`);
+it now fires without needing an operator to trigger it. `U64` is excluded
+— it does not fit `Int` — so a `U64` value in any of these five
+positions is still a type error, same as before.
+
+**The range fact.** Independent of widening, every `U8`/`U16`/`U32` value
+now carries `0 <= v <= 2^k - 1` as a solver fact the moment it is
+produced — an array element read, a function parameter — via
+`push_range_fact` in `src/verification/checker.cpp` (`U64` is excluded
+here too: see "`U64` has no upper bound to check" above; the same reason
+applies to a read as to a store). This is sound because the width is not
+a hint, it is enforced: the narrowing-store obligation above, the runtime
+guard `build` emits, and the VM's own unconditional check all already
+guarantee a `U8`/`U16`/`U32` binding can never hold anything outside its
+range at runtime — assuming that range on read states a fact the type
+already established, and reads nothing that was not already proven true
+on write. A fact is pushed into the same scoped `facts_` list every other
+obligation reads (`push_scope`/`pop_scope`), so it is visible for the
+rest of the current scope exactly like any other fact, including after
+the value is copied into a plain `Int` binding (`let v: Int = t[i];
+q[v];` needs no guard: the fact was pushed when `t[i]` was read, and
+`v == t[i]` is what a `let` already asserts).
+
+A function's own **parameter** gets this fact once, at the top of
+`check_function`, because the type checker already guarantees no call can
+supply anything outside its declared width — without it, a genuinely
+`U8`-typed parameter stored into a `U8` array element failed the
+narrowing-store obligation with an out-of-width counterexample (`p@0 =
+256`) that no real call could ever produce.
+
+An **opaque hardware read** — `phys_read_u8`/`u16`/`u32`, `port_inb`/
+`inw`/`inl`, and `Phys<T>.read()` — gets the same fact for the same
+reason a step further out: the read is still opaque (no axiom relates it
+to anything else, and a `requires`/`ensures` mentioning it is still
+rejected), but the WIDTH is a hardware guarantee regardless of what the
+device returns — a 32-bit MMIO read cannot physically return a value
+`phys_read_u32`'s own 32-bit width does not fit. This is what lets a
+`U32` MMIO read stored into a `[U32; N]` array (the multiboot2
+framebuffer-tag pattern: four opaque reads laundered through a static
+scratch array before an extern call) pass the narrowing-store obligation
+with no change to that code at all.
+
+**Ingested arrays.** `ingest("weights.npy")` reads the file once, at
+compile time, and the resolver never writes it again; a `weights[i] = v;`
+afterward is now a hard error (`type_check.cpp`'s `ingested_globals_`,
+and `checker.cpp`'s own `ArrayMeta::ingest_bounds` check as defense in
+depth), which is what makes the read side sound. Every read of an
+ingested array assumes `min <= weights[j] <= max` — the actual minimum
+and maximum byte in the file (`collect_globals`'s `ingest_min_max`,
+decoded from the resolver's `ingest_elements` payload), not just the
+declared element kind's own width. A table whose largest entry is 63
+indexes a 64-element array with no guard; the identical table with one
+entry changed to 64 does not — the bound is the data's, not the type's.
+
 ## Assignment and loop-carried mutation (issue #268)
 
 Since issue #268, the language has **assignment statements** (`x = expr;`
