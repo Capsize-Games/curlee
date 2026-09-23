@@ -2072,6 +2072,147 @@ fn main() -> Int { return f(); }
         }
     }
 
+    // An `else if` chain must parse to exactly the AST that hand-nesting
+    // the `if` inside every `else` block would produce. Compare the
+    // dumper's canonical text for both forms.
+    {
+        const std::string chain_src = R"(fn bucket(x: Int) -> Int {
+  if (x < 0) {
+    return 0;
+  } else if (x < 10) {
+    return 1;
+  } else if (x < 100) {
+    return 2;
+  } else {
+    return 3;
+  }
+}
+fn main() -> Int { return bucket(42); }
+)";
+        const std::string nested_src = R"(fn bucket(x: Int) -> Int {
+  if (x < 0) {
+    return 0;
+  } else {
+    if (x < 10) {
+      return 1;
+    } else {
+      if (x < 100) {
+        return 2;
+      } else {
+        return 3;
+      }
+    }
+  }
+}
+fn main() -> Int { return bucket(42); }
+)";
+        const auto chain_lexed = lexer::lex(chain_src);
+        const auto nested_lexed = lexer::lex(nested_src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(chain_lexed) ||
+            !std::holds_alternative<std::vector<lexer::Token>>(nested_lexed))
+        {
+            fail("lex failed on else-if chain or its nested twin");
+        }
+        const auto chain_parsed =
+            parser::parse(std::get<std::vector<lexer::Token>>(chain_lexed));
+        const auto nested_parsed =
+            parser::parse(std::get<std::vector<lexer::Token>>(nested_lexed));
+        if (!std::holds_alternative<parser::Program>(chain_parsed) ||
+            !std::holds_alternative<parser::Program>(nested_parsed))
+        {
+            fail("parse failed on else-if chain or its nested twin");
+        }
+        const auto& chain_prog = std::get<parser::Program>(chain_parsed);
+        const auto& nested_prog = std::get<parser::Program>(nested_parsed);
+        const std::string chain_dump = parser::dump(chain_prog);
+        const std::string nested_dump = parser::dump(nested_prog);
+        if (chain_dump != nested_dump)
+        {
+            fail("else-if chain AST must match its hand-nested twin:\n" +
+                 chain_dump + "\n---\n" + nested_dump);
+        }
+
+        // Spans: each `else if` arm is a synthetic single-statement Block
+        // whose span is the nested if-statement's own span, so a
+        // diagnostic inside an arm still points at that arm's source.
+        const auto& fn = chain_prog.functions[0];
+        const auto& outer_if = std::get<parser::IfStmt>(fn.body.stmts[0].node);
+        if (outer_if.else_block == nullptr ||
+            outer_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the first 'else if' to be a synthetic block");
+        }
+        const auto& second_stmt = outer_if.else_block->stmts[0];
+        if (second_stmt.span.start != outer_if.else_block->span.start ||
+            second_stmt.span.end != outer_if.else_block->span.end)
+        {
+            fail("expected the synthetic block's span to match its "
+                 "lone statement's span");
+        }
+        const auto& second_if = std::get<parser::IfStmt>(second_stmt.node);
+        if (second_if.else_block == nullptr ||
+            second_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the second 'else if' to be a synthetic block too");
+        }
+        const auto& third_stmt = second_if.else_block->stmts[0];
+        const auto& third_if = std::get<parser::IfStmt>(third_stmt.node);
+        if (third_if.else_block == nullptr ||
+            third_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the final 'else' to be a real block with the "
+                 "return statement");
+        }
+    }
+
+    // `else if` with a missing block is a clear parse error, same as a
+    // plain `else` with a missing block.
+    expect_parse_error_contains(
+        "fn main() -> Unit { if (true) { return; } else if (false) return; }\n",
+        "expected '{' to start block");
+
+    // Any number of `else if` arms, no final `else`, still parses.
+    {
+        const std::string src = R"(fn f(x: Int) -> Unit {
+  if (x == 0) {
+    return;
+  } else if (x == 1) {
+    return;
+  } else if (x == 2) {
+    return;
+  }
+}
+fn main() -> Unit { return; }
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on else-if chain with no final else");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("parse failed on else-if chain with no final else");
+        }
+        const auto& prog = std::get<parser::Program>(parsed);
+        const auto& fn = prog.functions[0];
+        const auto& outer_if = std::get<parser::IfStmt>(fn.body.stmts[0].node);
+        const auto& second_if =
+            std::get<parser::IfStmt>(outer_if.else_block->stmts[0].node);
+        if (second_if.else_block == nullptr ||
+            second_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the second arm's else-if to still be synthetic");
+        }
+        const auto& third_if =
+            std::get<parser::IfStmt>(second_if.else_block->stmts[0].node);
+        if (third_if.else_block != nullptr)
+        {
+            fail("expected the last arm to have no final else");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

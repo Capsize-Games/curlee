@@ -103,12 +103,10 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
 {
   if (x < lo) {
     return lo;
+  } else if (x > hi) {
+    return hi;
   } else {
-    if (x > hi) {
-      return hi;
-    } else {
-      return x;
-    }
+    return x;
   }
 }
 ```
@@ -137,8 +135,12 @@ while (cond)
 }
 ```
 
-- **There is no `else if`.** Chain conditions by nesting a full `if`
-  inside the `else` block (see `clamp` above).
+- **`else if` chains any number of arms**, with an optional final `else`
+  (see `clamp` above). Each arm desugars to a full `if` nested in the
+  previous arm's `else` block, so path-sensitive verification and
+  postcondition proofs behave exactly as with hand-nested `if`/`else`.
+  `else if` with no block after it (`else if (cond) return x;`) is a
+  parse error, same as a plain `else` with no block.
 - No `for`, no `switch`, no ternary.
 - `decreases` must be **non-negative at loop entry**, not just while the
   loop body runs — an ascending loop bounded by `n` needs

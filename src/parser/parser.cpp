@@ -2337,6 +2337,130 @@ class Parser
         return Block{.span = span_cover(lbrace.span, rbrace.span), .stmts = std::move(stmts)};
     }
 
+    // Parses the `(cond)` after 'if' — shared by the leading `if` and by
+    // every `else if` arm.
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_if_cond()
+    {
+        if (auto err = consume(TokenKind::LParen, "expected '(' after 'if'");
+            err.has_value())
+        {
+            return *err;
+        }
+        auto cond_res = parse_expr();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(cond_res))
+        {
+            return cond_res;
+        }
+        if (auto err =
+                consume(TokenKind::RParen, "expected ')' after if condition");
+            err.has_value())
+        {
+            return *err;
+        }
+        return cond_res;
+    }
+
+    // Parses a required `{ ... }` block and heap-allocates it, the shape
+    // every caller here needs (then-blocks, plain else-blocks).
+    [[nodiscard]] std::variant<std::unique_ptr<Block>, curlee::diag::Diagnostic>
+    parse_required_block()
+    {
+        auto block_res = parse_block();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(block_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(block_res));
+        }
+        return std::make_unique<Block>(std::get<Block>(std::move(block_res)));
+    }
+
+    // Wraps a single statement in a Block whose span is the statement's own
+    // span (there are no real braces to cover), so a diagnostic raised
+    // inside a synthesized 'else if' arm still points at that arm's source.
+    [[nodiscard]] std::unique_ptr<Block> wrap_in_synthetic_block(Stmt stmt)
+    {
+        const curlee::source::Span span = stmt.span;
+        std::vector<Stmt> stmts;
+        stmts.push_back(std::move(stmt));
+        return std::make_unique<Block>(
+            Block{.span = span, .stmts = std::move(stmts)});
+    }
+
+    // Parses the optional 'else' tail of an `if` statement: nothing, a
+    // plain `else { ... }` block, or `else if (...) { ... }`. An `else if`
+    // recurses into parse_if_stmt() and wraps the resulting if-statement in
+    // a synthetic single-statement Block, so the AST is exactly what
+    // writing `else { if (...) { ... } else { ... } }` by hand would
+    // produce — the type checker, verifier, VM and codegen see no new
+    // shape and need no changes.
+    [[nodiscard]] std::variant<std::unique_ptr<Block>, curlee::diag::Diagnostic>
+    parse_else_tail()
+    {
+        if (!match(TokenKind::KwElse))
+        {
+            return std::unique_ptr<Block>();
+        }
+        if (!match(TokenKind::KwIf))
+        {
+            return parse_required_block();
+        }
+
+        auto nested_res = parse_if_stmt();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(nested_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(nested_res));
+        }
+        return wrap_in_synthetic_block(std::get<Stmt>(std::move(nested_res)));
+    }
+
+    // Builds the IfStmt node once its condition, then-block and else-tail
+    // (nullable) are all parsed, computing its span the same way for a
+    // leading `if` and for a synthesized `else if` arm.
+    [[nodiscard]] Stmt build_if_stmt(const Token& kw, Expr cond,
+                                     std::unique_ptr<Block> then_block,
+                                     std::unique_ptr<Block> else_block)
+    {
+        const curlee::source::Span span =
+            else_block != nullptr ? span_cover(kw.span, else_block->span)
+                                  : span_cover(kw.span, then_block->span);
+        return Stmt{
+            .span = span,
+            .node = IfStmt{.cond = std::move(cond),
+                           .then_block = std::move(then_block),
+                           .else_block = std::move(else_block)},
+        };
+    }
+
+    // Parses `if (cond) { ... }` plus its optional 'else' tail (see
+    // parse_else_tail). The caller has already matched the leading 'if'
+    // keyword via match(TokenKind::KwIf).
+    [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_if_stmt()
+    {
+        const Token kw = previous();
+
+        auto cond_res = parse_if_cond();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(cond_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(cond_res));
+        }
+
+        auto then_res = parse_required_block();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(then_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(then_res));
+        }
+        auto then_block = std::get<std::unique_ptr<Block>>(std::move(then_res));
+
+        auto else_res = parse_else_tail();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(else_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(else_res));
+        }
+        auto else_block = std::get<std::unique_ptr<Block>>(std::move(else_res));
+
+        return build_if_stmt(kw, std::get<Expr>(std::move(cond_res)),
+                             std::move(then_block), std::move(else_block));
+    }
+
     // Parse `ghost let name[: Type] = expr;` — a verification-only snapshot
     // binding used either as a body statement or as a contract-block clause
     // (where it is stored in Function::ghost_lets). The type annotation is
@@ -2534,54 +2658,7 @@ class Parser
 
         if (match(TokenKind::KwIf))
         {
-            const Token kw = previous();
-
-            if (auto err = consume(TokenKind::LParen, "expected '(' after 'if'"); err.has_value())
-            {
-                return *err;
-            }
-
-            auto cond_res = parse_expr();
-            if (std::holds_alternative<curlee::diag::Diagnostic>(cond_res))
-            {
-                return std::get<curlee::diag::Diagnostic>(std::move(cond_res));
-            }
-            Expr cond = std::get<Expr>(std::move(cond_res));
-
-            if (auto err = consume(TokenKind::RParen, "expected ')' after if condition");
-                err.has_value())
-            {
-                return *err;
-            }
-
-            auto then_res = parse_block();
-            if (std::holds_alternative<curlee::diag::Diagnostic>(then_res))
-            {
-                return std::get<curlee::diag::Diagnostic>(std::move(then_res));
-            }
-            auto then_block = std::make_unique<Block>(std::get<Block>(std::move(then_res)));
-
-            std::unique_ptr<Block> else_block;
-            if (match(TokenKind::KwElse))
-            {
-                auto else_res = parse_block();
-                if (std::holds_alternative<curlee::diag::Diagnostic>(else_res))
-                {
-                    return std::get<curlee::diag::Diagnostic>(std::move(else_res));
-                }
-                else_block = std::make_unique<Block>(std::get<Block>(std::move(else_res)));
-            }
-
-            const curlee::source::Span span = else_block != nullptr
-                                                  ? span_cover(kw.span, else_block->span)
-                                                  : span_cover(kw.span, then_block->span);
-            Stmt stmt{
-                .span = span,
-                .node = IfStmt{.cond = std::move(cond),
-                               .then_block = std::move(then_block),
-                               .else_block = std::move(else_block)},
-            };
-            return stmt;
+            return parse_if_stmt();
         }
 
         if (match(TokenKind::KwWhile))

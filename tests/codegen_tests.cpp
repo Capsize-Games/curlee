@@ -133,6 +133,97 @@ static void run_negative_case(const fs::path& fixture, const std::string& expect
     }
 }
 
+// An `else if` chain (else_if_chain.curlee) and its hand-nested twin
+// (else_if_chain_nested.curlee) must emit identical C.
+// Each already matches its own golden via the loop in main(); this checks
+// the two goldens are identical to each other directly, so an edit that
+// breaks parity between the pair (without breaking either golden on its
+// own) still fails the build.
+static void check_else_if_build_identical(const fs::path& dir)
+{
+    const std::string chain_c = slurp(dir / "else_if_chain.expected");
+    const std::string nested_c = slurp(dir / "else_if_chain_nested.expected");
+    if (chain_c != nested_c)
+    {
+        fail("else-if chain and hand-nested twin must emit identical C");
+    }
+}
+
+static void check_else_if_check_identical(const fs::path& dir)
+{
+    const fs::path chain = dir / "else_if_chain.curlee";
+    const fs::path nested = dir / "else_if_chain_nested.curlee";
+
+    std::string out;
+    std::string err;
+    const int chain_rc = run_cli({"curlee", "check", chain.string()}, out, err);
+    const int nested_rc =
+        run_cli({"curlee", "check", nested.string()}, out, err);
+    if (chain_rc != 0 || nested_rc != 0)
+    {
+        fail("else-if chain and hand-nested twin must both pass check");
+    }
+}
+
+static void check_else_if_run_identical(const fs::path& dir)
+{
+    const fs::path chain = dir / "else_if_chain.curlee";
+    const fs::path nested = dir / "else_if_chain_nested.curlee";
+
+    std::string chain_out, chain_err, nested_out, nested_err;
+    const int chain_rc =
+        run_cli({"curlee", "run", chain.string()}, chain_out, chain_err);
+    const int nested_rc =
+        run_cli({"curlee", "run", nested.string()}, nested_out, nested_err);
+    if (chain_rc != 0 || nested_rc != 0 || chain_out != nested_out)
+    {
+        fail("else-if chain and nested twin must produce identical run output");
+    }
+}
+
+// Replaces every occurrence of `path` in `text` with a fixed placeholder,
+// so two diagnostics that differ only by which fixture file they name can
+// still be compared for equality.
+static std::string strip_own_path(const std::string& text, const fs::path& path)
+{
+    std::string out = text;
+    const std::string needle = path.string();
+    std::size_t pos = out.find(needle);
+    while (pos != std::string::npos)
+    {
+        out.replace(pos, needle.size(), "<file>");
+        pos = out.find(needle, pos);
+    }
+    return out;
+}
+
+// A deliberately wrong `ensures` must fail identically for both forms —
+// same diagnostics, arm-for-arm, once each file's own path is
+// stripped out. See else_if_chain_wrong_ensures.curlee and its nested twin.
+static void check_else_if_wrong_ensures_identical(const fs::path& dir)
+{
+    const fs::path chain = dir / "else_if_chain_wrong_ensures.curlee";
+    const fs::path nested = dir / "else_if_chain_nested_wrong_ensures.curlee";
+
+    std::string chain_out, chain_err, nested_out, nested_err;
+    const int chain_rc =
+        run_cli({"curlee", "check", chain.string()}, chain_out, chain_err);
+    const int nested_rc =
+        run_cli({"curlee", "check", nested.string()}, nested_out, nested_err);
+    if (chain_rc == 0 || nested_rc == 0)
+    {
+        fail("wrong-ensures else-if pair must both fail check");
+    }
+
+    const std::string chain_norm = strip_own_path(chain_err, chain);
+    const std::string nested_norm = strip_own_path(nested_err, nested);
+    if (chain_norm != nested_norm)
+    {
+        fail("wrong-ensures counterexamples must match arm-for-arm:\n" +
+             chain_norm + "\n---\n" + nested_norm);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -157,7 +248,8 @@ int main(int argc, char** argv)
     // phys_read_runtime.expected, phys_write_runtime.expected,
     // static_state.expected, addr_of.expected, shadow_arrays.expected,
     // extern_static.expected, define_array.expected, float.expected,
-    // ingest_u8_16.expected.
+    // ingest_u8_16.expected, else_if_chain.expected,
+    // else_if_chain_nested.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -165,7 +257,8 @@ int main(int argc, char** argv)
           "while_loop_unit", "multi_function", "extern_fn", "assign", "bitwise",
           "io_port", "io_port_runtime", "unsigned_widen", "u64_widen", "array",
           "phys_read_runtime", "phys_write_runtime", "static_state", "addr_of",
-          "shadow_arrays", "extern_static", "float", "ingest_u8_16"})
+          "shadow_arrays", "extern_static", "float", "ingest_u8_16",
+          "else_if_chain", "else_if_chain_nested"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));
@@ -448,6 +541,13 @@ int main(int argc, char** argv)
             fail("expected build with two positionals to fail");
         }
     }
+
+    // `else if` chains build/check/run identically to their hand-nested
+    // twin, and a wrong `ensures` fails identically too.
+    check_else_if_build_identical(fixtures_dir);
+    check_else_if_check_identical(fixtures_dir);
+    check_else_if_run_identical(fixtures_dir);
+    check_else_if_wrong_ensures_identical(fixtures_dir);
 
     std::cout << "OK\n";
     return 0;

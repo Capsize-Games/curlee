@@ -106,6 +106,8 @@ fn take_nonzero(x: Int) -> Int [
 ```curlee
 if (cond) {
   ...
+} else if (other_cond) {
+  ...
 } else {
   ...
 }
@@ -115,8 +117,11 @@ while (cond) {
 }
 ```
 
-- **NO `else if` chains** — there is no such construct in the grammar.
-  Chain conditions by nesting a full `if` inside the `else` block.
+- `else if` chains any number of arms, with an optional final `else`.
+  Each arm desugars to a full `if` nested in the previous arm's `else`
+  block, so the type checker, verifier, VM and codegen see the same AST
+  either way. A missing block after `else if` is a parse error, same as
+  after a plain `else`.
 - No `for` loops, no `switch`, no ternary.
 
 ### Operators (supported fragment)

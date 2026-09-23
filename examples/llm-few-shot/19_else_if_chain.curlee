@@ -1,0 +1,25 @@
+// else if chains any number of arms, with an optional final else. Each
+// arm desugars to a full `if` nested in the previous arm's `else` block,
+// so verification, the VM and codegen see the same program as the
+// hand-nested form in 04_nested_if_else.curlee.
+fn grade(score: Int) -> Int
+  [ requires score >= 0 && score <= 100;
+    ensures (score >= 90 && result == 4) ||
+            (score >= 80 && score < 90 && result == 3) ||
+            (score >= 70 && score < 80 && result == 2) ||
+            (score < 70 && result == 1); ]
+{
+  if (score >= 90) {
+    return 4;
+  } else if (score >= 80) {
+    return 3;
+  } else if (score >= 70) {
+    return 2;
+  } else {
+    return 1;
+  }
+}
+
+fn main() -> Int {
+  return grade(85);
+}
