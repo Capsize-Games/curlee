@@ -3436,6 +3436,130 @@ fn main() -> Int
         }
     }
 
+    {
+        // A contract-less loop's CONDITION is re-evaluated every
+        // iteration, exactly like its body: `q[i]` reads past the array's
+        // length (8) once `i` grows past it, so this access must be
+        // unproven too, not just accesses inside the body.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (q[i] == 0) { i = i + 1; }\n"
+                                   "  return i;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "unguarded condition access", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the "
+                "unguarded condition-access loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "condition-access loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // The same shape, but the array access is inside a CALL argument
+        // the condition makes (`is_zero(q[i])`), not the condition's own
+        // top-level comparison. Call arguments are walked by a separate
+        // obligation path (walk_call_args_for_obligations); it must be
+        // covered by the same single-pass tracking.
+        const std::string source = "fn is_zero(x: Int) -> Bool {\n"
+                                   "  return x == 0;\n"
+                                   "}\n"
+                                   "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (is_zero(q[i])) { i = i + 1; }\n"
+                                   "  return i;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "condition call-argument access", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the "
+                "condition call-argument loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "condition call-argument loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // A loop with no contract, nested inside another loop with no
+        // contract, whose CONDITION (not body) has the array access: the
+        // outer loop's single-pass window must cover the inner loop's
+        // condition too.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) {\n"
+                                   "    let j: Int = 0;\n"
+                                   "    while (q[j] == 0) { j = j + 1; }\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "nested condition access", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the nested "
+                "condition-access loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "nested condition-access loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // A contract loop's own condition check is unaffected by the
+        // single-pass window: it must still fail plain `check` (not just
+        // --strict-loops) exactly as before this change, because the
+        // invariant `i <= 8` does not itself bound the CONDITION's read of
+        // `q[i]` (evaluated even when i == 8, one past the last valid
+        // index) — a genuine contract bug, unrelated to single-pass
+        // tracking.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (q[i] == 0)\n"
+                                   "    [ invariant i >= 0 && i <= 8;\n"
+                                   "      decreases 8 - i; ]\n"
+                                   "  {\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return i;\n"
+                                   "}\n";
+        const auto verified =
+            verify_program(source, "contract loop condition access");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected the contract loop's condition access to still "
+                "fail plain verification");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "array index out of bounds for 'q'"))
+        {
+            fail("expected the contract loop's condition access to fail "
+                "with the plain out-of-bounds diagnostic, not a "
+                "single-pass one");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }
