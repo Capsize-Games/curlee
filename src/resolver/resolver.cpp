@@ -686,6 +686,11 @@ class Resolver
         {
             resolve_expr(*e.value);
         }
+        // `[e0, e1, ..., eN]`: every element is an ordinary expression.
+        for (const auto& el : e.list_elements)
+        {
+            resolve_expr(el);
+        }
     }
 
     void resolve_expr_node(const curlee::parser::PhysExpr&, Span)

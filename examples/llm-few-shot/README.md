@@ -50,6 +50,7 @@ real diagnostic output.
 | `15_rejected_array_oob.curlee` | **Rejected**: constant out-of-bounds array access |
 | `16_rejected_ensures.curlee` | **Rejected**: an unsatisfiable `ensures` clause (Z3 counterexample) |
 | `17_u8_widening_to_int.curlee` | `U8`/`U16`/`U32` widen to `Int` in `let`/return/argument/array-index position |
+| `18_const_grid.curlee` | `const` scalars in array lengths/contracts; a `const` array list literal |
 
 ## Verification
 

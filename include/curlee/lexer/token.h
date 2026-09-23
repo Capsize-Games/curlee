@@ -60,6 +60,7 @@ enum class TokenKind
     KwEnum,
     KwMatch,
     KwStatic,
+    KwConst,
 
     // Punctuation / operators
     LParen,
@@ -184,6 +185,8 @@ struct Token
         return "kw_match";
     case TokenKind::KwStatic:
         return "kw_static";
+    case TokenKind::KwConst:
+        return "kw_const";
 
     case TokenKind::LParen:
         return "l_paren";

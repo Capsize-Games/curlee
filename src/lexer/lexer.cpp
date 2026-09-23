@@ -485,6 +485,10 @@ class Lexer
         {
             return TokenKind::KwStatic;
         }
+        if (lexeme == "const")
+        {
+            return TokenKind::KwConst;
+        }
         if (lexeme == "phys")
         {
             return TokenKind::KwPhys;

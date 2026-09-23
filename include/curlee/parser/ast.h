@@ -47,10 +47,16 @@ struct TypeName
 /** Forward declaration for predicate nodes. */
 struct Pred;
 
-/** @brief Integer literal predicate (lexeme preserved). */
+/**
+ * @brief Integer literal predicate (lexeme preserved). Owning, like
+ * IntExpr::lexeme, because a `--define`/`const` reference (this ticket)
+ * folds to this node with a SYNTHESIZED decimal string that does not
+ * alias the source buffer — a `std::string_view` here would dangle the
+ * moment the temporary that built it is destroyed.
+ */
 struct PredInt
 {
-    std::string_view lexeme;
+    std::string lexeme;
 };
 
 /**
@@ -193,13 +199,12 @@ struct IndexExpr
 };
 
 /**
- * @brief Fixed-size array repeat literal: `[v; N]`.
+ * @brief Fixed-size array literal: the repeat form `[v; N]`, the ingested
+ * form, or the element-wise list form `[e0, e1, ..., eN]`.
  *
- * Builds an array of length `N` (a compile-time literal) whose every element
- * is `v`. Element-wise `[1, 2, 3]` remains out of scope for Curlee source, but
- * this node also carries the fourth, *ingested* form below. It is only valid
- * as a `let` initializer for a `[T; N]` binding or as a module-level
- * `static` array initializer.
+ * The repeat form builds an array of length `N` (a compile-time literal)
+ * whose every element is `v`. It is only valid as a `let` initializer for a
+ * `[T; N]` binding or as a module-level `static`/`const` array initializer.
  *
  * **Ingested form (issue #306 track 1 / #311, phase I-A).** `ingest("p.npy")`
  * is legal only as a module-level `static` array initializer. The parser
@@ -211,6 +216,13 @@ struct IndexExpr
  * the blob and fills `ingest_elements` and `count_lexeme` — replacing the
  * placeholder. No partial ingest: the pass either fills the node completely
  * or the compilation fails.
+ *
+ * **List form.** `[e0, e1, ..., eN]` (`is_list == true`, elements in
+ * `list_elements`, one per slot): legal as a `let` initializer or a
+ * module-level `static`/`const` array initializer. A `let` element may be
+ * any expression; a `static`/`const` element must be a compile-time
+ * constant (enforced downstream, not by the parser). The literal's length
+ * must equal the declared array length exactly — no repeat/fill semantics.
  */
 struct ArrayLiteralExpr
 {
@@ -219,7 +231,8 @@ struct ArrayLiteralExpr
     // `--define` build constants (issue #296) — the constant-folded value of
     // an expression over build constants and literals (e.g. `[0; W * H]`
     // folds to `"16384"`). Owning, like IntExpr::lexeme, because synthesized
-    // folded values do not alias the source buffer.
+    // folded values do not alias the source buffer. Unused (empty) for the
+    // list form, whose length is `list_elements.size()`.
     std::string count_lexeme;
 
     // True for the `ingest("…")` form (issue #311). The parser sets this and
@@ -235,6 +248,13 @@ struct ArrayLiteralExpr
     // complement `int64_t` bit pattern for `<i8` (which is why the emitters
     // reinterpret rather than reformat). Empty when `is_ingest` is false.
     std::vector<std::uint64_t> ingest_elements;
+
+    // True for the element-wise list form `[e0, e1, ..., eN]`. Mutually
+    // exclusive with `is_ingest` and with the repeat form (`value` is null
+    // and `count_lexeme` is empty when this is set).
+    bool is_list = false;
+    // One expression per element, in source order. Empty unless `is_list`.
+    std::vector<Expr> list_elements;
 };
 
 /** @brief Unary expression (e.g. `-x`). */
@@ -762,6 +782,16 @@ struct StaticVarDecl
     // external linkage in the emitted C (no `static`, verbatim symbol name).
     // False for the module-private `static` form.
     bool is_extern = false;
+
+    // True for a module-level `const name: Type = expr;` array (this
+    // ticket) — the same binding shape as `static`, but immutable: a
+    // store into it is a hard error, and the verifier may assume its
+    // element values (or at least their minimum and maximum) exactly as
+    // it does for an ingested array. Never true together with
+    // `is_extern`. A SCALAR const does not use this struct at all — it
+    // is evaluated by the parser and folds at every reference site, so
+    // it never reaches the Program (see parser.cpp's `consts_`).
+    bool is_const = false;
 };
 
 /** @brief Full parsed program (imports, types, module state and functions). */

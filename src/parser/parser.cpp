@@ -233,7 +233,14 @@ void assign_expr_ids(curlee::parser::Expr& expr, std::size_t& next_id)
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::ArrayLiteralExpr>)
             {
-                assign_expr_ids(*node.value, next_id);
+                if (node.value != nullptr)
+                {
+                    assign_expr_ids(*node.value, next_id);
+                }
+                for (auto& el : node.list_elements)
+                {
+                    assign_expr_ids(el, next_id);
+                }
             }
         },
         expr.node);
@@ -381,6 +388,36 @@ class Parser
                 continue;
             }
 
+            // Module-level `const name: Type = <constant expression>;`
+            // (this ticket). An array const flows through the SAME
+            // `program.statics` list `static`/`extern static` use, flagged
+            // `is_const`; a scalar const is fully consumed by the parser
+            // (see parse_const_decl) and produces no Program entry.
+            if (check(TokenKind::KwConst))
+            {
+                if (!seen_non_import)
+                {
+                    first_non_import_span = peek().span;
+                }
+                seen_non_import = true;
+
+                auto c = parse_const_decl();
+                if (std::holds_alternative<curlee::diag::Diagnostic>(c))
+                {
+                    diagnostics_.push_back(
+                        std::get<curlee::diag::Diagnostic>(std::move(c)));
+                    synchronize_top_level();
+                    continue;
+                }
+                auto decl =
+                    std::get<std::optional<StaticVarDecl>>(std::move(c));
+                if (decl.has_value())
+                {
+                    program.statics.push_back(std::move(*decl));
+                }
+                continue;
+            }
+
             if (check(TokenKind::KwFn) || check(TokenKind::KwExtern) || check(TokenKind::KwGhost))
             {
                 if (!seen_non_import)
@@ -415,8 +452,8 @@ class Parser
             }
 
             diagnostics_.push_back(error_at(
-                peek(), "expected 'import', 'struct', 'enum', 'static', 'fn', 'extern fn', or "
-                        "'extern static'"));
+                peek(), "expected 'import', 'struct', 'enum', 'static', "
+                        "'const', 'fn', 'extern fn', or 'extern static'"));
             advance();
         }
 
@@ -434,6 +471,24 @@ class Parser
     std::vector<BuildDefine> defines_;
     std::size_t pos_ = 0;
     std::vector<curlee::diag::Diagnostic> diagnostics_;
+
+    // A module-level `const NAME: T = <constant expression>;` scalar
+    // (Bool, or one of Int/U8/U16/U32 sharing the same uint64_t magnitude
+    // `--define` constants already use). Reference sites fold to a plain
+    // `BoolExpr`/`IntExpr` the same way a `--define` name already does —
+    // this is the reuse of that existing mechanism, not a parallel one:
+    // downstream (resolver, type checker, verifier) never sees a `const`
+    // name at all, exactly as it never sees a `--define` name. Declared
+    // before first use is required, since folding happens as the source
+    // is scanned left to right (no forward references, matching how
+    // `--define` values are all known before parsing starts).
+    struct ConstScalar
+    {
+        bool is_bool = false;
+        bool bool_value = false;
+        std::uint64_t int_value = 0;
+    };
+    std::unordered_map<std::string, ConstScalar> consts_;
 
     [[nodiscard]] bool is_at_end() const { return peek().kind == TokenKind::Eof; }
 
@@ -615,6 +670,12 @@ class Parser
                     advance();
                     return *define;
                 }
+                if (const auto it = consts_.find(std::string(peek().lexeme));
+                    it != consts_.end() && !it->second.is_bool)
+                {
+                    advance();
+                    return it->second.int_value;
+                }
             }
             if (match(TokenKind::LParen))
             {
@@ -691,6 +752,60 @@ class Parser
             total += term;
         }
         return std::to_string(total);
+    }
+
+    // Builds the ArrayLiteralExpr for a list literal once its first
+    // element and the rest have both been parsed. Split out of
+    // parse_primary's `[` branch to keep that line within the column
+    // limit.
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic>
+    finish_array_list_literal(const Token& lbracket, Expr first)
+    {
+        auto list_res = parse_array_list_literal_tail(std::move(first));
+        if (std::holds_alternative<curlee::diag::Diagnostic>(list_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(list_res));
+        }
+        auto elements = std::get<std::vector<Expr>>(std::move(list_res));
+        ArrayLiteralExpr lit;
+        lit.is_list = true;
+        lit.list_elements = std::move(elements);
+        const Token rbracket = previous();
+        Expr expr;
+        expr.span = span_cover(lbracket.span, rbracket.span);
+        expr.node = std::move(lit);
+        return expr;
+    }
+
+    // Parses the rest of an array list literal `[e0, e1, ..., eN]` after
+    // its first element `first` and the opening `[` have already been
+    // consumed (the caller has just peeked `,` or `]`). Allows a trailing
+    // comma (`[1, 2, 3,]`). Leaves `previous()` at the closing `]` on
+    // success, matching the repeat form's own convention.
+    [[nodiscard]] std::variant<std::vector<Expr>, curlee::diag::Diagnostic>
+    parse_array_list_literal_tail(Expr first)
+    {
+        std::vector<Expr> elements;
+        elements.push_back(std::move(first));
+        while (match(TokenKind::Comma))
+        {
+            if (check(TokenKind::RBracket))
+            {
+                break; // trailing comma
+            }
+            auto next_res = parse_expr();
+            if (std::holds_alternative<curlee::diag::Diagnostic>(next_res))
+            {
+                return std::get<curlee::diag::Diagnostic>(std::move(next_res));
+            }
+            elements.push_back(std::get<Expr>(std::move(next_res)));
+        }
+        const auto err = consume(TokenKind::RBracket, "expected ']'");
+        if (err.has_value())
+        {
+            return *err;
+        }
+        return elements;
     }
 
     [[nodiscard]] std::variant<TypeName, curlee::diag::Diagnostic> parse_type()
@@ -1171,6 +1286,236 @@ class Parser
                              .is_extern = is_extern};
     }
 
+    // A Bool const's constant expression: `true`, `false`, or another
+    // already-declared const Bool name (chaining, mirroring how an Int
+    // const may reference an earlier one). No `&&`/`||` — the ticket's
+    // scope is a constant VALUE, not a constant boolean expression
+    // language.
+    [[nodiscard]] std::variant<ConstScalar, curlee::diag::Diagnostic>
+    parse_const_bool_value()
+    {
+        if (match(TokenKind::KwTrue))
+        {
+            return ConstScalar{.is_bool = true, .bool_value = true};
+        }
+        if (match(TokenKind::KwFalse))
+        {
+            return ConstScalar{.is_bool = true, .bool_value = false};
+        }
+        if (check(TokenKind::Identifier))
+        {
+            const auto it = consts_.find(std::string(peek().lexeme));
+            if (it != consts_.end() && it->second.is_bool)
+            {
+                advance();
+                return ConstScalar{.is_bool = true,
+                                   .bool_value = it->second.bool_value};
+            }
+        }
+        return error_at(peek(), "const Bool value must be 'true', 'false', "
+                                "or another const Bool name");
+    }
+
+    // A scalar const's declared-width range check (issue: this ticket).
+    // `std::nullopt` for `Int`, which has no narrower bound here — the
+    // same "no check" the array-length grammar already applies to a
+    // plain `Int`-magnitude constant.
+    [[nodiscard]] static std::optional<std::uint64_t>
+    const_scalar_max(std::string_view name)
+    {
+        if (name == "U8")
+        {
+            return 255;
+        }
+        if (name == "U16")
+        {
+            return 65535;
+        }
+        if (name == "U32")
+        {
+            return 4294967295ULL;
+        }
+        return std::nullopt;
+    }
+
+    // The value side of `const NAME: T = <constant expression>;` for a
+    // scalar T (Bool, or Int/U8/U16/U32 sharing the array-length
+    // grammar's uint64_t arithmetic — literal, `--define` name, another
+    // const name, parens, `+`, `*`). `U64` is not in the ticket's list
+    // (Int, Bool, U8, U16, U32) and is rejected here with a precise
+    // message rather than falling through to a generic parse error.
+    // The out-of-range message for parse_const_scalar_value, split out to
+    // keep that function's own lines within the column limit.
+    [[nodiscard]] static std::string
+    const_range_message(const std::string& decimal, std::string_view width,
+                        std::uint64_t max)
+    {
+        const std::string w(width);
+        return "const value " + decimal + " does not fit " + w + " (max " +
+              std::to_string(max) + ')';
+    }
+
+    [[nodiscard]] std::variant<ConstScalar, curlee::diag::Diagnostic>
+    parse_const_scalar_value(const TypeName& type)
+    {
+        if (type.name == "Bool")
+        {
+            return parse_const_bool_value();
+        }
+        if (type.name != "Int" && type.name != "U8" && type.name != "U16" &&
+            type.name != "U32")
+        {
+            return error_at(peek(), "const scalars support Int, Bool, U8, "
+                                    "U16 and U32 only, not '" +
+                                        std::string(type.name) + "'");
+        }
+
+        auto value_res = parse_array_length_constant();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(value_res));
+        }
+        const std::string decimal = std::get<std::string>(std::move(value_res));
+        std::uint64_t v = 0;
+        for (const char c : decimal)
+        {
+            v = v * 10 + static_cast<std::uint64_t>(c - '0');
+        }
+
+        const auto max = const_scalar_max(type.name);
+        if (max.has_value() && v > *max)
+        {
+            const auto msg = const_range_message(decimal, type.name, *max);
+            return error_at(previous(), msg);
+        }
+
+        return ConstScalar{.is_bool = false, .int_value = v};
+    }
+
+    //   const name: Type = <constant expression>;
+    // Module-level constant (this ticket). An array-typed const (list or
+    // repeat literal) becomes an ordinary StaticVarDecl with `is_const =
+    // true`, flowing through the same module-level-array machinery
+    // `static` already uses (immutability and per-element/min-max facts
+    // are the type checker's and verifier's concern, not the parser's).
+    // A scalar const is evaluated HERE and folds at every reference site
+    // exactly like a `--define` value does — nothing is appended to the
+    // Program for that case (the second element of the returned pair is
+    // `std::nullopt`), since after this point there is nothing left
+    // referring to the name at all.
+    //
+    // A `const` name colliding with a `--define` name is rejected here,
+    // naming both, regardless of which kind of const this is: a
+    // `--define` name folds at BARE identifier references the same way a
+    // scalar const does, so a same-named array const would be silently
+    // unreachable (every reference would fold to the define's value
+    // instead of naming the array) if this were allowed.
+    using ConstDeclResult =
+        std::variant<std::optional<StaticVarDecl>, curlee::diag::Diagnostic>;
+
+    [[nodiscard]] ConstDeclResult parse_const_decl()
+    {
+        const auto kw_err = consume(TokenKind::KwConst, "expected 'const'");
+        if (kw_err.has_value())
+        {
+            return *kw_err;
+        }
+        const Token kw = previous();
+
+        if (!check(TokenKind::Identifier))
+        {
+            return error_at(peek(), "expected variable name after 'const'");
+        }
+        const Token name = advance();
+
+        if (lookup_define(name.lexeme).has_value())
+        {
+            return error_at(name, "const '" + std::string(name.lexeme) +
+                                      "' collides with a --define build "
+                                      "constant of the same name");
+        }
+        if (consts_.contains(std::string(name.lexeme)))
+        {
+            const std::string n(name.lexeme);
+            return error_at(name, "duplicate const '" + n + "'");
+        }
+
+        const auto colon_err = consume(TokenKind::Colon, "expected ':'");
+        if (colon_err.has_value())
+        {
+            return *colon_err;
+        }
+
+        auto type_res = parse_type();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(type_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(type_res));
+        }
+        TypeName type = std::get<TypeName>(std::move(type_res));
+
+        const auto eq_err = consume(TokenKind::Equal, "expected '='");
+        if (eq_err.has_value())
+        {
+            return *eq_err;
+        }
+
+        if (type.is_array())
+        {
+            return parse_const_array_decl(kw, name, std::move(type));
+        }
+        return parse_const_scalar_decl(name, type);
+    }
+
+    // The array-typed branch of parse_const_decl, split out to keep it
+    // under the function-size limit.
+    [[nodiscard]] ConstDeclResult
+    parse_const_array_decl(const Token& kw, const Token& name, TypeName type)
+    {
+        auto value_res = parse_expr();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(value_res));
+        }
+        Expr value = std::get<Expr>(std::move(value_res));
+
+        const auto semi_err = consume(TokenKind::Semicolon, "expected ';'");
+        if (semi_err.has_value())
+        {
+            return *semi_err;
+        }
+        const Token semi = previous();
+
+        return std::optional<StaticVarDecl>{
+            StaticVarDecl{.span = span_cover(kw.span, semi.span),
+                         .name = name.lexeme,
+                         .type = std::move(type),
+                         .value = std::move(value),
+                         .is_extern = false,
+                         .is_const = true}};
+    }
+
+    // The scalar-typed branch of parse_const_decl, split out to keep it
+    // under the function-size limit.
+    [[nodiscard]] ConstDeclResult parse_const_scalar_decl(const Token& name,
+                                                          const TypeName& type)
+    {
+        auto scalar_res = parse_const_scalar_value(type);
+        if (std::holds_alternative<curlee::diag::Diagnostic>(scalar_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(scalar_res));
+        }
+        const ConstScalar scalar = std::get<ConstScalar>(std::move(scalar_res));
+
+        const auto semi_err = consume(TokenKind::Semicolon, "expected ';'");
+        if (semi_err.has_value())
+        {
+            return *semi_err;
+        }
+
+        consts_.emplace(std::string(name.lexeme), scalar);
+        return std::optional<StaticVarDecl>{std::nullopt};
+    }
+
     [[nodiscard]] std::variant<Function::Param, curlee::diag::Diagnostic> parse_param()
     {
         if (!check(TokenKind::Identifier))
@@ -1545,6 +1890,44 @@ class Parser
         return parse_pred_primary();
     }
 
+    // Builds the Pred a const scalar folds to at a bare-identifier
+    // reference site: PredBool for a Bool const, PredInt (decimal lexeme)
+    // otherwise. Split out of parse_pred_primary to keep it under the
+    // function-size limit.
+    [[nodiscard]] static Pred const_scalar_to_pred(curlee::source::Span span,
+                                                   const ConstScalar& scalar)
+    {
+        Pred pred;
+        pred.span = span;
+        if (scalar.is_bool)
+        {
+            pred.node = PredBool{.value = scalar.bool_value};
+        }
+        else
+        {
+            pred.node = PredInt{.lexeme = std::to_string(scalar.int_value)};
+        }
+        return pred;
+    }
+
+    // The expression-grammar counterpart of const_scalar_to_pred: BoolExpr
+    // for a Bool const, IntExpr (decimal lexeme) otherwise.
+    [[nodiscard]] static Expr const_scalar_to_expr(curlee::source::Span span,
+                                                   const ConstScalar& scalar)
+    {
+        Expr expr;
+        expr.span = span;
+        if (scalar.is_bool)
+        {
+            expr.node = BoolExpr{.value = scalar.bool_value};
+        }
+        else
+        {
+            expr.node = IntExpr{.lexeme = std::to_string(scalar.int_value)};
+        }
+        return expr;
+    }
+
     [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_primary()
     {
         if (match(TokenKind::IntLiteral))
@@ -1552,7 +1935,7 @@ class Parser
             const Token lit = previous();
             Pred pred;
             pred.span = lit.span;
-            pred.node = PredInt{.lexeme = lit.lexeme};
+            pred.node = PredInt{.lexeme = std::string(lit.lexeme)};
             return pred;
         }
 
@@ -1581,6 +1964,30 @@ class Parser
         if (match(TokenKind::Identifier))
         {
             const Token name = previous();
+
+            // A `--define` or `const` name folds inside a contract exactly
+            // like it does in an ordinary expression (this ticket closes
+            // the same gap for `--define`, which predates it): a bare
+            // identifier that is not a ghost-function call name and
+            // matches one substitutes its value. This is what makes
+            // `[ ensures result <= MAX; ]` provable against a `const`
+            // bound.
+            if (!check(TokenKind::LParen))
+            {
+                const auto define = lookup_define(name.lexeme);
+                if (define.has_value())
+                {
+                    Pred pred;
+                    pred.span = name.span;
+                    pred.node = PredInt{.lexeme = std::to_string(*define)};
+                    return pred;
+                }
+                const auto it = consts_.find(std::string(name.lexeme));
+                if (it != consts_.end())
+                {
+                    return const_scalar_to_pred(name.span, it->second);
+                }
+            }
 
             // Function call predicate: `name(args...)`. Restricted to ghost
             // functions by the resolver/verifier.
@@ -3351,6 +3758,15 @@ class Parser
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(value_res));
             }
+
+            // Element-wise list literal `[e0, e1, ..., eN]`: the next token
+            // is `,` or `]` instead of `;` (the repeat form's separator).
+            if (check(TokenKind::Comma) || check(TokenKind::RBracket))
+            {
+                Expr first_el = std::get<Expr>(std::move(value_res));
+                return finish_array_list_literal(lbracket, std::move(first_el));
+            }
+
             if (auto err = consume(TokenKind::Semicolon, "expected ';' after array literal value");
                 err.has_value())
             {
@@ -3410,12 +3826,23 @@ class Parser
             if (!check(TokenKind::LParen) && !check(TokenKind::LBracket) &&
                 !check(TokenKind::Dot))
             {
-                if (const auto define = lookup_define(name.lexeme); define.has_value())
+                const auto define = lookup_define(name.lexeme);
+                if (define.has_value())
                 {
                     Expr expr;
                     expr.span = name.span;
                     expr.node = IntExpr{.lexeme = std::to_string(*define)};
                     return expr;
+                }
+                // A module-level `const` scalar (this ticket) folds the
+                // same way, at the same position: a Bool const to a
+                // BoolExpr, an Int/U8/U16/U32 const to an IntExpr — the
+                // reuse of the `--define` mechanism above, not a second
+                // one.
+                const auto it = consts_.find(std::string(name.lexeme));
+                if (it != consts_.end())
+                {
+                    return const_scalar_to_expr(name.span, it->second);
                 }
             }
 
@@ -3898,6 +4325,20 @@ class Dumper
 
     void dump_expr_node(const ArrayLiteralExpr& e)
     {
+        if (e.is_list)
+        {
+            out_ << "[";
+            for (std::size_t i = 0; i < e.list_elements.size(); ++i)
+            {
+                if (i != 0)
+                {
+                    out_ << ", ";
+                }
+                dump_expr(e.list_elements[i]);
+            }
+            out_ << "]";
+            return;
+        }
         out_ << "[";
         dump_expr(*e.value);
         out_ << "; " << e.count_lexeme << "]";

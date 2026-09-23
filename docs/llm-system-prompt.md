@@ -58,6 +58,34 @@ table whose largest entry is 63 indexes a 64-element array with no
 `requires`/guard needed; the same table with a largest entry of 64 does
 not.
 
+### Module-level constants (`const`)
+
+```curlee
+const W: Int = 16;
+const H: Int = 16;
+const NES: [U8; 6] = [84, 84, 84, 0, 30, 116]; // first two palette entries
+```
+
+A `const` scalar (`Int`, `Bool`, `U8`, `U16`, or `U32`) is evaluated once,
+at compile time, from a constant expression (a literal, another `const`
+name, arithmetic over those, or a `--define` build constant), then every
+reference to its name is replaced by that value — usable in ordinary
+expressions, in `requires`/`ensures`/`invariant` contracts, and in array
+lengths (`[U8; W * H]`). Because it is substituted this way, it must be
+declared before its first use in the same file. A `const` and a
+`--define` build constant share one namespace: giving a `const` the same
+name as a `--define` supplied on the command line is a hard error naming
+both, never a silent shadow.
+
+A `const` array (a list or repeat literal) is immutable exactly like an
+ingested array — a store into one is a hard error — and gets the same
+`min <= NES[j] <= max` read fact. Unlike ingestion, a `const` array's
+exact per-element values are also known: reading `NES[3]` (a
+compile-time-constant index) proves the exact value `0`, not just a
+range. A `const` array's elements must themselves be compile-time
+constants; a `static` or `let` array's elements may be arbitrary
+expressions.
+
 ### Functions
 
 ```curlee
@@ -128,40 +156,35 @@ while (cond)
 
 ### Fixed-size arrays
 
-**Array literals are repeat-fill only**: `[value; count]` fills every
-slot with the *same* value. There is no literal syntax for a list of
-distinct values.
+Two array literal forms: `[value; count]` (repeat-fill, every slot the
+*same* value) and `[e0, e1, ..., eN]` (list, one expression per slot;
+its length must equal the declared length exactly).
 
 ```curlee
-// Module level: MUST use `static`. A top-level `let` is a hard parse
-// error.
+// Module level: MUST use `static` or `const`. A top-level `let` is a
+// hard parse error.
 static buf: [Int; 4] = [0; 4];
+const CODES: [Int; 3] = [72, 105, 33]; // 'H', 'i', '!'
 
 fn main() -> Int {
-  // Inside a function: use `let`.
-  let local: [Int; 4] = [0; 4];
+  // Inside a function: use `let`. A list literal's elements may be any
+  // expression, not just literals.
+  let local: [Int; 3] = [CODES[0], buf[0], 7];
   buf[0] = 42;
-  local[0] = 7;
-  return buf[0] + local[0];
+  return local[0] + local[2];
 }
 ```
 
-To build an array of **distinct** values (e.g. a lookup table), declare it
-filled with a placeholder, then set each slot with an individual indexed
-assignment:
+Building an array of **distinct** values from literals no longer needs
+the older fill-then-assign workaround (declare filled with a
+placeholder, then set each slot individually) — a list literal does it
+directly, and is required (not just permitted) for a `const` array,
+whose elements must all be compile-time constants (a `static` or `let`
+array's elements may be arbitrary expressions).
 
-```curlee
-fn char_codes() -> Int {
-  let arr: [Int; 3] = [0; 3];
-  arr[0] = 72;   // 'H'
-  arr[1] = 105;  // 'i'
-  arr[2] = 33;   // '!'
-  return arr[0];
-}
-```
-
-`N` must be a compile-time literal. Every access must be provably in
-bounds.
+`N` must be a compile-time literal (or a `const` scalar or `--define`
+name — see "Module-level constants" below). Every access must be
+provably in bounds.
 
 **Narrowing stores into an unsigned-element array are a proof
 obligation, not a conversion call.** `t[i] = v;` on `t: [U8; N]` (or

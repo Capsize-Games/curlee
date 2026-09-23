@@ -233,15 +233,27 @@ with no change to that code at all.
 
 **Ingested arrays.** `ingest("weights.npy")` reads the file once, at
 compile time, and the resolver never writes it again; a `weights[i] = v;`
-afterward is now a hard error (`type_check.cpp`'s `ingested_globals_`,
-and `checker.cpp`'s own `ArrayMeta::ingest_bounds` check as defense in
-depth), which is what makes the read side sound. Every read of an
-ingested array assumes `min <= weights[j] <= max` — the actual minimum
+afterward is a hard error (`type_check.cpp`'s `immutable_globals_`, and
+`checker.cpp`'s own `ArrayMeta::ingest_bounds`/`const_values` check as
+defense in depth), which is what makes the read side sound. Every read of
+an ingested array assumes `min <= weights[j] <= max` — the actual minimum
 and maximum byte in the file (`collect_globals`'s `ingest_min_max`,
 decoded from the resolver's `ingest_elements` payload), not just the
 declared element kind's own width. A table whose largest entry is 63
 indexes a 64-element array with no guard; the identical table with one
 entry changed to 64 does not — the bound is the data's, not the type's.
+
+**`const` arrays reuse this exact mechanism.** A `const` array (a list
+or repeat literal) is immutable by construction — the same
+`immutable_globals_`/defense-in-depth check rejects a store into one —
+so `collect_globals` seeds the identical `ArrayMeta` fields from the
+literal's own elements instead of a decoded byte payload
+(`const_list_values`/`min_max_of`). A `const` array goes one step
+further at a *compile-time-constant* index: the read's exact value is
+known (`elem_val == <the literal value>`, asserted directly), not just
+its range — reading `NES[3]` from a `const` array proves the specific
+value at slot 3, while `NES[i]` for a variable `i` falls back to the
+same `min <= NES[j] <= max` fact an ingested array gets.
 
 ## Assignment and loop-carried mutation (issue #268)
 
