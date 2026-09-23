@@ -98,7 +98,16 @@ void print_usage(std::ostream& out)
     out << "  curlee <file.curlee>\n";
     out << "  curlee lex <file.curlee>\n";
     out << "  curlee parse <file.curlee>\n";
-    out << "  curlee check [--define NAME=VALUE]... <file.curlee>\n";
+    out << "  curlee check [--define NAME=VALUE]... [--strict-loops] "
+           "<file.curlee>\n";
+    out << "    --strict-loops: additionally reject any array access the\n";
+    out << "      verifier could not prove sound for every iteration of its\n";
+    out << "      enclosing loop (a `while` with no invariant/decreases\n";
+    out << "      contract block is checked once against its entry state,\n";
+    out << "      not generally — docs/loop-contracts.md). Off by default:\n";
+    out << "      the plain `check`/`build` gate is unchanged, and `build`\n";
+    out << "      always emits a runtime guard at each such access\n";
+    out << "      regardless of this flag.\n";
     out << "  curlee run [--fuel <n>] [--seed <n>] [--profile] [--profile-format <text|json>] "
            "[--bundle <file.bundle>] [--cap <capability>]... <file.curlee>\n";
     out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
@@ -143,6 +152,13 @@ void print_build_usage(std::ostream& out)
     out << "The full check pipeline runs first (lex -> parse -> resolve -> type-check -> "
             "verify).\n";
     out << "The verification gate applies: no proof, no build (nothing is emitted on failure).\n\n";
+    out << "Every array index access (read or write) the verifier could not\n";
+    out << "prove sound for every iteration of its enclosing loop (see\n";
+    out << "`curlee check --strict-loops`) gets a runtime bounds guard\n";
+    out << "in the emitted C: it calls the runtime's curlee_panic\n";
+    out << "(runtime/rt.h) instead of reading or writing out of bounds.\n";
+    out << "This is unconditional (no flag disables it) and independent\n";
+    out << "of --strict-loops, which only affects `check`'s exit code.\n\n";
     out << "flags:\n";
     out << "  --target <target>   codegen target; the only supported value is `freestanding-c`\n";
     out << "                      (default). Other targets are rejected.\n";
@@ -282,6 +298,40 @@ void emit_diagnostics(std::ostream& out, const std::vector<curlee::diag::Diagnos
     {
         emit_diagnostic(out, diagnostic, file, format);
     }
+}
+
+// One access's `check --strict-loops` diagnostic: a `while` loop with no
+// invariant/decreases contract is checked once against its entry state, so
+// an access inside it is not proven sound for every iteration
+// (docs/loop-contracts.md).
+curlee::diag::Diagnostic make_strict_loop_diagnostic(curlee::source::Span span)
+{
+    curlee::diag::Diagnostic d;
+    d.severity = curlee::diag::Severity::Error;
+    d.message = "array index access is not proven in bounds for every loop "
+                "iteration";
+    d.span = span;
+    curlee::diag::Related hint;
+    hint.message = "hint: add an 'invariant'/'decreases' contract to the "
+                   "enclosing loop (docs/loop-contracts.md), or drop "
+                   "--strict-loops and accept the runtime guard 'curlee "
+                   "build' inserts here";
+    d.notes.push_back(std::move(hint));
+    return d;
+}
+
+// One diagnostic per span in `spans` (`check --strict-loops`'s
+// unproven-array-access list; see make_strict_loop_diagnostic above).
+void emit_strict_loop_diagnostics(
+    std::ostream& out, const std::vector<curlee::source::Span>& spans,
+    const curlee::source::SourceFile& file, DiagOutputFormat format)
+{
+    std::vector<curlee::diag::Diagnostic> diags;
+    for (const auto& span : spans)
+    {
+        diags.push_back(make_strict_loop_diagnostic(span));
+    }
+    emit_diagnostics(out, diags, file, format);
 }
 
 void emit_profile(std::ostream& out, const curlee::vm::VmProfile& profile, bool ok,
@@ -747,7 +797,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   std::vector<std::uint8_t>* out_bytecode = nullptr,
                   std::string* out_c_source = nullptr,
                   const std::vector<curlee::parser::BuildDefine>& defines = {},
-                  bool freestanding_i386 = false, bool freestanding_link = false)
+                  bool freestanding_i386 = false,
+                  bool freestanding_link = false, bool strict_loops = false)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -783,6 +834,14 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
     // boundary: contract assumed, not verified" notice). These are rendered but
     // never cause the command to fail.
     std::vector<diag::Diagnostic> verify_notes;
+
+    // Array accesses the verifier could not prove sound for every loop
+    // iteration (a `while` with no invariant/decreases contract block is
+    // checked once against its entry state — docs/loop-contracts.md).
+    // `check --strict-loops` fails on a non-empty list; `build` passes it to
+    // codegen so each listed access gets a runtime guard. The default
+    // `check`/`run`/`build` behavior does not consult this list at all.
+    std::vector<source::Span> unproven_array_accesses;
 
     // Function name -> owning source file path, populated during the import
     // merge. Used to render codegen diagnostics (whose spans are plain byte
@@ -1182,7 +1241,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         // failing the command; `verify` still returns Verified{} when the only
         // diagnostics are Notes.
         verify_notes.clear();
-        const auto verified = verification::verify(program, type_info, &verify_notes);
+        unproven_array_accesses.clear();
+        const auto verified = verification::verify(
+            program, type_info, &verify_notes, &unproven_array_accesses);
 
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(verified))
         {
@@ -1264,6 +1325,18 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
+        // `--strict-loops` (opt-in): the default `check` above already
+        // passed, so a plain build of this file keeps working either way.
+        // This gate additionally rejects any array access the verifier
+        // could not prove sound for every loop iteration of its enclosing
+        // loop, one diagnostic per access.
+        if (strict_loops && !unproven_array_accesses.empty())
+        {
+            emit_strict_loop_diagnostics(std::cerr, unproven_array_accesses,
+                                        file, diag_format);
+            return kExitError;
+        }
+
         return kExitOk;
     }
 
@@ -1285,7 +1358,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         // the emitted C with the -mno-sse boot flag set (issue #314).
         const auto emitted = curlee::codegen::codegen_freestanding_c(
             program, last_type_info.has_value() ? &*last_type_info : nullptr, freestanding_i386,
-            freestanding_link);
+            freestanding_link, &unproven_array_accesses);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             // Codegen diagnostics carry the name of the function whose body
@@ -3292,16 +3365,30 @@ int run(int argc, char** argv)
 
     if (cmd == "check")
     {
-        // `curlee check [--define NAME=VALUE]... <file.curlee>`: the same
-        // verification pipeline as `build`, with per-build-target constants
-        // (issue #296) so a module that sizes static arrays from defines can
-        // be verified standalone (joeos's `make check` passes the same defines
-        // the build uses). No codegen is emitted.
+        // `curlee check [--define NAME=VALUE]... [--strict-loops]
+        // <file.curlee>`: the same verification pipeline as `build`, with
+        // per-build-target constants (issue #296) so a module that sizes
+        // static arrays from defines can be verified standalone (joeos's
+        // `make check` passes the same defines the build uses). No codegen
+        // is emitted.
         std::optional<std::string> path;
         std::vector<curlee::parser::BuildDefine> defines;
+        bool strict_loops = false;
         for (std::size_t i = 0; i < args.size();)
         {
             const std::string_view a = args[i];
+
+            // `--strict-loops`: additionally reject any array access the
+            // verifier could not prove sound for every loop iteration (a
+            // `while` with no invariant/decreases contract is checked once
+            // against its entry state — docs/loop-contracts.md). Off by
+            // default: JOE has ~55 such loops today and must keep building.
+            if (a == "--strict-loops")
+            {
+                strict_loops = true;
+                ++i;
+                continue;
+            }
 
             if (a == "--define")
             {
@@ -3368,7 +3455,9 @@ int run(int argc, char** argv)
 
         return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel, std::nullopt, false,
                              diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
-                             nullptr, nullptr, defines);
+                             nullptr, nullptr, defines,
+                             /*freestanding_i386=*/false,
+                             /*freestanding_link=*/false, strict_loops);
     }
 
     if (args.size() != 1)

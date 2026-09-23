@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
+#include <cstdint>
 #include <curlee/lexer/token.h>
 #include <curlee/types/type.h>
 #include <curlee/verification/checker.h>
@@ -623,6 +624,11 @@ class Verifier
 
     [[nodiscard]] const std::vector<Diagnostic>& notes() const { return notes_; }
 
+    [[nodiscard]] const std::vector<Span>& unproven_array_accesses() const
+    {
+        return unproven_array_accesses_;
+    }
+
   private:
     const curlee::types::TypeInfo& type_info_;
     Solver solver_;
@@ -704,6 +710,24 @@ class Verifier
     // expressions purely to price them; it must not re-emit bounds
     // diagnostics, so the cost-model lambda disables this flag while it runs.
     bool bounds_check_enabled_ = true;
+
+    // Greater than zero while checking the body of a `while` loop that has no
+    // `invariant`/`decreases` contract block (docs/loop-contracts.md's
+    // single-pass fallback): the body is checked exactly once against the
+    // loop-entry state, so a bounds obligation with no counterexample there
+    // only proves the FIRST iteration, not every one. Never touched while
+    // checking a contract loop's own preservation pass, so a contract loop
+    // nested inside a single-pass loop inherits the surrounding depth
+    // instead of resetting it — its own bound proof is real, but only for
+    // entry states the outer single-pass check never generalizes past.
+    int single_pass_depth_ = 0;
+
+    // Source spans of array accesses recorded by check_array_index_bounds
+    // whose in-bounds proof is not sound for every loop iteration (constant
+    // in-range indices are excluded regardless of depth). Read by callers of
+    // verify() through its out-parameter; this compiler never acts on it
+    // itself (see checker.h).
+    std::vector<Span> unproven_array_accesses_;
 
     // Set by check_call whenever it visits a call to a float-signature callee, so
     // the `let`/assignment handlers can tell whether a lowering failure on the
@@ -3165,7 +3189,29 @@ class Verifier
             diags_.push_back(std::move(d));
         }
 
+        record_access_soundness(span, idx, len, res);
         solver_.pop();
+    }
+
+    // Records whether THIS access's bounds proof (just computed above) is
+    // sound for every loop iteration, independent of the diagnostic path
+    // above: `res` can be Unsat (no counterexample against the CURRENT
+    // facts) while still being unsound, because inside a single-pass loop
+    // those facts only describe the loop-entry state. A constant index that
+    // is in range is always sound, wherever it appears.
+    void record_access_soundness(Span span, const z3::expr& idx,
+                                 std::uint64_t len, CheckResult res)
+    {
+        std::int64_t const_idx = 0;
+        if (idx.is_numeral_i64(const_idx) && const_idx >= 0 &&
+            static_cast<std::uint64_t>(const_idx) < len)
+        {
+            return;
+        }
+        if (single_pass_depth_ > 0 || res != CheckResult::Unsat)
+        {
+            unproven_array_accesses_.push_back(span);
+        }
     }
 
     void check_obligation(const curlee::parser::Pred& pred, const LoweringContext& ctx,
@@ -5144,10 +5190,17 @@ class Verifier
             {
                 facts_.push_back(*cond_fact);
             }
+            // Every array access checked while this counter is above zero is
+            // recorded as unproven (record_access_soundness): this body pass
+            // only sees the loop-entry state, so it cannot stand as a proof
+            // for later iterations. Nested loops (contract or not) run
+            // inside this same increment, so they inherit it too.
+            ++single_pass_depth_;
             for (const auto& stmt : s.body->stmts)
             {
                 check_stmt(stmt, expected_return);
             }
+            --single_pass_depth_;
             // Capture the POST-body carrier state of the loop-carried float
             // bindings (issue #305 F3 blocker) before the pop restores the
             // pre-loop bindings: a body that assigns an unmodellable float
@@ -5887,7 +5940,9 @@ class Verifier
 
 VerificationResult verify(const curlee::parser::Program& program,
                           const curlee::types::TypeInfo& type_info,
-                          std::vector<curlee::diag::Diagnostic>* out_notes)
+                          std::vector<curlee::diag::Diagnostic>* out_notes,
+                          std::vector<curlee::source::Span>*
+                              out_unproven_array_accesses)
 {
     Verifier verifier(type_info);
     auto result = verifier.run(program);
@@ -5896,6 +5951,10 @@ VerificationResult verify(const curlee::parser::Program& program,
     if (out_notes != nullptr)
     {
         *out_notes = std::move(verifier.notes());
+    }
+    if (out_unproven_array_accesses != nullptr)
+    {
+        *out_unproven_array_accesses = verifier.unproven_array_accesses();
     }
     return result;
 }

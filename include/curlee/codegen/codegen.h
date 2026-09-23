@@ -3,6 +3,7 @@
 
 #include <curlee/diag/diagnostic.h>
 #include <curlee/parser/ast.h>
+#include <curlee/source/span.h>
 #include <curlee/types/type_check.h>
 #include <string>
 #include <variant>
@@ -103,10 +104,21 @@ using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagno
  *   span-precise diagnostic instead of emitting a kernel that disagrees with
  *   the verified VM (issue #314; the `--target freestanding-c` path leaves this
  *   false and still emits float C for a consumer that compiles with SSE2).
+ * @param unproven_array_accesses Spans of array accesses the verifier could
+ *   not prove sound for every loop iteration
+ *   (curlee::verification::verify's matching out-parameter, matched here by
+ *   source span — the caller runs verification and codegen over the SAME
+ *   Program, so spans identify the same AST node). Each listed access gets
+ *   a runtime bounds guard emitted before it (calling the runtime's
+ *   `curlee_panic`, runtime/rt.h) instead of the plain unguarded C index;
+ *   every other access is unaffected. Null (the default) emits no guards,
+ *   matching the pre-existing output byte-for-byte.
  */
-[[nodiscard]] CodegenResult
-codegen_freestanding_c(const curlee::parser::Program& program,
-                       const curlee::types::TypeInfo* type_info = nullptr,
-                       bool freestanding_i386 = false, bool freestanding_link = false);
+[[nodiscard]] CodegenResult codegen_freestanding_c(
+    const curlee::parser::Program& program,
+    const curlee::types::TypeInfo* type_info = nullptr,
+    bool freestanding_i386 = false, bool freestanding_link = false,
+    const std::vector<curlee::source::Span>* unproven_array_accesses =
+        nullptr);
 
 } // namespace curlee::codegen
