@@ -1,0 +1,26 @@
+// U8/U16/U32 widen implicitly to Int wherever a plain Int is expected: a
+// `let` initializer, an assignment, a call argument, a return value, and
+// an array index -- the same widening arithmetic already gave these
+// widths. `U64` is excluded (it does not fit in Int), so a `U64` value
+// still needs an explicit narrowing/widening rule of its own.
+static palette: [U8; 4] = [0; 4];
+
+fn init_palette() -> Unit {
+  palette[0] = 0;
+  palette[1] = 64;
+  palette[2] = 128;
+  palette[3] = 192;
+}
+
+fn palette_entry(i: Int) -> Int
+  [ requires 0 <= i && i < 4; ]
+{
+  return palette[i];
+}
+
+fn main() -> Int {
+  init_palette();
+  let colors: [Int; 256] = [0; 256];
+  let index: Int = palette_entry(2);
+  return colors[palette[3]] + index;
+}

@@ -72,6 +72,19 @@ static bool is_widening_unsigned(TypeKind kind)
     return kind == TypeKind::U8 || kind == TypeKind::U16 || kind == TypeKind::U32;
 }
 
+// True when a value of kind `from` may stand in for a `to`-typed position
+// without an explicit conversion: `from` is U8/U16/U32 and `to` is Int. This
+// is the SAME widening `is_widening_unsigned` already grants binary
+// operators, extended to `let`, assignment, argument passing, return and
+// array-index positions — every position a value can occupy without itself
+// being an operator operand. U64 never widens (is_widening_unsigned already
+// excludes it), so a `U64` value in any of these positions is still a hard
+// type mismatch.
+static bool widens_to_int(TypeKind from, TypeKind to)
+{
+    return to == TypeKind::Int && is_widening_unsigned(from);
+}
+
 // True if an expression is a plain Int literal, unwrapping grouping parens
 // (`32` or `(32)`). Used by the bitwise literal-adaptation rule: an Int
 // literal operand adapts to the unsigned width of the other operand, mirroring
@@ -357,6 +370,12 @@ class Checker
     // before function bodies are checked so reads/assignments resolve; the
     // resolver already reports duplicate names in the root scope.
     std::unordered_map<std::string_view, Type> globals_;
+    // Names of `globals_` entries declared `ingest("…")` (issue #306 track
+    // 1 / #311): the resolver's ingestion pass is the array's only writer,
+    // running once before verification, so an IndexAssignStmt targeting one
+    // of these is rejected here rather than left to silently mutate
+    // compile-time-loaded data the verifier's range facts assume is fixed.
+    std::unordered_set<std::string_view> ingested_globals_;
     std::unordered_set<std::string> imported_module_keys_;
     std::unordered_map<std::string_view, std::string> imported_module_aliases_;
     std::vector<Scope> scopes_;
@@ -632,6 +651,14 @@ class Checker
             }
 
             globals_.emplace(g.name, *declared);
+            if (kind == TypeKind::Array)
+            {
+                const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node);
+                if (arr != nullptr && arr->is_ingest)
+                {
+                    ingested_globals_.insert(g.name);
+                }
+            }
         }
     }
 
@@ -958,6 +985,14 @@ class Checker
                 return;
             }
 
+            // U8/U16/U32 widen implicitly to Int in a `let` (this ticket):
+            // `let v: Int = t[2];` on a `[U8; N]` element is accepted with no
+            // conversion call, mirroring arithmetic's existing widening.
+            if (widens_to_int(init->kind, declared->kind))
+            {
+                return;
+            }
+
             const auto widen = u64_widening_from_int(*declared, *init, s.value);
             if (widen.ok)
             {
@@ -1088,7 +1123,9 @@ class Checker
             reject_float_bool_position(s.value);
         }
 
-        if (*value_t != target->first)
+        const bool assign_widens =
+            widens_to_int(value_t->kind, target->first.kind);
+        if (*value_t != target->first && !assign_widens)
         {
             error_at(stmt_span, "type mismatch in assignment: expected " +
                                     std::string(to_string(target->first)) + ", got " +
@@ -1151,6 +1188,17 @@ class Checker
                      "cannot assign to unknown name '" + std::string(s.name) + "'");
             return;
         }
+        // An ingested array's content is compile-time-fixed (the resolver's
+        // ingestion pass is its only writer, and it runs once, before
+        // verification); a runtime store here is rejected before the
+        // generic read-only check below so the diagnostic names the real
+        // reason instead of the parameter/ghost-snapshot message.
+        if (ingested_globals_.contains(s.name))
+        {
+            error_at(stmt_span, "cannot assign to '" + std::string(s.name) +
+                                    "': ingested arrays are immutable");
+            return;
+        }
         if (!target->second)
         {
             error_at(stmt_span,
@@ -1166,7 +1214,8 @@ class Checker
         }
 
         const auto index_t = check_expr(s.index);
-        if (index_t.has_value() && index_t->kind != TypeKind::Int)
+        if (index_t.has_value() && index_t->kind != TypeKind::Int &&
+            !is_widening_unsigned(index_t->kind))
         {
             error_at(s.index.span, "array index must be an Int expression");
         }
@@ -1219,7 +1268,8 @@ class Checker
             reject_float_bool_position(*s.value);
         }
 
-        if (*value_t != expected_return)
+        if (*value_t != expected_return &&
+            !widens_to_int(value_t->kind, expected_return.kind))
         {
             error_at(stmt_span, "return type mismatch: expected " +
                                     std::string(to_string(expected_return)) + ", got " +
@@ -1568,7 +1618,8 @@ class Checker
         }
 
         const auto index_t = check_expr(*e.index);
-        if (index_t.has_value() && index_t->kind != TypeKind::Int)
+        if (index_t.has_value() && index_t->kind != TypeKind::Int &&
+            !is_widening_unsigned(index_t->kind))
         {
             error_at(e.index->span, "array index must be an Int expression");
             return std::nullopt;
@@ -2599,7 +2650,8 @@ class Checker
             {
                 continue;
             }
-            if (*arg_t != sig.params[i])
+            if (*arg_t != sig.params[i] &&
+                !widens_to_int(arg_t->kind, sig.params[i].kind))
             {
                 error_at(span,
                          "argument type mismatch for call to '" + std::string(callee_name) + "'");

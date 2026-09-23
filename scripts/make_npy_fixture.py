@@ -133,6 +133,10 @@ ACCEPTED: dict[str, tuple[str, tuple[int, ...], list[int]]] = {
     # inside the 65536-element ingestion cap, so the VM must report the ceiling
     # rather than silently wrapping the constant index.
     "w_u8_40000.npy": ("|u1", (40000,), [i % 256 for i in range(40000)]),
+    # Range-fact fixtures: max element exactly 63 (fits a 64-element index
+    # target with no guard) and exactly 64 (does not).
+    "w_u8_max63.npy": ("|u1", (8,), [0, 1, 2, 3, 4, 5, 6, 63]),
+    "w_u8_max64.npy": ("|u1", (8,), [0, 1, 2, 3, 4, 5, 6, 64]),
 }
 
 MALFORMED: dict[str, bytes] = {

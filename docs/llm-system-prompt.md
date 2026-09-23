@@ -46,9 +46,17 @@ static weights: [U8; 16] = ingest("weights.npy");
 
 The declared element kind and element count must exactly match the file.
 Supported ingested element kinds are the fixed-width integer array kinds;
-float arrays and verifier-visible reasoning over ingested element values are
-not yet supported. Treat the path as source-relative and do not invent dynamic
-file-loading syntax.
+float arrays are not supported. Treat the path as source-relative and do not
+invent dynamic file-loading syntax.
+
+An ingested array is immutable: `ingest(...)` runs once, at compile time,
+and a `weights[i] = v;` store afterward is a hard error. The verifier uses
+that immutability directly — it assumes `min <= weights[j] <= max` for
+every read, where `min`/`max` are the actual minimum and maximum values in
+the file, not just the declared element kind's own width. An ingested
+table whose largest entry is 63 indexes a 64-element array with no
+`requires`/guard needed; the same table with a largest entry of 64 does
+not.
 
 ### Functions
 
@@ -176,6 +184,22 @@ obligation discharged only in single-pass mode (a `while` loop with no
 guard (reusing the array-bounds guard for `U8`/`U16`/`U32`, since its
 upper bound fits the same check) instead of a compile-time-only proof —
 see docs/loop-contracts.md.
+
+**`U8`/`U16`/`U32` widen implicitly to `Int`.** Anywhere a plain `Int` is
+expected — a `let` initializer, an assignment, a call argument, a
+return value, or an array index — a `U8`/`U16`/`U32` value may be used
+directly, with no conversion call: `let v: Int = t[2];` on `t: [U8;
+N]`, `return t[3];` from an `Int`-returning function, and `q[t[i]]`
+(indexing `q` by a `U8` element) are all accepted. This is the same
+widening arithmetic already gave these widths (`t[i] + 0` has always
+worked); it now applies without needing an operator to trigger it. The
+verifier also assumes the width's own range for every such value (`0
+<= v <= 255` for `U8`, and so on), so `q[t[i]]` on a `q: [Int; 256]`
+needs no `requires`/guard to prove the index in bounds, and the fact
+survives being assigned into a plain `Int` binding (`let v: Int =
+t[i]; q[v];` needs no guard either). `U64` is the one exception: it
+does not widen (its value does not fit `Int`), so a `U64` value in any
+of these positions is still a type error.
 
 ### `extern fn` — external linkage
 

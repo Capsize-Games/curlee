@@ -10,6 +10,7 @@
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>
 #include <functional>
+#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -259,6 +260,51 @@ static std::string_view unsigned_max_value_decimal(TypeKind kind)
     default:
         return "18446744073709551615"; // U64
     }
+}
+
+// True for the widths that get an automatic upper-bound range fact on every
+// read: U8/U16/U32. U64 is excluded — it does not widen to Int at the
+// type-checker level (type_check.cpp's own is_widening_unsigned), and its
+// upper bound is never provable for an unconstrained value anyway (the
+// verifier's Int is Z3's unbounded sort, with no relation to the real 64-bit
+// machine range — see docs/loop-contracts.md's narrowing-store section), so
+// no read-time fact is asserted for it here.
+static bool has_range_fact(TypeKind kind)
+{
+    return kind == TypeKind::U8 || kind == TypeKind::U16 ||
+           kind == TypeKind::U32;
+}
+
+// Maps the width tag an opaque-read builtin is keyed by ("U8"/"U16"/"U32"/
+// "U64", from base_phys_element_kind/runtime_phys_read_element_kind, or "b"/
+// "w"/"l" from port_width_for_op) to the TypeKind whose range fact applies;
+// std::nullopt for "U64" (no fact — has_range_fact excludes it too) or an
+// unrecognized tag. A hardware read of a fixed width can never return
+// anything wider: `phys_read_u32` physically reads 32 bits, so
+// `0 <= r <= 2^32 - 1` holds regardless of what the device returns, the SAME
+// width guarantee an array element's declared kind already gets
+// (has_range_fact) — this does not weaken the opaque/untrusted treatment of
+// the VALUE itself (still no axiom relates two reads, still rejected from a
+// requires/ensures), only assumes the width.
+static std::optional<TypeKind> range_fact_kind_for_tag(std::string_view tag)
+{
+    if (tag == "U8")
+    {
+        return TypeKind::U8;
+    }
+    if (tag == "U16" || tag == "w")
+    {
+        return TypeKind::U16;
+    }
+    if (tag == "U32" || tag == "l")
+    {
+        return TypeKind::U32;
+    }
+    if (tag == "b")
+    {
+        return TypeKind::U8;
+    }
+    return std::nullopt; // U64, or an unrecognized tag.
 }
 
 // Whether a non-negative int64_t (every value a Curlee Int can hold) fits an
@@ -552,16 +598,29 @@ struct ArrayMeta
     // the `@<n>` suffix of the array-sort symbol (`fresh_array_symbol`), so a
     // binding's array term and address constant are named consistently.
     std::uint64_t binding_id = 0;
+    // For an ingested array only: the compile-time minimum and maximum
+    // element value, decoded from the `.npy` payload at ingest time. Every
+    // read of THIS binding assumes `min <= a[j] <= max` instead of the
+    // element kind's own width-based range fact — the ingested content is
+    // immutable for the program's whole lifetime (the resolver's ingestion
+    // pass is the only writer, and it runs once, before verification), so a
+    // bound derived from the actual data is sound and can be tighter than
+    // the declared element width. std::nullopt for every other array.
+    std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
 };
 
 // Static metadata for a module-level mutable binding (issue #287): the scalar
-// kind, or the array element kind + length for `[T; N]` statics. The verifier
-// treats every global as OPAQUE per function (see check_function): a fresh,
-// unconstrained solver symbol per function means reads are uninterpreted and
-// contracts mentioning a global fail with a hard diagnostic — the honest MVP
-// answer for state that persists across separate entry points (the verifier
-// cannot track state across calls the way it tracks a single function's loop
-// invariants).
+// kind, or the array element kind + length for `[T; N]` statics. A scalar
+// global is OPAQUE per function (see check_function): a fresh, unconstrained
+// solver symbol per function means reads are uninterpreted and contracts
+// mentioning it fail with a hard diagnostic — the honest MVP answer for
+// state that persists across separate entry points (the verifier cannot
+// track state across calls the way it tracks a single function's loop
+// invariants). An array global gets an ordinary array-sort binding instead
+// (declare_array_var), the same as a local array — a static array's IDENTITY
+// is opaque across calls exactly like a scalar, but its CONTENTS are proven
+// in bounds per read the same way a local array's are, which is what makes
+// `q[static_arr[i]]` provable at all.
 struct GlobalMeta
 {
     // TypeKind::Array for array statics; Int/Bool/U8/U16/U32/U64 for scalars.
@@ -569,6 +628,10 @@ struct GlobalMeta
     // For array statics: the element kind (always set when kind == Array).
     std::optional<TypeKind> elem_kind = std::nullopt;
     std::uint64_t array_len = 0;
+    // For an ingested array only: see ArrayMeta::ingest_bounds, which this
+    // seeds at every function's entry (collect_globals decodes it once from
+    // the resolver's already-validated ingest_elements payload).
+    std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
 };
 
 struct ScopeState
@@ -1066,6 +1129,34 @@ class Verifier
         }
     }
 
+    // Decodes an ingested array's compile-time min/max element value from
+    // the resolver-populated `ingest_elements` payload. Every entry is
+    // either an unsigned magnitude or an `Int`'s two's-complement int64_t
+    // bit pattern (`ArrayLiteralExpr::ingest_elements`'s own doc comment);
+    // both reinterpret correctly through the same cast. Returns
+    // std::nullopt when the initializer is not an ingested array literal
+    // (an ordinary `[v; N]` static) or has no elements (defense in depth;
+    // the resolver never leaves a successfully-ingested array empty).
+    static std::optional<std::pair<std::int64_t, std::int64_t>>
+    ingest_min_max(const curlee::parser::Expr& initializer)
+    {
+        const auto* lit =
+            std::get_if<curlee::parser::ArrayLiteralExpr>(&initializer.node);
+        if (lit == nullptr || !lit->is_ingest || lit->ingest_elements.empty())
+        {
+            return std::nullopt;
+        }
+        std::int64_t min_v = std::numeric_limits<std::int64_t>::max();
+        std::int64_t max_v = std::numeric_limits<std::int64_t>::min();
+        for (const std::uint64_t raw : lit->ingest_elements)
+        {
+            const auto v = static_cast<std::int64_t>(raw);
+            min_v = std::min(min_v, v);
+            max_v = std::max(max_v, v);
+        }
+        return std::make_pair(min_v, max_v);
+    }
+
     // Collect module-level mutable state (issue #287) into globals_: name ->
     // scalar kind or array element-kind/length. The type checker validates the
     // declarations (supported kinds, literal initializers, duplicate names);
@@ -1090,7 +1181,9 @@ class Verifier
                 globals_.emplace(g.name,
                                  GlobalMeta{.kind = TypeKind::Array,
                                             .elem_kind = elem->kind,
-                                            .array_len = *len});
+                                            .array_len = *len,
+                                            .ingest_bounds =
+                                                ingest_min_max(g.value)});
                 continue;
             }
 
@@ -1173,13 +1266,20 @@ class Verifier
     // a shadowing one — consumes a fresh binding id from the per-function
     // fresh-symbol counter, so `addr_of`'s opaque constant is keyed by this
     // declaration, never by the bare name (issue #286 review round 1).
-    void declare_array_var(std::string_view name, TypeKind elem_kind, std::uint64_t len)
+    using IngestBounds = std::optional<std::pair<std::int64_t, std::int64_t>>;
+
+    void declare_array_var(std::string_view name, TypeKind elem_kind,
+                           std::uint64_t len,
+                           IngestBounds ingest_bounds = std::nullopt)
     {
         const std::uint64_t binding_id = fresh_counter_++;
-        lower_ctx_.array_vars.insert_or_assign(name,
-                                               fresh_array_symbol_with_id(name, binding_id));
+        lower_ctx_.array_vars.insert_or_assign(
+            name, fresh_array_symbol_with_id(name, binding_id));
         array_meta_.insert_or_assign(
-            name, ArrayMeta{.elem_kind = elem_kind, .len = len, .binding_id = binding_id});
+            name, ArrayMeta{.elem_kind = elem_kind,
+                            .len = len,
+                            .binding_id = binding_id,
+                            .ingest_bounds = ingest_bounds});
     }
 
     // Look up an array binding's current array-sort Z3 term.
@@ -2829,7 +2929,13 @@ class Verifier
                     {
                         return error_at(e.span, "cannot determine Phys element kind");
                     }
-                    return ExprValue{phys_read_fn(elem)(base.expr), TypeKind::Int, false};
+                    const z3::expr read_val = phys_read_fn(elem)(base.expr);
+                    const auto range_kind = range_fact_kind_for_tag(elem);
+                    if (range_kind.has_value())
+                    {
+                        push_range_fact(read_val, *range_kind);
+                    }
+                    return ExprValue{read_val, TypeKind::Int, false};
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::PhysWriteExpr>)
                 {
@@ -2943,7 +3049,13 @@ class Verifier
 
                     // Reads lower to the uninterpreted function port_in_<b|w|l> : Int -> Int.
                     // No axioms constrain them, so the returned value is opaque to the solver.
-                    return ExprValue{port_in_fn(width)(port_term), TypeKind::Int, false};
+                    const z3::expr port_read_val = port_in_fn(width)(port_term);
+                    const auto port_range_kind = range_fact_kind_for_tag(width);
+                    if (port_range_kind.has_value())
+                    {
+                        push_range_fact(port_read_val, *port_range_kind);
+                    }
+                    return ExprValue{port_read_val, TypeKind::Int, false};
                 }
                 else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
                 {
@@ -2976,7 +3088,14 @@ class Verifier
                         return error_at(e.span,
                                         "runtime phys read address must be an integer expression");
                     }
-                    return ExprValue{phys_read_at_fn(elem)(addr.expr), TypeKind::Int, false};
+                    const z3::expr at_read_val =
+                        phys_read_at_fn(elem)(addr.expr);
+                    const auto at_range_kind = range_fact_kind_for_tag(elem);
+                    if (at_range_kind.has_value())
+                    {
+                        push_range_fact(at_read_val, *at_range_kind);
+                    }
+                    return ExprValue{at_read_val, TypeKind::Int, false};
                 }
                 else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
                 {
@@ -3158,8 +3277,23 @@ class Verifier
                     const TypeKind elem_kind = meta_it->second.elem_kind;
                     const TypeKind lowered_kind =
                         is_widening_unsigned(elem_kind) ? TypeKind::Int : elem_kind;
-                    return ExprValue{z3::select(*arr, idx.expr), lowered_kind, false, std::nullopt,
-                                     std::nullopt};
+                    const z3::expr elem_val = z3::select(*arr, idx.expr);
+                    // Every U8/U16/U32 element read carries its width's range
+                    // fact (`q[t[i]]` on a `t: [U8; N]` needs no explicit
+                    // contract to prove `t[i] < 256`). An ingested array's
+                    // own compile-time-derived bound, when tighter, replaces
+                    // it rather than stacking both.
+                    if (meta_it->second.ingest_bounds.has_value())
+                    {
+                        const auto bounds = *meta_it->second.ingest_bounds;
+                        push_bounds_fact(elem_val, bounds.first, bounds.second);
+                    }
+                    else if (has_range_fact(elem_kind))
+                    {
+                        push_range_fact(elem_val, elem_kind);
+                    }
+                    return ExprValue{elem_val, lowered_kind, false,
+                                     std::nullopt, std::nullopt};
                 }
                 else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
                 {
@@ -3268,6 +3402,35 @@ class Verifier
         {
             unproven_array_accesses_.push_back(span);
         }
+    }
+
+    // Assumes `0 <= value <= max` for a U8/U16/U32-width value into the
+    // running fact base: every value of that width fits by construction,
+    // whatever produced it (an array element, a parameter, or an opaque
+    // hardware read) — the SAME range check_narrowing_store proves for a
+    // STORE, assumed here instead for a READ (there is nothing to prove: a
+    // value already typed at this width cannot hold anything else at
+    // runtime, so assuming its range is sound, not merely convenient).
+    // Facts are scoped like any other (see push_scope/pop_scope): a fact
+    // pushed here is visible for the rest of the current scope and any
+    // nested one, and is discarded when that scope's block exits. Callers
+    // only call this for `has_range_fact(kind)` kinds; U64 has no such fact.
+    void push_range_fact(const z3::expr& value, TypeKind kind)
+    {
+        const z3::expr max_term = solver_.context().int_val(
+            std::string(unsigned_max_value_decimal(kind)).c_str());
+        facts_.push_back(value >= 0 && value <= max_term);
+    }
+
+    // Same shape as push_range_fact, for an explicit [min, max] instead of
+    // a width's own [0, 2^k - 1] — an ingested array's compile-time-derived
+    // bound, which is often tighter than its declared element kind's width.
+    void push_bounds_fact(const z3::expr& value, std::int64_t min_v,
+                          std::int64_t max_v)
+    {
+        auto& ctx = solver_.context();
+        facts_.push_back(value >= ctx.int_val(min_v) &&
+                         value <= ctx.int_val(max_v));
     }
 
     // Per-store narrowing-range obligation: every value stored into an
@@ -4750,6 +4913,20 @@ class Verifier
             return;
         }
 
+        // Defense in depth: the type checker already rejects a store into
+        // an ingested array (`ingested_globals_`); a bound array only
+        // carries `ingest_bounds` when it came from one (declare_array_var
+        // via collect_globals), so a store reaching here regardless would
+        // otherwise both violate the array's advertised immutability AND
+        // invalidate the ingested min/max fact every read of it assumes.
+        if (meta_it->second.ingest_bounds.has_value())
+        {
+            diags_.push_back(error_at(
+                span, "cannot assign to '" + std::string(s.name) +
+                          "': ingested arrays are immutable"));
+            return;
+        }
+
         auto arr = lookup_array(s.name);
         if (!arr.has_value())
         {
@@ -5825,7 +6002,8 @@ class Verifier
         {
             if (meta.kind == TypeKind::Array)
             {
-                declare_array_var(name, *meta.elem_kind, meta.array_len);
+                declare_array_var(name, *meta.elem_kind, meta.array_len,
+                                  meta.ingest_bounds);
                 continue;
             }
             opaque_read_vars_.insert(name);
@@ -5880,6 +6058,21 @@ class Verifier
             }
 
             declare_var(param.name, param_kind);
+
+            // A U8/U16/U32 parameter's declared type already guarantees its
+            // range at every call site (the type checker admits no other
+            // value there), so the callee's own body can assume it: without
+            // this, a genuinely U8-typed parameter stored into a U8 array
+            // element failed T03's own narrowing-store obligation with an
+            // out-of-width counterexample no real call could ever produce.
+            if (has_range_fact(param_kind))
+            {
+                if (const auto it = lower_ctx_.int_vars.find(param.name);
+                    it != lower_ctx_.int_vars.end())
+                {
+                    push_range_fact(it->second, param_kind);
+                }
+            }
 
             if (param.refinement.has_value())
             {
