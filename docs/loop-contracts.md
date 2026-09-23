@@ -62,6 +62,71 @@ The intent is that contracts in scope requiring soundness will eventually
 reject unannotated loops (decide and document when that gate lands; see the
 Zero-External-Test roadmap's "no proof, no run" rule).
 
+## Array bounds soundness inside single-pass loops
+
+The single-pass fallback above checks an obligation once, against the
+loop-entry state (`i == 0` at the point a `let i: Int = 0;` loop starts, plus
+whatever the loop condition contributes). For an array index obligation this
+is unsound on its own: the solver call inside `check_array_index_bounds` can
+find no counterexample yet still only have proven the FIRST iteration, not
+every one a real run performs. For example, `curlee check` accepts
+
+```curlee
+fn main() -> Int {
+  let q: [Int; 8] = [0; 8];
+  let i: Int = 0;
+  while (i < 100) { q[i] = 1; i = i + 1; }
+  return 0;
+}
+```
+
+because at loop entry `i == 0` is in bounds for `q`'s length 8 — but the loop
+condition `i < 100` lets `i` reach 8..99, and the emitted C's `q[i] = 1;` was,
+before the fix below, unguarded (undefined behavior in the generated C; a
+`curlee run` of the same program was already catching this at the VM level
+with "array index out of bounds", so the unsoundness was specific to the
+freestanding C codegen path).
+
+**Which accesses count as proven.** An array index access (read or write) is
+proven in bounds only when:
+- it is not inside any loop, and the solver found no counterexample; or
+- it is inside a loop that HAS an `invariant`/`decreases` contract block, the
+  access is not ALSO inside an enclosing single-pass loop, and the solver
+  discharged the bound under that invariant during the preservation pass; or
+- its index is a compile-time-constant literal already known to be in range
+  (the type checker rejects an out-of-range one earlier) — proven regardless
+  of any surrounding loop.
+
+Every other access — in particular, any access directly inside a single-pass
+loop's body, and any access inside a loop nested within one, EVEN when that
+inner loop has its own correct contract — is unproven. The inner loop's own
+proof is real, but only for entry states reachable from wherever the outer
+single-pass check happened to enter it once; it does not generalize across
+the outer loop's later iterations. The verifier tracks this with a nesting
+counter (`single_pass_depth_` in `src/verification/checker.cpp`) incremented
+for the body of every contract-less loop and left untouched by a nested
+contract loop's own preservation pass, so the nested loop inherits the
+surrounding unsoundness instead of resetting it.
+
+**Codegen: a runtime guard, not a silent gap.** `curlee build` emits a
+runtime bounds check before every unproven access instead of the bare C
+index: `arr[curlee_bounds_guard(idx, len, msg)]` in place of `arr[idx]`,
+where `curlee_bounds_guard` (emitted once per translation unit, only when
+needed) calls the runtime's `curlee_panic` (`runtime/rt.h`) when the index is
+out of range and otherwise returns it unchanged. `len` is computed from the
+array's own C declaration (`sizeof(arr) / sizeof(arr[0])`), so the guard can
+never disagree with the actual storage. This closes the soundness gap
+without changing what `curlee check` accepts: JOE's ~55 loops without
+invariants keep building, now with a defined runtime failure instead of
+undefined behavior in place of a compile-time proof.
+
+**`curlee check --strict-loops`** is the opt-in compile-time counterpart: it
+fails (exit 1) with one diagnostic per unproven access, pointing at the exact
+`file:line:col`, instead of waiting to find out at runtime. It changes
+nothing about what plain `check`/`build` accept — a file that fails
+`--strict-loops` still builds and runs, just with the guard(s) above doing
+the enforcement that a loop invariant would otherwise do at compile time.
+
 ## Assignment and loop-carried mutation (issue #268)
 
 Since issue #268, the language has **assignment statements** (`x = expr;`

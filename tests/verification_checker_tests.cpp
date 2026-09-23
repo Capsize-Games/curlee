@@ -3,6 +3,7 @@
 #include <curlee/diag/diagnostic.h>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
+#include <curlee/source/span.h>
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
 #include <iostream>
@@ -48,6 +49,27 @@ verify_program(std::string_view source, const std::string& what)
 
     const auto& type_info = std::get<curlee::types::TypeInfo>(typed);
     return curlee::verification::verify(program, type_info);
+}
+
+// Like verify_program, but also captures the unproven-array-access spans
+// (the list `curlee check --strict-loops` and codegen's runtime guard both
+// consume) so a test can assert which accesses were, or were not, proven
+// sound for every loop iteration.
+static std::variant<curlee::verification::Verified, std::vector<curlee::diag::Diagnostic>>
+verify_program_accesses(std::string_view source, const std::string& what,
+                        std::vector<curlee::source::Span>& out_unproven)
+{
+    auto program = parse_program_or_fail(source, what);
+
+    const auto typed = curlee::types::type_check(program);
+    if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(typed))
+    {
+        fail("expected type checking to succeed for " + what);
+    }
+
+    const auto& type_info = std::get<curlee::types::TypeInfo>(typed);
+    return curlee::verification::verify(program, type_info, nullptr,
+                                        &out_unproven);
 }
 
 static bool has_message_substr(const std::vector<curlee::diag::Diagnostic>& diags,
@@ -3293,6 +3315,124 @@ fn main() -> Int
         {
             fail("the Int -> float exactness obligation must not be mislabelled as a "
                  "divisor floor");
+        }
+    }
+
+    {
+        // A `while` loop with no invariant, whose condition (`i < 100`)
+        // outruns the array's length (8): `check` accepts it (the
+        // single-pass check only sees the loop-entry state `i == 0`), but
+        // the write is not proven sound for every iteration.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) { q[i] = 1; "
+                                   "i = i + 1; }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "unguarded single-pass write", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the unguarded "
+                "write loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "unguarded write loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // The same loop rewritten with a correct, bounded invariant: the
+        // write is proven sound for every iteration and needs no guard.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 8)\n"
+                                   "    [ invariant i >= 0 && i <= 8;\n"
+                                   "      decreases 8 - i; ]\n"
+                                   "  {\n"
+                                   "    q[i] = 1;\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "invariant-covered write", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for the "
+                "invariant-covered loop");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array accesses for the "
+                "invariant-covered loop");
+        }
+    }
+
+    {
+        // A correctly-bounded inner loop nested inside an outer loop with no
+        // contract: the inner access is still unproven, because the outer
+        // single-pass check only ever entered the inner loop once.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) {\n"
+                                   "    let j: Int = 0;\n"
+                                   "    while (j < 8)\n"
+                                   "      [ invariant j >= 0 && j <= 8;\n"
+                                   "        decreases 8 - j; ]\n"
+                                   "    {\n"
+                                   "      q[j] = j;\n"
+                                   "      j = j + 1;\n"
+                                   "    }\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified =
+            verify_program_accesses(source, "nested loop", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the nested loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "nested loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // A constant, in-range index inside the same unsound loop shape is
+        // always proven, regardless of loop context.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) { q[3] = 1; "
+                                   "i = i + 1; }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "constant in-range index", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the "
+                "constant-index loop");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array accesses for a constant "
+                "in-range index");
         }
     }
 
