@@ -112,8 +112,9 @@ while (cond)
 
 ### Operators
 
-- Arithmetic: `+ - * / %` (Euclidean modulo — fully supported, provable
-  inside contracts).
+- Arithmetic: `+ - * / %` (`/` truncates toward zero and `%` takes the
+  sign of the dividend, matching C11 6.5.5 — the VM and codegen runtime
+  behavior; fully supported, provable inside contracts).
 - Bitwise: `& | ^ ~` and shifts `<< >>` — fully supported.
 - Comparison: `== != < > <= >=`. Logic: `&& || !`.
 

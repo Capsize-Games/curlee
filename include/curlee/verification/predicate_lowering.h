@@ -289,6 +289,33 @@ void record_float_term(const LoweringContext& ctx, const FloatTerm& term);
 [[nodiscard]] z3::expr float_min_normal(z3::context& ctx, curlee::types::TypeKind kind);
 
 /**
+ * @brief Truncating integer division: `a / b` rounds toward zero (C11
+ * 6.5.5), matching the VM and freestanding C codegen. Z3's own `/` on the
+ * Int sort is Euclidean instead (SMT-LIB Ints: `0 <= (a mod b) < |b|` for
+ * any `b != 0`, regardless of `b`'s sign), which agrees with truncation
+ * only when `a >= 0 && b > 0`. Built from Z3's `/`/`mod` (still the
+ * primitive used per branch) with the sign correction C11 requires;
+ * derived and checked against native C++ `/` (truncating since C++11)
+ * across a broad sign/magnitude table — see the ticket for the identity.
+ * `b == 0` is not special-cased here: Z3's own `/` is likewise a total
+ * but underspecified function at `b == 0`, matching the pre-existing
+ * behavior this function replaces. Shared by the predicate path
+ * (contracts, refinements, loop clauses) and the expression path (`if`/
+ * `while` conditions, returns, bindings) so the two cannot drift apart.
+ */
+[[nodiscard]] z3::expr trunc_div(const z3::expr& a, const z3::expr& b);
+
+/**
+ * @brief Truncating integer remainder: `a % b` takes the sign of `a` (or
+ * is zero), matching the VM and freestanding C codegen (C11 6.5.5:
+ * `(a / b) * b + a % b == a`). Built directly from Z3's `mod` rather than
+ * `a - b * trunc_div(a, b)`, so lowering `%` never introduces a
+ * multiplication of two non-constant terms. Shared with `trunc_div` for
+ * the same reason (see its comment).
+ */
+[[nodiscard]] z3::expr trunc_rem(const z3::expr& a, const z3::expr& b);
+
+/**
  * @brief Lower a decimal float literal lexeme into its `(r, e)` carrier (§4.3 step 2).
  *
  * `r` is the *exact* rational value of the decimal text; `e` is the exact

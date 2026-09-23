@@ -680,9 +680,10 @@ int main()
     }
 
     {
-        // Expression lowering: '/' now lowers to Z3 Euclidean division (issue #270).
-        // An unconstrained x can violate `result > 0` (x = -1 gives x / 2 = -1), so
-        // the ensures still fails, but via the contract, not an unsupported-op error.
+        // Expression lowering: '/' lowers to truncating division (issue
+        // #270). An unconstrained x can violate `result > 0` (e.g. x <= 0
+        // truncates to <= 0), so the ensures still fails, but via the
+        // contract, not an unsupported-op error.
         const std::string source = "fn bad_div(x: Int) -> Int [ ensures result > 0; ] {\n"
                                    "  return x / 2;\n"
                                    "}\n"

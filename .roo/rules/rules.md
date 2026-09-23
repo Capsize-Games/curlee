@@ -121,9 +121,12 @@ while (cond) {
 
 ### Operators (supported fragment)
 
-- Arithmetic: `+` `-` `*` `/` `%` (Euclidean modulo — verified directly
-  2026-08-27: `7 % 3` runs and `%` is provable inside `ensures`/contracts
-  via Z3's `Z3_OP_MOD`, so it is NOT freestanding-only or unsupported)
+- Arithmetic: `+` `-` `*` `/` `%` (`/` truncates toward zero, `%` takes
+  the sign of the dividend — C11 6.5.5, matching the VM and codegen;
+  fixed 2026-09-23, previously the verifier modelled both as Z3's
+  Euclidean `div`/`mod`, provable but wrong for a negative operand.
+  Provable inside `ensures`/contracts; NOT freestanding-only or
+  unsupported)
 - Comparison: `==` `!=` `<` `>` `<=` `>=`
 - Logic: `&&` `||` `!`
 - Bitwise: `&` `|` `^` `~` and shifts `<<` `>>` (issue #270) — verified
