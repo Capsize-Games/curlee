@@ -133,6 +133,10 @@ while (cond)
 {
   ...
 }
+
+for (i in a..b) {
+  ...
+}
 ```
 
 - **`else if` chains any number of arms**, with an optional final `else`
@@ -141,7 +145,18 @@ while (cond)
   postcondition proofs behave exactly as with hand-nested `if`/`else`.
   `else if` with no block after it (`else if (cond) return x;`) is a
   parse error, same as a plain `else` with no block.
-- No `for`, no `switch`, no ternary.
+- **`for (i in a..b) { ... }` is a bounded counted loop**, half-open: `i`
+  takes `a, a+1, ..., b-1`; if `a >= b` the body runs zero times. `a`/`b`
+  are `Int` expressions evaluated once, before the loop. `i` is a fresh,
+  read-only `Int` — assigning it is a parse error (a nested `let i: Int
+  = ...;` introducing a distinct local is fine). It desugars to a `while`
+  with a compiler-generated `invariant`/`decreases`, so no hand-written
+  contract is needed to pass `check --strict-loops`; an optional
+  `[ invariant ...; ]` block (no `decreases` — one is always generated)
+  adds extra invariants, checked the same way as for `while`. See
+  `docs/loop-contracts.md`'s "`for` loops" section for the exact
+  desugaring.
+- No `switch`, no ternary.
 - `decreases` must be **non-negative at loop entry**, not just while the
   loop body runs — an ascending loop bounded by `n` needs
   `decreases n - i` (the remaining distance to the bound), never the

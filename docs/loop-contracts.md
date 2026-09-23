@@ -45,6 +45,96 @@ For each loop with a contract block, the verifier discharges:
 All obligations reuse the standard counterexample-model diagnostic path, so a
 failure reports the offending clause with a Z3 model of the violating values.
 
+## `for` loops
+
+`for (i in a..b) { ... }` is sugar for a `while` with a compiler-generated
+contract block — a bounded counted loop needs no hand-written
+`invariant`/`decreases` of its own:
+
+```curlee
+for (i in a..b)
+  [ invariant <extra user invariants>; ]
+{
+  BODY
+}
+```
+
+desugars to
+
+```curlee
+{
+  let __for_lo: Int = a;
+  let __for_hi: Int = b;
+  if (__for_lo < __for_hi) {
+    let i: Int = __for_lo;
+    while (i < __for_hi)
+      [ invariant __for_lo <= i;
+        invariant i <= __for_hi;
+        <extra user invariants, if any>
+        decreases __for_hi - i; ]
+    {
+      BODY
+      i = i + 1;
+    }
+  }
+}
+```
+
+- `a` and `b` are evaluated exactly once, into `__for_lo`/`__for_hi`, before
+  the loop is entered — a body that mutates whatever variables `a`/`b` were
+  computed from does not change the already-snapshotted bounds. `i` is a
+  fresh `Int` local, scoped to the `if`'s branch; assigning it in `BODY` is
+  a parse error (checked against the user-written body before the
+  generated `i = i + 1;` step is appended, so the induction variable
+  itself can never be reassigned, though a nested `let i: Int = ...;`
+  introducing the user's own distinct local is still allowed).
+- The user's own contract block may add extra `invariant` clauses (checked
+  and preserved exactly as for `while`, conjoined with the two generated
+  ones above); it may not add a `decreases` (one is always generated,
+  and a second would be a silently-ignored duplicate, so it is a parse
+  error instead).
+- A missing `for` loop body (`for (i in a..b) return;`, no braces) is the
+  same parse error as a `for`/`while`/`if` with no block.
+
+**Soundness in the zero-iteration case (`a >= b`).** The entry obligations
+(`invariant` at loop entry, `decreases >= 0` at loop entry — see "Proof
+obligations" above) are checked against the real pre-loop facts, with no
+assumption that the loop's condition ever holds. A loop invariant of
+plain `__for_lo <= i && i <= __for_hi` would therefore need
+`__for_lo <= __for_hi` to hold at entry regardless of which of `a >= b`
+or `a < b` is true — false whenever `a > b` (e.g. `for (i in 5..2)`), so
+that invariant alone is unsound for the general case.
+
+The `if (__for_lo < __for_hi)` wrapper is what fixes this, not a
+disjunctive invariant: inside the `if`'s true branch, `__for_lo <
+__for_hi` is an assumed fact (the verifier is path-sensitive per branch —
+see the "Contracts" section of `docs/llm-system-prompt.md`), so both
+entry obligations — `__for_lo <= i` (trivially, since `i == __for_lo`)
+and `__for_hi - i >= 0` (directly from the assumed fact) — hold trivially
+there. The `a >= b` branch never contains a loop at all: zero iterations
+falls out of the `if` never entering its true branch, not from an
+invariant that has to be proven vacuously true. `for (i in 5..2)` runs
+zero times under both the VM and compiled C, and a wrong postcondition
+that depends on the loop having run is still rejected in that case (the
+`if`'s false branch reaches the continuation with the loop's effects
+absent, exactly as if the `for` statement were not there), the same way
+any other `if`/`else` branch join is handled (see "Branch joins" below).
+
+**Lowering, and a future `continue`.** The generated `i = i + 1;` step is
+appended as the *last statement* of the desugared `while`'s body
+(`AssignStmt`, after `BODY`'s own statements) — today, with no `continue`
+or `break` in the language, that is exactly equivalent to any other way
+of running it once per iteration. If a later `continue` statement is
+added to the language, it must not treat this generated step as "the
+rest of the body" to skip the way a plain `while`'s `continue` skips
+straight to re-checking `cond`: a `for`-desugared loop's `continue` has
+to still execute that last statement first, exactly like the third
+clause of a C `for (init; cond; step)`, or the induction variable stops
+advancing and the loop never terminates. Whatever adds `continue` needs
+some way to tell a `for`-desugared `while` apart from a hand-written
+one to implement that; nothing in the AST records that distinction
+today.
+
 ## Loops without a contract block (single-pass fallback)
 
 Loops written without an `[ invariant ...; decreases ...; ]` block keep the
