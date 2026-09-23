@@ -23,7 +23,7 @@ static void fail(const std::string& msg)
 
 static Pred make_int(std::string_view lexeme)
 {
-    return Pred{.span = Span{}, .node = PredInt{.lexeme = lexeme}};
+    return Pred{.span = Span{}, .node = PredInt{.lexeme = std::string(lexeme)}};
 }
 
 static Pred make_name(std::string_view name)

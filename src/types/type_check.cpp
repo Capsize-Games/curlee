@@ -219,6 +219,27 @@ static bool is_array_repeat_int_literal(const Expr& e)
     return plain_int_literal(*arr->value) != nullptr;
 }
 
+// The list-literal counterpart of is_array_repeat_int_literal: true if
+// every element of `[e0, e1, ..., eN]` is a plain Int literal, e.g.
+// `[0, 1, 2]`. Used by the same Int-literal -> unsigned element
+// adaptation, extended to the list form (this ticket).
+static bool is_array_list_int_literals(const Expr& e)
+{
+    const auto* arr = std::get_if<curlee::parser::ArrayLiteralExpr>(&e.node);
+    if (arr == nullptr || !arr->is_list || arr->list_elements.empty())
+    {
+        return false;
+    }
+    for (const auto& el : arr->list_elements)
+    {
+        if (plain_int_literal(el) == nullptr)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // True if a lexeme is a plain compile-time integer literal: decimal digits,
 // hex (0x...) form, with optional underscore separators. Used for phys()
 // addresses and port I/O ports (both must be constants).
@@ -370,12 +391,15 @@ class Checker
     // before function bodies are checked so reads/assignments resolve; the
     // resolver already reports duplicate names in the root scope.
     std::unordered_map<std::string_view, Type> globals_;
-    // Names of `globals_` entries declared `ingest("…")` (issue #306 track
-    // 1 / #311): the resolver's ingestion pass is the array's only writer,
-    // running once before verification, so an IndexAssignStmt targeting one
-    // of these is rejected here rather than left to silently mutate
-    // compile-time-loaded data the verifier's range facts assume is fixed.
-    std::unordered_set<std::string_view> ingested_globals_;
+    // Names of `globals_` array entries that are immutable: declared
+    // `ingest("…")` (issue #306 track 1 / #311, the resolver's ingestion
+    // pass is the array's only writer, running once before verification)
+    // or `const` (this ticket, the parser/type checker are the only
+    // "writer" — the declaration's own initializer). An IndexAssignStmt
+    // targeting one of these is rejected here rather than left to
+    // silently mutate compile-time-known data the verifier's range facts
+    // assume is fixed.
+    std::unordered_set<std::string_view> immutable_globals_;
     std::unordered_set<std::string> imported_module_keys_;
     std::unordered_map<std::string_view, std::string> imported_module_aliases_;
     std::vector<Scope> scopes_;
@@ -511,6 +535,28 @@ class Checker
         return false;
     }
 
+    // True if every element of a `const` array's list literal is a
+    // compile-time constant (is_constant_static_initializer's own scope:
+    // a plain/negated Int literal or a Bool literal — a `--define`/`const`
+    // reference already folded to one of those by the parser). Reports a
+    // span-precise error naming the offending element and returns false
+    // otherwise, so the caller can `continue` past this declaration.
+    bool const_array_list_elements_ok(const ArrayLiteralExpr& arr,
+                                      std::string_view name)
+    {
+        for (const auto& el : arr.list_elements)
+        {
+            if (!is_constant_static_initializer(el))
+            {
+                error_at(el.span, "const array '" + std::string(name) +
+                                      "': every element must be a compile-time "
+                                      "constant");
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Collect and validate module-level `static` declarations (issue #287).
     // MVP types are the storable scalars (Int/Bool/U8/U16/U32/U64) and
     // fixed-size arrays `[T; N]`; the initializer must be a compile-time
@@ -570,14 +616,29 @@ class Checker
 
             if (kind == TypeKind::Array)
             {
-                // The initializer must be a repeat literal whose count matches
-                // the declared length (type matching below).
+                // The initializer must be a repeat literal, an `ingest(...)`,
+                // or (this ticket) a list literal `[e0, e1, ...]`; count/
+                // length matching happens below either way. A `const` array's
+                // list literal additionally requires every element to be a
+                // compile-time constant (a `let` array's may be arbitrary
+                // expressions; this is what "elements must be constant in
+                // const" means in practice).
                 const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node);
-                if (arr == nullptr || arr->value == nullptr)
+                const bool has_shape =
+                    arr != nullptr &&
+                    (arr->value != nullptr || arr->is_ingest || arr->is_list);
+                if (!has_shape)
                 {
-                    error_at(g.value.span, "static array '" + std::string(g.name) +
-                                               "': initializer must be an array repeat "
-                                               "literal [v; N]");
+                    error_at(g.value.span,
+                            "static array '" + std::string(g.name) +
+                                "': initializer must be an array repeat "
+                                "literal [v; N], ingest(...), or a list "
+                                "literal [e0, e1, ...]");
+                    continue;
+                }
+                if (g.is_const && arr->is_list &&
+                    !const_array_list_elements_ok(*arr, g.name))
+                {
                     continue;
                 }
             }
@@ -615,7 +676,8 @@ class Checker
                     const bool literal_adapt =
                         init->kind == TypeKind::Array && init->element_kind == TypeKind::Int &&
                         is_phys_element_kind(*declared->element_kind) &&
-                        is_array_repeat_int_literal(g.value);
+                        (is_array_repeat_int_literal(g.value) ||
+                         is_array_list_int_literals(g.value));
                     if (!len_ok || (!elem_ok && !literal_adapt))
                     {
                         error_at(g.span, "array type mismatch in static: expected " +
@@ -654,9 +716,9 @@ class Checker
             if (kind == TypeKind::Array)
             {
                 const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node);
-                if (arr != nullptr && arr->is_ingest)
+                if ((arr != nullptr && arr->is_ingest) || g.is_const)
                 {
-                    ingested_globals_.insert(g.name);
+                    immutable_globals_.insert(g.name);
                 }
             }
         }
@@ -975,7 +1037,8 @@ class Checker
                     init->kind == TypeKind::Array &&
                     init->element_kind == TypeKind::Int &&
                     is_phys_element_kind(*declared->element_kind) &&
-                    is_array_repeat_int_literal(s.value);
+                    (is_array_repeat_int_literal(s.value) ||
+                     is_array_list_int_literals(s.value));
                 if (!len_ok || (!elem_ok && !literal_adapt))
                 {
                     error_at(stmt_span, "array type mismatch in let: expected " +
@@ -1188,15 +1251,17 @@ class Checker
                      "cannot assign to unknown name '" + std::string(s.name) + "'");
             return;
         }
-        // An ingested array's content is compile-time-fixed (the resolver's
-        // ingestion pass is its only writer, and it runs once, before
-        // verification); a runtime store here is rejected before the
-        // generic read-only check below so the diagnostic names the real
-        // reason instead of the parameter/ghost-snapshot message.
-        if (ingested_globals_.contains(s.name))
+        // An ingested or `const` array's content is compile-time-fixed (its
+        // only "writer" is the resolver's ingestion pass or the
+        // declaration's own initializer, either way before verification);
+        // a runtime store here is rejected before the generic read-only
+        // check below so the diagnostic names the real reason instead of
+        // the parameter/ghost-snapshot message.
+        if (immutable_globals_.contains(s.name))
         {
             error_at(stmt_span, "cannot assign to '" + std::string(s.name) +
-                                    "': ingested arrays are immutable");
+                                    "': this array is immutable (ingested "
+                                    "or 'const')");
             return;
         }
         if (!target->second)
@@ -1630,8 +1695,73 @@ class Checker
         return Type{.kind = *base_t->element_kind, .name = base_t->element_name};
     }
 
+    // One element of a list literal `[e0, e1, ..., eN]`: type-checked on
+    // its own, then compared against the first element's kind (every
+    // element must share one element kind — no mixed-width lists). Split
+    // out of check_array_list_literal to keep it under the function-size
+    // limit.
+    [[nodiscard]] std::optional<TypeKind> check_array_list_element(
+        const Expr& el, std::optional<TypeKind> want)
+    {
+        const auto t = check_expr(el);
+        if (!t.has_value())
+        {
+            return std::nullopt;
+        }
+        if (is_float_kind(t->kind) || !is_array_element_kind(t->kind))
+        {
+            error_at(el.span, "array literal element type " +
+                                  std::string(to_string(*t)) +
+                                  " is not supported (expected Int, U8, "
+                                  "U16, U32 or U64)");
+            return std::nullopt;
+        }
+        if (want.has_value() && t->kind != *want)
+        {
+            error_at(el.span, "array literal element type mismatch: expected " +
+                                  std::string(to_string(*want)) + ", got " +
+                                  std::string(to_string(*t)));
+            return std::nullopt;
+        }
+        return t->kind;
+    }
+
+    // List-literal counterpart of the repeat-form path above: every
+    // element is checked individually and must share one element kind;
+    // the literal's own length is however many elements it has (the
+    // caller compares that against the declared array length, naming
+    // both on a mismatch exactly as it already does for the repeat
+    // form's length).
+    [[nodiscard]] std::optional<Type>
+    check_array_list_literal(const ArrayLiteralExpr& e, Span span)
+    {
+        if (e.list_elements.empty())
+        {
+            error_at(span, "array literal must have at least one element");
+            return std::nullopt;
+        }
+        std::optional<TypeKind> elem_kind;
+        for (const auto& el : e.list_elements)
+        {
+            const auto kind = check_array_list_element(el, elem_kind);
+            if (!kind.has_value())
+            {
+                return std::nullopt;
+            }
+            elem_kind = kind;
+        }
+        return Type{.kind = TypeKind::Array,
+                    .element_kind = *elem_kind,
+                    .element_name = to_string(*elem_kind),
+                    .array_len = e.list_elements.size()};
+    }
+
     [[nodiscard]] std::optional<Type> check_expr_node(const ArrayLiteralExpr& e, Span span)
     {
+        if (e.is_list)
+        {
+            return check_array_list_literal(e, span);
+        }
         if (e.value == nullptr)
         {
             error_at(span, "invalid array literal");

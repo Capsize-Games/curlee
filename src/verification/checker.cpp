@@ -275,6 +275,19 @@ static bool has_range_fact(TypeKind kind)
            kind == TypeKind::U32;
 }
 
+// True if `pred` holds for any element of a list literal's own elements
+// (an empty result for the repeat/ingest forms, which have none). Shared
+// by the small family of recursive expr_is_*/expr_uses_* scanners so
+// each only needs one line for its list-literal case, this ticket's
+// third ArrayLiteralExpr shape alongside the pre-existing repeat/ingest
+// ones those scanners already walk via `node.value`.
+template <typename Pred>
+static bool any_array_list_element(const ArrayLiteralExpr& node, Pred pred)
+{
+    const auto& els = node.list_elements;
+    return std::any_of(els.begin(), els.end(), pred);
+}
+
 // Maps the width tag an opaque-read builtin is keyed by ("U8"/"U16"/"U32"/
 // "U64", from base_phys_element_kind/runtime_phys_read_element_kind, or "b"/
 // "w"/"l" from port_width_for_op) to the TypeKind whose range fact applies;
@@ -598,15 +611,26 @@ struct ArrayMeta
     // the `@<n>` suffix of the array-sort symbol (`fresh_array_symbol`), so a
     // binding's array term and address constant are named consistently.
     std::uint64_t binding_id = 0;
-    // For an ingested array only: the compile-time minimum and maximum
-    // element value, decoded from the `.npy` payload at ingest time. Every
-    // read of THIS binding assumes `min <= a[j] <= max` instead of the
-    // element kind's own width-based range fact — the ingested content is
-    // immutable for the program's whole lifetime (the resolver's ingestion
-    // pass is the only writer, and it runs once, before verification), so a
-    // bound derived from the actual data is sound and can be tighter than
-    // the declared element width. std::nullopt for every other array.
+    // For an ingested array or a `const` array (list or repeat literal):
+    // the compile-time minimum and maximum element value. Every read of
+    // THIS binding assumes `min <= a[j] <= max` instead of the element
+    // kind's own width-based range fact — both an ingested array (the
+    // resolver's ingestion pass is its only writer, and it runs once,
+    // before verification) and a `const` array (immutable by
+    // construction, enforced by the immutability checks below) never
+    // change after this point, so a bound derived from the actual data
+    // is sound and can be tighter than the declared element width.
+    // std::nullopt for every other array (including a mutable `static`).
     std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
+    // For a `const` array with a list literal whose elements are all
+    // compile-time constants only: the exact per-element values, in
+    // order. A read at a compile-time-constant index uses the exact
+    // value directly instead of the weaker min/max fact above. Ingested
+    // arrays and repeat-literal consts do not set this (their per-slot
+    // values are already handled by check_narrowing_store, this ticket's
+    // ingest_bounds reuse, or check_array_let's own per-slot facts for a
+    // local `let`); std::nullopt otherwise.
+    std::optional<std::vector<std::int64_t>> const_values;
 };
 
 // Static metadata for a module-level mutable binding (issue #287): the scalar
@@ -628,10 +652,13 @@ struct GlobalMeta
     // For array statics: the element kind (always set when kind == Array).
     std::optional<TypeKind> elem_kind = std::nullopt;
     std::uint64_t array_len = 0;
-    // For an ingested array only: see ArrayMeta::ingest_bounds, which this
-    // seeds at every function's entry (collect_globals decodes it once from
-    // the resolver's already-validated ingest_elements payload).
+    // See ArrayMeta::ingest_bounds/const_values, which these seed at every
+    // function's entry (collect_globals computes them once: from the
+    // resolver's already-validated ingest_elements payload for an
+    // ingested array, or from a `const` array's own list-literal
+    // elements).
     std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
+    std::optional<std::vector<std::int64_t>> const_values;
 };
 
 struct ScopeState
@@ -1157,6 +1184,97 @@ class Verifier
         return std::make_pair(min_v, max_v);
     }
 
+    // Decodes a `const` array's list-literal elements to their compile-time
+    // int64_t values. The type checker has already required every element
+    // to be a plain Int/Bool literal or a negated Int literal (the same
+    // "constant" scope is_constant_static_initializer requires for a
+    // scalar const/static in type_check.cpp) before accepting the const
+    // array declaration at all, so this re-decodes rather than re-proves
+    // constancy. Returns std::nullopt for a repeat literal, an ingested
+    // array, or (defense in depth) an element outside that scope.
+    static std::optional<std::vector<std::int64_t>>
+    const_list_values(const curlee::parser::Expr& initializer)
+    {
+        const auto* lit =
+            std::get_if<curlee::parser::ArrayLiteralExpr>(&initializer.node);
+        if (lit == nullptr || !lit->is_list || lit->list_elements.empty())
+        {
+            return std::nullopt;
+        }
+        std::vector<std::int64_t> values;
+        values.reserve(lit->list_elements.size());
+        for (const auto& el : lit->list_elements)
+        {
+            const auto v = const_list_element_value(el);
+            if (!v.has_value())
+            {
+                return std::nullopt;
+            }
+            values.push_back(*v);
+        }
+        return values;
+    }
+
+    // One element of const_list_values, split out to stay under the
+    // function-size limit.
+    static std::optional<std::int64_t>
+    const_list_element_value(const curlee::parser::Expr& el)
+    {
+        if (const auto* b = std::get_if<curlee::parser::BoolExpr>(&el.node))
+        {
+            return b->value ? 1 : 0;
+        }
+        if (const auto* i = std::get_if<curlee::parser::IntExpr>(&el.node))
+        {
+            return parse_decimal_i64(i->lexeme, 1);
+        }
+        const auto* u = std::get_if<curlee::parser::UnaryExpr>(&el.node);
+        const auto minus = curlee::lexer::TokenKind::Minus;
+        if (u == nullptr || u->rhs == nullptr || u->op != minus)
+        {
+            return std::nullopt;
+        }
+        const auto* i2 = std::get_if<curlee::parser::IntExpr>(&u->rhs->node);
+        if (i2 == nullptr)
+        {
+            return std::nullopt;
+        }
+        return parse_decimal_i64(i2->lexeme, -1);
+    }
+
+    // Parses a plain decimal `IntExpr` lexeme, applying `sign` (1 or -1).
+    // std::nullopt on any parse failure (defense in depth: the lexer/parser
+    // already validated the lexeme).
+    static std::optional<std::int64_t>
+    parse_decimal_i64(std::string_view lexeme, int sign)
+    {
+        std::int64_t v = 0;
+        const char* begin = lexeme.data();
+        const char* end = lexeme.data() + lexeme.size();
+        const auto res = std::from_chars(begin, end, v);
+        if (res.ec != std::errc{} || res.ptr != end)
+        {
+            return std::nullopt;
+        }
+        return sign * v;
+    }
+
+    // The [min, max] of a non-empty vector, for a `const` array's decoded
+    // list-literal values — the same fact shape ingest_min_max computes
+    // from a byte payload, computed here from already-decoded values.
+    static std::pair<std::int64_t, std::int64_t>
+    min_max_of(const std::vector<std::int64_t>& values)
+    {
+        auto min_v = values.front();
+        auto max_v = values.front();
+        for (const auto v : values)
+        {
+            min_v = std::min(min_v, v);
+            max_v = std::max(max_v, v);
+        }
+        return {min_v, max_v};
+    }
+
     // Collect module-level mutable state (issue #287) into globals_: name ->
     // scalar kind or array element-kind/length. The type checker validates the
     // declarations (supported kinds, literal initializers, duplicate names);
@@ -1178,12 +1296,20 @@ class Verifier
                 {
                     continue;
                 }
+                // A `const` array's own decoded values (per-element facts
+                // at a constant index, min/max otherwise) take precedence
+                // over the ingest path; the two are mutually exclusive by
+                // construction (a `const` array is never `ingest(...)`).
+                const auto const_vals = const_list_values(g.value);
+                const auto bounds = const_vals.has_value()
+                                        ? std::optional(min_max_of(*const_vals))
+                                        : ingest_min_max(g.value);
                 globals_.emplace(g.name,
                                  GlobalMeta{.kind = TypeKind::Array,
                                             .elem_kind = elem->kind,
                                             .array_len = *len,
-                                            .ingest_bounds =
-                                                ingest_min_max(g.value)});
+                                            .ingest_bounds = bounds,
+                                            .const_values = const_vals});
                 continue;
             }
 
@@ -1267,10 +1393,12 @@ class Verifier
     // fresh-symbol counter, so `addr_of`'s opaque constant is keyed by this
     // declaration, never by the bare name (issue #286 review round 1).
     using IngestBounds = std::optional<std::pair<std::int64_t, std::int64_t>>;
+    using ConstValues = std::optional<std::vector<std::int64_t>>;
 
     void declare_array_var(std::string_view name, TypeKind elem_kind,
                            std::uint64_t len,
-                           IngestBounds ingest_bounds = std::nullopt)
+                           IngestBounds ingest_bounds = std::nullopt,
+                           ConstValues const_values = std::nullopt)
     {
         const std::uint64_t binding_id = fresh_counter_++;
         lower_ctx_.array_vars.insert_or_assign(
@@ -1279,7 +1407,8 @@ class Verifier
             name, ArrayMeta{.elem_kind = elem_kind,
                             .len = len,
                             .binding_id = binding_id,
-                            .ingest_bounds = ingest_bounds});
+                            .ingest_bounds = ingest_bounds,
+                            .const_values = const_values});
     }
 
     // Look up an array binding's current array-sort Z3 term.
@@ -1936,11 +2065,23 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
                 {
-                    return node.value != nullptr && expr_is_opaque_read(*node.value);
+                    return array_lit_is_opaque_read(node);
                 }
                 return false;
             },
             e.node);
+    }
+
+    // The ArrayLiteralExpr case of expr_is_opaque_read, split out so that
+    // deeply-nested visitor body stays within the column limit.
+    bool array_lit_is_opaque_read(const ArrayLiteralExpr& node) const
+    {
+        if (node.value != nullptr && expr_is_opaque_read(*node.value))
+        {
+            return true;
+        }
+        auto pred = [&](const Expr& el) { return expr_is_opaque_read(el); };
+        return any_array_list_element(node, pred);
     }
 
     // Like expr_is_opaque_read but restricted to port_in* provenance, so the
@@ -1981,11 +2122,26 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
                 {
-                    return node.value != nullptr && expr_is_port_opaque_read(*node.value);
+                    return array_lit_is_port_opaque_read(node);
                 }
                 return false;
             },
             e.node);
+    }
+
+    // The ArrayLiteralExpr case of expr_is_port_opaque_read, split out for
+    // the same column-limit reason as array_lit_is_opaque_read.
+    bool array_lit_is_port_opaque_read(const ArrayLiteralExpr& node) const
+    {
+        if (node.value != nullptr && expr_is_port_opaque_read(*node.value))
+        {
+            return true;
+        }
+        auto pred = [&](const Expr& el)
+        {
+            return expr_is_port_opaque_read(el);
+        };
+        return any_array_list_element(node, pred);
     }
 
     // True if an expression reads module-level mutable state (issue #287),
@@ -2024,11 +2180,23 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
                 {
-                    return node.value != nullptr && expr_is_global_read(*node.value);
+                    return array_lit_is_global_read(node);
                 }
                 return false;
             },
             e.node);
+    }
+
+    // The ArrayLiteralExpr case of expr_is_global_read, split out for the
+    // same column-limit reason as array_lit_is_opaque_read.
+    bool array_lit_is_global_read(const ArrayLiteralExpr& node) const
+    {
+        if (node.value != nullptr && expr_is_global_read(*node.value))
+        {
+            return true;
+        }
+        auto pred = [&](const Expr& el) { return expr_is_global_read(el); };
+        return any_array_list_element(node, pred);
     }
 
     void add_opaque_read_note(Diagnostic& d, bool is_port, bool is_global)
@@ -3280,10 +3448,25 @@ class Verifier
                     const z3::expr elem_val = z3::select(*arr, idx.expr);
                     // Every U8/U16/U32 element read carries its width's range
                     // fact (`q[t[i]]` on a `t: [U8; N]` needs no explicit
-                    // contract to prove `t[i] < 256`). An ingested array's
-                    // own compile-time-derived bound, when tighter, replaces
-                    // it rather than stacking both.
-                    if (meta_it->second.ingest_bounds.has_value())
+                    // contract to prove `t[i] < 256`). A `const` array's own
+                    // compile-time-known content is stronger still: at a
+                    // constant index, the read's EXACT value is known (not
+                    // just its range); at a variable index, its min/max
+                    // (shared with an ingested array's own bound) is the
+                    // best available fact. Only one of these three replaces
+                    // the width-only fact; they are not stacked.
+                    std::int64_t const_idx = 0;
+                    if (meta_it->second.const_values.has_value() &&
+                        idx.expr.is_numeral_i64(const_idx) && const_idx >= 0 &&
+                        static_cast<std::size_t>(const_idx) <
+                            meta_it->second.const_values->size())
+                    {
+                        const auto& vals = *meta_it->second.const_values;
+                        const auto idx_z = static_cast<std::size_t>(const_idx);
+                        auto& ctx = solver_.context();
+                        facts_.push_back(elem_val == ctx.int_val(vals[idx_z]));
+                    }
+                    else if (meta_it->second.ingest_bounds.has_value())
                     {
                         const auto bounds = *meta_it->second.ingest_bounds;
                         push_bounds_fact(elem_val, bounds.first, bounds.second);
@@ -3736,6 +3919,10 @@ class Verifier
                     {
                         walk_expr_for_obligations(*node.value);
                     }
+                    for (const auto& el : node.list_elements)
+                    {
+                        walk_expr_for_obligations(el);
+                    }
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::StructLiteralExpr>)
                 {
@@ -4172,6 +4359,10 @@ class Verifier
                     {
                         check_expr_for_calls(*node.value, nullptr);
                     }
+                    for (const auto& el : node.list_elements)
+                    {
+                        check_expr_for_calls(el, nullptr);
+                    }
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::PhysWriteExpr>)
                 {
@@ -4476,13 +4667,34 @@ class Verifier
         declare_array_var(s.name, elem->kind, *len);
         check_expr_for_calls(s.value);
 
-        // Per-slot initialization facts for literal repeat values.
         const auto* arr = std::get_if<ArrayLiteralExpr>(&s.value.node);
-        if (arr == nullptr || arr->value == nullptr || *len > 64)
+        if (arr == nullptr || *len > 64)
         {
             return;
         }
-        auto lowered_value = lower_expr(*arr->value);
+        auto arr_term = lookup_array(s.name);
+        if (!arr_term.has_value())
+        {
+            return;
+        }
+        if (arr->is_list)
+        {
+            add_array_let_list_facts(*arr_term, *arr, *len);
+        }
+        else if (arr->value != nullptr)
+        {
+            add_array_let_repeat_facts(*arr_term, *arr->value, *len);
+        }
+    }
+
+    // Per-slot initialization facts for a `[v; N]` repeat literal, when
+    // `v` is a literal Int: `select(a, k) == v` for every slot (exact and
+    // quantifier-free, since N is small — bounded by the `*len > 64`
+    // check above).
+    void add_array_let_repeat_facts(const z3::expr& arr_term,
+                                    const Expr& value_expr, std::uint64_t len)
+    {
+        auto lowered_value = lower_expr(value_expr);
         if (!std::holds_alternative<ExprValue>(lowered_value))
         {
             return;
@@ -4492,16 +4704,37 @@ class Verifier
         {
             return;
         }
-        auto arr_term = lookup_array(s.name);
-        if (!arr_term.has_value())
-        {
-            return;
-        }
         auto& ctx = solver_.context();
-        for (std::uint64_t k = 0; k < *len; ++k)
+        for (std::uint64_t k = 0; k < len; ++k)
         {
             const z3::expr idx = ctx.int_val(std::to_string(k).c_str());
-            facts_.push_back(z3::select(*arr_term, idx) == value.expr);
+            facts_.push_back(z3::select(arr_term, idx) == value.expr);
+        }
+    }
+
+    // List-literal counterpart of add_array_let_repeat_facts: one fact per
+    // element that lowers to a literal Int (a `let` element may be any
+    // expression, so a non-literal one simply gets no fact — this is a
+    // best-effort per-slot proof, not an all-or-nothing one).
+    void add_array_let_list_facts(const z3::expr& arr_term,
+                                  const ArrayLiteralExpr& arr,
+                                  std::uint64_t len)
+    {
+        auto& ctx = solver_.context();
+        for (std::uint64_t k = 0; k < len && k < arr.list_elements.size(); ++k)
+        {
+            auto lowered = lower_expr(arr.list_elements[k]);
+            if (!std::holds_alternative<ExprValue>(lowered))
+            {
+                continue;
+            }
+            auto value = std::get<ExprValue>(std::move(lowered));
+            if (!value.is_literal || value.kind != TypeKind::Int)
+            {
+                continue;
+            }
+            const z3::expr idx = ctx.int_val(std::to_string(k).c_str());
+            facts_.push_back(z3::select(arr_term, idx) == value.expr);
         }
     }
 
@@ -4914,16 +5147,19 @@ class Verifier
         }
 
         // Defense in depth: the type checker already rejects a store into
-        // an ingested array (`ingested_globals_`); a bound array only
-        // carries `ingest_bounds` when it came from one (declare_array_var
-        // via collect_globals), so a store reaching here regardless would
-        // otherwise both violate the array's advertised immutability AND
-        // invalidate the ingested min/max fact every read of it assumes.
-        if (meta_it->second.ingest_bounds.has_value())
+        // an ingested or `const` array (`immutable_globals_`); a bound
+        // array only carries `ingest_bounds`/`const_values` when it came
+        // from one (declare_array_var via collect_globals), so a store
+        // reaching here regardless would otherwise both violate the
+        // array's advertised immutability AND invalidate the min/max or
+        // exact-value fact every read of it assumes.
+        if (meta_it->second.ingest_bounds.has_value() ||
+            meta_it->second.const_values.has_value())
         {
             diags_.push_back(error_at(
                 span, "cannot assign to '" + std::string(s.name) +
-                          "': ingested arrays are immutable"));
+                          "': this array is immutable (ingested or "
+                          "'const')"));
             return;
         }
 
@@ -6003,7 +6239,7 @@ class Verifier
             if (meta.kind == TypeKind::Array)
             {
                 declare_array_var(name, *meta.elem_kind, meta.array_len,
-                                  meta.ingest_bounds);
+                                  meta.ingest_bounds, meta.const_values);
                 continue;
             }
             opaque_read_vars_.insert(name);

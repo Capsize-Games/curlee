@@ -248,6 +248,16 @@ class Emitter
                     emit_ingest_array_initializer(s.value.span, s.name, s.type, *arr,
                                                   globals_.at(s.name));
                 }
+                else if (arr != nullptr && arr->is_list)
+                {
+                    // A `const`/`static` array's list literal (this
+                    // ticket): same per-element lowering as ingest, but
+                    // each value is a compiled expression rather than a
+                    // decoded constant.
+                    const auto slot = globals_.at(s.name);
+                    emit_list_array_initializer(s.value.span, s.name, s.type,
+                                                *arr, slot);
+                }
                 else
                 {
                     emit_array_initializer(s.span, s.name, s.type, s.value);
@@ -554,6 +564,20 @@ class Emitter
         // place through ArraySet, mirroring the freestanding C array.
         if (stmt.type.is_array())
         {
+            // A list literal (this ticket) needs its slot reserved BEFORE
+            // lowering, since each element's ArraySet loads the array back
+            // from that slot (the ingest-array pattern); the repeat form
+            // leaves the value on the stack for a StoreLocal after.
+            const auto* arr = std::get_if<ArrayLiteralExpr>(&stmt.value.node);
+            if (arr != nullptr && arr->is_list)
+            {
+                const auto next = local_base_ + locals_.size();
+                const auto slot = static_cast<std::uint16_t>(next);
+                locals_.emplace(stmt.name, slot);
+                emit_list_array_initializer(span, stmt.name, stmt.type, *arr,
+                                            slot);
+                return;
+            }
             emit_array_initializer(span, stmt.name, stmt.type, stmt.value);
             if (!diags_.empty())
             {
@@ -965,6 +989,59 @@ class Emitter
             chunk_.emit(OpCode::ArraySet, span);
             // Keep synthesized ingest initialization stack-neutral for the
             // same reason as a source-level index-assignment statement.
+            chunk_.emit(OpCode::Pop, span);
+        }
+    }
+
+    // List-literal lowering (this ticket): the same ArrayNew + per-element
+    // ArraySet shape as emit_ingest_array_initializer, but each element is
+    // an arbitrary compiled expression rather than a decoded ingest
+    // constant, so it needs `emit_expr`, not a `Value::int_v` constant.
+    // Shares the ingest lowering's own VM constant-pool ceiling reasoning
+    // (issue #311's kVmConstantCeiling): each element still costs one
+    // LoadLocal + one index constant + ArraySet + Pop.
+    void emit_list_array_initializer(Span span, std::string_view name,
+                                     const curlee::parser::TypeName& type,
+                                     const ArrayLiteralExpr& arr,
+                                     std::uint16_t slot)
+    {
+        constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
+        const std::uint64_t count = arr.list_elements.size();
+        if (count > kVmConstantCeiling)
+        {
+            const std::string n(name);
+            const std::string msg =
+                "array '" + n + "': " + std::to_string(count) +
+                " elements exceeds the VM constant-pool ceiling of " +
+                std::to_string(kVmConstantCeiling) + " for this lowering";
+            diags_.push_back(error_at(span, msg));
+            return;
+        }
+
+        chunk_.emit_constant(Value::int_v(0), span);
+        const auto count_i = static_cast<std::int64_t>(count);
+        chunk_.emit_constant(Value::int_v(count_i), span);
+        const auto elem_idx =
+            emit_string_constant(type.name, span, "array element type");
+        if (!diags_.empty())
+        {
+            return;
+        }
+        chunk_.emit(OpCode::ArrayNew, span);
+        chunk_.emit_u16(elem_idx, span);
+        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+
+        for (std::size_t i = 0; i < arr.list_elements.size(); ++i)
+        {
+            chunk_.emit_local(OpCode::LoadLocal, slot, span);
+            const auto idx_i = static_cast<std::int64_t>(i);
+            chunk_.emit_constant(Value::int_v(idx_i), span);
+            emit_expr(arr.list_elements[i]);
+            if (!diags_.empty())
+            {
+                return;
+            }
+            chunk_.emit(OpCode::ArraySet, span);
             chunk_.emit(OpCode::Pop, span);
         }
     }

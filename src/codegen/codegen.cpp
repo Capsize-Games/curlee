@@ -57,6 +57,7 @@ using curlee::parser::RuntimePhysWriteExpr;
 using curlee::parser::ReturnStmt;
 using curlee::parser::ScopedNameExpr;
 using curlee::parser::Stmt;
+using curlee::parser::StaticVarDecl;
 using curlee::parser::StringExpr;
 using curlee::parser::StructDecl;
 using curlee::parser::StructLiteralExpr;
@@ -268,7 +269,13 @@ bool expr_uses_port_io(const Expr& e)
             }
             else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
             {
-                return node.value != nullptr && expr_uses_port_io(*node.value);
+                if (node.value != nullptr && expr_uses_port_io(*node.value))
+                {
+                    return true;
+                }
+                return std::any_of(
+                    node.list_elements.begin(), node.list_elements.end(),
+                    [&](const Expr& el) { return expr_uses_port_io(el); });
             }
             else if constexpr (std::is_same_v<Node, AddrOfExpr>)
             {
@@ -1481,6 +1488,41 @@ class CEmitter
         return list;
     }
 
+    // List-literal counterpart of braced_initializer_from_ingest: each
+    // element is a compiled expression, not a decoded constant (this
+    // ticket). Not `const`: emit_expr_as_text can push a diagnostic.
+    [[nodiscard]] std::string
+    braced_initializer_from_list(const ArrayLiteralExpr& arr)
+    {
+        std::string list = "{";
+        for (std::size_t i = 0; i < arr.list_elements.size(); ++i)
+        {
+            if (i != 0)
+            {
+                list += ", ";
+            }
+            list += emit_expr_as_text(arr.list_elements[i]);
+            if (!diags_.empty())
+            {
+                return {};
+            }
+        }
+        list += "}";
+        return list;
+    }
+
+    // The C linkage/mutability qualifier for a module-level static: no
+    // keyword for `extern static` (external linkage), `static const` for
+    // an immutable `const` array (this ticket), `static` otherwise.
+    [[nodiscard]] static std::string static_qualifier(const StaticVarDecl& s)
+    {
+        if (s.is_extern)
+        {
+            return "";
+        }
+        return s.is_const ? "static const " : "static ";
+    }
+
     void emit_statics()
     {
         for (const auto& s : program_->statics)
@@ -1501,9 +1543,22 @@ class CEmitter
                                                "': ingest initializer was not resolved");
                         return;
                     }
-                    writer_.line((s.is_extern ? "" : "static ") + elem_c + " " +
+                    writer_.line(static_qualifier(s) + elem_c + " " +
                                  std::string(s.name) + "[" + len + "] = " +
                                  braced_initializer_from_ingest(*arr, s.type) + ";");
+                    continue;
+                }
+                if (arr != nullptr && arr->is_list)
+                {
+                    const auto init = braced_initializer_from_list(*arr);
+                    if (!diags_.empty())
+                    {
+                        return;
+                    }
+                    const std::string decl(s.name);
+                    const std::string qual = static_qualifier(s);
+                    writer_.line(qual + elem_c + " " + decl + "[" + len +
+                                 "] = " + init + ";");
                     continue;
                 }
                 if (arr == nullptr || arr->value == nullptr)
@@ -1560,8 +1615,10 @@ class CEmitter
                     list += "}";
                     init = std::move(list);
                 }
-                writer_.line((s.is_extern ? "" : "static ") + elem_c + " " +
-                             std::string(s.name) + "[" + len + "] = " + init + ";");
+                const std::string decl(s.name);
+                const std::string qual = static_qualifier(s);
+                writer_.line(qual + elem_c + " " + decl + "[" + len +
+                             "] = " + init + ";");
                 continue;
             }
 
@@ -1582,8 +1639,9 @@ class CEmitter
             // external linkage (writable by boot assembly/C before curlee_main
             // runs). The identifier is emitted verbatim (no curlee_ mangle),
             // matching how `extern fn` identifiers are emitted.
-            writer_.line((s.is_extern ? "" : "static ") + c_type + " " + std::string(s.name) +
-                         " = " + init + ";");
+            const std::string decl(s.name);
+            const std::string qual = static_qualifier(s);
+            writer_.line(qual + c_type + " " + decl + " = " + init + ";");
         }
 
         if (!program_->statics.empty())
@@ -1821,6 +1879,18 @@ class CEmitter
                 // initializer (the parser enforces this); defense in depth.
                 push_error(span, "ingest is only allowed as a module-level static array "
                                  "initializer");
+                return;
+            }
+            if (arr != nullptr && arr->is_list)
+            {
+                const auto init = braced_initializer_from_list(*arr);
+                if (!diags_.empty())
+                {
+                    return;
+                }
+                const std::string decl(stmt.name);
+                writer_.line(elem_c + " " + decl + "[" + len +
+                             "] = " + init + ";");
                 return;
             }
             if (arr == nullptr || arr->value == nullptr)

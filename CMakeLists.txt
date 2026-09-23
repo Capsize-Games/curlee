@@ -1229,6 +1229,66 @@ curlee_add_build_info(curlee_cli_check_ingest_bounds_tests)
 add_test(NAME curlee_cli_check_ingest_bounds_tests
         COMMAND curlee_cli_check_ingest_bounds_tests)
 
+add_executable(curlee_cli_check_const_scalar_tests
+  tests/cli_check_const_scalar_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_const_scalar_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_const_scalar_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_const_scalar_tests)
+
+add_test(NAME curlee_cli_check_const_scalar_tests
+        COMMAND curlee_cli_check_const_scalar_tests)
+
+add_executable(curlee_cli_check_const_array_tests
+  tests/cli_check_const_array_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_const_array_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_const_array_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_const_array_tests)
+
+add_test(NAME curlee_cli_check_const_array_tests
+        COMMAND curlee_cli_check_const_array_tests)
+
 add_executable(curlee_cli_check_import_order_tests
   tests/cli_check_import_order_tests.cpp
   src/bundle/bundle.cpp
@@ -1729,6 +1789,18 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
     COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_narrowing.sh --binary $<TARGET_FILE:curlee>
   )
   set_tests_properties(curlee_verify_narrowing PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # The real use case for `const` array list literals (the NES master
+  # palette): the verifier's proof, the VM, and the compiled-and-
+  # executed emitted C must all agree on every one of its 64 entries.
+  # Same gating as the other C-toolchain-dependent tests in this block.
+  add_test(
+    NAME curlee_verify_nes_palette
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_nes_palette.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_nes_palette PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
 endif()

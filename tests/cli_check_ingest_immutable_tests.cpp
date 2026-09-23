@@ -167,7 +167,7 @@ int main()
     {
         fail("expected check to fail for a store into an ingested array");
     }
-    expect_contains(checked.err, "ingested arrays are immutable", "stderr");
+    expect_contains(checked.err, "this array is immutable", "stderr");
 
     return 0;
 }

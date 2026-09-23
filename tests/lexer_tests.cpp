@@ -54,6 +54,7 @@ int main()
             TokenKind::KwAs,          TokenKind::KwPhys,
             TokenKind::KwStruct,      TokenKind::KwEnum,
             TokenKind::KwMatch,       TokenKind::KwStatic,
+            TokenKind::KwConst,
             TokenKind::LParen,
             TokenKind::RParen,        TokenKind::LBrace,
             TokenKind::RBrace,        TokenKind::LBracket,
