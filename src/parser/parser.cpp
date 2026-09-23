@@ -1146,6 +1146,16 @@ class Parser
                check_next(TokenKind::LParen);
     }
 
+    // True when the current token is the contextual `mut` identifier (this
+    // ticket). `mut` is NOT a reserved word, matching the `ingest`
+    // convention above — the parser matches it only immediately after `&` in
+    // parameter-type and call-argument position, so a variable or function
+    // named `mut` remains legal everywhere else.
+    [[nodiscard]] bool at_contextual_mut() const
+    {
+        return check(TokenKind::Identifier) && peek().lexeme == "mut";
+    }
+
     // `ingest("relative/path.npy")` (issue #306 track 1 / #311 phase I-A).
     // Produces the ArrayLiteralExpr *ingested* form: the path is recorded and
     // the repeat value is a `"0"` placeholder so the existing unsigned
@@ -1516,6 +1526,42 @@ class Parser
         return std::optional<StaticVarDecl>{std::nullopt};
     }
 
+    // `&[T; N]` / `&mut [T; N]`: a by-reference array parameter type (this
+    // ticket). Only legal in parameter position — this is why it is its own
+    // function rather than a branch of the shared `parse_type()`, which
+    // also parses return types, `let`/`static`/`const` types, and struct
+    // fields, none of which may be references. Falls back to `parse_type()`
+    // when the parameter is not a reference, so ordinary scalar/array
+    // parameters are unaffected.
+    [[nodiscard]] std::variant<TypeName, curlee::diag::Diagnostic>
+    parse_param_type()
+    {
+        if (!match(TokenKind::Amp))
+        {
+            return parse_type();
+        }
+        const Token amp = previous();
+        const bool is_mut = at_contextual_mut();
+        if (is_mut)
+        {
+            advance(); // consume 'mut'
+        }
+        if (!check(TokenKind::LBracket))
+        {
+            return error_at(peek(), "expected '[' after '&'/'&mut' array ref");
+        }
+        auto inner_res = parse_type();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(inner_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(inner_res));
+        }
+        auto inner = std::get<TypeName>(std::move(inner_res));
+        inner.span.start = amp.span.start;
+        inner.is_ref = true;
+        inner.is_mut = is_mut;
+        return inner;
+    }
+
     [[nodiscard]] std::variant<Function::Param, curlee::diag::Diagnostic> parse_param()
     {
         if (!check(TokenKind::Identifier))
@@ -1530,7 +1576,7 @@ class Parser
             return *err;
         }
 
-        auto type_res = parse_type();
+        auto type_res = parse_param_type();
         if (std::holds_alternative<curlee::diag::Diagnostic>(type_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(type_res));
@@ -3225,6 +3271,29 @@ class Parser
         return parse_call();
     }
 
+    // `&a` / `&mut a` (this ticket): a by-reference call argument. The caller
+    // has consumed the leading `&`. Restricted to a bare identifier (the
+    // ticket's exact grammar) — there is no general reference-expression
+    // syntax, so `&a[0]` and `&(a)` are rejected here at the parser level.
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic>
+    parse_ref_arg(const Token& amp)
+    {
+        const bool is_mut = at_contextual_mut();
+        if (is_mut)
+        {
+            advance(); // consume 'mut'
+        }
+        if (!check(TokenKind::Identifier))
+        {
+            return error_at(peek(), "expected array name after '&'/'&mut'");
+        }
+        const Token name = advance();
+        Expr expr;
+        expr.span = span_cover(amp.span, name.span);
+        expr.node = RefArgExpr{.name = name.lexeme, .is_mut = is_mut};
+        return expr;
+    }
+
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_call()
     {
         auto callee_res = parse_primary();
@@ -3408,7 +3477,20 @@ class Parser
             {
                 while (true)
                 {
-                    auto arg_res = parse_expr();
+                    // `&a` / `&mut a` (this ticket): a by-reference argument,
+                    // parsed as its own node instead of `parse_expr()`
+                    // since a bare array name is otherwise rejected as a
+                    // value (mirroring why `addr_of(arr)` needs the same
+                    // treatment).
+                    std::variant<Expr, curlee::diag::Diagnostic> arg_res;
+                    if (match(TokenKind::Amp))
+                    {
+                        arg_res = parse_ref_arg(previous());
+                    }
+                    else
+                    {
+                        arg_res = parse_expr();
+                    }
                     if (std::holds_alternative<curlee::diag::Diagnostic>(arg_res))
                     {
                         return std::get<curlee::diag::Diagnostic>(std::move(arg_res));
@@ -4453,6 +4535,11 @@ class Dumper
         out_ << "addr_of(";
         dump_expr(*e.target);
         out_ << ")";
+    }
+
+    void dump_expr_node(const RefArgExpr& e)
+    {
+        out_ << "&" << (e.is_mut ? "mut " : "") << e.name;
     }
 
     void dump_pred(const Pred& p)

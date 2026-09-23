@@ -464,12 +464,25 @@ class Emitter
         for (std::size_t i = 0; i < fn.params.size(); ++i)
         {
             const auto& p = fn.params[i];
-            // Int/Bool plus the float widths (issue #305 phase F2). Every value
-            // (including F32/F64) lives in one local slot; the prologue below
-            // pops call arguments into them exactly as for Int/Bool.
-            const bool scalar_param = p.type.name == "Int" || p.type.name == "Bool" ||
-                                      p.type.name == "F32" || p.type.name == "F64";
-            if (!p.type.is_capability && !scalar_param)
+            // Int/Bool plus the float widths (issue #305 phase F2) and the
+            // unsigned widths (a by-reference array parameter's element
+            // kind, e.g. `c: U8`, needs this to run in the VM at all).
+            // Every value lives in one local slot exactly like Int/Bool;
+            // unsigned-ness is a compile-time/verifier concept only (the
+            // narrowing-store obligation), never a runtime-tagged
+            // representation, matching how a U8 array element already
+            // lowers to a plain Int Value.
+            const bool scalar_param =
+                p.type.name == "Int" || p.type.name == "Bool" ||
+                p.type.name == "F32" || p.type.name == "F64" ||
+                p.type.name == "U8" || p.type.name == "U16" ||
+                p.type.name == "U32" || p.type.name == "U64";
+            // `&[T; N]` / `&mut [T; N]` (this ticket): the VM already passes
+            // arrays by reference for free (Value::array_value is a
+            // shared_ptr<ArrayValue>), so a ref-array parameter needs no
+            // special-casing below — it is popped into its local slot by
+            // the ordinary prologue exactly like a scalar parameter.
+            if (!p.type.is_capability && !scalar_param && !p.type.is_ref)
             {
                 diags_.push_back(
                     error_at(p.type.span, "parameter type not supported in runnable code: '" +
@@ -1940,6 +1953,25 @@ class Emitter
     {
         diags_.push_back(error_at(
             span, "address-of (addr_of) is freestanding-only and not supported in the VM"));
+    }
+
+    void emit_expr_node(const curlee::parser::RefArgExpr& expr, Span span)
+    {
+        // `&a` / `&mut a` (this ticket): the VM already has reference
+        // semantics for arrays for free — `Value::array_value` is a
+        // `shared_ptr<ArrayValue>`, so this LoadLocal and the callee's own
+        // StoreLocal into its parameter slot share the same underlying
+        // storage, with no new opcode. Identical to NameExpr's own load
+        // above; the only difference is that this node's name is a raw
+        // field rather than a nested Expr.
+        const auto slot = find_slot(expr.name);
+        if (!slot)
+        {
+            diags_.push_back(error_at(
+                span, "unknown name '" + std::string(expr.name) + "'"));
+            return;
+        }
+        chunk_.emit_local(OpCode::LoadLocal, *slot, span);
     }
 
     void emit_expr_node(const curlee::parser::IndexExpr& expr, Span span)

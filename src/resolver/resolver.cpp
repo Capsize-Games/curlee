@@ -771,6 +771,14 @@ class Resolver
         }
     }
 
+    void resolve_expr_node(const curlee::parser::RefArgExpr& e, Span span)
+    {
+        // `&a` / `&mut a` (this ticket) references the array binding `a`
+        // directly by name (there is no nested Expr to resolve, unlike
+        // addr_of's `target` above), so it goes straight to use_name.
+        use_name(e.name, span);
+    }
+
     void resolve_expr_node(const ScopedNameExpr&, Span)
     {
         // `Enum::Variant` is not a variable reference; do not call use_name().

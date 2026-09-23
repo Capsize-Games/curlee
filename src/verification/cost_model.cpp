@@ -79,12 +79,16 @@ std::size_t leaf_instruction_cost(const Expr& e)
             if constexpr (std::is_same_v<Node, IntExpr> || std::is_same_v<Node, BoolExpr> ||
                           std::is_same_v<Node, StringExpr> || std::is_same_v<Node, NameExpr> ||
                           std::is_same_v<Node, PhysExpr> || std::is_same_v<Node, ScopedNameExpr> ||
-                          std::is_same_v<Node, AddrOfExpr>)
+                          std::is_same_v<Node, AddrOfExpr> ||
+                          std::is_same_v<Node, curlee::parser::RefArgExpr>)
             {
                 // Constant/name/phys-address load: one instruction. addr_of
                 // (issue #286) lowers to a `lea`-class address computation —
                 // the array binding already lives in a register/stack slot and
                 // the codegen emits a plain cast, so price it as a leaf.
+                // `&a` / `&mut a` (this ticket) is priced the same way: the
+                // callee receives a pointer/reference to a binding that
+                // already lives in a register/stack slot, no copy.
                 return 1;
             }
             return 0;

@@ -41,6 +41,15 @@ struct TypeName
     // -Wmissing-field-initializers.
     std::optional<std::string> array_len = std::nullopt;
 
+    // `&[T; N]` / `&mut [T; N]` parameter types (this ticket): `is_ref`
+    // marks a reference to a fixed-size array (only meaningful together
+    // with `is_array()`; a reference to a scalar is out of scope), and
+    // `is_mut` distinguishes `&mut` (writable) from `&` (read-only).
+    // Never set outside a parameter type — a `let`/`static`/`const`
+    // array's own `TypeName` is never a reference.
+    bool is_ref = false;
+    bool is_mut = false;
+
     [[nodiscard]] bool is_array() const { return array_len.has_value(); }
 };
 
@@ -464,6 +473,20 @@ struct AddrOfExpr
 };
 
 /**
+ * @brief `&a` / `&mut a` (this ticket): a by-reference argument to a
+ * `&[T; N]` / `&mut [T; N]` parameter. `name` is a bare array binding
+ * (local, static, `const`, or ingested) — never an indexed element, and
+ * never a general expression, matching the ticket's exact grammar. Valid
+ * only in call-argument position; the parser accepts `&`/`&mut` nowhere
+ * else (there is no general reference-expression grammar in the MVP).
+ */
+struct RefArgExpr
+{
+    std::string_view name;
+    bool is_mut = false;
+};
+
+/**
  * @brief True if `name` is the address-of builtin (`addr_of`).
  *
  * Single source of truth for the address-of builtin surface, shared by the
@@ -484,7 +507,8 @@ struct Expr
     std::variant<IntExpr, FloatExpr, BoolExpr, StringExpr, NameExpr, UnaryExpr, BinaryExpr,
                  CallExpr, MemberExpr, GroupExpr, ScopedNameExpr, StructLiteralExpr, PhysExpr,
                  PhysReadExpr, PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr,
-                 RuntimePhysWriteExpr, AddrOfExpr, IndexExpr, ArrayLiteralExpr>
+                 RuntimePhysWriteExpr, AddrOfExpr, IndexExpr, ArrayLiteralExpr,
+                 RefArgExpr>
         node;
 };
 

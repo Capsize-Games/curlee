@@ -1161,6 +1161,66 @@ int main()
     }
 
     {
+        // check_call forgets a &mut ref-array argument's facts
+        // (forget_mut_ref_array_facts), rebinding it to a fresh,
+        // unconstrained array term exactly as if freshly declared. White-
+        // box: inspects array_meta_/lower_ctx_.array_vars directly, since
+        // the public API has no way to observe a fact about array
+        // elements at all today).
+        const curlee::source::Span s{.start = 0, .end = 1};
+
+        v.declare_array_var("a", curlee::types::TypeKind::U8, 4,
+                            std::make_pair<std::int64_t, std::int64_t>(0, 9));
+        const auto before_id = v.lower_ctx_.array_vars.at("a").id();
+        if (!v.array_meta_.at("a").ingest_bounds.has_value())
+        {
+            fail("expected the test's own ingest_bounds fact to be set "
+                "before the call");
+        }
+
+        curlee::parser::Function decl;
+        decl.name = "forget_facts";
+        decl.return_type = curlee::parser::TypeName{.span = s, .name = "Unit"};
+        decl.params.push_back(curlee::parser::Function::Param{
+            .span = s,
+            .name = "buf",
+            .type = curlee::parser::TypeName{.span = s,
+                                             .name = "U8",
+                                             .array_len = "4",
+                                             .is_ref = true,
+                                             .is_mut = true},
+            .refinement = std::nullopt});
+
+        curlee::verification::FunctionSig sig;
+        sig.decl = &decl;
+        sig.params = {curlee::types::TypeKind::Array};
+        sig.param_array_info = {curlee::verification::ArrayRefInfo{
+            .elem_kind = curlee::types::TypeKind::U8,
+            .len = 4,
+            .is_mut = true}};
+        sig.result = curlee::types::TypeKind::Unit;
+        v.functions_.insert_or_assign("forget_facts", sig);
+
+        curlee::parser::CallExpr call;
+        call.callee = make_expr_ptr(
+            make_expr(s, curlee::parser::NameExpr{.name = "forget_facts"}));
+        call.args.push_back(make_expr(
+            s, curlee::parser::RefArgExpr{.name = "a", .is_mut = true}));
+        v.check_call(call);
+
+        if (v.array_meta_.at("a").ingest_bounds.has_value())
+        {
+            fail("expected &mut call to forget the array's ingest_bounds "
+                "fact");
+        }
+        const auto after_id = v.lower_ctx_.array_vars.at("a").id();
+        if (after_id == before_id)
+        {
+            fail("expected &mut call to rebind the array to a fresh Z3 term");
+        }
+    }
+
+    {
         // is_python_ffi_call: cover early returns.
         const curlee::source::Span s{.start = 0, .end = 1};
 
