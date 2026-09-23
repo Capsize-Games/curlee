@@ -5119,6 +5119,25 @@ class Verifier
 
     void check_stmt_node(const WhileStmt& s, Span, TypeKind expected_return)
     {
+        const bool has_contract = !s.invariants.empty() || s.decreases.has_value();
+
+        // A contract-less loop's condition is re-evaluated every iteration,
+        // exactly like its body, so any array access reachable from it
+        // needs the same single-pass tracking as the body below —
+        // including one nested inside a CALL argument the condition makes
+        // (check_expr_for_calls below walks into call arguments via
+        // walk_call_args_for_obligations / walk_expr_for_obligations,
+        // which discharges an IndexExpr's bounds obligation directly), not
+        // just the plain lower_expr(cond) path further down. A contract
+        // loop's condition stays outside this window: it gets a second,
+        // sound re-check under the preservation pass's abstracted state
+        // further down, which the entry-only lowering here does not
+        // provide on its own.
+        if (!has_contract)
+        {
+            ++single_pass_depth_;
+        }
+
         check_expr_for_calls(s.cond);
 
         // Record the loop-entry lowering context so the static fuel cost model
@@ -5133,8 +5152,6 @@ class Verifier
         // member, so it is not copy-assignable; each WhileStmt is recorded
         // exactly once per function check.
         loop_entry_ctxs_.emplace(&s, lower_ctx_);
-
-        const bool has_contract = !s.invariants.empty() || s.decreases.has_value();
 
         // Loop-carried names: names the body ASSIGNS (reassignment targets,
         // transitively through nested blocks/ifs/whiles/matches/unsafe) and
@@ -5190,12 +5207,11 @@ class Verifier
             {
                 facts_.push_back(*cond_fact);
             }
-            // Every array access checked while this counter is above zero is
-            // recorded as unproven (record_access_soundness): this body pass
-            // only sees the loop-entry state, so it cannot stand as a proof
-            // for later iterations. Nested loops (contract or not) run
-            // inside this same increment, so they inherit it too.
-            ++single_pass_depth_;
+            // single_pass_depth_ was already incremented above (before the
+            // condition was lowered) and stays incremented through the body:
+            // every array access checked while it is above zero is recorded
+            // as unproven (record_access_soundness). Nested loops (contract
+            // or not) run inside this same window, so they inherit it too.
             for (const auto& stmt : s.body->stmts)
             {
                 check_stmt(stmt, expected_return);

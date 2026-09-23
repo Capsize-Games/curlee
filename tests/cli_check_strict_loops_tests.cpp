@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: MIT
+//
+// `curlee check --strict-loops` / `curlee build`'s runtime bounds guard:
+// the write-access shapes, plus a correctly-invariant loop that needs
+// neither. Read-access, nested-loop and loop-CONDITION shapes are in
+// cli_check_strict_loops_condition_tests.cpp (kept separate to stay under
+// the project's file-size limit).
 #include <cstdlib>
 #include <curlee/cli/cli.h>
 #include <filesystem>
@@ -130,38 +136,6 @@ static const char* kInvariantLoop =
     "  return 0;\n"
     "}\n";
 
-// A read access (rather than a write) in the same unguarded shape.
-static const char* kUnguardedReadLoop =
-    "fn main() -> Int {\n"
-    "  let q: [Int; 8] = [0; 8];\n"
-    "  let i: Int = 0;\n"
-    "  let acc: Int = 0;\n"
-    "  while (i < 100) { acc = acc + q[i]; i = i + 1; }\n"
-    "  return acc;\n"
-    "}\n";
-
-// A correctly-bounded inner loop nested inside an outer loop with no
-// contract: the inner access is still unproven, because the outer
-// single-pass check only ever entered the inner loop once, at whatever `i`
-// its own single pass happened to reach.
-static const char* kNestedLoop =
-    "fn main() -> Int {\n"
-    "  let q: [Int; 8] = [0; 8];\n"
-    "  let i: Int = 0;\n"
-    "  while (i < 100) {\n"
-    "    let j: Int = 0;\n"
-    "    while (j < 8)\n"
-    "      [ invariant j >= 0 && j <= 8;\n"
-    "        decreases 8 - j; ]\n"
-    "    {\n"
-    "      q[j] = j;\n"
-    "      j = j + 1;\n"
-    "    }\n"
-    "    i = i + 1;\n"
-    "  }\n"
-    "  return 0;\n"
-    "}\n";
-
 int main()
 {
     // `check` (default): the unguarded write loop still passes.
@@ -207,40 +181,6 @@ int main()
                 "invariant-covered loop:\n" +
                 strict.err);
         }
-    }
-
-    // A read access is rejected the same way a write is.
-    {
-        const fs::path dir = test_dir("read");
-        write_file(dir / "t.curlee", kUnguardedReadLoop);
-
-        const auto strict = run_cli_capture(
-            {"curlee", "check", "--strict-loops",
-            (dir / "t.curlee").string()});
-        if (strict.rc != 1)
-        {
-            fail("expected --strict-loops to fail for the unguarded read "
-                "loop");
-        }
-        expect_contains(strict.err, "q[i]", "stderr");
-    }
-
-    // A loop with its own correct contract, nested inside a loop with none,
-    // is still rejected: the outer loop's single-pass check does not
-    // generalize the inner loop's proof across every outer iteration.
-    {
-        const fs::path dir = test_dir("nested");
-        write_file(dir / "t.curlee", kNestedLoop);
-
-        const auto strict = run_cli_capture(
-            {"curlee", "check", "--strict-loops",
-            (dir / "t.curlee").string()});
-        if (strict.rc != 1)
-        {
-            fail("expected --strict-loops to fail for the nested loop's "
-                "inner access");
-        }
-        expect_contains(strict.err, "q[j]", "stderr");
     }
 
     // `build`: the unguarded write gets a runtime guard before the store;
