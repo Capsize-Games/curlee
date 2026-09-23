@@ -24,31 +24,6 @@ z3::sort pred_sort_for_kind(z3::context& ctx, TypeKind kind)
     return ctx.int_sort();
 }
 
-// True when the Z3 expression is a top-level division or modulo term. Such
-// terms are linear in Z3's Int theory (div/mod elimination is handled by the
-// arithmetic solver), so a product involving one is not treated as
-// non-linear (issue #270).
-bool is_div_mod_term(const z3::expr& e)
-{
-    // Every expression reaching this helper is produced by lower_expr /
-    // lower_predicate, which always construct Z3 apps (numerals, constants,
-    // function applications); quantifier-bound (non-app) terms never occur.
-    if (!e.is_app()) // GCOVR_EXCL_LINE
-    {
-        return false; // GCOVR_EXCL_LINE
-    }
-    switch (e.decl().decl_kind())
-    {
-    case Z3_OP_DIV:
-    case Z3_OP_IDIV:
-    case Z3_OP_MOD:
-    case Z3_OP_REM:
-        return true;
-    default:
-        return false;
-    }
-}
-
 enum class PredType
 {
     Int,
@@ -75,6 +50,12 @@ struct TypedExpr
     /// facts (assume / prove / deny). Exact Int/Bool nodes set all three (with
     /// `assume == prove == expr`), so the `Int`/`Bool` path is unchanged.
     std::optional<BranchFacts> facts;
+    /// Set iff this node is exactly the result of lowering a `/` or `%`
+    /// Pred node (trunc_div/trunc_rem). Lets a multiplication involving
+    /// this operand reuse Z3's div/mod elimination axioms (issue #270)
+    /// without inspecting `expr`'s Z3 AST shape, which trunc_div/trunc_rem's
+    /// sign-correcting `ite` wrapping would otherwise defeat.
+    bool is_div_mod_result = false;
 };
 
 curlee::diag::Diagnostic error_at(curlee::source::Span span, std::string message)
@@ -318,6 +299,35 @@ z3::expr float_min_normal(z3::context& ctx, TypeKind kind)
         return ctx.real_val(1) / real_pow2(ctx, 126);
     }
     return ctx.real_val(1) / real_pow2(ctx, 1022);
+}
+
+z3::expr trunc_div(const z3::expr& a, const z3::expr& b)
+{
+    // Z3's own `/` (Euclidean: SMT-LIB Ints guarantees 0 <= (x mod y) <
+    // |y| for any y != 0) is reused as the building block for every leaf;
+    // only the sign handling around it changes to match truncation. For
+    // a >= 0, Euclidean and truncating division already agree when b > 0
+    // (both floor(a / b)); when b < 0, dividing by the now-positive -b and
+    // negating the result recovers the same truncated quotient. For a < 0,
+    // truncation toward zero is symmetric in the dividend's sign, so the
+    // truncated quotient is minus the truncated quotient of the positive
+    // -a, reducing back to one of the two cases above.
+    return z3::ite(a >= 0, z3::ite(b > 0, a / b, -(a / (-b))),
+                   z3::ite(b > 0, -((-a) / b), (-a) / (-b)));
+}
+
+z3::expr trunc_rem(const z3::expr& a, const z3::expr& b)
+{
+    // Built directly from Z3's `mod` rather than `a - b * trunc_div(a, b)`,
+    // so `%` never introduces a multiplication of two non-constant terms.
+    // Euclidean and truncating remainder already agree whenever a >= 0
+    // (both land in [0, |b|), by the same SMT-LIB guarantee above, and
+    // truncation toward zero for a nonnegative dividend gives exactly that
+    // range). For a < 0, the truncating remainder shares a's sign: it is
+    // either 0 (an exact division — the Euclidean remainder already is)
+    // or the Euclidean remainder shifted down by |b|.
+    const z3::expr e = z3::mod(a, b);
+    return z3::ite(a >= 0 || e == 0, e, e - z3::ite(b >= 0, b, -b));
 }
 
 std::optional<FloatTerm> lower_float_literal(z3::context& zctx, std::string_view lexeme,
@@ -1022,12 +1032,16 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                             return error_at(pred.span, "'*' expects Int predicates");
                         }
                         // Products with a literal factor are linear. A product
-                        // with a div/mod factor is also linear in Z3's Int theory
-                        // (the division-remainder identity a % b == a - (a / b) * b
-                        // is an axiom, issue #270). Arbitrary products of two
+                        // with a `/`/`%` factor is also allowed: Z3's div/mod
+                        // theory (which trunc_div/trunc_rem still lower onto,
+                        // just with a sign correction wrapped around it) has
+                        // its own elimination axioms regardless of the
+                        // wrapping, issue #270. Arbitrary products of two
                         // non-literal, non-div/mod factors remain unsupported.
+                        const bool either_div_mod =
+                            left.is_div_mod_result || right.is_div_mod_result;
                         if (!left.is_literal && !right.is_literal &&
-                            !is_div_mod_term(left.expr) && !is_div_mod_term(right.expr))
+                            !either_div_mod)
                         {
                             return error_at(pred.span,
                                             "non-linear multiplication is not supported");
@@ -1041,11 +1055,15 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                         {
                             return error_at(pred.span, "'/' expects Int predicates");
                         }
-                        // Division: Z3 Euclidean integer division (matches C
-                        // truncating division for non-negative operands, issue
-                        // #270).
-                        return TypedExpr{left.expr / right.expr, PredType::Int,
-                                         left.is_literal && right.is_literal};
+                        // Division: truncating toward zero (C11 6.5.5),
+                        // matching the VM and codegen — see trunc_div's
+                        // doc comment for why Z3's own `/` (Euclidean)
+                        // disagrees for a negative operand.
+                        const z3::expr div = trunc_div(left.expr, right.expr);
+                        const bool lit = left.is_literal && right.is_literal;
+                        TypedExpr result{div, PredType::Int, lit};
+                        result.is_div_mod_result = true;
+                        return result;
                     }
                     if (left.type != PredType::Int || right.type != PredType::Int)
                     {
@@ -1056,6 +1074,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                                      PredType::Int, left.is_literal && right.is_literal};
 
                 case TokenKind::Percent:
+                {
                     if (left.type == PredType::Float)
                     {
                         return error_at(pred.span,
@@ -1065,8 +1084,14 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                     {
                         return error_at(pred.span, "'%' expects Int predicates");
                     }
-                    return TypedExpr{z3::mod(left.expr, right.expr), PredType::Int,
-                                     left.is_literal && right.is_literal};
+                    // Modulo: sign follows the dividend (C11 6.5.5), matching
+                    // the VM and codegen — see trunc_rem's doc comment.
+                    const z3::expr rem = trunc_rem(left.expr, right.expr);
+                    const bool lit = left.is_literal && right.is_literal;
+                    TypedExpr result{rem, PredType::Int, lit};
+                    result.is_div_mod_result = true;
+                    return result;
+                }
 
                 // Bitwise operators (issue #270): bit-precise 64-bit model via
                 // Z3's bit-vector theory (see checker.cpp lower_expr for the

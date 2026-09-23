@@ -2604,28 +2604,34 @@ class Verifier
                         return ExprValue{lhs.expr * rhs.expr, TypeKind::Int,
                                          lhs.is_literal && rhs.is_literal};
 
-                    // Division: Z3 Euclidean integer division. Matches C
-                    // truncating division for non-negative operands (the
-                    // supported subset, issue #270).
+                    // Division: truncating toward zero (C11 6.5.5), matching
+                    // the VM and codegen — see trunc_div's doc comment
+                    // (predicate_lowering.h) for why Z3's own `/` (Euclidean)
+                    // disagrees for a negative operand.
                     case TokenKind::Slash:
                         if (lhs.kind != TypeKind::Int || rhs.kind != TypeKind::Int)
                         {
                             return error_at(e.span, "'/' expects Int expressions");
                         }
-                        return ExprValue{lhs.expr / rhs.expr, TypeKind::Int,
-                                         lhs.is_literal && rhs.is_literal};
+                        {
+                            const z3::expr div = trunc_div(lhs.expr, rhs.expr);
+                            const bool lit = lhs.is_literal && rhs.is_literal;
+                            return ExprValue{div, TypeKind::Int, lit};
+                        }
 
-                    // Modulo: Z3 Euclidean modulo. For non-negative operands it
-                    // satisfies the division-remainder identity
-                    // a % b == a - (a / b) * b (issue #270), which is an axiom
-                    // of the Z3 Int theory and directly provable.
+                    // Modulo: sign follows the dividend (C11 6.5.5), matching
+                    // the VM and codegen — see trunc_rem's doc comment
+                    // (predicate_lowering.h).
                     case TokenKind::Percent:
                         if (lhs.kind != TypeKind::Int || rhs.kind != TypeKind::Int)
                         {
                             return error_at(e.span, "'%' expects Int expressions");
                         }
-                        return ExprValue{z3::mod(lhs.expr, rhs.expr), TypeKind::Int,
-                                         lhs.is_literal && rhs.is_literal};
+                        {
+                            const z3::expr rem = trunc_rem(lhs.expr, rhs.expr);
+                            const bool lit = lhs.is_literal && rhs.is_literal;
+                            return ExprValue{rem, TypeKind::Int, lit};
+                        }
 
                     // Bitwise operators (issue #270): bit-precise 64-bit model.
                     // Int (and unsigned element kinds, which the verifier treats

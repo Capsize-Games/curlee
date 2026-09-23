@@ -65,7 +65,7 @@ static int64_t curlee_ns_poll(void)
 
 static void curlee_tool_push(int64_t v)
 {
-    tool_queue[(tool_head % 8)] = v;
+    tool_queue[(((((tool_head % 8)) + 8)) % 8)] = v;
     tool_head = (((tool_head + 1)) % 8);
     tool_count = (tool_count + 1);
     return;
@@ -73,7 +73,7 @@ static void curlee_tool_push(int64_t v)
 
 static int64_t curlee_tool_pop(void)
 {
-    int64_t idx = ((((tool_head + 8) - tool_count)) % 8);
+    int64_t idx = ((((((((tool_head + 8) - tool_count)) % 8)) + 8)) % 8);
     int64_t v = (tool_queue)[idx];
     tool_count = (tool_count - 1);
     return v;

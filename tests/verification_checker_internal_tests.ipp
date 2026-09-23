@@ -871,7 +871,7 @@ int main()
             fail("expected lower_expr(int * bool) to error");
         }
 
-        // Division (issue #270): '/' now lowers to Z3 Euclidean division.
+        // Division (issue #270): '/' lowers to truncating division.
         auto e_div = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Slash,
@@ -892,7 +892,7 @@ int main()
             fail("expected lower_expr(bool / int) to error");
         }
 
-        // Modulo (issue #270): '%' lowers to Z3 Euclidean modulo.
+        // Modulo (issue #270): '%' lowers to truncating modulo.
         auto e_mod = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Percent,
@@ -3314,7 +3314,7 @@ int main()
             }
         }
 
-        // '%': Int operands lower to Z3 Euclidean modulo.
+        // '%': Int operands lower to truncating modulo.
         auto p_mod = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Percent,

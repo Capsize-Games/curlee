@@ -76,14 +76,18 @@ static tool_head: Int = 0;
 static tool_count: Int = 0;
 
 fn tool_push(v: Int) -> Unit {
-  tool_queue[tool_head % 8] = v;
+  // `tool_head` is opaque across calls (module state); `((x % 8) + 8) % 8`
+  // renormalizes a truncating `%` into [0, 8) regardless of its sign, so
+  // the bounds obligation discharges without assuming tool_head's actual
+  // (in-range, by construction) runtime value.
+  tool_queue[((tool_head % 8) + 8) % 8] = v;
   tool_head = (tool_head + 1) % 8;
   tool_count = tool_count + 1;
   return;
 }
 
 fn tool_pop() -> Int {
-  let idx: Int = (tool_head + 8 - tool_count) % 8;
+  let idx: Int = (((tool_head + 8 - tool_count) % 8) + 8) % 8;
   let v: Int = tool_queue[idx];
   tool_count = tool_count - 1;
   return v;
