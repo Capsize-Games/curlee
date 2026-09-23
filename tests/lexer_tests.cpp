@@ -72,6 +72,8 @@ int main()
             TokenKind::Pipe,          TokenKind::Caret,
             TokenKind::Tilde,         TokenKind::ShiftLeft,
             TokenKind::ShiftRight,    TokenKind::Percent,
+            TokenKind::KwFor,         TokenKind::KwIn,
+            TokenKind::DotDot,
         };
 
         for (const auto kind : all_kinds)
@@ -200,6 +202,70 @@ int main()
                 fail("unexpected diagnostic message for exponent form: " + src);
             }
         }
+    }
+
+    {
+        // `for`/`in`/`..` (the range operator): `0..8` must lex as
+        // IntLiteral, DotDot, IntLiteral, not attempt a float literal on
+        // the first '.' and then fail on the second.
+        const std::string src = "for (i in 0..8)";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for a for-loop range header");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwFor, "for");
+        expect_token(toks, 1, TokenKind::LParen, "(");
+        expect_token(toks, 2, TokenKind::Identifier, "i");
+        expect_token(toks, 3, TokenKind::KwIn, "in");
+        expect_token(toks, 4, TokenKind::IntLiteral, "0");
+        expect_token(toks, 5, TokenKind::DotDot, "..");
+        expect_token(toks, 6, TokenKind::IntLiteral, "8");
+        expect_token(toks, 7, TokenKind::RParen, ")");
+        expect_token(toks, 8, TokenKind::Eof, "");
+    }
+
+    {
+        // A range between two names (`n..m`, e.g. a for-loop over
+        // variables rather than literals) lexes '..' as its own token
+        // too — it does not depend on either side being a digit.
+        const std::string src = "n..m";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for a name..name range");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::Identifier, "n");
+        expect_token(toks, 1, TokenKind::DotDot, "..");
+        expect_token(toks, 2, TokenKind::Identifier, "m");
+        expect_token(toks, 3, TokenKind::Eof, "");
+    }
+
+    {
+        // The range operator must not disturb float literals on either
+        // side of it, nor float literals elsewhere (e.g. inside a loop
+        // contract's `invariant`/`decreases` predicate, which share this
+        // same lexer): `1.5` and `0.5` must still lex as single
+        // FloatLiteral tokens, not be broken up by the '..' fix above.
+        const std::string src = "1.5..0.5 invariant x < 1.5;";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for floats adjacent to '..' and in a "
+                "contract clause");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::FloatLiteral, "1.5");
+        expect_token(toks, 1, TokenKind::DotDot, "..");
+        expect_token(toks, 2, TokenKind::FloatLiteral, "0.5");
+        expect_token(toks, 3, TokenKind::KwInvariant, "invariant");
+        expect_token(toks, 4, TokenKind::Identifier, "x");
+        expect_token(toks, 5, TokenKind::Less, "<");
+        expect_token(toks, 6, TokenKind::FloatLiteral, "1.5");
+        expect_token(toks, 7, TokenKind::Semicolon, ";");
+        expect_token(toks, 8, TokenKind::Eof, "");
     }
 
     {

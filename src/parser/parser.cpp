@@ -2388,6 +2388,99 @@ class Parser
         return std::make_unique<Block>(std::get<Block>(std::move(block_res)));
     }
 
+    // A loop's optional `[ invariant ...; decreases ...; ]` contract block,
+    // shared by 'while' and the desugared 'for' (which conjoins its own
+    // generated clauses with whatever a user-written contract adds here).
+    struct LoopContract
+    {
+        std::vector<Pred> invariants;
+        std::optional<Pred> decreases;
+    };
+
+    // Parses one `invariant <pred>;` or `decreases <pred>;` clause into
+    // `contract` (the trailing ';' is consumed by the caller).
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    parse_invariant_clause(LoopContract& contract)
+    {
+        auto pred_res = parse_pred();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(pred_res));
+        }
+        contract.invariants.push_back(std::get<Pred>(std::move(pred_res)));
+        return std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    parse_decreases_clause(LoopContract& contract)
+    {
+        if (contract.decreases.has_value())
+        {
+            return error_at(peek(),
+                            "duplicate 'decreases' clause in loop contract");
+        }
+        auto pred_res = parse_pred();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(pred_res));
+        }
+        contract.decreases = std::get<Pred>(std::move(pred_res));
+        return std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    parse_loop_contract_clause(LoopContract& contract)
+    {
+        if (match(TokenKind::KwInvariant))
+        {
+            return parse_invariant_clause(contract);
+        }
+        if (match(TokenKind::KwDecreases))
+        {
+            return parse_decreases_clause(contract);
+        }
+        return error_at(peek(),
+                        "expected 'invariant' or 'decreases' in contract");
+    }
+
+    // Parses the optional `[ ... ]` loop contract block. An absent block
+    // returns an empty LoopContract (the caller's legacy single-pass mode).
+    // One clause plus its trailing ';'.
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    parse_loop_contract_clause_and_semi(LoopContract& contract)
+    {
+        if (auto err = parse_loop_contract_clause(contract))
+        {
+            return err;
+        }
+        return consume(TokenKind::Semicolon,
+                       "expected ';' after loop contract clause");
+    }
+
+    [[nodiscard]] std::variant<LoopContract, curlee::diag::Diagnostic>
+    parse_loop_contract()
+    {
+        LoopContract contract;
+        if (!match(TokenKind::LBracket))
+        {
+            return contract;
+        }
+        while (!check(TokenKind::RBracket) && !is_at_end())
+        {
+            if (auto err = parse_loop_contract_clause_and_semi(contract))
+            {
+                return *err;
+            }
+        }
+        if (auto err = consume(TokenKind::RBracket,
+                               "expected ']' to end loop contract block");
+            err.has_value())
+        {
+            return *err;
+        }
+        return contract;
+    }
+
     // Wraps a single statement in a Block whose span is the statement's own
     // span (there are no real braces to cover), so a diagnostic raised
     // inside a synthesized 'else if' arm still points at that arm's source.
@@ -2490,6 +2583,496 @@ class Parser
         return build_if_stmt(kw, std::get<Expr>(std::move(cond_res)),
                              std::move(blocks.then_block),
                              std::move(blocks.else_block));
+    }
+
+    // ----- `for (i in a..b) { ... }` desugaring -----
+    //
+    // `for (i in a..b) [ invariant ...; ] { BODY }` desugars to:
+    //
+    //   {
+    //     let __for_lo: Int = a;
+    //     let __for_hi: Int = b;
+    //     if (__for_lo < __for_hi) {
+    //       let i: Int = __for_lo;
+    //       while (i < __for_hi)
+    //         [ invariant __for_lo <= i; invariant i <= __for_hi;
+    //           <user's extra invariants>
+    //           decreases __for_hi - i; ]
+    //       { BODY; i = i + 1; }
+    //     }
+    //   }
+    //
+    // The outer `if` (not a case split in the invariant itself) is what
+    // makes the zero-iteration case (`a >= b`) sound: entry obligations are
+    // checked against real pre-loop facts, with no assumption that the loop
+    // ever runs, so a plain `invariant __for_lo <= i && i <= __for_hi` would
+    // need `__for_lo <= __for_hi` to hold at entry regardless of a vs b —
+    // false for e.g. `for (i in 5..2)`. Wrapping the while in
+    // `if (__for_lo < __for_hi)` makes that comparison an assumed fact
+    // inside the branch that contains the loop, so both entry obligations
+    // (invariant, decreases non-negative) hold trivially there, and the
+    // `a >= b` branch just never enters the loop at all — no invariant
+    // needed for a loop that isn't there. See docs/loop-contracts.md.
+
+    // A `for` loop's parsed header: the loop variable, and the `a`/`b`
+    // range expressions with the '..' token between them (its span is
+    // reused for the generated increment statement, which has no token of
+    // its own in the source).
+    struct ForHeader
+    {
+        Token var_tok;
+        Expr lo;
+        Token range_tok;
+        Expr hi;
+    };
+
+    [[nodiscard]] std::variant<ForHeader, curlee::diag::Diagnostic>
+    parse_for_header()
+    {
+        if (auto err = consume(TokenKind::LParen, "expected '(' after 'for'");
+            err.has_value())
+        {
+            return *err;
+        }
+        if (auto err = consume(TokenKind::Identifier,
+                               "expected loop variable name after 'for ('");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token var_tok = previous();
+        if (auto err = consume(TokenKind::KwIn,
+                               "expected 'in' after for-loop variable");
+            err.has_value())
+        {
+            return *err;
+        }
+        return parse_for_range(var_tok);
+    }
+
+    // Parses `a..b)` — the range and closing paren — once `for (i in` has
+    // already been consumed.
+    [[nodiscard]] std::variant<ForHeader, curlee::diag::Diagnostic>
+    parse_for_range(const Token& var_tok)
+    {
+        auto lo_res = parse_expr();
+        if (auto err = propagate(lo_res))
+        {
+            return *err;
+        }
+        auto tail_res = parse_for_range_tail();
+        if (auto err = propagate(tail_res))
+        {
+            return *err;
+        }
+        auto tail = std::get<ForRangeTail>(std::move(tail_res));
+        return ForHeader{var_tok, std::get<Expr>(std::move(lo_res)),
+                         tail.range_tok, std::move(tail.hi)};
+    }
+
+    // `..b)` once `for (i in a` has already been consumed.
+    struct ForRangeTail
+    {
+        Token range_tok;
+        Expr hi;
+    };
+
+    [[nodiscard]] std::variant<ForRangeTail, curlee::diag::Diagnostic>
+    parse_for_range_tail()
+    {
+        if (auto err = consume(TokenKind::DotDot, "expected '..' in for-range");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token range_tok = previous();
+        auto hi_res = parse_expr();
+        if (auto err = propagate(hi_res))
+        {
+            return *err;
+        }
+        if (auto err = consume(TokenKind::RParen,
+                               "expected ')' after for-loop range");
+            err.has_value())
+        {
+            return *err;
+        }
+        return ForRangeTail{range_tok, std::get<Expr>(std::move(hi_res))};
+    }
+
+    // One statement's contribution to check_block_no_assign below: an
+    // error if it assigns `name` directly, a flip of `shadowed` on a
+    // same-named `let`, or a descent into its own nested block(s).
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    check_stmt_no_assign(const Stmt& stmt, std::string_view name,
+                         bool& shadowed)
+    {
+        if (const auto* assign = std::get_if<AssignStmt>(&stmt.node))
+        {
+            if (assign->name == name)
+            {
+                return error_at_span(stmt.span,
+                    "cannot assign to '" + std::string(name) +
+                        "': it is the 'for' loop's induction variable");
+            }
+            return std::nullopt;
+        }
+        if (const auto* let = std::get_if<LetStmt>(&stmt.node))
+        {
+            shadowed = (let->name == name);
+            return std::nullopt;
+        }
+        return check_stmt_no_assign_nested(stmt, name);
+    }
+
+    // Rejects an assignment to the for-loop's induction variable `name`
+    // anywhere in `block`, EXCEPT where a nested `let name = ...;` shadows
+    // it first — that introduces the user's own distinct local, not a
+    // reassignment of the loop variable, and may be freely reassigned.
+    // Shadowing inside a nested block never leaks back out to affect this
+    // block's later statements (each recursive call starts unshadowed).
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic> check_block_no_assign(
+        const Block& block, std::string_view name, bool shadowed)
+    {
+        for (const auto& stmt : block.stmts)
+        {
+            if (shadowed)
+            {
+                continue;
+            }
+            if (auto err = check_stmt_no_assign(stmt, name, shadowed))
+            {
+                return err;
+            }
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    check_if_no_assign(const IfStmt& s, std::string_view name)
+    {
+        if (auto err = check_block_no_assign(*s.then_block, name, false))
+        {
+            return err;
+        }
+        return s.else_block != nullptr
+                   ? check_block_no_assign(*s.else_block, name, false)
+                   : std::nullopt;
+    }
+
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    check_match_no_assign(const MatchStmt& s, std::string_view name)
+    {
+        for (const auto& arm : s.arms)
+        {
+            if (auto err = check_block_no_assign(*arm.body, name, false))
+            {
+                return err;
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Descends into the nested block(s) of one statement that is neither an
+    // AssignStmt nor a LetStmt (both handled directly by check_stmt_no_assign).
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    check_stmt_no_assign_nested(const Stmt& stmt, std::string_view name)
+    {
+        if (const auto* s = std::get_if<IfStmt>(&stmt.node))
+        {
+            return check_if_no_assign(*s, name);
+        }
+        if (const auto* s = std::get_if<WhileStmt>(&stmt.node))
+        {
+            return check_block_no_assign(*s->body, name, false);
+        }
+        if (const auto* s = std::get_if<BlockStmt>(&stmt.node))
+        {
+            return check_block_no_assign(*s->block, name, false);
+        }
+        if (const auto* s = std::get_if<UnsafeStmt>(&stmt.node))
+        {
+            return check_block_no_assign(*s->body, name, false);
+        }
+        if (const auto* s = std::get_if<MatchStmt>(&stmt.node))
+        {
+            return check_match_no_assign(*s, name);
+        }
+        return std::nullopt;
+    }
+
+    // Small AST-node builders for the desugared 'for' loop below. Each
+    // takes an explicit span rather than fabricating one, per the span
+    // policy in wrap_in_synthetic_block: every synthesized node still
+    // points at real source text, never a zero/default span.
+    [[nodiscard]] static Expr mk_name_expr(std::string_view name,
+                                          curlee::source::Span span)
+    {
+        return Expr{.span = span, .node = NameExpr{.name = name}};
+    }
+
+    [[nodiscard]] static Expr mk_binary_expr(TokenKind op, Expr lhs, Expr rhs)
+    {
+        const curlee::source::Span span = span_cover(lhs.span, rhs.span);
+        auto lhs_ptr = std::make_unique<Expr>(std::move(lhs));
+        auto rhs_ptr = std::make_unique<Expr>(std::move(rhs));
+        return Expr{.span = span,
+                   .node = BinaryExpr{.op = op, .lhs = std::move(lhs_ptr),
+                                      .rhs = std::move(rhs_ptr)}};
+    }
+
+    [[nodiscard]] static Pred mk_name_pred(std::string_view name,
+                                          curlee::source::Span span)
+    {
+        return Pred{.span = span, .node = PredName{.name = name}};
+    }
+
+    [[nodiscard]] static Pred mk_binary_pred(TokenKind op, Pred lhs, Pred rhs)
+    {
+        const curlee::source::Span span = span_cover(lhs.span, rhs.span);
+        auto lhs_ptr = std::make_unique<Pred>(std::move(lhs));
+        auto rhs_ptr = std::make_unique<Pred>(std::move(rhs));
+        return Pred{.span = span,
+                   .node = PredBinary{.op = op, .lhs = std::move(lhs_ptr),
+                                      .rhs = std::move(rhs_ptr)}};
+    }
+
+    // `let <name>: Int = <value>;` as a Stmt, span covering the whole thing.
+    [[nodiscard]] static Stmt mk_int_let_stmt(curlee::source::Span span,
+                                              std::string_view name, Expr value)
+    {
+        TypeName int_type{.span = span, .name = "Int"};
+        return Stmt{.span = span,
+                   .node = LetStmt{.name = name,
+                                   .type = std::move(int_type),
+                                   .refinement = std::nullopt,
+                                   .value = std::move(value)}};
+    }
+
+    // A `name op name` predicate, e.g. `__for_lo <= i`: both operands share
+    // `span` (see the desugaring comment above parse_for_header).
+    [[nodiscard]] static Pred mk_for_pred(TokenKind op, std::string_view lhs,
+                                         std::string_view rhs,
+                                         curlee::source::Span span)
+    {
+        Pred lp = mk_name_pred(lhs, span);
+        Pred rp = mk_name_pred(rhs, span);
+        return mk_binary_pred(op, std::move(lp), std::move(rp));
+    }
+
+    // The generated `__for_lo <= i` / `i <= __for_hi` invariants, followed
+    // by whatever extra `invariant` clauses the user wrote in the for
+    // loop's own contract block (conjoined; see docs/loop-contracts.md).
+    [[nodiscard]] std::vector<Pred> build_for_invariants(
+        curlee::source::Span span, std::string_view i_name,
+        std::vector<Pred> user_invariants)
+    {
+        const TokenKind le = TokenKind::LessEqual;
+        std::vector<Pred> invariants;
+        invariants.push_back(mk_for_pred(le, "__for_lo", i_name, span));
+        invariants.push_back(mk_for_pred(le, i_name, "__for_hi", span));
+        for (auto& inv : user_invariants)
+        {
+            invariants.push_back(std::move(inv));
+        }
+        return invariants;
+    }
+
+    // Appends the induction variable's generated `i = i + 1;` step. Its
+    // span is the range operator's ('..'), since there is no source token
+    // for a step the user didn't write.
+    void append_for_increment(Block& body, std::string_view i_name,
+                              curlee::source::Span span)
+    {
+        Expr one{.span = span, .node = IntExpr{.lexeme = "1"}};
+        Expr i_expr = mk_name_expr(i_name, span);
+        Expr next_i =
+            mk_binary_expr(TokenKind::Plus, std::move(i_expr), std::move(one));
+        AssignStmt assign{.name = i_name, .value = std::move(next_i)};
+        body.stmts.push_back(Stmt{.span = span, .node = std::move(assign)});
+    }
+
+    // Builds `while (i < __for_hi) [ ... ] { BODY; i = i + 1; }`.
+    // `lhs < rhs`, both operands sharing `span`. Shared by the while's own
+    // condition (`i < __for_hi`) and the zero-iteration guard's condition
+    // (`__for_lo < __for_hi`) below.
+    [[nodiscard]] static Expr mk_lt_expr(std::string_view lhs,
+                                        std::string_view rhs,
+                                        curlee::source::Span span)
+    {
+        return mk_binary_expr(TokenKind::Less, mk_name_expr(lhs, span),
+                              mk_name_expr(rhs, span));
+    }
+
+    [[nodiscard]] Stmt build_for_while(const Token& kw, const ForHeader& header,
+                                       LoopContract contract,
+                                       std::unique_ptr<Block> body)
+    {
+        const std::string_view i_name = header.var_tok.lexeme;
+        auto invs = build_for_invariants(kw.span, i_name,
+                                         std::move(contract.invariants));
+        Pred decreases =
+            mk_for_pred(TokenKind::Minus, "__for_hi", i_name, kw.span);
+        Expr cond = mk_lt_expr(i_name, "__for_hi", header.var_tok.span);
+        append_for_increment(*body, i_name, header.range_tok.span);
+
+        const curlee::source::Span while_span = span_cover(kw.span, body->span);
+        return Stmt{.span = while_span,
+                   .node = WhileStmt{.cond = std::move(cond),
+                                     .body = std::move(body),
+                                     .invariants = std::move(invs),
+                                     .decreases = std::move(decreases)}};
+    }
+
+    // Assembles the for-loop's `if (__for_lo < __for_hi) { let i = ...;
+    // while (...) { ... } }` then-branch, once the while itself is built.
+    [[nodiscard]] Stmt build_for_if(const Token& kw, Stmt let_i, Stmt loop)
+    {
+        const curlee::source::Span then_span = loop.span;
+        std::vector<Stmt> then_stmts;
+        then_stmts.push_back(std::move(let_i));
+        then_stmts.push_back(std::move(loop));
+        auto then_block = std::make_unique<Block>(
+            Block{.span = then_span, .stmts = std::move(then_stmts)});
+
+        Expr if_cond = mk_lt_expr("__for_lo", "__for_hi", kw.span);
+        return build_if_stmt(kw, std::move(if_cond), std::move(then_block),
+                             nullptr);
+    }
+
+    // The three `let` statements the desugaring hoists: the two bounds
+    // and the induction variable itself (initialized from the lower
+    // bound). Takes `header` by reference solely to move `lo`/`hi` out
+    // of it; the caller still needs its other fields afterward.
+    struct ForLets
+    {
+        Stmt lo;
+        Stmt hi;
+        Stmt i;
+    };
+
+    [[nodiscard]] ForLets build_for_lets(ForHeader& header)
+    {
+        const curlee::source::Span var_span = header.var_tok.span;
+        const std::string_view i_name = header.var_tok.lexeme;
+        Stmt lo =
+            mk_int_let_stmt(header.lo.span, "__for_lo", std::move(header.lo));
+        Stmt hi =
+            mk_int_let_stmt(header.hi.span, "__for_hi", std::move(header.hi));
+        Expr lo_ref = mk_name_expr("__for_lo", var_span);
+        Stmt i = mk_int_let_stmt(var_span, i_name, std::move(lo_ref));
+        return ForLets{std::move(lo), std::move(hi), std::move(i)};
+    }
+
+    // Assembles the full desugared statement: the two hoisted bounds, the
+    // zero-iteration guard `if`, and the `while` it contains — see the
+    // desugaring comment above parse_for_header.
+    [[nodiscard]] Stmt build_for_stmt(const Token& kw, ForHeader header,
+                                      LoopContract contract,
+                                      std::unique_ptr<Block> body)
+    {
+        ForLets lets = build_for_lets(header);
+        Stmt while_stmt =
+            build_for_while(kw, header, std::move(contract), std::move(body));
+        Stmt if_stmt =
+            build_for_if(kw, std::move(lets.i), std::move(while_stmt));
+
+        const curlee::source::Span outer_span =
+            span_cover(kw.span, if_stmt.span);
+        std::vector<Stmt> outer_stmts;
+        outer_stmts.push_back(std::move(lets.lo));
+        outer_stmts.push_back(std::move(lets.hi));
+        outer_stmts.push_back(std::move(if_stmt));
+        auto outer_block = std::make_unique<Block>(
+            Block{.span = outer_span, .stmts = std::move(outer_stmts)});
+        return Stmt{.span = outer_span,
+                   .node = BlockStmt{.block = std::move(outer_block)}};
+    }
+
+    // The parsed header plus the user's own (invariant-only) contract
+    // clauses, threaded together as one fallible parsing step.
+    struct ForParts
+    {
+        ForHeader header;
+        LoopContract contract;
+    };
+
+    // 'for' generates its own 'decreases'; a user-written one would be a
+    // silently-ignored duplicate, so it is rejected instead.
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    reject_for_decreases(const LoopContract& contract)
+    {
+        if (!contract.decreases.has_value())
+        {
+            return std::nullopt;
+        }
+        return error_at_span(
+            contract.decreases->span,
+            "'for' already generates a 'decreases' clause; only "
+            "'invariant' clauses may be added");
+    }
+
+    [[nodiscard]] std::variant<ForParts, curlee::diag::Diagnostic>
+    parse_for_header_and_contract()
+    {
+        auto header_res = parse_for_header();
+        if (auto err = propagate(header_res))
+        {
+            return *err;
+        }
+        auto contract_res = parse_loop_contract();
+        if (auto err = propagate(contract_res))
+        {
+            return *err;
+        }
+        auto contract = std::get<LoopContract>(std::move(contract_res));
+        if (auto err = reject_for_decreases(contract))
+        {
+            return *err;
+        }
+        return ForParts{std::get<ForHeader>(std::move(header_res)),
+                       std::move(contract)};
+    }
+
+    // Parses the for-loop body and rejects an assignment to its induction
+    // variable anywhere in it (see check_block_no_assign).
+    [[nodiscard]] std::variant<std::unique_ptr<Block>, curlee::diag::Diagnostic>
+    parse_for_body(std::string_view i_name)
+    {
+        auto body_res = parse_required_block();
+        if (auto err = propagate(body_res))
+        {
+            return *err;
+        }
+        auto body = std::get<std::unique_ptr<Block>>(std::move(body_res));
+        if (auto err = check_block_no_assign(*body, i_name, false))
+        {
+            return *err;
+        }
+        return body;
+    }
+
+    // Parses `for (i in a..b) [ invariant ...; ] { BODY }` — see the
+    // desugaring comment above parse_for_header for the resulting AST.
+    [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_for_stmt()
+    {
+        const Token kw = previous();
+        auto parts_res = parse_for_header_and_contract();
+        if (auto err = propagate(parts_res))
+        {
+            return *err;
+        }
+        auto parts = std::get<ForParts>(std::move(parts_res));
+
+        auto body_res = parse_for_body(parts.header.var_tok.lexeme);
+        if (auto err = propagate(body_res))
+        {
+            return *err;
+        }
+
+        auto body = std::get<std::unique_ptr<Block>>(std::move(body_res));
+        return build_for_stmt(kw, std::move(parts.header),
+                             std::move(parts.contract), std::move(body));
     }
 
     // Parse `ghost let name[: Type] = expr;` — a verification-only snapshot
@@ -2692,6 +3275,11 @@ class Parser
             return parse_if_stmt();
         }
 
+        if (match(TokenKind::KwFor))
+        {
+            return parse_for_stmt();
+        }
+
         if (match(TokenKind::KwWhile))
         {
             const Token kw = previous();
@@ -2718,70 +3306,26 @@ class Parser
             // Optional loop contract block: `[ invariant ...; decreases ...; ]`.
             // A loop with clauses is verified with the loop-invariant proof
             // obligations; without them it keeps the legacy single-pass mode.
-            std::vector<Pred> invariants;
-            std::optional<Pred> decreases;
-            if (match(TokenKind::LBracket))
+            auto contract_res = parse_loop_contract();
+            if (auto err = propagate(contract_res))
             {
-                while (!check(TokenKind::RBracket) && !is_at_end())
-                {
-                    if (match(TokenKind::KwInvariant))
-                    {
-                        auto pred_res = parse_pred();
-                        if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res))
-                        {
-                            return std::get<curlee::diag::Diagnostic>(std::move(pred_res));
-                        }
-                        invariants.push_back(std::get<Pred>(std::move(pred_res)));
-                    }
-                    else if (match(TokenKind::KwDecreases))
-                    {
-                        if (decreases.has_value())
-                        {
-                            return error_at(peek(),
-                                            "duplicate 'decreases' clause in loop contract");
-                        }
-                        auto pred_res = parse_pred();
-                        if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res))
-                        {
-                            return std::get<curlee::diag::Diagnostic>(std::move(pred_res));
-                        }
-                        decreases = std::get<Pred>(std::move(pred_res));
-                    }
-                    else
-                    {
-                        return error_at(
-                            peek(), "expected 'invariant' or 'decreases' in loop contract block");
-                    }
-
-                    if (auto err = consume(TokenKind::Semicolon,
-                                           "expected ';' after loop contract clause");
-                        err.has_value())
-                    {
-                        return *err;
-                    }
-                }
-
-                if (auto err =
-                        consume(TokenKind::RBracket, "expected ']' to end loop contract block");
-                    err.has_value())
-                {
-                    return *err;
-                }
+                return *err;
             }
+            auto contract = std::get<LoopContract>(std::move(contract_res));
 
-            auto body_res = parse_block();
-            if (std::holds_alternative<curlee::diag::Diagnostic>(body_res))
+            auto body_res = parse_required_block();
+            if (auto err = propagate(body_res))
             {
-                return std::get<curlee::diag::Diagnostic>(std::move(body_res));
+                return *err;
             }
-            auto body = std::make_unique<Block>(std::get<Block>(std::move(body_res)));
+            auto body = std::get<std::unique_ptr<Block>>(std::move(body_res));
 
             Stmt stmt{
                 .span = span_cover(kw.span, body->span),
                 .node = WhileStmt{.cond = std::move(cond),
                                   .body = std::move(body),
-                                  .invariants = std::move(invariants),
-                                  .decreases = std::move(decreases)},
+                                  .invariants = std::move(contract.invariants),
+                                  .decreases = std::move(contract.decreases)},
             };
             return stmt;
         }

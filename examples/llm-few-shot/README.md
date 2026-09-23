@@ -52,6 +52,7 @@ real diagnostic output.
 | `17_u8_widening_to_int.curlee` | `U8`/`U16`/`U32` widen to `Int` in `let`/return/argument/array-index position |
 | `18_const_grid.curlee` | `const` scalars in array lengths/contracts; a `const` array list literal |
 | `19_else_if_chain.curlee` | `else if` chain, any number of arms plus a final `else` |
+| `20_for_loop.curlee` | Bounded `for (i in a..b)` loop, no hand-written contract needed |
 
 ## Verification
 

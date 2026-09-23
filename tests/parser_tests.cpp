@@ -2213,6 +2213,112 @@ fn main() -> Unit { return; }
         }
     }
 
+    // `for (i in a..b) { BODY }` desugars to a BlockStmt holding two
+    // hoisted `let`s and an `if (__for_lo < __for_hi) { let i = ...;
+    // while (...) { BODY; i = i + 1; } }` — see parser.cpp's
+    // build_for_stmt. Checked structurally (not by dump-comparison,
+    // since the generated invariant/decreases have no hand-written
+    // source form to compare against).
+    {
+        const std::string src = R"(fn main() -> Unit {
+  for (i in 0..8) {
+    return;
+  }
+}
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on for-loop program");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("parse failed on for-loop program");
+        }
+        const auto& prog = std::get<parser::Program>(parsed);
+        const auto& fn = prog.functions[0];
+        if (fn.body.stmts.size() != 1)
+        {
+            fail("expected the for-loop to desugar to one top-level stmt");
+        }
+        const auto& outer = std::get<parser::BlockStmt>(fn.body.stmts[0].node);
+        if (outer.block->stmts.size() != 3)
+        {
+            fail("expected two hoisted lets plus the zero-iteration if");
+        }
+        const auto& outer_stmts = outer.block->stmts;
+        const auto& let_lo = std::get<parser::LetStmt>(outer_stmts[0].node);
+        const auto& let_hi = std::get<parser::LetStmt>(outer_stmts[1].node);
+        if (let_lo.name != "__for_lo" || let_hi.name != "__for_hi")
+        {
+            fail("expected the hoisted bounds named __for_lo/__for_hi");
+        }
+        const auto& outer_if = std::get<parser::IfStmt>(outer_stmts[2].node);
+        if (outer_if.else_block != nullptr)
+        {
+            fail("expected no else branch on the zero-iteration guard");
+        }
+        if (outer_if.then_block->stmts.size() != 2)
+        {
+            fail("expected the guard's then-block to hold let i + while");
+        }
+        const auto& let_i =
+            std::get<parser::LetStmt>(outer_if.then_block->stmts[0].node);
+        if (let_i.name != "i")
+        {
+            fail("expected the induction variable let-bound as 'i'");
+        }
+        const auto& loop =
+            std::get<parser::WhileStmt>(outer_if.then_block->stmts[1].node);
+        if (loop.invariants.size() != 2 || !loop.decreases.has_value())
+        {
+            fail("expected two generated invariants and one decreases");
+        }
+        const auto& last = loop.body->stmts.back();
+        const auto& step = std::get<parser::AssignStmt>(last.node);
+        if (step.name != "i")
+        {
+            fail("expected the loop body's last statement to advance 'i'");
+        }
+    }
+
+    // `for` with a missing block is a clear parse error, same as `while`
+    // and `if`.
+    expect_parse_error_contains(
+        "fn main() -> Unit { for (i in 0..8) return; }\n",
+        "expected '{' to start block");
+
+    // Assigning the induction variable is a compile error (checked at
+    // parse time, before the generated `i = i + 1;` step is appended).
+    expect_parse_error_contains(
+        "fn main() -> Unit { for (i in 0..8) { i = 1; } }\n",
+        "induction variable");
+
+    // A nested `let` with the same name as the induction variable
+    // shadows it — reassigning THAT local is not an error.
+    {
+        const std::string src = R"(fn main() -> Unit {
+  for (i in 0..8) {
+    let i: Int = 0;
+    i = i + 1;
+  }
+}
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on shadowed-induction-variable program");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("expected shadowing the induction variable to parse");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

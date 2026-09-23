@@ -115,6 +115,10 @@ if (cond) {
 while (cond) {
   ...
 }
+
+for (i in a..b) {
+  ...
+}
 ```
 
 - `else if` chains any number of arms, with an optional final `else`.
@@ -122,7 +126,14 @@ while (cond) {
   block, so the type checker, verifier, VM and codegen see the same AST
   either way. A missing block after `else if` is a parse error, same as
   after a plain `else`.
-- No `for` loops, no `switch`, no ternary.
+- `for (i in a..b) { ... }` is a bounded, half-open counted loop (`i` =
+  `a, a+1, ..., b-1`; zero iterations if `a >= b`). `a`/`b` are evaluated
+  once. `i` is read-only — assigning it is a parse error. It desugars to
+  a `while` with a generated `invariant`/`decreases`, so it needs no
+  hand-written contract to pass `check --strict-loops`. An optional
+  `[ invariant ...; ]` block adds extra invariants (no `decreases`: one
+  is always generated). See `docs/loop-contracts.md`.
+- No `switch`, no ternary.
 
 ### Operators (supported fragment)
 

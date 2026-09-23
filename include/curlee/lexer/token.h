@@ -37,6 +37,8 @@ enum class TokenKind
     KwIf,
     KwElse,
     KwWhile,
+    KwFor,
+    KwIn,
     KwReturn,
 
     KwTrue,
@@ -75,6 +77,11 @@ enum class TokenKind
     Colon,
     ColonColon,
     Dot,
+    // `..`, the half-open range operator in `for (i in a..b) { ... }`. The
+    // lexer must not commit to a float literal's fractional part when the
+    // digit run is followed by a SECOND '.' (see lex_number's peek_next()
+    // guard) so `0..8` still lexes as IntLiteral, DotDot, IntLiteral.
+    DotDot,
 
     Arrow,      // ->
     Equal,      // =
@@ -143,6 +150,10 @@ struct Token
         return "kw_else";
     case TokenKind::KwWhile:
         return "kw_while";
+    case TokenKind::KwFor:
+        return "kw_for";
+    case TokenKind::KwIn:
+        return "kw_in";
     case TokenKind::KwReturn:
         return "kw_return";
 
@@ -211,6 +222,8 @@ struct Token
         return "colon_colon";
     case TokenKind::Dot:
         return "dot";
+    case TokenKind::DotDot:
+        return "dot_dot";
 
     case TokenKind::Arrow:
         return "arrow";

@@ -224,6 +224,132 @@ static void check_else_if_wrong_ensures_identical(const fs::path& dir)
     }
 }
 
+// Runs `curlee check` (optionally `--strict-loops`) on one fixture and
+// asserts the exit code.
+static void check_for_fixture(const fs::path& fixture, bool strict,
+                              int expected_rc, const char* what)
+{
+    std::vector<std::string> args = {"curlee", "check"};
+    if (strict)
+    {
+        args.push_back("--strict-loops");
+    }
+    args.push_back(fixture.string());
+
+    std::string out;
+    std::string err;
+    const int rc = run_cli(args, out, err);
+    if (rc != expected_rc)
+    {
+        fail(std::string(what) + ": expected exit " +
+             std::to_string(expected_rc) + ", got " + std::to_string(rc) +
+             ":\n" + err);
+    }
+}
+
+// `for (i in 0..8) { q[i] = i; }` over an 8-element array needs no
+// hand-written contract to pass `check --strict-loops`, and `curlee
+// build` emits the index unguarded (checked against the golden
+// `.expected` by the loop in main(); this also checks it directly).
+static void check_for_loop_no_guard(const fs::path& dir)
+{
+    check_for_fixture(dir / "for_loop.curlee", /*strict=*/true, 0,
+                      "for_loop.curlee under --strict-loops");
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "build", "-o", "-", (dir / "for_loop.curlee").string()},
+            out, err);
+    if (out.find("curlee_bounds_guard") != std::string::npos)
+    {
+        fail("expected for_loop.curlee to emit no runtime bounds guard");
+    }
+}
+
+// The same array walked as `for (i in 0..9)` (one past the end) fails
+// --strict-loops.
+static void check_for_loop_oob_fails(const fs::path& dir)
+{
+    check_for_fixture(dir / "for_loop_oob.curlee", /*strict=*/true, 1,
+                      "for_loop_oob.curlee under --strict-loops");
+}
+
+// Nested `for` loops over a 256x240 buffer, indexed `y * 256 + x`, need
+// no runtime bounds guard either.
+static void check_for_loop_nested_no_guard(const fs::path& dir)
+{
+    check_for_fixture(dir / "for_loop_nested.curlee", /*strict=*/true, 0,
+                      "for_loop_nested.curlee under --strict-loops");
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "build", "-o", "-",
+            (dir / "for_loop_nested.curlee").string()},
+            out, err);
+    if (out.find("curlee_bounds_guard") != std::string::npos)
+    {
+        fail("expected for_loop_nested.curlee to emit no bounds guard");
+    }
+}
+
+// `for (i in 5..2)` (a > b) runs zero times — check
+// passes with no hand-written contract, and a wrong postcondition that
+// depends on the loop having run is still rejected.
+static void check_for_loop_zero_iteration(const fs::path& dir)
+{
+    check_for_fixture(dir / "for_loop_zero_iter.curlee", /*strict=*/false, 0,
+                      "for_loop_zero_iter.curlee");
+    check_for_fixture(dir / "for_loop_zero_iter_wrong_ensures.curlee",
+                      /*strict=*/false, 1,
+                      "for_loop_zero_iter_wrong_ensures.curlee");
+}
+
+// Assigning the induction variable is a compile error.
+static void check_for_loop_assign_i(const fs::path& dir)
+{
+    const fs::path fixture = dir / "for_loop_assign_i.curlee";
+    std::string out;
+    std::string err;
+    const int rc = run_cli({"curlee", "check", fixture.string()}, out, err);
+    if (rc == 0)
+    {
+        fail("expected assigning the for-loop variable to fail check");
+    }
+    if (err.find("induction variable") == std::string::npos)
+    {
+        fail("expected an induction-variable diagnostic, got:\n" + err);
+    }
+}
+
+// `a`/`b` are evaluated once. A body that mutates the
+// variable `b` was computed from must not change the already-snapshotted
+// bound — checked under the VM (`run`) and under compiled C (`build`
+// must still succeed with the same source, since the bound is fixed at
+// entry either way).
+static void check_for_loop_bound_snapshot(const fs::path& dir)
+{
+    const fs::path fixture = dir / "for_loop_bound_snapshot.curlee";
+    std::string run_out;
+    std::string run_err;
+    if (run_cli({"curlee", "run", fixture.string()}, run_out, run_err) != 0)
+    {
+        fail("expected for_loop_bound_snapshot.curlee to run: " + run_err);
+    }
+    if (run_out.find("result 5") == std::string::npos)
+    {
+        fail("expected 5 iterations despite the body mutating n's source, "
+            "got:\n" + run_out);
+    }
+
+    std::string build_out;
+    std::string build_err;
+    const int build_rc =
+        run_cli({"curlee", "build", "-o", "-", fixture.string()}, build_out,
+                build_err);
+    if (build_rc != 0)
+    {
+        fail("expected for_loop_bound_snapshot.curlee to build: " + build_err);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -249,7 +375,8 @@ int main(int argc, char** argv)
     // static_state.expected, addr_of.expected, shadow_arrays.expected,
     // extern_static.expected, define_array.expected, float.expected,
     // ingest_u8_16.expected, else_if_chain.expected,
-    // else_if_chain_nested.expected.
+    // else_if_chain_nested.expected, for_loop.expected,
+    // for_loop_nested.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -258,7 +385,8 @@ int main(int argc, char** argv)
           "io_port", "io_port_runtime", "unsigned_widen", "u64_widen", "array",
           "phys_read_runtime", "phys_write_runtime", "static_state", "addr_of",
           "shadow_arrays", "extern_static", "float", "ingest_u8_16",
-          "else_if_chain", "else_if_chain_nested"})
+          "else_if_chain", "else_if_chain_nested",
+          "for_loop", "for_loop_nested"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));
@@ -548,6 +676,14 @@ int main(int argc, char** argv)
     check_else_if_check_identical(fixtures_dir);
     check_else_if_run_identical(fixtures_dir);
     check_else_if_wrong_ensures_identical(fixtures_dir);
+
+    // `for` loop acceptance (bounded loops with a generated contract).
+    check_for_loop_no_guard(fixtures_dir);
+    check_for_loop_oob_fails(fixtures_dir);
+    check_for_loop_nested_no_guard(fixtures_dir);
+    check_for_loop_zero_iteration(fixtures_dir);
+    check_for_loop_assign_i(fixtures_dir);
+    check_for_loop_bound_snapshot(fixtures_dir);
 
     std::cout << "OK\n";
     return 0;

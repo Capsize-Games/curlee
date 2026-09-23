@@ -1,0 +1,9 @@
+fn main() -> Int {
+  let buf: [Int; 61440] = [0; 61440];
+  for (y in 0..240) {
+    for (x in 0..256) {
+      buf[y * 256 + x] = 1;
+    }
+  }
+  return buf[61439];
+}

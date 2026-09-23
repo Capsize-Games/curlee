@@ -1,0 +1,12 @@
+// Bounded `for` loop (half-open range `a..b`). The compiler generates
+// this loop's invariant/decreases from the range, so it needs no
+// hand-written contract to pass `check --strict-loops`: the array write
+// is proven in bounds for every iteration, and `curlee build` emits it
+// with no runtime guard.
+fn main() -> Int {
+  let evens: [Int; 5] = [0; 5];
+  for (i in 0..5) {
+    evens[i] = i * 2;
+  }
+  return evens[4];
+}

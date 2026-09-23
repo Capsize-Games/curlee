@@ -171,6 +171,13 @@ class Lexer
                 continue;
             }
 
+            if (c == '.' && next == '.')
+            {
+                pos_ += 2;
+                tokens.push_back(make_token(TokenKind::DotDot, start, pos_));
+                continue;
+            }
+
             // Single-character tokens
             advance();
             switch (c)
@@ -325,10 +332,17 @@ class Lexer
         // form never takes the float path. A trailing '.' (`1.`) and an exponent
         // with no digits (`1e`, `1e+`) are lex errors, never floats — that keeps
         // member-style access and the integer path unambiguous.
+        //
+        // A digit run followed by TWO dots (`0..8`, the `for` range operator)
+        // must not commit to the float path on the first '.': peek_next()
+        // guards against that so `0..8` lexes as IntLiteral, DotDot,
+        // IntLiteral instead of failing as "expected digits after '.'" (the
+        // second '.' is not a digit). Float literals like `1.5`/`0.5`, with
+        // exactly one dot, are unaffected.
         if (!hex_form)
         {
             bool float_form = false;
-            if (!is_at_end() && peek() == '.')
+            if (!is_at_end() && peek() == '.' && peek_next() != '.')
             {
                 float_form = true;
                 advance();
@@ -412,6 +426,14 @@ class Lexer
         if (lexeme == "while")
         {
             return TokenKind::KwWhile;
+        }
+        if (lexeme == "for")
+        {
+            return TokenKind::KwFor;
+        }
+        if (lexeme == "in")
+        {
+            return TokenKind::KwIn;
         }
         if (lexeme == "return")
         {
