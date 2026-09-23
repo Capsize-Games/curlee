@@ -241,6 +241,45 @@ static bool is_widening_unsigned(TypeKind kind)
            kind == TypeKind::U64;
 }
 
+// The largest value representable in an unsigned array element kind, as a
+// decimal string: U64's max (2^64 - 1) exceeds int64_t, so this cannot be a
+// plain integer — Z3's context::int_val parses an arbitrary-precision
+// decimal string, matching check_array_index_bounds's own array-length
+// numeral construction.
+static std::string_view unsigned_max_value_decimal(TypeKind kind)
+{
+    switch (kind)
+    {
+    case TypeKind::U8:
+        return "255";
+    case TypeKind::U16:
+        return "65535";
+    case TypeKind::U32:
+        return "4294967295";
+    default:
+        return "18446744073709551615"; // U64
+    }
+}
+
+// Whether a non-negative int64_t (every value a Curlee Int can hold) fits an
+// unsigned element kind's range. U64's max exceeds int64_t's own max, so
+// every non-negative int64_t fits it — there is no narrower upper bound to
+// check.
+static bool fits_unsigned_kind(std::int64_t v, TypeKind kind)
+{
+    switch (kind)
+    {
+    case TypeKind::U8:
+        return v <= 255;
+    case TypeKind::U16:
+        return v <= 65535;
+    case TypeKind::U32:
+        return v <= 4294967295LL;
+    default:
+        return true; // U64
+    }
+}
+
 struct ExprValue
 {
     z3::expr expr;
@@ -629,6 +668,12 @@ class Verifier
         return unproven_array_accesses_;
     }
 
+    [[nodiscard]] const std::vector<UnprovenNarrowingStore>&
+    unproven_narrowing_stores() const
+    {
+        return unproven_narrowing_stores_;
+    }
+
   private:
     const curlee::types::TypeInfo& type_info_;
     Solver solver_;
@@ -728,6 +773,11 @@ class Verifier
     // verify() through its out-parameter; this compiler never acts on it
     // itself (see checker.h).
     std::vector<Span> unproven_array_accesses_;
+
+    // Same single-pass soundness tracking as unproven_array_accesses_
+    // above, for the narrowing-store obligation `0 <= v <= 2^k - 1`
+    // (check_narrowing_store) instead of the array-bounds obligation.
+    std::vector<UnprovenNarrowingStore> unproven_narrowing_stores_;
 
     // Set by check_call whenever it visits a call to a float-signature callee, so
     // the `let`/assignment handlers can tell whether a lowering failure on the
@@ -3220,6 +3270,100 @@ class Verifier
         }
     }
 
+    // Per-store narrowing-range obligation: every value stored into an
+    // unsigned array element must be provably in `0..max` for that
+    // element's width. Before this, the verifier accepted ANY Int value
+    // here — a `[U8; N]` element write silently truncates at runtime with
+    // no proof or diagnostic. Mirrors check_array_index_bounds's shape
+    // exactly (push facts, negate, check) and its single-pass soundness
+    // tracking (record_narrowing_soundness), per the array-bounds
+    // obligation's own soundness model.
+    //
+    // U64 checks `val >= 0` only, no upper bound: the verifier's `Int` is
+    // Z3's UNBOUNDED integer sort, with no relation to the real 64-bit
+    // machine range the VM and codegen use at runtime (see
+    // docs/loop-contracts.md), so an upper bound of `2^64 - 1` is never
+    // provable for an otherwise-unconstrained value: Z3 can always pick
+    // something even larger (e.g. `2^64`) as a "counterexample" that no
+    // real Int could ever hold. Every value a real Int can hold already
+    // fits U64's range on the non-negative side, so this loses no real
+    // proof.
+    void check_narrowing_store(Span span, std::string_view array_name,
+                               const z3::expr& val, TypeKind elem_kind)
+    {
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        z3::expr obligation = val >= 0;
+        if (elem_kind != TypeKind::U64)
+        {
+            const z3::expr max_term = solver_.context().int_val(
+                std::string(unsigned_max_value_decimal(elem_kind)).c_str());
+            obligation = obligation && (val <= max_term);
+        }
+        solver_.add(!obligation);
+        const auto res = solver_.check();
+
+        if (res == CheckResult::Sat || res == CheckResult::Unknown)
+        {
+            add_narrowing_diagnostic(span, array_name, val, elem_kind, res);
+        }
+
+        record_narrowing_soundness(span, val, elem_kind, res);
+        solver_.pop();
+    }
+
+    // The Sat/Unknown diagnostic branch of check_narrowing_store, split out
+    // to keep that function within the project's function-size limit.
+    void add_narrowing_diagnostic(Span span, std::string_view array_name,
+                                  const z3::expr& val, TypeKind elem_kind,
+                                  CheckResult res)
+    {
+        const std::string kind_name(curlee::types::to_string(elem_kind));
+        const std::string range_note =
+            elem_kind == TypeKind::U64
+                ? std::string("must be non-negative")
+                : "max " + std::string(unsigned_max_value_decimal(elem_kind));
+        if (res == CheckResult::Sat)
+        {
+            Diagnostic d = error_at(
+                span, "narrowing store out of range for '" +
+                          std::string(array_name) + "' (" + kind_name + ", " +
+                          range_note + ")");
+            add_model_note(d, {val});
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+            return;
+        }
+        Diagnostic d = error_at(
+            span, "narrowing store out of range for '" +
+                      std::string(array_name) +
+                      "' (solver returned unknown; cannot prove the "
+                      "value fits " +
+                      kind_name + ")");
+        add_hint_note(d);
+        diags_.push_back(std::move(d));
+    }
+
+    // Same rationale as record_access_soundness, for the narrowing-range
+    // obligation instead of the array-bounds one.
+    void record_narrowing_soundness(Span span, const z3::expr& val,
+                                    TypeKind elem_kind, CheckResult res)
+    {
+        std::int64_t const_val = 0;
+        if (val.is_numeral_i64(const_val) && const_val >= 0 &&
+            fits_unsigned_kind(const_val, elem_kind))
+        {
+            return;
+        }
+        if (single_pass_depth_ > 0 || res != CheckResult::Unsat)
+        {
+            unproven_narrowing_stores_.push_back({span, elem_kind});
+        }
+    }
+
     void check_obligation(const curlee::parser::Pred& pred, const LoweringContext& ctx,
                           const z3::expr& obligation, Span span,
                           const std::vector<z3::expr>& extra_facts, std::string_view message)
@@ -4638,6 +4782,15 @@ class Verifier
             (void)span;
             return;
         }
+        // A value stored into an unsigned element must fit that element's
+        // width — `t[i] = v;` on `t: [U8; N]` otherwise truncates at
+        // runtime with no proof (the type checker widens ANY Int here, not
+        // just an in-range literal).
+        const TypeKind elem_kind = meta_it->second.elem_kind;
+        if (val.kind == TypeKind::Int && is_widening_unsigned(elem_kind))
+        {
+            check_narrowing_store(span, s.name, val.expr, elem_kind);
+        }
 
         const z3::expr updated = z3::store(*arr, idx.expr, val.expr);
         lower_ctx_.array_vars.insert_or_assign(s.name, updated);
@@ -5964,7 +6117,9 @@ VerificationResult verify(const curlee::parser::Program& program,
                           const curlee::types::TypeInfo& type_info,
                           std::vector<curlee::diag::Diagnostic>* out_notes,
                           std::vector<curlee::source::Span>*
-                              out_unproven_array_accesses)
+                              out_unproven_array_accesses,
+                          std::vector<UnprovenNarrowingStore>*
+                              out_unproven_narrowing_stores)
 {
     Verifier verifier(type_info);
     auto result = verifier.run(program);
@@ -5977,6 +6132,10 @@ VerificationResult verify(const curlee::parser::Program& program,
     if (out_unproven_array_accesses != nullptr)
     {
         *out_unproven_array_accesses = verifier.unproven_array_accesses();
+    }
+    if (out_unproven_narrowing_stores != nullptr)
+    {
+        *out_unproven_narrowing_stores = verifier.unproven_narrowing_stores();
     }
     return result;
 }

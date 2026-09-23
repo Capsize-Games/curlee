@@ -524,6 +524,38 @@ namespace
     return result;
 } // GCOVR_EXCL_LINE
 
+// Whether a value fits an array's declared unsigned element kind
+// (ArrayValue::element_name — "U8"/"U16"/"U32"/"U64"; anything else,
+// including "Int", has no narrower range to check). Mirrors the
+// verifier's own narrowing-store obligation (checker.cpp's
+// check_narrowing_store) so an ACCEPTED program's runtime behavior can
+// never disagree with what codegen's equivalent guard allows through: the
+// VM has no static proof to fall back on, so every store is checked here,
+// proven or not (the same defense-in-depth the array-bounds check below
+// already applies unconditionally).
+[[nodiscard]] bool fits_unsigned_element(std::int64_t v,
+                                         std::string_view element_name)
+{
+    if (element_name == "U8")
+    {
+        return v >= 0 && v <= 255;
+    }
+    if (element_name == "U16")
+    {
+        return v >= 0 && v <= 65535;
+    }
+    if (element_name == "U32")
+    {
+        return v >= 0 && v <= 4294967295LL;
+    }
+    if (element_name == "U64")
+    {
+        // U64's own max exceeds int64_t; every non-negative value fits.
+        return v >= 0;
+    }
+    return true;
+}
+
 // --- Floating point (issue #305 phase F2) ---------------------------------
 //
 // Determinism contract: the VM computes F32/F64 values with the host's
@@ -1785,6 +1817,11 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 static_cast<std::size_t>(index->int_value) >= array->array_value->items.size())
             {
                 return err_result("array index out of bounds", span);
+            }
+            const auto elem_name = array->array_value->element_name;
+            if (!fits_unsigned_element(value->int_value, elem_name))
+            {
+                return err_result("narrowing store out of range", span);
             }
 
             array->array_value->items[static_cast<std::size_t>(index->int_value)] = *value;

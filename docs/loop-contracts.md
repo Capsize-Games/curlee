@@ -127,6 +127,55 @@ nothing about what plain `check`/`build` accept — a file that fails
 `--strict-loops` still builds and runs, just with the guard(s) above doing
 the enforcement that a loop invariant would otherwise do at compile time.
 
+## Narrowing stores into unsigned array elements
+
+`t[i] = v;` on `t: [U8; N]` (or `U16`/`U32`/`U64`) is a second proof
+obligation, alongside the array-bounds one above and using exactly the same
+soundness model: `check_narrowing_store` in `src/verification/checker.cpp`
+requires `0 <= v && v <= 255` for `U8` (`65535`/`4294967295` for
+`U16`/`U32`; `U64` is just `v >= 0` — see below), mirroring
+`check_array_index_bounds`'s shape (push the current facts, negate the
+obligation, check for a counterexample) and its own `single_pass_depth_`
+tracking, so a store discharged only against a contract-less loop's
+entry state is unproven, exactly like an array index would be. Before this
+obligation existed, the type checker widened *any* `Int` into an unsigned
+element — not just an in-range literal — with no check at all: `t[0] = v;`
+for an unconstrained `v` passed `check` and silently truncated at runtime.
+
+**Why an obligation, not a conversion function.** `f32(e)`/`f64(e)` are the
+precedent this follows: using the conversion carries an automatic proof
+obligation (the §5.2 Int-exactness limit), not a precondition the caller
+writes out separately. A narrowing store works the same way — no `u8(v)`
+call is required first. The alternative precedent, `U64` construction from
+an `Int` (issue #277), is a compile-time-**literal**-only gate with no
+solver obligation at all; that shape does not fit here, because the values
+a narrowing store needs to allow (a computed palette index, for instance)
+are not always literals.
+
+**`U64` has no upper bound to check.** The verifier's `Int` is Z3's
+unbounded arbitrary-precision integer, with no relation to the real 64-bit
+machine range the VM and codegen actually use at runtime. An upper bound of
+`2^64 - 1` is therefore never provable for an otherwise-unconstrained
+value: Z3 can always pick something larger (`2^64` itself, or anything) as
+a "counterexample" that no real `Int` could ever actually hold. Every value
+a real `Int` can hold already fits `U64`'s range on the non-negative side,
+so checking only `v >= 0` loses no real proof — it just declines to chase
+an upper bound that was never real to begin with.
+
+**Codegen and the VM.** A `U8`/`U16`/`U32` guard reuses
+`curlee_bounds_guard` from the array-bounds section above — its bound
+(256/65536/4294967296) fits `int64_t`, so `t[i] = curlee_bounds_guard(v,
+256, msg)` in place of `t[i] = v;` needs no new runtime helper. `U64`
+needs its own `curlee_nonneg_guard(v, msg)` (checking `v >= 0` only,
+emitted only when a `U64` store needs it), because `U64`'s bound
+(`2^64 - 1`) does not fit the `int64_t` the reused guard's `len` parameter
+takes. The VM has no static proof to fall back on, so it checks every
+array store's value against the array's declared element kind
+unconditionally (`ArrayValue::element_name` in `include/curlee/vm/value.h`)
+— the same defense-in-depth its pre-existing, unconditional array-bounds
+check already applies — so an accepted-but-unproven program's runtime
+behavior can never disagree between `run` and the emitted C's guard.
+
 ## Assignment and loop-carried mutation (issue #268)
 
 Since issue #268, the language has **assignment statements** (`x = expr;`

@@ -155,6 +155,28 @@ fn char_codes() -> Int {
 `N` must be a compile-time literal. Every access must be provably in
 bounds.
 
+**Narrowing stores into an unsigned-element array are a proof
+obligation, not a conversion call.** `t[i] = v;` on `t: [U8; N]` (or
+`U16`/`U32`/`U64`) must be provably in that element's range — `0 <= v
+&& v <= 255` for `U8`, and so on (`U64`'s check is just `v >= 0`: its
+upper bound exceeds what an `Int` can even hold, so there is nothing
+narrower to prove). This is an ordinary obligation the verifier
+discharges automatically, the same way an array-bounds obligation is —
+there is no `u8(v)`-style conversion function to call first. That
+matches how `f32(...)`/`f64(...)` already work (an automatic
+obligation triggered by using the conversion, not a precondition the
+caller must separately satisfy) rather than the `U64`-from-`Int`
+construction rule (issue #277: a compile-time-literal-only gate, no
+obligation at all) — the values this guards (e.g. a computed palette
+index) are not always literals, so a literal-only gate would reject
+exactly the programs this exists to allow. Like array bounds, an
+obligation discharged only in single-pass mode (a `while` loop with no
+`invariant`/`decreases`, or in its condition) is unproven:
+`check --strict-loops` reports it, and `build` emits a runtime range
+guard (reusing the array-bounds guard for `U8`/`U16`/`U32`, since its
+upper bound fits the same check) instead of a compile-time-only proof —
+see docs/loop-contracts.md.
+
 ### `extern fn` — external linkage
 
 ```curlee

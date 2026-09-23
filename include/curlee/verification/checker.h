@@ -21,6 +21,21 @@ struct Verified
 {
 };
 
+/**
+ * @brief A store into an unsigned array element (`U8`/`U16`/`U32`/`U64`)
+ * whose in-range proof is not sound for every loop iteration — the same
+ * single-pass soundness model as `out_unproven_array_accesses` below, for
+ * the narrowing-store obligation `0 <= v <= 2^k - 1` instead of the
+ * array-bounds obligation. `elem_kind` travels with the span so a codegen
+ * consumer can build the right-width runtime guard without its own copy of
+ * the array's declared element type.
+ */
+struct UnprovenNarrowingStore
+{
+    curlee::source::Span span;
+    curlee::types::TypeKind elem_kind = curlee::types::TypeKind::U8;
+};
+
 /** @brief Result of verification: success marker or diagnostics. */
 using VerificationResult = std::variant<Verified, std::vector<curlee::diag::Diagnostic>>;
 
@@ -43,11 +58,16 @@ using VerificationResult = std::variant<Verified, std::vector<curlee::diag::Diag
  *   verification otherwise succeeds; callers decide what to do with it (a
  *   strict check mode, or a codegen consumer that inserts a runtime guard at
  *   each listed access).
+ * @param out_unproven_narrowing_stores When non-null, filled the same way as
+ *   `out_unproven_array_accesses`, for the narrowing-store obligation (see
+ *   `UnprovenNarrowingStore`).
  */
 [[nodiscard]] VerificationResult verify(
     const curlee::parser::Program& program,
     const curlee::types::TypeInfo& type_info,
     std::vector<curlee::diag::Diagnostic>* out_notes = nullptr,
-    std::vector<curlee::source::Span>* out_unproven_array_accesses = nullptr);
+    std::vector<curlee::source::Span>* out_unproven_array_accesses = nullptr,
+    std::vector<UnprovenNarrowingStore>* out_unproven_narrowing_stores =
+        nullptr);
 
 } // namespace curlee::verification
