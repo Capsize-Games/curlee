@@ -2337,6 +2337,21 @@ class Parser
         return Block{.span = span_cover(lbrace.span, rbrace.span), .stmts = std::move(stmts)};
     }
 
+    // Takes the diagnostic out of a fallible parse result, if it holds
+    // one, so callers can propagate it in one line instead of a
+    // holds_alternative/get pair at every step of a multi-step parse:
+    // `if (auto err = propagate(res)) { return *err; }`.
+    template <typename T>
+    [[nodiscard]] static std::optional<curlee::diag::Diagnostic> propagate(
+        std::variant<T, curlee::diag::Diagnostic>& result)
+    {
+        if (std::holds_alternative<curlee::diag::Diagnostic>(result))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(result));
+        }
+        return std::nullopt;
+    }
+
     // Parses the `(cond)` after 'if' — shared by the leading `if` and by
     // every `else if` arm.
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_if_cond()
@@ -2347,9 +2362,9 @@ class Parser
             return *err;
         }
         auto cond_res = parse_expr();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(cond_res))
+        if (auto err = propagate(cond_res))
         {
-            return cond_res;
+            return *err;
         }
         if (auto err =
                 consume(TokenKind::RParen, "expected ')' after if condition");
@@ -2366,9 +2381,9 @@ class Parser
     parse_required_block()
     {
         auto block_res = parse_block();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(block_res))
+        if (auto err = propagate(block_res))
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(block_res));
+            return *err;
         }
         return std::make_unique<Block>(std::get<Block>(std::move(block_res)));
     }
@@ -2405,9 +2420,9 @@ class Parser
         }
 
         auto nested_res = parse_if_stmt();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(nested_res))
+        if (auto err = propagate(nested_res))
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(nested_res));
+            return *err;
         }
         return wrap_in_synthetic_block(std::get<Stmt>(std::move(nested_res)));
     }
@@ -2430,35 +2445,51 @@ class Parser
         };
     }
 
+    // The then-block and else-tail of one `if`/`else if` arm, parsed
+    // together so parse_if_stmt only has one step to propagate for both.
+    struct IfBlocks
+    {
+        std::unique_ptr<Block> then_block;
+        std::unique_ptr<Block> else_block;
+    };
+
+    [[nodiscard]] std::variant<IfBlocks, curlee::diag::Diagnostic>
+    parse_if_blocks()
+    {
+        auto then_res = parse_required_block();
+        if (auto err = propagate(then_res))
+        {
+            return *err;
+        }
+        auto else_res = parse_else_tail();
+        if (auto err = propagate(else_res))
+        {
+            return *err;
+        }
+        return IfBlocks{std::get<std::unique_ptr<Block>>(std::move(then_res)),
+                        std::get<std::unique_ptr<Block>>(std::move(else_res))};
+    }
+
     // Parses `if (cond) { ... }` plus its optional 'else' tail (see
     // parse_else_tail). The caller has already matched the leading 'if'
     // keyword via match(TokenKind::KwIf).
     [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_if_stmt()
     {
         const Token kw = previous();
-
         auto cond_res = parse_if_cond();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(cond_res))
+        if (auto err = propagate(cond_res))
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(cond_res));
+            return *err;
         }
-
-        auto then_res = parse_required_block();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(then_res))
+        auto blocks_res = parse_if_blocks();
+        if (auto err = propagate(blocks_res))
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(then_res));
+            return *err;
         }
-        auto then_block = std::get<std::unique_ptr<Block>>(std::move(then_res));
-
-        auto else_res = parse_else_tail();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(else_res))
-        {
-            return std::get<curlee::diag::Diagnostic>(std::move(else_res));
-        }
-        auto else_block = std::get<std::unique_ptr<Block>>(std::move(else_res));
-
+        auto blocks = std::get<IfBlocks>(std::move(blocks_res));
         return build_if_stmt(kw, std::get<Expr>(std::move(cond_res)),
-                             std::move(then_block), std::move(else_block));
+                             std::move(blocks.then_block),
+                             std::move(blocks.else_block));
     }
 
     // Parse `ghost let name[: Type] = expr;` — a verification-only snapshot
