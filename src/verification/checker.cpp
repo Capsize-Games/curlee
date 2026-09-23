@@ -32,7 +32,9 @@ using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::Block;
 using curlee::parser::BlockStmt;
+using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
+using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
 using curlee::parser::Function;
@@ -869,6 +871,62 @@ class Verifier
     // instead of resetting it — its own bound proof is real, but only for
     // entry states the outer single-pass check never generalizes past.
     int single_pass_depth_ = 0;
+
+    // Set by check_stmt_node(BreakStmt/ContinueStmt) to signal that
+    // control has left the current straight-line statement sequence: a
+    // statement textually after an unconditional break/continue in the
+    // SAME block never runs, so check_stmts (below) stops checking it
+    // there instead of treating it as reachable — the captured exit
+    // state a break/continue records would otherwise be corrupted by
+    // facts from code that, at runtime, never executes on that path.
+    // The innermost enclosing WhileStmt always resets this to false once
+    // its own body (and continue_step) finish, since break/continue
+    // never escape past their own loop.
+    bool control_diverged_ = false;
+
+    // One `break`'s captured post-loop candidate, for a contract loop
+    // (see LoopFrame::break_exits): the bindings and retained facts at
+    // the break point, joined with the normal-exit candidate and every
+    // other break in build_while_break_join.
+    struct LoopExitState
+    {
+        std::unordered_map<std::string_view, z3::expr> int_vars;
+        std::unordered_map<std::string_view, z3::expr> bool_vars;
+        std::unordered_map<std::string_view, z3::expr> array_vars;
+        std::unordered_map<std::string_view, std::optional<FloatTerm>>
+            float_vars;
+        // Facts pushed while checking the body, from just after the
+        // preservation pass's own push_scope() through this break —
+        // retained verbatim (mirrors IfStmt's retained_facts) so they
+        // survive the pop_scope() that would otherwise discard them,
+        // characterizing the (now-frozen, about-to-be-orphaned-by-the-
+        // post-loop join) symbols captured above.
+        std::vector<z3::expr> retained_facts;
+    };
+
+    // One entry per `while` currently being checked (innermost last, see
+    // loop_stack_ below), used by check_stmt_node(BreakStmt/ContinueStmt)
+    // to know which loop a break/continue belongs to and how to handle
+    // it.
+    struct LoopFrame
+    {
+        // False for a contract-less (single-pass) loop: break/continue
+        // there only need to set control_diverged_ (the single-pass
+        // array-bounds soundness rule and the blanket post-loop havoc
+        // already give the right answer with no further bookkeeping —
+        // see docs/loop-contracts.md). True for a loop with an
+        // invariant/decreases contract, where break/continue need the
+        // fuller handling the other fields support.
+        bool has_contract = false;
+        const std::vector<curlee::parser::Pred>* invariants = nullptr;
+        const std::optional<curlee::parser::Pred>* decreases = nullptr;
+        const curlee::parser::Block* continue_step = nullptr;
+        const std::unordered_set<std::string_view>* assigned_names = nullptr;
+        std::optional<z3::expr> variant_before;
+        std::size_t retained_facts_start = 0;
+        std::vector<LoopExitState> break_exits;
+    };
+    std::vector<LoopFrame> loop_stack_;
 
     // Source spans of array accesses recorded by check_array_index_bounds
     // whose in-bounds proof is not sound for every loop iteration (constant
@@ -4674,6 +4732,29 @@ class Verifier
                    s.node);
     }
 
+    // Walks a straight-line sequence of statements, stopping as soon as
+    // control diverges (an unconditional break/continue): a statement
+    // written after one in the SAME block never runs, so it must not be
+    // checked as if it does (see control_diverged_'s doc comment).
+    // Returns true if control diverged partway through, so a caller
+    // that is itself walking a block also stops instead of continuing
+    // past a diverging nested statement (e.g. an if/block/unsafe wrapping
+    // the break/continue).
+    [[nodiscard]] bool check_stmts(
+        const std::vector<curlee::parser::Stmt>& stmts,
+        TypeKind expected_return)
+    {
+        for (const auto& stmt : stmts)
+        {
+            check_stmt(stmt, expected_return);
+            if (control_diverged_)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // Lower a ghost snapshot `ghost let x = e;` into a fresh solver constant
     // bound to the name `x`, declared in `ctx` with an equality fact appended
     // to `facts`. Used for both body statements and contract-block snapshot
@@ -5313,20 +5394,14 @@ class Verifier
     void check_stmt_node(const BlockStmt& s, Span, TypeKind expected_return)
     {
         push_scope();
-        for (const auto& stmt : s.block->stmts)
-        {
-            check_stmt(stmt, expected_return);
-        }
+        check_stmts(s.block->stmts, expected_return);
         pop_scope();
     }
 
     void check_stmt_node(const UnsafeStmt& s, Span, TypeKind expected_return)
     {
         push_scope();
-        for (const auto& stmt : s.body->stmts)
-        {
-            check_stmt(stmt, expected_return);
-        }
+        check_stmts(s.body->stmts, expected_return);
         pop_scope();
     }
 
@@ -5403,6 +5478,13 @@ class Verifier
         std::unordered_map<std::string_view, FloatState> post_else_float;
         std::vector<z3::expr> retained_facts;
 
+        // Whether each branch diverges (an unconditional break/continue,
+        // possibly nested inside further if/block/unsafe wrappers) — a
+        // diverging branch's post-state must not be joined into the
+        // continuation, since control never reaches "after the if" along
+        // that path. control_diverged_ is reset before each branch so one
+        // branch's divergence cannot leak into the other's check.
+        bool then_diverged = false;
         {
             push_scope();
             const std::size_t branch_facts_start = facts_.size();
@@ -5410,10 +5492,9 @@ class Verifier
             {
                 facts_.push_back(*cond_fact);
             }
-            for (const auto& stmt : s.then_block->stmts)
-            {
-                check_stmt(stmt, expected_return);
-            }
+            control_diverged_ = false;
+            then_diverged = check_stmts(s.then_block->stmts, expected_return);
+            control_diverged_ = false;
             post_then_int = lower_ctx_.int_vars;
             post_then_bool = lower_ctx_.bool_vars;
             post_then_array = lower_ctx_.array_vars;
@@ -5428,6 +5509,7 @@ class Verifier
             pop_scope();
         }
 
+        bool else_diverged = false;
         if (s.else_block != nullptr)
         {
             push_scope();
@@ -5441,10 +5523,9 @@ class Verifier
             {
                 facts_.push_back(*neg_cond);
             }
-            for (const auto& stmt : s.else_block->stmts)
-            {
-                check_stmt(stmt, expected_return);
-            }
+            control_diverged_ = false;
+            else_diverged = check_stmts(s.else_block->stmts, expected_return);
+            control_diverged_ = false;
             post_else_int = lower_ctx_.int_vars;
             post_else_bool = lower_ctx_.bool_vars;
             post_else_array = lower_ctx_.array_vars;
@@ -5463,15 +5544,58 @@ class Verifier
         // branch-end symbols to their real values), then rebind each assigned
         // name to a fresh join symbol. The empty post_else maps model the if's
         // not-taken path (the value stays at pre), so
-        // `if (c) { x = 1; }` joins to `x' == x_then || x' == x_pre`.
+        // `if (c) { x = 1; }` joins to `x' == x_then || x' == x_pre`. A
+        // diverging branch contributes no candidate at all (its own
+        // post-state is discarded, per the comment above), leaving just
+        // the surviving branch(es) — see build_branch_candidates.
         for (const auto& fact : retained_facts)
         {
             facts_.push_back(fact);
         }
-        join_branch_states(pre_int, pre_bool, {post_then_int, post_else_int},
-                           {post_then_bool, post_else_bool},
-                           {post_then_array, post_else_array}, pre_float,
-                           {post_then_float, post_else_float}, assigned_names, shadowed_names);
+        const bool has_else = s.else_block != nullptr;
+        const bool else_side_diverged = has_else && else_diverged;
+        join_branch_states(
+            pre_int, pre_bool,
+            build_branch_candidates(
+                then_diverged, post_then_int,
+                else_side_diverged, post_else_int),
+            build_branch_candidates(
+                then_diverged, post_then_bool,
+                else_side_diverged, post_else_bool),
+            build_branch_candidates(
+                then_diverged, post_then_array,
+                else_side_diverged, post_else_array),
+            pre_float,
+            build_branch_candidates(
+                then_diverged, post_then_float,
+                else_side_diverged, post_else_float),
+            assigned_names, shadowed_names);
+
+        // The if statement as a whole diverges only when EVERY path does:
+        // the then-branch, and (if present) the else-branch too. With no
+        // else, the not-taken path always continues normally.
+        control_diverged_ = then_diverged && else_side_diverged;
+    }
+
+    // Builds the candidate-post-state vector join_branch_states expects,
+    // omitting a branch's map when that branch diverged (see
+    // check_stmt_node(IfStmt) above) instead of joining its now-stale
+    // post-state as if control could still reach the continuation via it.
+    template <typename MapT>
+    [[nodiscard]] static std::vector<MapT> build_branch_candidates(
+        bool then_diverged, const MapT& post_then, bool else_diverged,
+        const MapT& post_else)
+    {
+        std::vector<MapT> candidates;
+        if (!then_diverged)
+        {
+            candidates.push_back(post_then);
+        }
+        if (!else_diverged)
+        {
+            candidates.push_back(post_else);
+        }
+        return candidates;
     }
 
     // Collect the set of names a loop body ASSIGNS (reassignment targets),
@@ -5790,6 +5914,129 @@ class Verifier
         return std::get<z3::expr>(std::move(lowered));
     }
 
+    // Checks that the invariant still holds and (if present) `decreases`
+    // strictly decreased, using CURRENT bindings. Factored out of the
+    // preservation pass's "natural end of body" check so
+    // check_stmt_node(ContinueStmt) can run the SAME two obligations at
+    // ITS point in the body too — a `continue` re-enters the loop just
+    // like reaching the end of body does, so it owes the same proof.
+    void check_invariants_preserved(
+        const std::vector<curlee::parser::Pred>& invariants)
+    {
+        for (const auto& inv : invariants)
+        {
+            auto lowered_inv = lower_loop_clause(inv);
+            if (lowered_inv.has_value())
+            {
+                check_obligation(
+                    inv, lower_ctx_, *lowered_inv, inv.span, {},
+                    "loop invariant is not preserved by an iteration");
+            }
+        }
+    }
+
+    void check_loop_continuation_obligations(
+        const std::vector<curlee::parser::Pred>& invariants,
+        const std::optional<curlee::parser::Pred>& decreases,
+        const std::optional<z3::expr>& variant_before)
+    {
+        check_invariants_preserved(invariants);
+        if (decreases.has_value() && variant_before.has_value())
+        {
+            auto lowered_v = lower_loop_clause(*decreases, /*int_clause=*/true);
+            if (lowered_v.has_value())
+            {
+                check_obligation(
+                    *decreases, lower_ctx_, *lowered_v < *variant_before,
+                    decreases->span, {},
+                    "decreases expression does not strictly decrease "
+                    "each iteration");
+            }
+        }
+    }
+
+    // Builds the exit-state snapshot a `break` contributes: current
+    // bindings for the loop-carried names, plus the facts pushed since
+    // the loop's invariant was assumed (retained the same way IfStmt
+    // retains a branch's facts about now-frozen symbols — see the
+    // break-join comment on build_while_break_join).
+    LoopExitState capture_loop_exit_state(const LoopFrame& frame)
+    {
+        LoopExitState exit;
+        exit.int_vars = lower_ctx_.int_vars;
+        exit.bool_vars = lower_ctx_.bool_vars;
+        exit.array_vars = lower_ctx_.array_vars;
+        exit.float_vars = snapshot_float_states(*frame.assigned_names);
+        for (std::size_t i = frame.retained_facts_start; i < facts_.size(); ++i)
+        {
+            exit.retained_facts.push_back(facts_[i]);
+        }
+        return exit;
+    }
+
+    // `break`: for a contract loop, captures this path's bindings and
+    // retained facts as one more candidate post-loop state (joined with
+    // the normal-exit state and every other break, in
+    // check_stmt_node(WhileStmt)). For a contract-less loop, nothing
+    // beyond control_diverged_ is needed — see LoopFrame::has_contract.
+    void check_stmt_node(const BreakStmt&, Span span, TypeKind)
+    {
+        if (loop_stack_.empty())
+        {
+            diags_.push_back(error_at(span, "'break' outside a loop"));
+            return;
+        }
+        control_diverged_ = true;
+        auto& frame = loop_stack_.back();
+        if (!frame.has_contract)
+        {
+            return;
+        }
+        frame.break_exits.push_back(capture_loop_exit_state(frame));
+    }
+
+    // Runs continue_step's statements (if the loop has one — see
+    // WhileStmt::continue_step) so a `continue`'s effect is reflected in
+    // the bindings check_loop_continuation_obligations then checks.
+    void run_continue_step(const LoopFrame& frame, TypeKind expected_return)
+    {
+        if (frame.continue_step == nullptr)
+        {
+            return;
+        }
+        for (const auto& stmt : frame.continue_step->stmts)
+        {
+            check_stmt(stmt, expected_return);
+        }
+    }
+
+    // `continue`: for a contract loop, runs continue_step so its effect
+    // is reflected in the bindings the continuation-obligations check
+    // below uses, then checks that the invariant is preserved and
+    // `decreases` strictly decreased AT THIS POINT — the same proof
+    // owed at the natural end of body, since `continue` re-enters the
+    // loop too. For a contract-less loop, only control_diverged_ is
+    // needed (nothing is checked at the end of a single-pass body
+    // either).
+    void check_stmt_node(
+        const ContinueStmt&, Span span, TypeKind expected_return)
+    {
+        if (loop_stack_.empty())
+        {
+            diags_.push_back(error_at(span, "'continue' outside a loop"));
+            return;
+        }
+        control_diverged_ = true;
+        const auto& frame = loop_stack_.back();
+        if (!frame.has_contract)
+        {
+            return;
+        }
+        run_continue_step(frame, expected_return);
+        check_loop_continuation_obligations(*frame.invariants, *frame.decreases,
+                                            frame.variant_before);
+    }
+
     void check_stmt_node(const WhileStmt& s, Span, TypeKind expected_return)
     {
         const bool has_contract = !s.invariants.empty() || s.decreases.has_value();
@@ -5836,6 +6083,11 @@ class Verifier
         std::unordered_set<std::string_view> shadowed_names;
         collect_assigned_names(*s.body, assigned_names);
         collect_declared_names(*s.body, shadowed_names);
+        if (s.continue_step != nullptr)
+        {
+            collect_assigned_names(*s.continue_step, assigned_names);
+            collect_declared_names(*s.continue_step, shadowed_names);
+        }
 
         std::optional<z3::expr> cond_fact;
         std::optional<z3::expr> cond_deny;
@@ -5885,10 +6137,14 @@ class Verifier
             // every array access checked while it is above zero is recorded
             // as unproven (record_access_soundness). Nested loops (contract
             // or not) run inside this same window, so they inherit it too.
-            for (const auto& stmt : s.body->stmts)
-            {
-                check_stmt(stmt, expected_return);
-            }
+            // A break/continue here only needs control_diverged_ reset
+            // once the body is done — see LoopFrame::has_contract's
+            // comment for why single-pass mode needs nothing more.
+            loop_stack_.push_back(LoopFrame{});
+            control_diverged_ = false;
+            check_stmts(s.body->stmts, expected_return);
+            control_diverged_ = false;
+            loop_stack_.pop_back();
             --single_pass_depth_;
             // Capture the POST-body carrier state of the loop-carried float
             // bindings (issue #305 F3 blocker) before the pop restores the
@@ -6001,9 +6257,22 @@ class Verifier
         std::unordered_map<std::string_view, z3::expr> post_body_int;
         std::unordered_map<std::string_view, z3::expr> post_body_bool;
         std::unordered_map<std::string_view, z3::expr> post_body_array;
-        std::unordered_map<std::string_view, std::optional<FloatTerm>> post_body_float;
+        std::unordered_map<std::string_view, FloatState> post_body_float;
+        // Captured from loop_stack_ before pop_scope() so the post-loop
+        // join below (after this block) can still see break_exits.
+        LoopFrame frame;
+        // Whether the body fell off its own end normally (false) or
+        // diverged via break/continue (true) — needed after this block
+        // to know whether post_body_* is a valid join candidate.
+        bool body_diverged = false;
         {
             push_scope();
+            frame.has_contract = true;
+            frame.invariants = &s.invariants;
+            frame.decreases = &s.decreases;
+            frame.continue_step = s.continue_step.get();
+            frame.assigned_names = &assigned_names;
+            frame.retained_facts_start = facts_.size();
 
             // Abstract the loop-carried variables: names the body ASSIGNS are
             // rebound to fresh symbols constrained only by the invariant/cond
@@ -6078,35 +6347,30 @@ class Verifier
                     variant_before = *lowered_v;
                 }
             }
+            frame.variant_before = variant_before;
+            loop_stack_.push_back(frame);
 
-            for (const auto& stmt : s.body->stmts)
-            {
-                check_stmt(stmt, expected_return);
-            }
+            control_diverged_ = false;
+            body_diverged = check_stmts(s.body->stmts, expected_return);
 
-            // Preservation obligations: the invariant must hold again at the
-            // end of one body pass.
-            for (const auto& inv : s.invariants)
+            // A break/continue partway through already did whatever it
+            // owed (continue: ran continue_step and checked these same
+            // two obligations at its own point; break: captured an exit
+            // candidate below via loop_stack_.back().break_exits — see
+            // check_stmt_node(BreakStmt/ContinueStmt)). Only a body that
+            // falls off the end normally still owes them here, plus
+            // continue_step's own effect first — a `for`-desugared loop's
+            // induction variable must advance on every path that reaches
+            // the next condition check, not just the ones with an
+            // explicit `continue`.
+            if (!body_diverged)
             {
-                auto lowered_inv = lower_loop_clause(inv);
-                if (lowered_inv.has_value())
+                if (s.continue_step != nullptr)
                 {
-                    check_obligation(inv, lower_ctx_, *lowered_inv, inv.span, {},
-                                     "loop invariant is not preserved by an iteration");
+                    check_stmts(s.continue_step->stmts, expected_return);
                 }
-            }
-
-            // Variant decrease obligation: D_after < D_before.
-            if (s.decreases.has_value() && variant_before.has_value())
-            {
-                auto lowered_v = lower_loop_clause(*s.decreases, /*int_clause=*/true);
-                if (lowered_v.has_value())
-                {
-                    const auto& d = *s.decreases;
-                    check_obligation(
-                        d, lower_ctx_, *lowered_v < *variant_before, d.span, {},
-                        "decreases expression does not strictly decrease each iteration");
-                }
+                check_loop_continuation_obligations(
+                    s.invariants, s.decreases, variant_before);
             }
 
             // Capture the POST-body bindings of the loop-carried names so the
@@ -6114,81 +6378,150 @@ class Verifier
             // pre-loop bindings). These symbols are unconstrained after the pop
             // (the body's assignment facts are scoped), so the invariant/!cond
             // facts re-added below are the only constraints on them — exactly
-            // the partial-correctness post-state of the loop.
-            for (const auto& name : assigned_names)
+            // the partial-correctness post-state of the loop. Skipped when the
+            // body diverged: there is no "normal completion" state to carry
+            // forward for this candidate then (see the post-loop join below).
+            if (!body_diverged)
             {
-                if (auto it = lower_ctx_.int_vars.find(name);
-                    it != lower_ctx_.int_vars.end())
+                for (const auto& name : assigned_names)
                 {
-                    post_body_int.insert_or_assign(name, it->second);
+                    if (auto it = lower_ctx_.int_vars.find(name);
+                        it != lower_ctx_.int_vars.end())
+                    {
+                        post_body_int.insert_or_assign(name, it->second);
+                    }
+                    else if (auto itb = lower_ctx_.bool_vars.find(name);
+                             itb != lower_ctx_.bool_vars.end())
+                    {
+                        post_body_bool.insert_or_assign(name, itb->second);
+                    }
+                    else if (auto ita = lower_ctx_.array_vars.find(name);
+                             ita != lower_ctx_.array_vars.end())
+                    {
+                        post_body_array.insert_or_assign(name, ita->second);
+                    }
                 }
-                else if (auto itb = lower_ctx_.bool_vars.find(name);
-                         itb != lower_ctx_.bool_vars.end())
-                {
-                    post_body_bool.insert_or_assign(name, itb->second);
-                }
-                else if (auto ita = lower_ctx_.array_vars.find(name);
-                         ita != lower_ctx_.array_vars.end())
-                {
-                    post_body_array.insert_or_assign(name, ita->second);
-                }
+                // Same for the loop-carried float bindings (issue #305 F3
+                // blocker): capture the post-body carrier (or its
+                // fail-closed absence) before the pop restores the
+                // pre-loop bindings.
+                post_body_float = snapshot_float_states(assigned_names);
             }
-            // Same for the loop-carried float bindings (issue #305 F3
-            // blocker): capture the post-body carrier (or its fail-closed
-            // absence) before the pop restores the pre-loop bindings.
-            post_body_float = snapshot_float_states(assigned_names);
 
+            frame = std::move(loop_stack_.back());
+            loop_stack_.pop_back();
+            control_diverged_ = false;
             pop_scope();
         }
 
-        // Post-state: the loop exits with invariant && !cond as facts in the
-        // continuation, and the loop-carried names rebound to their POST-BODY
-        // symbols (the values after the final iteration). pop_scope above
-        // restored the PRE-loop bindings, so carry the post-body bindings of
-        // the loop-carried names forward, then lower the invariant/!cond facts
-        // against those post-loop symbols. Without this the continuation would
-        // see the pre-loop value (e.g. `total` still pinned to its entry `let`
-        // fact) and BOTH accept false postconditions about loop-carried values
-        // and fail true ones — the finding that reopened #268. Names shadowed
-        // by a `let` inside the body are skipped: their assignments target the
-        // shadow, and the outer binding is unchanged by the loop.
-        for (const auto& name : assigned_names)
+        // Post-state, no `break` in this loop AND the body reaches its
+        // own natural end at least along the modeled path (the common
+        // case, and exactly the loop's pre-break/continue behavior,
+        // unchanged): the loop exits with invariant && !cond as facts
+        // in the continuation, and the loop-carried names rebound to
+        // their POST-BODY symbols
+        // (the values after the final iteration). pop_scope above
+        // restored the PRE-loop bindings, so carry the post-body
+        // bindings of the loop-carried names forward, then lower the
+        // invariant/!cond facts against those post-loop symbols. Without
+        // this the continuation would see the pre-loop value (e.g.
+        // `total` still pinned to its entry `let` fact) and BOTH accept
+        // false postconditions about loop-carried values and fail true
+        // ones — the finding that reopened #268. Names shadowed by a
+        // `let` inside the body are skipped: their assignments target
+        // the shadow, and the outer binding is unchanged by the loop.
+        // A body that ALWAYS diverges (every path ends in break/continue,
+        // e.g. `while (c) [...] { if (x) { continue; } else { continue; } }`)
+        // falls through to build_while_break_join below instead, which
+        // correctly omits the (nonexistent) normal-exit candidate rather
+        // than asserting invariant/!cond about stale pre-loop symbols.
+        if (frame.break_exits.empty() && !body_diverged)
         {
-            if (shadowed_names.count(name) != 0)
+            for (const auto& name : assigned_names)
             {
-                continue;
-            }
-            if (auto it = post_body_int.find(name); it != post_body_int.end())
-            {
-                lower_ctx_.int_vars.insert_or_assign(name, it->second);
-            }
-            else if (auto itb = post_body_bool.find(name); itb != post_body_bool.end())
-            {
-                lower_ctx_.bool_vars.insert_or_assign(name, itb->second);
-            }
-            else if (auto ita = post_body_array.find(name); ita != post_body_array.end())
-            {
-                lower_ctx_.array_vars.insert_or_assign(name, ita->second);
-            }
-            else if (auto itf = post_body_float.find(name); itf != post_body_float.end())
-            {
-                if (itf->second.has_value())
+                if (shadowed_names.count(name) != 0)
                 {
-                    lower_ctx_.float_vars.erase(name);
-                    lower_ctx_.float_terms.insert_or_assign(name, *itf->second);
-                    // Re-establish the carrier invariant for the value carried
-                    // out of the loop (the abstraction's `e >= 0` fact was
-                    // scoped to the preservation pass and has been popped).
-                    facts_.push_back(itf->second->e >= solver_.context().real_val(0));
+                    continue;
                 }
-                else
+                auto it = post_body_int.find(name);
+                auto itb = post_body_bool.find(name);
+                auto ita = post_body_array.find(name);
+                auto itf = post_body_float.find(name);
+                if (it != post_body_int.end())
                 {
-                    lower_ctx_.float_terms.erase(name);
-                    lower_ctx_.float_vars.insert(name);
+                    lower_ctx_.int_vars.insert_or_assign(name, it->second);
+                }
+                else if (itb != post_body_bool.end())
+                {
+                    lower_ctx_.bool_vars.insert_or_assign(name, itb->second);
+                }
+                else if (ita != post_body_array.end())
+                {
+                    lower_ctx_.array_vars.insert_or_assign(name, ita->second);
+                }
+                else if (itf != post_body_float.end())
+                {
+                    if (itf->second.has_value())
+                    {
+                        lower_ctx_.float_vars.erase(name);
+                        lower_ctx_.float_terms.insert_or_assign(
+                            name, *itf->second);
+                        // Re-establish the carrier invariant for the value
+                        // carried out of the loop (the abstraction's `e >= 0`
+                        // fact was scoped to the preservation pass and has
+                        // been popped).
+                        facts_.push_back(
+                            itf->second->e >= solver_.context().real_val(0));
+                    }
+                    else
+                    {
+                        lower_ctx_.float_terms.erase(name);
+                        lower_ctx_.float_vars.insert(name);
+                    }
                 }
             }
+
+            for (const auto& inv : s.invariants)
+            {
+                auto lowered_inv = lower_loop_clause(inv);
+                if (lowered_inv.has_value())
+                {
+                    facts_.push_back(*lowered_inv);
+                }
+            }
+            // The negated condition must constrain the POST-LOOP symbols too:
+            // the entry-level cond_fact references the pre-loop bindings and
+            // would leave the post-loop variant value unconstrained (e.g. `i`
+            // staying below `n`, making `ensures result == n` unprovable).
+            // For a float condition this is the §4.3 step-6 not-taken side,
+            // never `!` of the bare relation.
+            assume_condition_fact(s.cond, /*negated=*/true);
+            return;
         }
 
+        // Post-state WITH `break`: the continuation is the disjunction of
+        // the normal-exit state (as above) and each break's captured
+        // state. build_while_break_join does the normal-exit half
+        // exactly as above, then joins it with every break_exits entry
+        // via the same join_branch_states machinery an if/else uses —
+        // each candidate's own retained facts (the normal exit's
+        // invariant/!cond, or a break's slice of facts_) are re-asserted
+        // first, matching if/else's retained_facts pattern, so they
+        // survive the preservation pass's pop_scope having already
+        // discarded the live solver history they came from.
+        const LoopExitState post_body{post_body_int, post_body_bool,
+                                      post_body_array, post_body_float, {}};
+        build_while_break_join(s, frame, !body_diverged, post_body,
+                               assigned_names, shadowed_names);
+    }
+
+    // The normal-exit candidate for build_while_break_join: reasserts the
+    // invariant/!cond facts (the same ones the no-break fast path above
+    // asserts) and hands back the post-body bindings, ready to join
+    // alongside the break exits.
+    LoopExitState assert_normal_exit_candidate(
+        const WhileStmt& s, const LoopExitState& post_body)
+    {
         for (const auto& inv : s.invariants)
         {
             auto lowered_inv = lower_loop_clause(inv);
@@ -6197,12 +6530,91 @@ class Verifier
                 facts_.push_back(*lowered_inv);
             }
         }
-        // The negated condition must constrain the POST-LOOP symbols too: the
-        // entry-level cond_fact references the pre-loop bindings and would leave
-        // the post-loop variant value unconstrained (e.g. `i` staying below `n`,
-        // making `ensures result == n` unprovable). For a float condition this is
-        // the §4.3 step-6 not-taken side, never `!` of the bare relation.
         assume_condition_fact(s.cond, /*negated=*/true);
+        return post_body;
+    }
+
+    // Each break's retained facts are re-asserted (mirrors if/else's
+    // retained_facts pattern) so they survive the pop_scope() that
+    // already discarded the live solver history they came from, then
+    // its bindings become one more join candidate.
+    void collect_break_exit_candidates(
+        const LoopFrame& frame, std::vector<LoopExitState>& candidates)
+    {
+        for (const auto& exit : frame.break_exits)
+        {
+            for (const auto& fact : exit.retained_facts)
+            {
+                facts_.push_back(fact);
+            }
+            candidates.push_back(exit);
+        }
+    }
+
+    // The four per-type candidate vectors join_branch_states expects,
+    // unzipped from a vector of LoopExitState (see
+    // unzip_loop_exit_states).
+    struct UnzippedCandidates
+    {
+        std::vector<std::unordered_map<std::string_view, z3::expr>>
+            int_candidates;
+        std::vector<std::unordered_map<std::string_view, z3::expr>>
+            bool_candidates;
+        std::vector<std::unordered_map<std::string_view, z3::expr>>
+            array_candidates;
+        std::vector<std::unordered_map<std::string_view, FloatState>>
+            float_candidates;
+    };
+
+    [[nodiscard]] static UnzippedCandidates unzip_loop_exit_states(
+        const std::vector<LoopExitState>& candidates)
+    {
+        UnzippedCandidates out;
+        for (const auto& c : candidates)
+        {
+            out.int_candidates.push_back(c.int_vars);
+            out.bool_candidates.push_back(c.bool_vars);
+            out.array_candidates.push_back(c.array_vars);
+            out.float_candidates.push_back(c.float_vars);
+        }
+        return out;
+    }
+
+    // Joins every collected candidate (the normal exit, if reachable,
+    // plus one per break) the same way check_stmt_node(IfStmt) joins its
+    // branches — see join_branch_states.
+    void join_while_break_candidates(
+        const std::vector<LoopExitState>& candidates,
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
+    {
+        const auto unzipped = unzip_loop_exit_states(candidates);
+        join_branch_states(
+            lower_ctx_.int_vars, lower_ctx_.bool_vars,
+            unzipped.int_candidates, unzipped.bool_candidates,
+            unzipped.array_candidates, snapshot_float_states(assigned_names),
+            unzipped.float_candidates, assigned_names, shadowed_names);
+    }
+
+    // The `break`-aware half of check_stmt_node(WhileStmt)'s post-state:
+    // see the comment at its one call site above. `normal_exit` is
+    // whether the body fell off its own end normally (`post_body` is
+    // only a valid candidate to join when it did).
+    void build_while_break_join(
+        const WhileStmt& s, const LoopFrame& frame, bool normal_exit,
+        const LoopExitState& post_body,
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
+    {
+        std::vector<LoopExitState> candidates;
+        if (normal_exit)
+        {
+            candidates.push_back(
+                assert_normal_exit_candidate(s, post_body));
+        }
+        collect_break_exit_candidates(frame, candidates);
+        join_while_break_candidates(candidates, assigned_names,
+                                    shadowed_names);
     }
 
     void check_stmt_node(const MatchStmt& s, Span, TypeKind expected_return)
@@ -6232,11 +6644,15 @@ class Verifier
 
         // Per-arm post bindings and the facts each arm contributes to the
         // continuation (every fact the arm learned: match arms carry no
-        // condition assumption to filter).
+        // condition assumption to filter). arm_diverged records whether
+        // each arm ends in an unconditional break/continue — a diverging
+        // arm's post-state must not be joined (see filter_diverged_arms),
+        // the same reason a diverging if/else branch's isn't.
         std::vector<std::unordered_map<std::string_view, z3::expr>> post_int(s.arms.size());
         std::vector<std::unordered_map<std::string_view, z3::expr>> post_bool(s.arms.size());
         std::vector<std::unordered_map<std::string_view, z3::expr>> post_array(s.arms.size());
         std::vector<std::unordered_map<std::string_view, FloatState>> post_float(s.arms.size());
+        std::vector<bool> arm_diverged(s.arms.size(), false);
         std::vector<z3::expr> retained_facts;
 
         for (std::size_t arm_idx = 0; arm_idx < s.arms.size(); ++arm_idx)
@@ -6244,13 +6660,13 @@ class Verifier
             const auto& arm = s.arms[arm_idx];
             push_scope();
             const std::size_t arm_facts_start = facts_.size();
+            control_diverged_ = false;
             if (arm.body != nullptr)
             {
-                for (const auto& stmt : arm.body->stmts)
-                {
-                    check_stmt(stmt, expected_return);
-                }
+                arm_diverged[arm_idx] =
+                    check_stmts(arm.body->stmts, expected_return);
             }
+            control_diverged_ = false;
             post_int[arm_idx] = lower_ctx_.int_vars;
             post_bool[arm_idx] = lower_ctx_.bool_vars;
             post_array[arm_idx] = lower_ctx_.array_vars;
@@ -6262,16 +6678,51 @@ class Verifier
             pop_scope();
         }
 
-        // Join the arm post-states: re-assert the retained arm facts, then
-        // rebind each assigned name to a fresh symbol constrained to be one of
-        // the arm-end values (arms that leave the name untouched contribute
-        // the pre-match value).
+        // Join the arm post-states: re-assert the retained arm facts (every
+        // arm's, diverging or not — mirrors if/else: a fact about a
+        // now-frozen, orphaned symbol is vacuously harmless even on a path
+        // that never reaches this join), then rebind each assigned name to
+        // a fresh symbol constrained to be one of the SURVIVING arms'
+        // end values.
         for (const auto& fact : retained_facts)
         {
             facts_.push_back(fact);
         }
-        join_branch_states(pre_int, pre_bool, post_int, post_bool, post_array, pre_float,
-                           post_float, assigned_names, shadowed_names);
+        join_branch_states(
+            pre_int, pre_bool, filter_diverged_arms(arm_diverged, post_int),
+            filter_diverged_arms(arm_diverged, post_bool),
+            filter_diverged_arms(arm_diverged, post_array), pre_float,
+            filter_diverged_arms(arm_diverged, post_float), assigned_names,
+            shadowed_names);
+
+        // The match as a whole diverges only when every arm does — sound
+        // because Curlee's match is exhaustive (type_check.cpp rejects a
+        // missing arm), so there is no implicit "no arm matched" path
+        // that could still reach the continuation normally.
+        control_diverged_ = !arm_diverged.empty() &&
+                             std::all_of(arm_diverged.begin(),
+                                         arm_diverged.end(),
+                                         [](bool d) { return d; });
+    }
+
+    // The N-ary counterpart of build_branch_candidates (see
+    // check_stmt_node(IfStmt)): omits a diverged arm's post-state from
+    // the candidate vector join_branch_states expects, for MatchStmt's
+    // arbitrary-arity arms.
+    template <typename MapT>
+    [[nodiscard]] static std::vector<MapT> filter_diverged_arms(
+        const std::vector<bool>& arm_diverged,
+        const std::vector<MapT>& post_arm)
+    {
+        std::vector<MapT> candidates;
+        for (std::size_t i = 0; i < post_arm.size(); ++i)
+        {
+            if (!arm_diverged[i])
+            {
+                candidates.push_back(post_arm[i]);
+            }
+        }
+        return candidates;
     }
 
     void check_function(const Function& f)
@@ -6321,6 +6772,14 @@ class Verifier
         scopes_.clear();
         loop_entry_ctxs_.clear();
         fresh_counter_ = 0;
+        // Defense in depth: every construct that can absorb a
+        // break/continue (WhileStmt) unconditionally resets this before
+        // returning, and the resolver rejects break/continue outside a
+        // loop, so this should already be false between functions. Reset
+        // it anyway so one function's checking can never corrupt the
+        // next's.
+        control_diverged_ = false;
+        loop_stack_.clear();
 
         push_scope();
 

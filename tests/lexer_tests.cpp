@@ -73,7 +73,8 @@ int main()
             TokenKind::Tilde,         TokenKind::ShiftLeft,
             TokenKind::ShiftRight,    TokenKind::Percent,
             TokenKind::KwFor,         TokenKind::KwIn,
-            TokenKind::DotDot,
+            TokenKind::DotDot,        TokenKind::KwBreak,
+            TokenKind::KwContinue,
         };
 
         for (const auto kind : all_kinds)
@@ -266,6 +267,22 @@ int main()
         expect_token(toks, 6, TokenKind::FloatLiteral, "1.5");
         expect_token(toks, 7, TokenKind::Semicolon, ";");
         expect_token(toks, 8, TokenKind::Eof, "");
+    }
+
+    {
+        // `break`/`continue` keywords.
+        const std::string src = "break; continue;";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for break/continue keywords");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwBreak, "break");
+        expect_token(toks, 1, TokenKind::Semicolon, ";");
+        expect_token(toks, 2, TokenKind::KwContinue, "continue");
+        expect_token(toks, 3, TokenKind::Semicolon, ";");
+        expect_token(toks, 4, TokenKind::Eof, "");
     }
 
     {

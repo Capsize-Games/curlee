@@ -23,7 +23,9 @@ using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
 using curlee::parser::BlockStmt;
+using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
+using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
 using curlee::parser::Function;
@@ -146,6 +148,12 @@ class Resolver
 
   private:
     std::vector<Scope> scopes_;
+    // Depth of `while` nesting the resolver is currently inside, so a
+    // `break`/`continue` can be rejected when it appears outside any
+    // loop (the "innermost loop only, no labels" rule needs no depth
+    // beyond zero-vs-nonzero — see resolve_stmt_node(BreakStmt/
+    // ContinueStmt)).
+    int loop_depth_ = 0;
     Resolution resolution_;
     std::vector<Diagnostic> diagnostics_;
     std::optional<std::filesystem::path> base_path_;
@@ -518,12 +526,45 @@ class Resolver
             resolve_pred(*s.decreases);
         }
 
+        ++loop_depth_;
         push_scope();
         for (const auto& stmt : s.body->stmts)
         {
             resolve_stmt(stmt);
         }
+        if (s.continue_step != nullptr)
+        {
+            for (const auto& stmt : s.continue_step->stmts)
+            {
+                resolve_stmt(stmt);
+            }
+        }
         pop_scope();
+        --loop_depth_;
+    }
+
+    void resolve_stmt_node(const BreakStmt&, Span span)
+    {
+        if (loop_depth_ == 0)
+        {
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = "'break' outside a loop";
+            d.span = span;
+            diagnostics_.push_back(std::move(d));
+        }
+    }
+
+    void resolve_stmt_node(const ContinueStmt&, Span span)
+    {
+        if (loop_depth_ == 0)
+        {
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = "'continue' outside a loop";
+            d.span = span;
+            diagnostics_.push_back(std::move(d));
+        }
     }
 
     void resolve_stmt_node(const MatchStmt& s, Span)

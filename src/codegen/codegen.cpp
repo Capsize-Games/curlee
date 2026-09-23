@@ -29,8 +29,11 @@ using curlee::parser::AddrOfExpr;
 using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
+using curlee::parser::Block;
 using curlee::parser::BlockStmt;
 using curlee::parser::BoolExpr;
+using curlee::parser::BreakStmt;
+using curlee::parser::ContinueStmt;
 using curlee::parser::CallExpr;
 using curlee::parser::EnumDecl;
 using curlee::parser::Expr;
@@ -2304,6 +2307,17 @@ class CEmitter
         }
     }
 
+    // Renders a `for`-desugared loop's `continue_step` (exactly one
+    // `AssignStmt`, e.g. `i = i + 1`) as a bare C expression with no
+    // trailing ';' — the third clause of a C `for (; cond; step)`.
+    [[nodiscard]] std::string emit_continue_step_expr(
+        const Block& continue_step)
+    {
+        const auto& assign = std::get<AssignStmt>(continue_step.stmts[0].node);
+        const std::string value = emit_expr_as_text(assign.value);
+        return std::string(assign.name) + " = " + value;
+    }
+
     void emit_stmt_node(const WhileStmt& stmt, Span span)
     {
         (void)span;
@@ -2313,10 +2327,39 @@ class CEmitter
             return;
         }
 
-        writer_.line("while (" + cond + ")");
+        // A `for`-desugared loop is emitted as a native C `for (; cond;
+        // step)`, not `while (cond) { body; step; }`: C's own `continue`
+        // inside a `for` runs `step` before re-checking `cond`, but inside
+        // a `while` it would skip straight to `cond` and never advance
+        // the induction variable. See WhileStmt::continue_step's doc
+        // comment. A hand-written `while` (continue_step == nullptr) is
+        // unaffected — C's `while`-continue is exactly what it means
+        // there too.
+        if (stmt.continue_step != nullptr)
+        {
+            const std::string step =
+                emit_continue_step_expr(*stmt.continue_step);
+            writer_.line("for (; " + cond + "; " + step + ")");
+        }
+        else
+        {
+            writer_.line("while (" + cond + ")");
+        }
         writer_.open_brace();
         emit_block_stmts(*stmt.body);
         writer_.close_brace();
+    }
+
+    void emit_stmt_node(const BreakStmt&, Span span)
+    {
+        (void)span;
+        writer_.line("break;");
+    }
+
+    void emit_stmt_node(const ContinueStmt&, Span span)
+    {
+        (void)span;
+        writer_.line("continue;");
     }
 
     void emit_stmt_node(const MatchStmt& stmt, Span span)

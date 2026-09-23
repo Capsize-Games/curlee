@@ -14,10 +14,9 @@ int64_t curlee_main(void)
         if ((__for_lo < __for_hi))
         {
             int64_t i = __for_lo;
-            while ((i < __for_hi))
+            for (; (i < __for_hi); i = (i + 1))
             {
                 q[i] = i;
-                i = (i + 1);
             }
         }
     }

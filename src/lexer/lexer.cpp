@@ -511,6 +511,14 @@ class Lexer
         {
             return TokenKind::KwConst;
         }
+        if (lexeme == "break")
+        {
+            return TokenKind::KwBreak;
+        }
+        if (lexeme == "continue")
+        {
+            return TokenKind::KwContinue;
+        }
         if (lexeme == "phys")
         {
             return TokenKind::KwPhys;

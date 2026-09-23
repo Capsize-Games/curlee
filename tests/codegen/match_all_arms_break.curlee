@@ -1,0 +1,24 @@
+enum Choice {
+  A;
+  B;
+}
+
+fn always_break(n: Int) -> Int
+  [ requires n > 0; ]
+{
+  let total: Int = 0;
+  let i: Int = 0;
+  let c: Choice = Choice::A;
+  while (i < n)
+    [ invariant 0 <= i && i <= n;
+      decreases n - i; ]
+  {
+    match (c) {
+      Choice::A => { break; }
+      Choice::B => { break; }
+    }
+  }
+  return total;
+}
+
+fn main() -> Int { return always_break(3); }

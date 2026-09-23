@@ -14,7 +14,7 @@ int64_t curlee_main(void)
         if ((__for_lo < __for_hi))
         {
             int64_t y = __for_lo;
-            while ((y < __for_hi))
+            for (; (y < __for_hi); y = (y + 1))
             {
                 {
                     int64_t __for_lo = 0;
@@ -22,14 +22,12 @@ int64_t curlee_main(void)
                     if ((__for_lo < __for_hi))
                     {
                         int64_t x = __for_lo;
-                        while ((x < __for_hi))
+                        for (; (x < __for_hi); x = (x + 1))
                         {
                             buf[((y * 256) + x)] = 1;
-                            x = (x + 1);
                         }
                     }
                 }
-                y = (y + 1);
             }
         }
     }

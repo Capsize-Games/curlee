@@ -24,7 +24,9 @@ using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
 using curlee::parser::BlockStmt;
+using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
+using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
 using curlee::parser::FloatExpr;
@@ -1454,8 +1456,19 @@ class Checker
         {
             check_stmt(stmt, expected_return);
         }
+        if (s.continue_step != nullptr)
+        {
+            for (const auto& stmt : s.continue_step->stmts)
+            {
+                check_stmt(stmt, expected_return);
+            }
+        }
         pop_scope();
     }
+
+    void check_stmt_node(const BreakStmt&, Span, Type) {}
+
+    void check_stmt_node(const ContinueStmt&, Span, Type) {}
 
     void check_stmt_node(const MatchStmt& s, Span stmt_span, Type expected_return)
     {
