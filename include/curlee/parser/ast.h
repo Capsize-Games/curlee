@@ -620,6 +620,30 @@ struct WhileStmt
     std::unique_ptr<Block> body;
     std::vector<Pred> invariants;
     std::optional<Pred> decreases;
+
+    // Non-null only for a `for (i in a..b)` loop's desugared `while`
+    // (see the parser's build_for_while): the induction variable's
+    // generated `i = i + 1;` step, which a `continue` inside `body` must
+    // still run before the condition is re-checked — unlike a
+    // hand-written `while`'s `continue`, which re-checks `cond`
+    // directly. Null for a hand-written `while`. Codegen emits a
+    // `for (; cond; step)` in C (native `continue` already runs the
+    // step) when this is set, instead of a plain `while (cond) { ... }`;
+    // the bytecode emitter and the verifier's `continue` handling
+    // likewise treat it as running after `body`. See
+    // docs/loop-contracts.md's "`for` loops" section.
+    std::unique_ptr<Block> continue_step;
+};
+
+/** @brief `break;` — exits the innermost enclosing loop. */
+struct BreakStmt
+{
+};
+
+/** @brief `continue;` — skips to the next iteration of the innermost
+ *  enclosing loop (running its `continue_step`, if any, first). */
+struct ContinueStmt
+{
 };
 
 /** @brief Match arm pattern: `Enum::Variant` or `Enum::Variant(payload)`. */
@@ -664,8 +688,9 @@ struct BlockStmt
 struct Stmt
 {
     curlee::source::Span span;
-    std::variant<LetStmt, GhostLetStmt, AssignStmt, ReturnStmt, ExprStmt, BlockStmt, IfStmt,
-                 WhileStmt, MatchStmt, UnsafeStmt, IndexAssignStmt>
+    std::variant<LetStmt, GhostLetStmt, AssignStmt, ReturnStmt, ExprStmt,
+                 BlockStmt, IfStmt, WhileStmt, MatchStmt, UnsafeStmt,
+                 IndexAssignStmt, BreakStmt, ContinueStmt>
         node;
 };
 

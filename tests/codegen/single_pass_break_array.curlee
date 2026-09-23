@@ -1,0 +1,12 @@
+fn main() -> Int {
+  let q: [Int; 8] = [0; 8];
+  let i: Int = 0;
+  while (i < 100) {
+    if (i >= 8) {
+      break;
+    }
+    q[i] = 1;
+    i = i + 1;
+  }
+  return q[0];
+}

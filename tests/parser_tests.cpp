@@ -2276,11 +2276,16 @@ fn main() -> Unit { return; }
         {
             fail("expected two generated invariants and one decreases");
         }
-        const auto& last = loop.body->stmts.back();
-        const auto& step = std::get<parser::AssignStmt>(last.node);
+        if (loop.continue_step == nullptr ||
+            loop.continue_step->stmts.size() != 1)
+        {
+            fail("expected a one-statement continue_step advancing 'i'");
+        }
+        const auto& step =
+            std::get<parser::AssignStmt>(loop.continue_step->stmts[0].node);
         if (step.name != "i")
         {
-            fail("expected the loop body's last statement to advance 'i'");
+            fail("expected continue_step to advance 'i'");
         }
     }
 
@@ -2316,6 +2321,44 @@ fn main() -> Unit { return; }
         if (!std::holds_alternative<parser::Program>(parsed))
         {
             fail("expected shadowing the induction variable to parse");
+        }
+    }
+
+    // `break;`/`continue;` parse as their own Stmt kinds, and
+    // dump to the expected keyword-plus-semicolon text.
+    {
+        const std::string src = R"(fn main() -> Unit {
+  while (true) {
+    break;
+    continue;
+  }
+}
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on break/continue program");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("parse failed on break/continue program");
+        }
+        const auto& prog = std::get<parser::Program>(parsed);
+        const auto& loop =
+            std::get<parser::WhileStmt>(prog.functions[0].body.stmts[0].node);
+        if (loop.body->stmts.size() != 2)
+        {
+            fail("expected break and continue as two body statements");
+        }
+        (void)std::get<parser::BreakStmt>(loop.body->stmts[0].node);
+        (void)std::get<parser::ContinueStmt>(loop.body->stmts[1].node);
+        const std::string dumped = parser::dump(prog);
+        if (dumped.find("break;") == std::string::npos ||
+            dumped.find("continue;") == std::string::npos)
+        {
+            fail("dump missing break/continue");
         }
     }
 

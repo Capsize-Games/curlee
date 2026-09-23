@@ -2878,21 +2878,24 @@ class Parser
         return invariants;
     }
 
-    // Appends the induction variable's generated `i = i + 1;` step. Its
-    // span is the range operator's ('..'), since there is no source token
-    // for a step the user didn't write.
-    void append_for_increment(Block& body, std::string_view i_name,
-                              curlee::source::Span span)
+    // Builds the induction variable's generated `i = i + 1;` step, as a
+    // single-statement Block for WhileStmt::continue_step. Its span is
+    // the range operator's ('..'), since there is no source token for a
+    // step the user didn't write.
+    [[nodiscard]] std::unique_ptr<Block> build_for_step(
+        std::string_view i_name, curlee::source::Span span)
     {
         Expr one{.span = span, .node = IntExpr{.lexeme = "1"}};
         Expr i_expr = mk_name_expr(i_name, span);
         Expr next_i =
             mk_binary_expr(TokenKind::Plus, std::move(i_expr), std::move(one));
         AssignStmt assign{.name = i_name, .value = std::move(next_i)};
-        body.stmts.push_back(Stmt{.span = span, .node = std::move(assign)});
+        std::vector<Stmt> stmts;
+        stmts.push_back(Stmt{.span = span, .node = std::move(assign)});
+        return std::make_unique<Block>(
+            Block{.span = span, .stmts = std::move(stmts)});
     }
 
-    // Builds `while (i < __for_hi) [ ... ] { BODY; i = i + 1; }`.
     // `lhs < rhs`, both operands sharing `span`. Shared by the while's own
     // condition (`i < __for_hi`) and the zero-iteration guard's condition
     // (`__for_lo < __for_hi`) below.
@@ -2904,6 +2907,9 @@ class Parser
                               mk_name_expr(rhs, span));
     }
 
+    // Builds `while (i < __for_hi) [ ... ] { BODY }` with `continue_step`
+    // set to the generated `i = i + 1;` step (see WhileStmt's doc comment
+    // for why it is not just appended to `body`).
     [[nodiscard]] Stmt build_for_while(const Token& kw, const ForHeader& header,
                                        LoopContract contract,
                                        std::unique_ptr<Block> body)
@@ -2914,14 +2920,15 @@ class Parser
         Pred decreases =
             mk_for_pred(TokenKind::Minus, "__for_hi", i_name, kw.span);
         Expr cond = mk_lt_expr(i_name, "__for_hi", header.var_tok.span);
-        append_for_increment(*body, i_name, header.range_tok.span);
+        auto step = build_for_step(i_name, header.range_tok.span);
 
-        const curlee::source::Span while_span = span_cover(kw.span, body->span);
+        const curlee::source::Span while_span = span_cover(kw.span, step->span);
         return Stmt{.span = while_span,
                    .node = WhileStmt{.cond = std::move(cond),
                                      .body = std::move(body),
                                      .invariants = std::move(invs),
-                                     .decreases = std::move(decreases)}};
+                                     .decreases = std::move(decreases),
+                                     .continue_step = std::move(step)}};
     }
 
     // Assembles the for-loop's `if (__for_lo < __for_hi) { let i = ...;
@@ -3132,6 +3139,24 @@ class Parser
         ghost.value = std::move(value);
         ghost.value.span = span_cover(name.span, semi.span);
         return ghost;
+    }
+
+    // Parses the `;` after an already-matched `break`/`continue` keyword
+    // and builds the Stmt. Both statements take no operand, so this is
+    // the entire shape either one needs.
+    template <typename NodeT>
+    [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic>
+    parse_break_or_continue(NodeT node, const char* keyword)
+    {
+        const Token kw = previous();
+        const std::string msg =
+            std::string("expected ';' after '") + keyword + "'";
+        if (auto err = consume(TokenKind::Semicolon, msg); err.has_value())
+        {
+            return *err;
+        }
+        return Stmt{.span = span_cover(kw.span, previous().span),
+                    .node = std::move(node)};
     }
 
     [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_stmt()
@@ -3465,6 +3490,16 @@ class Parser
                 .node = ReturnStmt{.value = std::move(value)},
             };
             return stmt;
+        }
+
+        if (match(TokenKind::KwBreak))
+        {
+            return parse_break_or_continue(BreakStmt{}, "break");
+        }
+
+        if (match(TokenKind::KwContinue))
+        {
+            return parse_break_or_continue(ContinueStmt{}, "continue");
         }
 
         // Expression statement (or assignment target when followed by '=').
@@ -4973,6 +5008,10 @@ class Dumper
         out_ << "unsafe ";
         dump_block(*s.body);
     }
+
+    void dump_stmt_node(const BreakStmt&) { out_ << "break;"; }
+
+    void dump_stmt_node(const ContinueStmt&) { out_ << "continue;"; }
 
     void dump_stmt_node(const IfStmt& s)
     {

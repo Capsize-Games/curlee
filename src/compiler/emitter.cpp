@@ -22,7 +22,9 @@ using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
 using curlee::parser::BlockStmt;
 using curlee::parser::BoolExpr;
+using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
+using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
 using curlee::parser::Function;
@@ -352,6 +354,23 @@ class Emitter
     // live in the low region of the locals array and persist across the whole
     // run (function locals start after them).
     std::unordered_map<std::string_view, std::uint16_t> globals_;
+
+    // One entry per `while` currently being emitted (innermost last), for
+    // `break`/`continue` (no labels, so only the innermost loop matters).
+    // Both `break` and `continue` always emit a forward `Jump` with a
+    // placeholder operand, collected here and patched once the loop's
+    // emission knows the real address: `break_patches` to the loop's exit
+    // (same address `exit_patch` below is patched to); `continue_patches`
+    // to the loop's condition re-check (`loop_start`) for a hand-written
+    // `while`, or to the start of `continue_step`'s bytecode for a
+    // `for`-desugared one (see WhileStmt::continue_step) — `continue` must
+    // still run that step, unlike a plain `while`'s `continue`.
+    struct LoopCtx
+    {
+        std::vector<std::size_t> break_patches;
+        std::vector<std::size_t> continue_patches;
+    };
+    std::vector<LoopCtx> loop_stack_;
     std::uint16_t local_base_ = 0;
     std::uint16_t next_local_base_ = 0;
     bool current_is_main_ = false;
@@ -773,18 +792,67 @@ class Emitter
         chunk_.emit(OpCode::JumpIfFalse, stmt.cond.span);
         const auto exit_patch = emit_u16_placeholder(stmt.cond.span);
 
+        loop_stack_.push_back(LoopCtx{});
         for (const auto& s : stmt.body->stmts)
         {
             emit_stmt(s);
             if (!diags_.empty())
             {
+                loop_stack_.pop_back();
                 return;
             }
         }
 
+        // `continue` targets `continue_step`'s start if there is one
+        // (still unpatched at loop_start above), else `loop_start` itself.
+        const auto continue_target = emit_continue_step(stmt, loop_start);
+
+        const LoopCtx ctx = loop_stack_.back();
+        loop_stack_.pop_back();
+        for (const auto patch : ctx.continue_patches)
+        {
+            patch_u16(patch, static_cast<std::uint16_t>(continue_target));
+        }
+
         chunk_.emit(OpCode::Jump, stmt.cond.span);
         chunk_.emit_u16(static_cast<std::uint16_t>(loop_start), stmt.cond.span);
-        patch_u16(exit_patch, static_cast<std::uint16_t>(ip()));
+        const auto exit_target = static_cast<std::uint16_t>(ip());
+        patch_u16(exit_patch, exit_target);
+        for (const auto patch : ctx.break_patches)
+        {
+            patch_u16(patch, exit_target);
+        }
+    }
+
+    // Emits `continue_step` (if `stmt` has one) and returns the address
+    // `continue` should target: `continue_step`'s start, or `loop_start`
+    // when there is no step (a hand-written `while`).
+    std::size_t emit_continue_step(
+        const WhileStmt& stmt, std::size_t loop_start)
+    {
+        if (stmt.continue_step == nullptr)
+        {
+            return loop_start;
+        }
+        const auto step_start = ip();
+        for (const auto& s : stmt.continue_step->stmts)
+        {
+            emit_stmt(s);
+        }
+        return step_start;
+    }
+
+    void emit_stmt_node(const BreakStmt&, Span span)
+    {
+        chunk_.emit(OpCode::Jump, span);
+        loop_stack_.back().break_patches.push_back(emit_u16_placeholder(span));
+    }
+
+    void emit_stmt_node(const ContinueStmt&, Span span)
+    {
+        chunk_.emit(OpCode::Jump, span);
+        loop_stack_.back().continue_patches.push_back(
+            emit_u16_placeholder(span));
     }
 
     void emit_stmt_node(const MatchStmt& stmt, Span)

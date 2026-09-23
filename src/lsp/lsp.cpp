@@ -1245,6 +1245,18 @@ void find_call_exprs_in_stmt(const curlee::parser::Stmt& stmt, std::size_t offse
                         find_call_exprs_in_stmt(inner, offset, best);
                     }
                 }
+                if (node.continue_step)
+                {
+                    for (const auto& inner : node.continue_step->stmts)
+                    {
+                        find_call_exprs_in_stmt(inner, offset, best);
+                    }
+                }
+            }
+            else if constexpr (std::is_same_v<T, curlee::parser::BreakStmt> ||
+                               std::is_same_v<T, curlee::parser::ContinueStmt>)
+            {
+                // No sub-expressions to search.
             }
             else if constexpr (std::is_same_v<T, curlee::parser::MatchStmt>)
             {
@@ -1351,6 +1363,18 @@ void find_exprs_in_stmt(const curlee::parser::Stmt& stmt, std::size_t offset,
                         find_exprs_in_stmt(inner, offset, best);
                     }
                 }
+                if (node.continue_step)
+                {
+                    for (const auto& inner : node.continue_step->stmts)
+                    {
+                        find_exprs_in_stmt(inner, offset, best);
+                    }
+                }
+            }
+            else if constexpr (std::is_same_v<T, curlee::parser::BreakStmt> ||
+                               std::is_same_v<T, curlee::parser::ContinueStmt>)
+            {
+                // No sub-expressions to search.
             }
             else if constexpr (std::is_same_v<T, curlee::parser::MatchStmt>)
             {

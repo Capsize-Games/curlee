@@ -119,6 +119,12 @@ while (cond) {
 for (i in a..b) {
   ...
 }
+
+while (cond) {
+  if (skip) { continue; }
+  if (done) { break; }
+  ...
+}
 ```
 
 - `else if` chains any number of arms, with an optional final `else`.
@@ -133,6 +139,13 @@ for (i in a..b) {
   hand-written contract to pass `check --strict-loops`. An optional
   `[ invariant ...; ]` block adds extra invariants (no `decreases`: one
   is always generated). See `docs/loop-contracts.md`.
+- `break`/`continue` are only valid inside a `while`/`for` loop (a
+  resolve-time error otherwise). `continue` re-enters the loop, so a
+  contract loop's invariant/decreases obligations still apply at that
+  point; inside `for`, it still advances `i` first. After a loop that
+  can `break`, only the disjunction of every exit path is known — don't
+  assume a `for` loop's `i` reached `b`, and never reference `i` after
+  the loop at all. See `docs/loop-contracts.md`.
 - No `switch`, no ternary.
 
 ### Operators (supported fragment)

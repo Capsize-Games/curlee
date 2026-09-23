@@ -120,20 +120,111 @@ that depends on the loop having run is still rejected in that case (the
 absent, exactly as if the `for` statement were not there), the same way
 any other `if`/`else` branch join is handled (see "Branch joins" below).
 
-**Lowering, and a future `continue`.** The generated `i = i + 1;` step is
-appended as the *last statement* of the desugared `while`'s body
-(`AssignStmt`, after `BODY`'s own statements) — today, with no `continue`
-or `break` in the language, that is exactly equivalent to any other way
-of running it once per iteration. If a later `continue` statement is
-added to the language, it must not treat this generated step as "the
-rest of the body" to skip the way a plain `while`'s `continue` skips
-straight to re-checking `cond`: a `for`-desugared loop's `continue` has
-to still execute that last statement first, exactly like the third
-clause of a C `for (init; cond; step)`, or the induction variable stops
-advancing and the loop never terminates. Whatever adds `continue` needs
-some way to tell a `for`-desugared `while` apart from a hand-written
-one to implement that; nothing in the AST records that distinction
-today.
+**Lowering, and `continue`.** The generated `i = i + 1;` step is not part
+of the desugared `while`'s `body` — it is held separately, as
+`WhileStmt::continue_step`, so a `continue` inside the loop still runs
+it. `body`'s native `continue` (C's) skips straight to re-checking
+`cond`, which would leave `i` stuck and the loop non-terminating if the
+step were just the last statement of `body` instead. See "`break` and
+`continue`" below for the full design; `continue_step` is `null` for a
+hand-written `while`.
+
+## `break` and `continue`
+
+`break;` and `continue;` are only valid textually inside a `while` or
+`for` loop (checked at resolve time — a loop-depth counter, not a
+parse-time check, so a use inside a called function's own body is fine
+and one outside any loop at all is an error regardless of nesting in
+`if`/`match`/blocks).
+
+```curlee
+while (i < n)
+  [ invariant 0 <= i && i <= n;
+    decreases n - i; ]
+{
+  if (skip(i)) {
+    i = i + 1;
+    continue;
+  }
+  if (done(i)) {
+    break;
+  }
+  total = total + i;
+  i = i + 1;
+}
+```
+
+**`continue` and the induction step.** A `for`-desugared loop's generated
+`i = i + 1;` lives in
+[`WhileStmt::continue_step`](include/curlee/parser/ast.h:591), not in
+`body`, precisely so `continue` still runs it: C's native `continue`
+inside a `while` skips straight to re-checking `cond` (which would
+leave `i` stuck), but inside a `for (init; cond; step)` it runs `step`
+first — so codegen emits a native C `for` (not `while`) whenever
+`continue_step` is set, and the VM emitter patches every `continue`
+jump to `continue_step`'s bytecode (or to the loop's condition-check for
+a hand-written `while`, where `continue_step` is `null`). The verifier's
+[`check_stmt_node(ContinueStmt&)`](src/verification/checker.cpp:5348)
+runs `continue_step`'s statements against the current bindings before
+checking anything else, so a `for` loop's invariant/decreases obligations
+below see `i` already advanced, exactly as the natural end of body would.
+
+**Contract loops: `continue` owes the same proof as the end of body.**
+`continue` re-enters the loop exactly like falling off the end of `body`
+does, so it owes the identical two obligations at that point, under the
+CURRENT (post-`continue_step`) bindings: the invariant still holds, and
+`decreases` strictly decreased from its loop-entry value. A `continue`
+that skips past a mutation the invariant depends on is rejected the same
+way an unmodified body would be.
+
+**Contract loops: `break` joins into the post-loop state.** With no
+`break` in a loop, the post-state is exactly as described above:
+`invariant && !cond`, against the post-body bindings. With one or more
+`break`s, the post-state is instead the JOIN of the normal-exit
+candidate (when the body can still fall off its own end — it may not,
+if every path breaks or continues) and one more candidate per `break`,
+using the same `join_branch_states` machinery an `if`/`else` branch join
+uses (see "Branch joins" above) —
+[`build_while_break_join`](src/verification/checker.cpp:5930). Each
+candidate's own bindings and retained facts are captured at the break
+point (bindings and the facts pushed since the invariant was assumed,
+mirroring how `if`/`else` retains a branch's facts about its own
+now-frozen symbols) and re-asserted before the join, so the continuation
+proves a disjunctive fact across every way the loop could have ended,
+never a stronger claim than any single exit path supports. A `break`
+does NOT need to re-establish the invariant or `decreases` — those are
+obligations for iterating again, and breaking does the opposite.
+
+**Contract-less (single-pass) loops: `break`/`continue` change nothing
+extra.** A loop without an `[ invariant ...; decreases ...; ]` block
+already checks its body once and havocs every assigned name afterward
+(see "Loops without a contract block" below) — that havoc already
+applies uniformly to the normal-exit path and to a `break`, so a stale
+pre-loop fact cannot survive past a `break` any more than it survives a
+normal exit. `break`/`continue` here only need to set
+`control_diverged_` so statements after them in the same block are not
+also checked as if they run; the single-pass soundness rule for array
+accesses (see "Array bounds soundness inside single-pass loops" below)
+is likewise unaffected by a `break`'s presence — an access is unproven
+for the same reasons whether or not the loop it's in ever breaks.
+
+**`for` loops: the range variable does not survive a `break`.** `i` is
+scoped to the desugared `if`'s branch (see "`for` loops" above); code
+after a `for` loop — reached whether the loop ran zero iterations, ran
+to completion, or one of its iterations `break`s — never has `i` in
+scope, and the post-state must not claim `i == b`: that fact only comes
+from the normal-exit candidate's `!cond` (`!(i < b)`, i.e. `i >= b`,
+which combined with the loop's own generated invariants proves
+`i == b`), and a `break`'s own candidate carries no such fact, so the
+join only proves `i == b` when the normal-exit candidate is one of the
+paths joined — never when every path breaks, and never about `i`
+itself either way, since `i` is not one of the names carried past the
+`if`'s branch at all.
+
+**`match`.** A `match` diverges only when every arm does. Curlee's `match`
+is exhaustive over its enum, so there is no implicit "no arm matched" path,
+and a diverged arm's post-state is left out of the join exactly as a
+diverged `if`/`else` branch's is.
 
 ## Loops without a contract block (single-pass fallback)
 

@@ -350,6 +350,174 @@ static void check_for_loop_bound_snapshot(const fs::path& dir)
     }
 }
 
+// Acceptance: a linear search with `break` proves a postcondition about
+// the index it found — checked (result -1, not found) and run; a second
+// fixture (target present) exercises the break path's runtime value.
+static void check_break_search(const fs::path& dir)
+{
+    const fs::path not_found = dir / "break_search.curlee";
+    const fs::path found = dir / "break_search_found.curlee";
+    check_for_fixture(not_found, /*strict=*/false, 0, "break_search.curlee");
+
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "run", not_found.string()}, out, err);
+    if (out.find("result -1") == std::string::npos)
+    {
+        fail("expected break_search.curlee (not found) to return -1:\n" + out);
+    }
+    out.clear();
+    err.clear();
+    run_cli({"curlee", "run", found.string()}, out, err);
+    if (out.find("result 0") == std::string::npos)
+    {
+        fail("expected break_search_found.curlee to break on the first "
+            "element, got:\n" + out);
+    }
+}
+
+// Acceptance: `continue` inside `for (i in 0..10)` visits every `i`
+// exactly once — checked under both the VM (`run`) and compiled C.
+static void check_for_continue_visits_all(const fs::path& dir)
+{
+    const fs::path fixture = dir / "for_continue.curlee";
+    check_for_fixture(fixture, /*strict=*/false, 0, "for_continue.curlee");
+
+    std::string run_out;
+    std::string run_err;
+    run_cli({"curlee", "run", fixture.string()}, run_out, run_err);
+    if (run_out.find("result 1005") == std::string::npos)
+    {
+        fail("expected 10 visits (count) and 5 evens under the VM, got:\n" +
+            run_out);
+    }
+
+    std::string build_out;
+    std::string build_err;
+    run_cli({"curlee", "build", "-o", "-", fixture.string()}, build_out,
+            build_err);
+    if (build_out.find("continue;") == std::string::npos)
+    {
+        fail("expected a native C 'continue;' in the emitted for-loop");
+    }
+}
+
+// Acceptance: a `continue` that skips the required `decreases` progress
+// in a hand-written `while` is rejected, with a counterexample pointing
+// at the specific `i` that skips it.
+static void check_continue_skip_decreases_rejected(const fs::path& dir)
+{
+    std::string out;
+    std::string err;
+    const int rc = run_cli(
+        {"curlee", "check", (dir / "continue_skip_decreases.curlee").string()},
+        out, err);
+    if (rc == 0)
+    {
+        fail("expected a continue that skips decreases progress to fail check");
+    }
+    if (err.find("does not strictly decrease") == std::string::npos ||
+        err.find("i@") == std::string::npos)
+    {
+        fail("expected a decreases counterexample naming the skipping "
+            "i, got:\n" + err);
+    }
+}
+
+// Acceptance: `break`/`continue` outside any loop is a compile error.
+static void check_break_continue_outside_loop(const fs::path& dir)
+{
+    check_for_fixture(dir / "break_outside_loop.curlee", /*strict=*/false, 1,
+                      "break_outside_loop.curlee");
+    check_for_fixture(dir / "continue_outside_loop.curlee", /*strict=*/false, 1,
+                      "continue_outside_loop.curlee");
+}
+
+// `break` inside a `for` body, then code after the
+// loop. The range variable is out of scope there (for_break_scope.curlee,
+// a parse-time check); the post-state must not claim the loop always ran
+// to completion either (for_break_wrong.curlee's false ensures is
+// rejected; for_break_correct.curlee's true one, weaker, is proved and
+// matches the VM's actual early-exit result).
+static void check_for_break_post_state(const fs::path& dir)
+{
+    check_for_fixture(dir / "for_break_scope.curlee", /*strict=*/false, 1,
+                      "for_break_scope.curlee");
+    check_for_fixture(dir / "for_break_wrong.curlee", /*strict=*/false, 1,
+                      "for_break_wrong.curlee");
+    const fs::path correct = dir / "for_break_correct.curlee";
+    check_for_fixture(correct, /*strict=*/false, 0, "for_break_correct.curlee");
+
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "run", correct.string()}, out, err);
+    if (out.find("result 3") == std::string::npos)
+    {
+        fail("expected for_break_correct.curlee to break at i==3:\n" + out);
+    }
+}
+
+// Acceptance: a contract-less (single-pass) loop's `break` does not let a
+// stale pre-loop fact survive — the assigned variable is havocked after
+// the loop, just like the normal-exit path, so a false claim about its
+// entry value is rejected (single_pass_break_wrong.curlee). A separate
+// fixture confirms the single-pass array-bounds soundness rule (an access
+// past a `break` guard is not treated as proven in-bounds for every
+// iteration) is unaffected by the presence of a `break` in the loop.
+static void check_single_pass_break(const fs::path& dir)
+{
+    const fs::path wrong = dir / "single_pass_break_wrong.curlee";
+    const fs::path array = dir / "single_pass_break_array.curlee";
+    check_for_fixture(wrong, /*strict=*/false, 1,
+                      "single_pass_break_wrong.curlee");
+    check_for_fixture(array, /*strict=*/false, 0,
+                      "single_pass_break_array.curlee (plain check)");
+    check_for_fixture(array, /*strict=*/true, 1,
+                      "single_pass_break_array.curlee (--strict-loops)");
+}
+
+// Acceptance: `match` tracks divergence per arm, the same way `if`
+// does. One arm `break`s and one falls through
+// without advancing `i` — a real, non-terminating loop that must be
+// rejected on its own merits, not hidden by treating the whole
+// `match` as always diverging just because one arm does.
+static void check_match_break_wrong_decreases_rejected(const fs::path& dir)
+{
+    std::string out;
+    std::string err;
+    const fs::path wrong = dir / "match_break_wrong_decreases.curlee";
+    const int rc = run_cli({"curlee", "check", wrong.string()}, out, err);
+    if (rc == 0)
+    {
+        fail("expected a match arm that skips decreases progress "
+             "to fail check");
+    }
+    if (err.find("does not strictly decrease") == std::string::npos)
+    {
+        fail("expected a decreases counterexample, got:\n" + err);
+    }
+}
+
+// Acceptance: the opposite direction from the check above — every arm
+// `break`s, so the loop's own preservation/decreases checks (which
+// would fail, since nothing ever advances `i`) must be correctly
+// skipped as unreachable rather than checked and rejected.
+static void check_match_all_arms_break_ok(const fs::path& dir)
+{
+    const fs::path all_break = dir / "match_all_arms_break.curlee";
+    check_for_fixture(all_break, /*strict=*/false, 0,
+                      "match_all_arms_break.curlee");
+
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "run", all_break.string()}, out, err);
+    if (out.find("result 0") == std::string::npos)
+    {
+        fail("expected match_all_arms_break.curlee to break "
+             "immediately with total 0:\n" + out);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -376,7 +544,8 @@ int main(int argc, char** argv)
     // extern_static.expected, define_array.expected, float.expected,
     // ingest_u8_16.expected, else_if_chain.expected,
     // else_if_chain_nested.expected, for_loop.expected,
-    // for_loop_nested.expected.
+    // for_loop_nested.expected, for_continue.expected,
+    // while_continue_ok.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -386,7 +555,8 @@ int main(int argc, char** argv)
           "phys_read_runtime", "phys_write_runtime", "static_state", "addr_of",
           "shadow_arrays", "extern_static", "float", "ingest_u8_16",
           "else_if_chain", "else_if_chain_nested",
-          "for_loop", "for_loop_nested"})
+          "for_loop", "for_loop_nested",
+          "for_continue", "while_continue_ok"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));
@@ -684,6 +854,16 @@ int main(int argc, char** argv)
     check_for_loop_zero_iteration(fixtures_dir);
     check_for_loop_assign_i(fixtures_dir);
     check_for_loop_bound_snapshot(fixtures_dir);
+
+    // `break`/`continue` acceptance.
+    check_break_search(fixtures_dir);
+    check_for_continue_visits_all(fixtures_dir);
+    check_continue_skip_decreases_rejected(fixtures_dir);
+    check_break_continue_outside_loop(fixtures_dir);
+    check_for_break_post_state(fixtures_dir);
+    check_single_pass_break(fixtures_dir);
+    check_match_break_wrong_decreases_rejected(fixtures_dir);
+    check_match_all_arms_break_ok(fixtures_dir);
 
     std::cout << "OK\n";
     return 0;

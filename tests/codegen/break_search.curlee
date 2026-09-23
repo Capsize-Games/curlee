@@ -1,0 +1,24 @@
+static arr: [Int; 10] = [0; 10];
+
+fn find(target: Int) -> Int
+  [ ensures (result == -1) || (result >= 0 && result < 10); ]
+{
+  let i: Int = 0;
+  let found: Int = -1;
+  while (i < 10)
+    [ invariant 0 <= i && i <= 10;
+      invariant found == -1;
+      decreases 10 - i; ]
+  {
+    if (arr[i] == target) {
+      found = i;
+      break;
+    }
+    i = i + 1;
+  }
+  return found;
+}
+
+fn main() -> Int {
+  return find(5);
+}

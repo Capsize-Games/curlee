@@ -5,7 +5,7 @@ LLM's system prompt to teach it Curlee — no other context needed. This is
 the deliverable for issue #237.
 
 Verified against a real build (see `.roo/rules/rules.md`, this repo's own
-CI, and `tests/**/*.curlee`) as of 2026-09-12. If a claim here ever
+CI, and `tests/**/*.curlee`) as of 2026-09-23. If a claim here ever
 contradicts `tests/**/*.curlee`, the tests are the source of truth — file
 an issue rather than trust this doc blindly.
 
@@ -137,6 +137,16 @@ while (cond)
 for (i in a..b) {
   ...
 }
+
+while (cond) {
+  if (skip) {
+    continue;
+  }
+  if (done) {
+    break;
+  }
+  ...
+}
 ```
 
 - **`else if` chains any number of arms**, with an optional final `else`
@@ -156,6 +166,18 @@ for (i in a..b) {
   adds extra invariants, checked the same way as for `while`. See
   `docs/loop-contracts.md`'s "`for` loops" section for the exact
   desugaring.
+- **`break`/`continue` are only valid inside a `while` or `for` loop** —
+  a resolve-time error otherwise, regardless of nesting in `if`/`match`.
+  `continue` re-enters the loop, so for a loop with an
+  `invariant`/`decreases` contract it must re-establish the invariant
+  and strictly decrease `decreases` at that point, the same obligation
+  reaching the natural end of the body owes; inside a `for` loop it
+  still advances `i` first (the compiler-generated step). After a loop
+  that can `break`, only assume the disjunction of every way it could
+  have ended, not the strongest single exit path — in particular, do
+  not assume a `for` loop's range variable reached its bound (`i == b`)
+  once a `break` is possible, and never reference `i` after the loop at
+  all (it is out of scope there either way).
 - No `switch`, no ternary.
 - `decreases` must be **non-negative at loop entry**, not just while the
   loop body runs — an ascending loop bounded by `n` needs
