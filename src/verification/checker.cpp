@@ -6289,18 +6289,56 @@ class Verifier
             z3::store(inputs->array_term, inputs->index, inputs->value));
     }
 
+    // A plain `{ ... }` or `unsafe { ... }` block. Its statements always
+    // run, so what it leaves behind is a join of exactly one path: every
+    // name it assigns keeps its post-block value. pop_scope() alone would
+    // restore ALL bindings to their pre-block symbols and drop the facts
+    // learned inside — right for the block's own `let`s, wrong for an
+    // assignment to a name declared outside it (the `for` desugaring
+    // wraps its whole loop in such a block).
+    void check_scoped_block(const curlee::parser::Block& block,
+                            TypeKind expected_return)
+    {
+        std::unordered_set<std::string_view> assigned_names;
+        std::unordered_set<std::string_view> shadowed_names;
+        collect_assigned_names(block, assigned_names);
+        collect_declared_names(block, shadowed_names);
+        const auto pre_int = lower_ctx_.int_vars;
+        const auto pre_bool = lower_ctx_.bool_vars;
+        const auto pre_float = snapshot_float_states(assigned_names);
+
+        push_scope();
+        const std::size_t facts_start = facts_.size();
+        const bool diverged = check_stmts(block.stmts, expected_return);
+        const auto post_int = lower_ctx_.int_vars;
+        const auto post_bool = lower_ctx_.bool_vars;
+        const auto post_array = lower_ctx_.array_vars;
+        const auto post_float = snapshot_float_states(assigned_names);
+        const std::vector<z3::expr> learned(
+            facts_.begin() + static_cast<std::ptrdiff_t>(facts_start),
+            facts_.end());
+        pop_scope();
+
+        if (diverged)
+        {
+            return; // control never reaches the code after the block
+        }
+        facts_.insert(facts_.end(), learned.begin(), learned.end());
+        join_branch_states(pre_int, pre_bool, {post_int}, {post_bool},
+                           {post_array}, pre_float, {post_float},
+                           std::vector<std::vector<z3::expr>>(1),
+                           assigned_names, shadowed_names);
+        havoc_struct_state(assigned_names, shadowed_names);
+    }
+
     void check_stmt_node(const BlockStmt& s, Span, TypeKind expected_return)
     {
-        push_scope();
-        check_stmts(s.block->stmts, expected_return);
-        pop_scope();
+        check_scoped_block(*s.block, expected_return);
     }
 
     void check_stmt_node(const UnsafeStmt& s, Span, TypeKind expected_return)
     {
-        push_scope();
-        check_stmts(s.body->stmts, expected_return);
-        pop_scope();
+        check_scoped_block(*s.body, expected_return);
     }
 
     void check_stmt_node(const IfStmt& s, Span, TypeKind expected_return)
@@ -6374,7 +6412,11 @@ class Verifier
         std::unordered_map<std::string_view, z3::expr> post_else_array;
         std::unordered_map<std::string_view, FloatState> post_then_float;
         std::unordered_map<std::string_view, FloatState> post_else_float;
-        std::vector<z3::expr> retained_facts;
+        // Everything each path established, its own condition included:
+        // the join asserts these only together with the path they belong
+        // to (see join_branch_states).
+        std::vector<z3::expr> then_facts;
+        std::vector<z3::expr> else_facts;
 
         // Whether each branch diverges (an unconditional break/continue,
         // possibly nested inside further if/block/unsafe wrappers) — a
@@ -6397,13 +6439,9 @@ class Verifier
             post_then_bool = lower_ctx_.bool_vars;
             post_then_array = lower_ctx_.array_vars;
             post_then_float = snapshot_float_states(assigned_names);
-            for (std::size_t i = branch_facts_start; i < facts_.size(); ++i)
-            {
-                if (!cond_fact.has_value() || !z3::eq(facts_[i], *cond_fact))
-                {
-                    retained_facts.push_back(facts_[i]);
-                }
-            }
+            then_facts.assign(
+                facts_.begin() + static_cast<std::ptrdiff_t>(branch_facts_start),
+                facts_.end());
             pop_scope();
         }
 
@@ -6428,28 +6466,27 @@ class Verifier
             post_else_bool = lower_ctx_.bool_vars;
             post_else_array = lower_ctx_.array_vars;
             post_else_float = snapshot_float_states(assigned_names);
-            for (std::size_t i = branch_facts_start; i < facts_.size(); ++i)
-            {
-                if (!neg_cond.has_value() || !z3::eq(facts_[i], *neg_cond))
-                {
-                    retained_facts.push_back(facts_[i]);
-                }
-            }
+            else_facts.assign(
+                facts_.begin() + static_cast<std::ptrdiff_t>(branch_facts_start),
+                facts_.end());
             pop_scope();
         }
+        else if (cond_fact.has_value())
+        {
+            // The not-taken path of an `if` with no else: only its
+            // condition is known.
+            else_facts.push_back(cond_deny.has_value() ? *cond_deny
+                                                       : !*cond_fact);
+        }
 
-        // Join: re-assert the retained branch facts first (they pin the
-        // branch-end symbols to their real values), then rebind each assigned
-        // name to a fresh join symbol. The empty post_else maps model the if's
-        // not-taken path (the value stays at pre), so
-        // `if (c) { x = 1; }` joins to `x' == x_then || x' == x_pre`. A
+        // Join: rebind each assigned name to a fresh join symbol, and
+        // assert each path's facts only together with that path (see
+        // join_branch_states). The empty post_else maps model the if's
+        // not-taken path (the value stays at pre), so `if (c) { x = 1; }`
+        // joins to `(c && x' == x_then) || (!c && x' == x_pre)`. A
         // diverging branch contributes no candidate at all (its own
         // post-state is discarded, per the comment above), leaving just
         // the surviving branch(es) — see build_branch_candidates.
-        for (const auto& fact : retained_facts)
-        {
-            facts_.push_back(fact);
-        }
         const bool has_else = s.else_block != nullptr;
         const bool else_side_diverged = has_else && else_diverged;
         join_branch_states(
@@ -6467,6 +6504,8 @@ class Verifier
             build_branch_candidates(
                 then_diverged, post_then_float,
                 else_side_diverged, post_else_float),
+            build_branch_candidates(then_diverged, then_facts,
+                                    else_side_diverged, else_facts),
             assigned_names, shadowed_names);
         havoc_struct_state(assigned_names, shadowed_names);
 
@@ -6627,25 +6666,155 @@ class Verifier
         }
     }
 
-    // Join the post-branch states of a multi-way branch (if/else with an
-    // optional not-taken path, match arms) into the continuation. Each name
-    // the branches reassign is rebound to a fresh symbol constrained to be one
-    // of the branch-end values, falling back to the PRE-branch value for any
-    // branch that leaves the name untouched (an empty `post_int`/`post_bool`
-    // entry models the if's not-taken path). Names shadowed by a `let` inside
-    // a branch are skipped: their assignments target the shadow, and the outer
-    // binding is restored by the scope pop (conflating them would leak the
-    // branch-local shadow into the continuation).
+    // What each path adds to a join: entry k of the vector is the list of
+    // conjuncts `joined_name == value on path k` for every rebound name.
+    using PathTerms = std::vector<std::vector<z3::expr>>;
+
+    // Rebinds one Z3-term-valued name (an Int, a Bool or an array) to a
+    // fresh join symbol built by `fresh`, and records on each path that the
+    // symbol equals the name's value there (the pre-branch value `pre` for a
+    // path that leaves it untouched). Returns the join symbol, or
+    // std::nullopt (nothing rebound) when no path changes the name.
+    std::optional<z3::expr> join_term_binding(
+        std::string_view name, const z3::expr& pre,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& posts,
+        const std::function<z3::expr()>& fresh, PathTerms& terms)
+    {
+        std::vector<z3::expr> values;
+        bool any_new = false;
+        for (const auto& post : posts)
+        {
+            const auto it = post.find(name);
+            values.push_back(it != post.end() ? it->second : pre);
+            any_new = any_new || !z3::eq(values.back(), pre);
+        }
+        if (!any_new)
+        {
+            return std::nullopt;
+        }
+        z3::expr joined = fresh();
+        for (std::size_t k = 0; k < values.size(); ++k)
+        {
+            terms[k].push_back(joined == values[k]);
+        }
+        return joined;
+    }
+
+    // The float counterpart of join_term_binding (issue #305 F3): a name
+    // that is unmodellable on ANY incoming path becomes fail-closed;
+    // otherwise a fresh `(r, e)` carrier is tied to each path's carrier
+    // (the pre-branch one for a path that leaves it untouched).
+    void join_float_binding(
+        std::string_view name, const FloatState& pre,
+        const std::vector<std::unordered_map<std::string_view, FloatState>>& posts,
+        PathTerms& terms)
+    {
+        bool any_new = false;
+        bool any_unmodelled = false;
+        std::vector<FloatState> values;
+        for (const auto& post : posts)
+        {
+            const auto it = post.find(name);
+            const FloatState& state = it != post.end() ? it->second : pre;
+            values.push_back(state);
+            if (!state.has_value())
+            {
+                any_unmodelled = true;
+                any_new = any_new || pre.has_value();
+            }
+            else if (!pre.has_value() || !z3::eq(state->r, pre->r) ||
+                     !z3::eq(state->e, pre->e))
+            {
+                any_new = true;
+            }
+        }
+        if (!any_new)
+        {
+            return;
+        }
+        if (any_unmodelled)
+        {
+            lower_ctx_.float_terms.erase(name);
+            lower_ctx_.float_vars.insert(name);
+            return;
+        }
+        FloatTerm joined = fresh_float_term(name, pre->kind);
+        for (std::size_t k = 0; k < values.size(); ++k)
+        {
+            terms[k].push_back(joined.r == values[k]->r &&
+                               joined.e == values[k]->e);
+        }
+        lower_ctx_.float_vars.erase(name);
+        lower_ctx_.float_terms.insert_or_assign(name, joined);
+    }
+
+    // Rebinds one assigned name across every path (see join_branch_states).
+    void join_name(
+        std::string_view name,
+        const std::unordered_map<std::string_view, z3::expr>& pre_int,
+        const std::unordered_map<std::string_view, z3::expr>& pre_bool,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_int,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_bool,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_array,
+        const std::unordered_map<std::string_view, FloatState>& pre_float,
+        const std::vector<std::unordered_map<std::string_view, FloatState>>& post_float,
+        PathTerms& terms)
+    {
+        if (const auto pre = pre_int.find(name); pre != pre_int.end())
+        {
+            const auto fresh = [&] { return fresh_symbol(name, TypeKind::Int); };
+            if (auto j = join_term_binding(name, pre->second, post_int, fresh, terms))
+            {
+                lower_ctx_.int_vars.insert_or_assign(name, *j);
+            }
+        }
+        else if (const auto pre = pre_bool.find(name); pre != pre_bool.end())
+        {
+            const auto fresh = [&] { return fresh_symbol(name, TypeKind::Bool); };
+            if (auto j = join_term_binding(name, pre->second, post_bool, fresh, terms))
+            {
+                lower_ctx_.bool_vars.insert_or_assign(name, *j);
+            }
+        }
+        else if (const auto pre = lower_ctx_.array_vars.find(name);
+                 pre != lower_ctx_.array_vars.end())
+        {
+            // Arrays assigned in branches: join to a fresh array symbol tied
+            // to each path's end array (the pre-branch array for a path that
+            // leaves it untouched).
+            const z3::expr pre_arr = pre->second;
+            const auto fresh = [&] { return fresh_array_symbol(name); };
+            if (auto j = join_term_binding(name, pre_arr, post_array, fresh, terms))
+            {
+                lower_ctx_.array_vars.insert_or_assign(name, *j);
+            }
+        }
+        else if (const auto pre = pre_float.find(name); pre != pre_float.end())
+        {
+            join_float_binding(name, pre->second, post_float, terms);
+        }
+    }
+
+    // Join the post-states of a multi-way branch (if/else with an optional
+    // not-taken path, match arms, a loop's exits) into the continuation.
+    // Each name the paths reassign is rebound to a fresh symbol equal to its
+    // end value on whichever path was taken, falling back to the PRE-branch
+    // value for a path that leaves it untouched (an empty `post_int`/
+    // `post_bool` entry models the if's not-taken path). Names shadowed by a
+    // `let` inside a branch are skipped: their assignments target the
+    // shadow, and the outer binding is restored by the scope pop.
     //
-    // `post_int`/`post_bool` are the per-branch END bindings (one entry per
-    // branch; an empty map means the branch never rebinds any scalar). The
-    // retained branch facts (re-asserted by the caller before this runs) pin
-    // the branch-end symbols to their real values, so the continuation can
-    // prove disjunctive facts (`ensures result == 0 || result == 1`) but
-    // cannot assume a specific branch value. This closes the #268
-    // branch-mutation gap where the continuation saw the PRE-branch binding
-    // (pinned by its `let` facts) and both accepted false postconditions and
-    // failed true ones.
+    // `path_facts[k]` is everything path k established: its own condition
+    // and every fact learned along it. The continuation gets ONE fact, the
+    // disjunction over paths of (path facts AND the name equalities above),
+    // so a fact learned on one path is only ever used together with the
+    // reason it holds. Asserting a path's facts outright would let a path
+    // that cannot run (e.g. a loop guarded by `lo < hi` with `lo >= hi`)
+    // make the whole continuation contradictory, or leak the path's own
+    // condition into code the path does not lead to.
+    //
+    // Every vector has one entry per path that can reach the continuation
+    // (a diverging branch contributes none).
     void join_branch_states(
         const std::unordered_map<std::string_view, z3::expr>& pre_int,
         const std::unordered_map<std::string_view, z3::expr>& pre_bool,
@@ -6654,137 +6823,39 @@ class Verifier
         const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_array,
         const std::unordered_map<std::string_view, FloatState>& pre_float,
         const std::vector<std::unordered_map<std::string_view, FloatState>>& post_float,
+        const std::vector<std::vector<z3::expr>>& path_facts,
         const std::unordered_set<std::string_view>& assigned_names,
         const std::unordered_set<std::string_view>& shadowed_names)
     {
+        if (path_facts.empty())
+        {
+            return;
+        }
+        PathTerms terms(path_facts.size());
         for (const auto& name : assigned_names)
         {
-            if (shadowed_names.count(name) != 0)
+            if (shadowed_names.count(name) == 0)
             {
-                continue;
-            }
-            if (auto pre = pre_int.find(name); pre != pre_int.end())
-            {
-                auto joined = fresh_symbol(name, TypeKind::Int);
-                z3::expr disj = solver_.context().bool_val(false);
-                bool any_new = false;
-                for (const auto& post : post_int)
-                {
-                    auto it = post.find(name);
-                    const z3::expr& sym = it != post.end() ? it->second : pre->second;
-                    if (!z3::eq(sym, pre->second))
-                    {
-                        any_new = true;
-                    }
-                    disj = disj || (joined == sym);
-                }
-                if (!any_new)
-                {
-                    continue;
-                }
-                lower_ctx_.int_vars.insert_or_assign(name, joined);
-                facts_.push_back(disj);
-            }
-            else if (auto preb = pre_bool.find(name); preb != pre_bool.end())
-            {
-                auto joined = fresh_symbol(name, TypeKind::Bool);
-                z3::expr disj = solver_.context().bool_val(false);
-                bool any_new = false;
-                for (const auto& post : post_bool)
-                {
-                    auto it = post.find(name);
-                    const z3::expr& sym = it != post.end() ? it->second : preb->second;
-                    if (!z3::eq(sym, preb->second))
-                    {
-                        any_new = true;
-                    }
-                    disj = disj || (joined == sym);
-                }
-                if (!any_new)
-                {
-                    continue;
-                }
-                lower_ctx_.bool_vars.insert_or_assign(name, joined);
-                facts_.push_back(disj);
-            }
-            else if (auto prea = lower_ctx_.array_vars.find(name); prea != lower_ctx_.array_vars.end())
-            {
-                // Arrays assigned in branches: join to a fresh array symbol
-                // constrained to one of the branch-end arrays (falling back to
-                // the pre-branch array for a branch that leaves it untouched).
-                auto joined = fresh_array_symbol(name);
-                z3::expr disj = solver_.context().bool_val(false);
-                bool any_new = false;
-                const z3::expr pre_arr = prea->second;
-                for (const auto& post : post_array)
-                {
-                    auto it = post.find(name);
-                    const z3::expr& sym = it != post.end() ? it->second : pre_arr;
-                    if (!z3::eq(sym, pre_arr))
-                    {
-                        any_new = true;
-                    }
-                    disj = disj || (joined == sym);
-                }
-                if (!any_new)
-                {
-                    continue;
-                }
-                lower_ctx_.array_vars.insert_or_assign(name, joined);
-                facts_.push_back(disj);
-            }
-            else if (auto pref = pre_float.find(name); pref != pre_float.end())
-            {
-                // Float binding assigned in a branch (issue #305 F3 blocker):
-                // join exactly like Int/Bool. A name that is unmodellable on
-                // ANY incoming path (including the pre-branch state) becomes
-                // fail-closed; otherwise a fresh `(r, e)` pair is constrained
-                // to one of the branch-end carriers (falling back to the
-                // pre-branch carrier for a branch that leaves it untouched, or
-                // the if's not-taken path). Without this the continuation saw
-                // the PRE-branch carrier and proved false postconditions.
-                bool any_new = false;
-                bool any_unmodelled = false;
-                for (const auto& post : post_float)
-                {
-                    auto it = post.find(name);
-                    const FloatState& state = it != post.end() ? it->second : pref->second;
-                    if (!state.has_value())
-                    {
-                        any_unmodelled = true;
-                        any_new = any_new || pref->second.has_value();
-                        continue;
-                    }
-                    if (!pref->second.has_value() ||
-                        !z3::eq(state->r, pref->second->r) ||
-                        !z3::eq(state->e, pref->second->e))
-                    {
-                        any_new = true;
-                    }
-                }
-                if (!any_new)
-                {
-                    continue;
-                }
-                if (any_unmodelled)
-                {
-                    lower_ctx_.float_terms.erase(name);
-                    lower_ctx_.float_vars.insert(name);
-                    continue;
-                }
-                FloatTerm joined = fresh_float_term(name, pref->second->kind);
-                z3::expr disj = solver_.context().bool_val(false);
-                for (const auto& post : post_float)
-                {
-                    auto it = post.find(name);
-                    const FloatTerm& sym = it != post.end() ? *it->second : *pref->second;
-                    disj = disj || (joined.r == sym.r && joined.e == sym.e);
-                }
-                lower_ctx_.float_vars.erase(name);
-                lower_ctx_.float_terms.insert_or_assign(name, joined);
-                facts_.push_back(disj);
+                join_name(name, pre_int, pre_bool, post_int, post_bool,
+                          post_array, pre_float, post_float, terms);
             }
         }
+        auto& ctx = solver_.context();
+        z3::expr any_path = ctx.bool_val(false);
+        for (std::size_t k = 0; k < path_facts.size(); ++k)
+        {
+            z3::expr path = ctx.bool_val(true);
+            for (const auto& fact : path_facts[k])
+            {
+                path = path && fact;
+            }
+            for (const auto& term : terms[k])
+            {
+                path = path && term;
+            }
+            any_path = any_path || path;
+        }
+        facts_.push_back(any_path);
     }
 
     // Lower a loop contract clause into a Z3 term with the opaque-read
@@ -7425,6 +7496,8 @@ class Verifier
     LoopExitState assert_normal_exit_candidate(
         const WhileStmt& s, const LoopExitState& post_body)
     {
+        const auto facts_start =
+            static_cast<std::ptrdiff_t>(facts_.size());
         for (const auto& inv : s.invariants)
         {
             auto lowered_inv = lower_loop_clause(inv);
@@ -7434,7 +7507,12 @@ class Verifier
             }
         }
         assume_condition_fact(s.cond, /*negated=*/true);
-        return post_body;
+        // These hold only on the path that leaves the loop normally, so
+        // they travel with that candidate instead of joining facts_.
+        LoopExitState exit = post_body;
+        exit.retained_facts.assign(facts_.begin() + facts_start, facts_.end());
+        facts_.erase(facts_.begin() + facts_start, facts_.end());
+        return exit;
     }
 
     // Each break's retained facts are re-asserted (mirrors if/else's
@@ -7446,10 +7524,6 @@ class Verifier
     {
         for (const auto& exit : frame.break_exits)
         {
-            for (const auto& fact : exit.retained_facts)
-            {
-                facts_.push_back(fact);
-            }
             candidates.push_back(exit);
         }
     }
@@ -7467,6 +7541,7 @@ class Verifier
             array_candidates;
         std::vector<std::unordered_map<std::string_view, FloatState>>
             float_candidates;
+        std::vector<std::vector<z3::expr>> path_facts;
     };
 
     [[nodiscard]] static UnzippedCandidates unzip_loop_exit_states(
@@ -7479,6 +7554,7 @@ class Verifier
             out.bool_candidates.push_back(c.bool_vars);
             out.array_candidates.push_back(c.array_vars);
             out.float_candidates.push_back(c.float_vars);
+            out.path_facts.push_back(c.retained_facts);
         }
         return out;
     }
@@ -7496,7 +7572,8 @@ class Verifier
             lower_ctx_.int_vars, lower_ctx_.bool_vars,
             unzipped.int_candidates, unzipped.bool_candidates,
             unzipped.array_candidates, snapshot_float_states(assigned_names),
-            unzipped.float_candidates, assigned_names, shadowed_names);
+            unzipped.float_candidates, unzipped.path_facts, assigned_names,
+            shadowed_names);
     }
 
     // The `break`-aware half of check_stmt_node(WhileStmt)'s post-state:
@@ -7556,7 +7633,7 @@ class Verifier
         std::vector<std::unordered_map<std::string_view, z3::expr>> post_array(s.arms.size());
         std::vector<std::unordered_map<std::string_view, FloatState>> post_float(s.arms.size());
         std::vector<bool> arm_diverged(s.arms.size(), false);
-        std::vector<z3::expr> retained_facts;
+        std::vector<std::vector<z3::expr>> arm_facts(s.arms.size());
 
         for (std::size_t arm_idx = 0; arm_idx < s.arms.size(); ++arm_idx)
         {
@@ -7574,28 +7651,22 @@ class Verifier
             post_bool[arm_idx] = lower_ctx_.bool_vars;
             post_array[arm_idx] = lower_ctx_.array_vars;
             post_float[arm_idx] = snapshot_float_states(assigned_names);
-            for (std::size_t i = arm_facts_start; i < facts_.size(); ++i)
-            {
-                retained_facts.push_back(facts_[i]);
-            }
+            arm_facts[arm_idx].assign(
+                facts_.begin() + static_cast<std::ptrdiff_t>(arm_facts_start),
+                facts_.end());
             pop_scope();
         }
 
-        // Join the arm post-states: re-assert the retained arm facts (every
-        // arm's, diverging or not — mirrors if/else: a fact about a
-        // now-frozen, orphaned symbol is vacuously harmless even on a path
-        // that never reaches this join), then rebind each assigned name to
-        // a fresh symbol constrained to be one of the SURVIVING arms'
-        // end values.
-        for (const auto& fact : retained_facts)
-        {
-            facts_.push_back(fact);
-        }
+        // Join the arm post-states: rebind each assigned name to a fresh
+        // symbol equal to its end value in whichever SURVIVING arm ran, and
+        // assert each arm's facts only together with that arm (see
+        // join_branch_states).
         join_branch_states(
             pre_int, pre_bool, filter_diverged_arms(arm_diverged, post_int),
             filter_diverged_arms(arm_diverged, post_bool),
             filter_diverged_arms(arm_diverged, post_array), pre_float,
-            filter_diverged_arms(arm_diverged, post_float), assigned_names,
+            filter_diverged_arms(arm_diverged, post_float),
+            filter_diverged_arms(arm_diverged, arm_facts), assigned_names,
             shadowed_names);
         havoc_struct_state(assigned_names, shadowed_names);
 
