@@ -12,9 +12,131 @@ static void fail(const std::string& msg)
     std::exit(1);
 }
 
+using TokenVec = std::vector<curlee::lexer::Token>;
+
+// Lex `src` (the tokens view into it) or fail the test naming `what`.
+static TokenVec lex_ok(const std::string& src, const char* what)
+{
+    auto lexed = curlee::lexer::lex(src);
+    if (!std::holds_alternative<TokenVec>(lexed))
+    {
+        fail(std::string("lex failed on ") + what);
+    }
+    return std::get<TokenVec>(std::move(lexed));
+}
+
+// Lex and parse `src` (the AST views into it) or fail naming `what`.
+static curlee::parser::Program parse_ok(const std::string& src,
+                                        const char* what)
+{
+    const TokenVec toks = lex_ok(src, what);
+    auto parsed = curlee::parser::parse(toks);
+    if (!std::holds_alternative<curlee::parser::Program>(parsed))
+    {
+        fail(std::string("parse failed on ") + what);
+    }
+    return std::move(std::get<curlee::parser::Program>(parsed));
+}
+
+// `a[i].field = v;` records the field on the IndexAssignStmt and dumps
+// back in the same shape.
+static void check_index_field_assign_parses()
+{
+    const std::string src = "struct P { x: Int; }\n"
+                            "fn main() -> Unit {\n"
+                            "  let a: [P; 2] = [P{ x: 0 }; 2];\n"
+                            "  a[1].x = 5;\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "index-field assignment");
+    const auto& assign = std::get<curlee::parser::IndexAssignStmt>(
+        prog.functions[0].body.stmts[1].node);
+    if (assign.name != "a" || assign.field != "x")
+    {
+        fail("expected an IndexAssignStmt targeting a[..].x");
+    }
+    if (curlee::parser::dump(prog).find("a[1].x = 5;") == std::string::npos)
+    {
+        fail("dump missing a[1].x = 5;");
+    }
+}
+
+// True when parsing `src` fails with a diagnostic containing `needle`.
+static bool parse_fails_with(const std::string& src,
+                             const std::string& needle)
+{
+    const TokenVec toks = lex_ok(src, "the program under test");
+    const auto parsed = curlee::parser::parse(toks);
+    const auto* diags =
+        std::get_if<std::vector<curlee::diag::Diagnostic>>(&parsed);
+    if (diags == nullptr)
+    {
+        return false;
+    }
+    for (const auto& d : *diags)
+    {
+        if (d.message.find(needle) != std::string::npos)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A second `.field` after the indexed field is not an assignment target.
+static void check_index_nested_field_assign_rejected()
+{
+    const std::string src = "fn main() -> Unit {\n"
+                            "  a[0].x.y = 1;\n"
+                            "}\n";
+    if (!parse_fails_with(src, "expected ';' after expression"))
+    {
+        fail("expected a[0].x.y = 1; not to parse as an assignment");
+    }
+}
+
+// `result.x` and `p.x` parse inside a contract clause as a PredMember
+// over a plain name, and dump back with the same spelling.
+static void check_pred_member_parses()
+{
+    const std::string src = "struct P { x: Int; }\n"
+                            "fn f(p: P) -> P [ ensures result.x == p.x; ] "
+                            "{ return p; }\n";
+    const auto prog = parse_ok(src, "field access in a contract");
+    const auto& cmp = std::get<curlee::parser::PredBinary>(
+        prog.functions[0].ensures[0].node);
+    const auto& lhs = std::get<curlee::parser::PredMember>(cmp.lhs->node);
+    if (lhs.field != "x" ||
+        !std::holds_alternative<curlee::parser::PredName>(lhs.base->node))
+    {
+        fail("expected result.x as a PredMember over a PredName");
+    }
+    if (curlee::parser::dump(prog).find("(result.x equal_equal p.x)") ==
+        std::string::npos)
+    {
+        fail("dump missing (result.x equal_equal p.x)");
+    }
+}
+
+// A '.' in a contract clause must be followed by a field name.
+static void check_pred_member_needs_field_name()
+{
+    const std::string src = "fn f(p: Int) -> Int\n"
+                            "  [ ensures result. == 1; ]\n"
+                            "{ return p; }\n";
+    if (!parse_fails_with(src, "expected field name after '.'"))
+    {
+        fail("expected a dangling '.' in a contract to fail to parse");
+    }
+}
+
 int main()
 {
     using namespace curlee;
+
+    check_index_field_assign_parses();
+    check_index_nested_field_assign_rejected();
+    check_pred_member_parses();
+    check_pred_member_needs_field_name();
 
     auto expect_parse_error_contains = [](const std::string& src, const std::string& needle)
     {

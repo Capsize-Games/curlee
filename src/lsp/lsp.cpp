@@ -491,6 +491,11 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             {
                 return "(" + pred_to_string(*node.inner) + ")";
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
+            {
+                return pred_to_string(*node.base) + "." +
+                       std::string(node.field);
+            }
             return "<pred>";
         },
         pred.node);
@@ -566,6 +571,11 @@ pred_to_string_with_subst(const curlee::parser::Pred& pred,
                 // Decimal float literal in a predicate (issue #305 F3): rendered
                 // verbatim, exactly like its integer sibling.
                 return std::string(node.lexeme);
+            }
+            else if constexpr (std::is_same_v<T, curlee::parser::PredMember>)
+            {
+                return pred_to_string_with_subst(*node.base, substitutions) +
+                       "." + std::string(node.field);
             }
             else
             {

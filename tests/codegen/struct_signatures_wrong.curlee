@@ -1,0 +1,15 @@
+struct Point {
+  x: Int;
+  y: Int;
+}
+
+fn translate(p: Point, dx: Int) -> Point
+  [ ensures result.x == p.x + dx + 1; ]
+{
+  return Point{ x: p.x + dx, y: p.y };
+}
+
+fn main() -> Int {
+  let moved: Point = translate(Point{ x: 3, y: 4 }, 10);
+  return moved.x;
+}

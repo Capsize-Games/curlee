@@ -169,6 +169,12 @@ class Emitter
             structs_.emplace(s.name, &s);
         }
 
+        enum_names_.clear();
+        for (const auto& e : program.enums)
+        {
+            enum_names_.insert(e.name);
+        }
+
         for (const auto& f : program.functions)
         {
             if (is_reserved_builtin_name(f.name))
@@ -377,6 +383,7 @@ class Emitter
 
     std::unordered_map<std::string_view, const Function*> functions_;
     std::unordered_map<std::string_view, const StructDecl*> structs_;
+    std::unordered_set<std::string_view> enum_names_;
 
     std::unordered_set<std::string> imported_module_keys_;
     std::unordered_map<std::string_view, std::string> imported_module_aliases_;
@@ -490,12 +497,17 @@ class Emitter
             // unsigned-ness is a compile-time/verifier concept only (the
             // narrowing-store obligation), never a runtime-tagged
             // representation, matching how a U8 array element already
-            // lowers to a plain Int Value.
+            // lowers to a plain Int Value. A struct or enum value is
+            // likewise one Value (ValueKind::Struct/Enum already carry
+            // their own fields/payload — see value.h) in one local slot;
+            // no VM change was needed beyond accepting the type name here.
             const bool scalar_param =
                 p.type.name == "Int" || p.type.name == "Bool" ||
                 p.type.name == "F32" || p.type.name == "F64" ||
                 p.type.name == "U8" || p.type.name == "U16" ||
-                p.type.name == "U32" || p.type.name == "U64";
+                p.type.name == "U32" || p.type.name == "U64" ||
+                structs_.contains(p.type.name) ||
+                enum_names_.contains(p.type.name);
             // `&[T; N]` / `&mut [T; N]` (this ticket): the VM already passes
             // arrays by reference for free (Value::array_value is a
             // shared_ptr<ArrayValue>), so a ref-array parameter needs no
@@ -641,6 +653,12 @@ class Emitter
 
     void emit_stmt_node(const IndexAssignStmt& stmt, Span span)
     {
+        if (!stmt.field.empty())
+        {
+            emit_struct_array_field_assign(stmt, span);
+            return;
+        }
+
         // `arr[i] = v;` mutates an array element (issue #300): load the array
         // binding (local or static global slot), evaluate the index and the
         // value, then ArraySet — which bounds-checks at the access site, the
@@ -666,6 +684,99 @@ class Emitter
         // result. Otherwise every assignment leaks a Unit into its caller's
         // stack frame and a later inline expression can consume the stale
         // value (issue #303).
+        chunk_.emit(OpCode::Pop, span);
+    }
+
+    // `arr[i]`, loaded onto the stack (LoadLocal + index + ArrayGet) —
+    // the read half of a struct array field's read-modify-write below.
+    bool emit_array_element_load(std::string_view array_name,
+                                 const Expr& index, Span span)
+    {
+        if (!emit_named_slot(array_name, OpCode::LoadLocal, span))
+        {
+            return false;
+        }
+        emit_expr(index);
+        if (!diags_.empty())
+        {
+            return false;
+        }
+        chunk_.emit(OpCode::ArrayGet, span);
+        return true;
+    }
+
+    // Allocates a fresh (unnamed) scratch local slot and stores the
+    // current top-of-stack value into it, returning the slot — there is
+    // no stack-duplication opcode, so a value needed again later (after
+    // the array and index are reloaded) is parked here instead.
+    std::uint16_t emit_scratch_store(Span span)
+    {
+        const auto slot =
+            static_cast<std::uint16_t>(local_base_ + locals_.size());
+        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+        return slot;
+    }
+
+    // Given the struct is already on the stack (emit_array_element_load),
+    // replaces `field_name` with `value_expr`'s value (SetField) and
+    // parks the updated struct in a scratch slot.
+    std::optional<std::uint16_t> emit_set_field_and_scratch(
+        std::string_view field_name, const Expr& value_expr, Span span)
+    {
+        emit_expr(value_expr);
+        if (!diags_.empty())
+        {
+            return std::nullopt;
+        }
+        const auto field_idx =
+            emit_string_constant(field_name, span, "struct field");
+        if (!diags_.empty())
+        {
+            return std::nullopt;
+        }
+        chunk_.emit(OpCode::SetField, span);
+        chunk_.emit_u16(field_idx, span);
+        return emit_scratch_store(span);
+    }
+
+    // `arr[i].field = v;`'s updated struct element, parked in a scratch
+    // slot (see emit_set_field_and_scratch) — nullopt once a diagnostic
+    // has already been pushed by either half.
+    std::optional<std::uint16_t> emit_updated_struct_field(
+        const IndexAssignStmt& stmt, Span span)
+    {
+        if (!emit_array_element_load(stmt.name, stmt.index, span))
+        {
+            return std::nullopt;
+        }
+        return emit_set_field_and_scratch(stmt.field, stmt.value, span);
+    }
+
+    // `arr[i].field = v;` on an array of structs: computes the updated
+    // element (emit_updated_struct_field), then writes it back
+    // (ArraySet) — bounds-checked at both the read and the write, same
+    // as the scalar path. ArraySet needs the array and index loaded
+    // again (see emit_scratch_store's own comment); the index expression
+    // is evaluated twice, sound for the side-effect-free arithmetic this
+    // fragment supports.
+    void emit_struct_array_field_assign(const IndexAssignStmt& stmt, Span span)
+    {
+        auto scratch_slot = emit_updated_struct_field(stmt, span);
+        if (!scratch_slot.has_value())
+        {
+            return;
+        }
+        if (!emit_named_slot(stmt.name, OpCode::LoadLocal, span))
+        {
+            return;
+        }
+        emit_expr(stmt.index);
+        if (!diags_.empty())
+        {
+            return;
+        }
+        chunk_.emit_local(OpCode::LoadLocal, *scratch_slot, span);
+        chunk_.emit(OpCode::ArraySet, span);
         chunk_.emit(OpCode::Pop, span);
     }
 

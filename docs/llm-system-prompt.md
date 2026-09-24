@@ -289,6 +289,24 @@ fn main() -> Int {
 }
 ```
 
+Enums are also usable as parameter and return types, by value:
+
+```curlee
+fn pick(flag: Bool) -> Maybe {
+  if (flag) {
+    return Maybe::Some(1);
+  }
+  return Maybe::None;
+}
+```
+
+An enum parameter or return value is otherwise opaque to `requires`/
+`ensures`/`invariant`: there is no way to write a variant check inside
+a contract clause (`variant_is`/`variant_unwrap` are ordinary
+expressions, valid in a function body, not in the contract grammar).
+A contract mentioning one fails to lower rather than being silently
+accepted or assumed.
+
 ### Structs
 
 ```curlee
@@ -302,6 +320,63 @@ fn main() -> Int {
   return p.x + p.y;
 }
 ```
+
+**Structs as parameters and return values** are supported, by value:
+
+```curlee
+fn make(a: Int, b: Int) -> Point
+  [ ensures result.x == a; ]
+{
+  return Point{ x: a, y: b };
+}
+
+fn get_x(p: Point) -> Int {
+  return p.x;
+}
+```
+
+`ensures`/`requires` may reference a struct parameter's field (`p.x`) or,
+in `ensures`, the struct result's field (`result.x`) — but only when the
+verifier can see the value's actual shape: a struct literal, or a name
+already carrying one. A struct returned by another call, or one built
+up piecemeal through several assignments, is not traced back to its
+fields, so a clause about its fields is rejected rather than silently
+assumed. Fields may be `Int`, `Bool`, or an unsigned width (`U8`–`U64`);
+only `Int`/`Bool` fields can appear inside a contract clause today —
+an unsigned field is stored and readable/writable like any other, just
+not yet provable. A struct containing an array or another struct is out
+of scope.
+
+A callee's `requires` over a struct parameter's field is checked at each
+call against the argument's fields, so the argument must be a struct
+literal or a name the verifier can see through; its `ensures` over an
+`Int`/`Bool` result is inherited by the caller the same way. What the
+verifier knows about a struct value's fields, or a struct array's
+elements, does not survive an `if`, `match` arm or loop that assigns
+it: afterwards a struct value can no longer be used in a contract, and
+an array element reads as unconstrained. A module-level `static` struct
+array's element values are never provable, since any call may write
+them; its reads and writes are still bounds-checked.
+
+**Arrays of structs** (`[Point; N]`) work as `let` locals and module
+`static`s, with per-field indexed access:
+
+```curlee
+static points: [Point; 4] = [Point{ x: 0, y: 0 }; 4];
+
+fn fill() -> Int {
+  for (i in 0..4) {
+    points[i].x = i;
+    points[i].y = i * 2;
+  }
+  return points[3].x + points[3].y;
+}
+```
+
+`a[i].field = v;` writes one field of one element; a whole-element
+write (`a[i] = Point{...};`) is not supported — assign each field.
+Bounds obligations work exactly like a scalar array's (proven, or
+guarded under `--strict-loops`).
 
 ### Capabilities (no ambient authority)
 

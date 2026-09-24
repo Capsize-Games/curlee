@@ -1,0 +1,28 @@
+struct P {
+  x: Int;
+}
+
+enum E {
+  A;
+  B;
+}
+
+fn f(e: E) -> Int
+  [ ensures result == 0; ]
+{
+  let a: [P; 2] = [P{ x: 0 }; 2];
+  a[0].x = 0;
+  match (e) {
+    E::A => {
+      a[0].x = 1;
+    }
+    E::B => {
+      a[1].x = 1;
+    }
+  }
+  return a[0].x;
+}
+
+fn main() -> Int {
+  return f(E::A);
+}

@@ -128,12 +128,28 @@ struct PredGroup
 };
 
 /**
+ * @brief Struct field access inside a predicate (e.g. `p.x`, `result.x`).
+ *
+ * `base` must lower to a struct-typed value: a parameter, or `result` when
+ * the enclosing function's return type is a struct. The verifier tracks a
+ * struct value as one Z3 symbol per scalar field (see
+ * LoweringContext::struct_field_vars), so this looks up the field's own
+ * symbol rather than modeling the struct as a single opaque term.
+ */
+struct PredMember
+{
+    std::unique_ptr<Pred> base;
+    std::string_view field;
+};
+
+/**
  * @brief A predicate node with source span and concrete variant.
  */
 struct Pred
 {
     curlee::source::Span span;
-    std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary, PredBinary, PredGroup>
+    std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary,
+                 PredBinary, PredGroup, PredMember>
         node;
 };
 
@@ -555,19 +571,23 @@ struct AssignStmt
 };
 
 /**
- * @brief Indexed element assignment: `arr[i] = expr;`.
+ * @brief Indexed element assignment: `arr[i] = expr;`, or, when `field` is
+ * set, a struct array element's field: `arr[i].x = expr;`.
  *
- * Mutates one element of a fixed-size array binding. The target name must be
- * an in-scope array `let` binding; the index is an Int expression with the
+ * Mutates one element of a fixed-size array binding (or one scalar field of
+ * one element, for an array of structs). The target name must be an
+ * in-scope array `let` binding; the index is an Int expression with the
  * same bounds obligation as `IndexExpr`; the value must match the element
- * type (Int literals adapt to unsigned element widths, mirroring
- * `port_outb(0x3F8, 0x48)`).
+ * (or field) type (Int literals adapt to unsigned element widths, mirroring
+ * `port_outb(0x3F8, 0x48)`). `field` is empty for a plain `arr[i] = expr;`
+ * on a scalar-element array.
  */
 struct IndexAssignStmt
 {
     std::string_view name;
     Expr index;
     Expr value;
+    std::string_view field{};
 };
 
 /** @brief Return statement (optional return value). */

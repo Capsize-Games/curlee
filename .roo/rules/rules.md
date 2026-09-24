@@ -245,6 +245,9 @@ fn main() -> Int {
   — landed via issue #300 / curlee#301, merged 2026-08-27. If a stale
   doc or your own memory says otherwise, verify against
   `tests/run/*.curlee` rather than trust the stale claim.
+- The element type can also be a struct with only `Int`/`Bool`/unsigned
+  fields (`[Point; 4]`): `a[i].field` reads, `a[i].field = v;` writes
+  one field — a whole-element write is not supported.
 
 ### Imports / modules
 
@@ -293,6 +296,39 @@ fn main() -> Int {
   return 0;
 }
 ```
+
+- Also valid as a parameter/return type, by value; opaque to contracts
+  (no `variant_is`/`variant_unwrap` in the `requires`/`ensures` grammar).
+
+### Structs as parameters, returns and array elements
+
+```curlee
+struct Point { x: Int; y: Int; }
+
+fn make(a: Int) -> Point [ ensures result.x == a; ] {
+  return Point{ x: a, y: 0 };
+}
+
+static points: [Point; 4] = [Point{ x: 0, y: 0 }; 4];
+```
+
+- Struct parameters/returns are by value. `requires`/`ensures` may
+  reference a field (`p.x`, or `result.x` in `ensures`) only when the
+  value's shape is traceable — a struct literal, or a name already
+  carrying one; a call's return value is not traced, so a field clause
+  about it is rejected rather than assumed.
+- Fields: `Int`, `Bool`, or an unsigned width. Only `Int`/`Bool` fields
+  are usable inside a contract; an unsigned field is stored/read/written
+  normally but not yet provable. No array or struct fields.
+- A callee's `requires` on a struct parameter's field is checked at each
+  call against the argument (a struct literal, or a traceable name); its
+  `ensures` over an `Int`/`Bool` result is inherited the same way.
+- A struct value, or struct array, assigned inside an `if`, `match` arm
+  or loop is unknown afterwards: the value can no longer appear in a
+  contract, and array elements read as unconstrained. A module-level
+  `static` struct array's element values are never provable (any call may
+  write them); bounds are still checked.
+- Arrays of structs: see "Fixed-size arrays" above.
 
 ### Freestanding target constraints
 

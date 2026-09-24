@@ -1,0 +1,22 @@
+struct Tile {
+  dx: Int;
+  dy: Int;
+  tile: Int;
+  attr: Int;
+}
+
+static tiles: [Tile; 64] = [Tile{ dx: 0, dy: 0, tile: 0, attr: 0 }; 64];
+
+fn fill() -> Int {
+  for (i in 0..64) {
+    tiles[i].dx = i;
+    tiles[i].dy = i * 2;
+    tiles[i].tile = i;
+    tiles[i].attr = 0;
+  }
+  return tiles[10].dx + tiles[10].dy;
+}
+
+fn main() -> Int {
+  return fill();
+}

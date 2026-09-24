@@ -221,10 +221,11 @@ paths joined — never when every path breaks, and never about `i`
 itself either way, since `i` is not one of the names carried past the
 `if`'s branch at all.
 
-**`match`.** A `match` diverges only when every arm does. Curlee's `match`
-is exhaustive over its enum, so there is no implicit "no arm matched" path,
-and a diverged arm's post-state is left out of the join exactly as a
-diverged `if`/`else` branch's is.
+**`match`.** Each arm's divergence is tracked separately, the way `if`
+tracks its two branches: a diverging arm's post-state is left out of the
+join, and the `match` as a whole diverges only when every arm does. That
+last rule is sound because a `match` must cover every variant, so no
+implicit "no arm matched" path can still reach the continuation.
 
 ## Loops without a contract block (single-pass fallback)
 
@@ -288,6 +289,18 @@ counter (`single_pass_depth_` in `src/verification/checker.cpp`) incremented
 for the body of every contract-less loop and left untouched by a nested
 contract loop's own preservation pass, so the nested loop inherits the
 surrounding unsoundness instead of resetting it.
+
+This is per-INDEX, not per-element-type: an array of structs (`a[i].field`)
+is bounds-checked exactly the same way as a scalar array — the field access
+is layered on top of the same index obligation, not a separate one — and
+gets the same runtime guard, in the emitted C, when the index is unproven.
+
+A struct array's *contents* are handled more coarsely than a scalar
+array's. A branch, `match` arm or loop body that writes one leaves fresh,
+unconstrained field arrays afterwards (a scalar array joins to the
+branch-end arrays instead), and a module-level `static` struct array's
+element values are opaque, since a call may write them. Neither proves a
+false postcondition; both prove less.
 
 **Codegen: a runtime guard, not a silent gap.** `curlee build` emits a
 runtime bounds check before every unproven access instead of the bare C
