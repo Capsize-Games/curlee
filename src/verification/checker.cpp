@@ -4101,7 +4101,9 @@ class Verifier
                     {
                         return error_at(e.span, "invalid member access");
                     }
-                    // `a[i].x`: a struct array element's field.
+                    // `a[i].x`: a struct array element's field. The access is
+                    // recorded at the `a[i]` span, the one codegen looks up
+                    // to place a runtime bounds guard.
                     const auto* idx = std::get_if<IndexExpr>(&node.base->node);
                     if (idx != nullptr && idx->base != nullptr &&
                         idx->index != nullptr)
@@ -4111,7 +4113,7 @@ class Verifier
                         if (arr_name != nullptr)
                         {
                             return lower_struct_array_field_read(
-                                e.span, arr_name->name, *idx->index,
+                                node.base->span, arr_name->name, *idx->index,
                                 node.member);
                         }
                     }
