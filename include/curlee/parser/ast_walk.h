@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+#pragma once
+
+#include <curlee/parser/ast.h>
+#include <variant>
+
+/**
+ * @file ast_walk.h
+ * @brief Visit an expression and every expression nested inside it.
+ *
+ * `subexprs_of` has one overload per AST node that owns sub-expressions;
+ * every other node falls through to the empty template. A new expression
+ * node that can contain another expression needs an overload here, or the
+ * expressions inside it are not visited.
+ */
+
+namespace curlee::parser
+{
+
+template <class F> void for_each_subexpr(const Expr& e, F& visit);
+
+template <class N, class F> void subexprs_of(const N&, F&) {}
+
+template <class F> void subexprs_of(const UnaryExpr& n, F& visit)
+{
+    for_each_subexpr(*n.rhs, visit);
+}
+
+template <class F> void subexprs_of(const BinaryExpr& n, F& visit)
+{
+    for_each_subexpr(*n.lhs, visit);
+    for_each_subexpr(*n.rhs, visit);
+}
+
+template <class F> void subexprs_of(const CallExpr& n, F& visit)
+{
+    for_each_subexpr(*n.callee, visit);
+    for (const auto& arg : n.args)
+    {
+        for_each_subexpr(arg, visit);
+    }
+}
+
+template <class F> void subexprs_of(const MemberExpr& n, F& visit)
+{
+    for_each_subexpr(*n.base, visit);
+}
+
+template <class F> void subexprs_of(const GroupExpr& n, F& visit)
+{
+    for_each_subexpr(*n.inner, visit);
+}
+
+template <class F> void subexprs_of(const PhysReadExpr& n, F& visit)
+{
+    for_each_subexpr(*n.base, visit);
+}
+
+template <class F> void subexprs_of(const PhysWriteExpr& n, F& visit)
+{
+    for_each_subexpr(*n.base, visit);
+    for_each_subexpr(*n.value, visit);
+}
+
+template <class F> void subexprs_of(const PortIOExpr& n, F& visit)
+{
+    for_each_subexpr(*n.port, visit);
+    if (n.value != nullptr)
+    {
+        for_each_subexpr(*n.value, visit);
+    }
+}
+
+template <class F> void subexprs_of(const RuntimePhysReadExpr& n, F& visit)
+{
+    for_each_subexpr(*n.addr, visit);
+}
+
+template <class F> void subexprs_of(const RuntimePhysWriteExpr& n, F& visit)
+{
+    for_each_subexpr(*n.addr, visit);
+    for_each_subexpr(*n.value, visit);
+}
+
+template <class F> void subexprs_of(const AddrOfExpr& n, F& visit)
+{
+    if (n.target != nullptr)
+    {
+        for_each_subexpr(*n.target, visit);
+    }
+}
+
+template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit)
+{
+    for (const auto& field : n.fields)
+    {
+        if (field.value != nullptr)
+        {
+            for_each_subexpr(*field.value, visit);
+        }
+    }
+}
+
+template <class F> void subexprs_of(const IndexExpr& n, F& visit)
+{
+    for_each_subexpr(*n.base, visit);
+    for_each_subexpr(*n.index, visit);
+}
+
+template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit)
+{
+    if (n.value != nullptr)
+    {
+        for_each_subexpr(*n.value, visit);
+    }
+    for (const auto& element : n.list_elements)
+    {
+        for_each_subexpr(element, visit);
+    }
+}
+
+/** Call `visit(const Expr&)` for `e` and every expression inside it. */
+template <class F> void for_each_subexpr(const Expr& e, F& visit)
+{
+    visit(e);
+    std::visit([&](const auto& node) { subexprs_of(node, visit); }, e.node);
+}
+
+} // namespace curlee::parser
