@@ -477,10 +477,10 @@ static void check_single_pass_break(const fs::path& dir)
 }
 
 // Acceptance: `match` tracks divergence per arm, the same way `if`
-// does. One arm `break`s and one falls through
-// without advancing `i` — a real, non-terminating loop that must be
-// rejected on its own merits, not hidden by treating the whole
-// `match` as always diverging just because one arm does.
+// does. One arm `break`s and one falls through without advancing `i`:
+// a real, non-terminating loop that must be rejected on its own
+// merits, not hidden by treating the whole `match` as always
+// diverging just because one arm does.
 static void check_match_break_wrong_decreases_rejected(const fs::path& dir)
 {
     std::string out;
@@ -518,6 +518,257 @@ static void check_match_all_arms_break_ok(const fs::path& dir)
     }
 }
 
+// A struct parameter/return by value, with a field-level `ensures` on the
+// result (`result.x == p.x + dx`) traced back to a struct literal.
+static void check_struct_signatures(const fs::path& dir)
+{
+    const fs::path fixture = dir / "struct_signatures.curlee";
+    check_for_fixture(fixture, /*strict=*/false, 0,
+                      "struct_signatures.curlee");
+
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "run", fixture.string()}, out, err);
+    if (out.find("result 13") == std::string::npos)
+    {
+        fail("expected struct_signatures.curlee to return 13:\n" + out);
+    }
+}
+
+// The same shape with a field-ensures the callee cannot satisfy: rejected
+// with a Z3 counterexample, not silently accepted.
+static void check_struct_signatures_wrong_rejected(const fs::path& dir)
+{
+    std::string out;
+    std::string err;
+    const fs::path wrong = dir / "struct_signatures_wrong.curlee";
+    const int rc = run_cli({"curlee", "check", wrong.string()}, out, err);
+    if (rc == 0)
+    {
+        fail("expected an unsatisfiable struct-field ensures to fail check");
+    }
+    if (err.find("ensures clause not satisfied") == std::string::npos)
+    {
+        fail("expected an ensures counterexample, got:\n" + err);
+    }
+}
+
+// The engine-shaped metasprite table: `[Tile; 64]` filled by a `for` loop
+// and read back, passing --strict-loops with no bounds guard, and the VM
+// and compiled C agreeing on the result.
+// The emitted C (golden-checked with the other positive cases) has no
+// runtime bounds guard: the loop's bounds are provably safe.
+static void check_struct_array_64_no_guard(const fs::path& dir)
+{
+    const fs::path fixture = dir / "struct_array_64.curlee";
+    std::string build_out;
+    std::string build_err;
+    run_cli({"curlee", "build", "-o", "-", fixture.string()}, build_out,
+            build_err);
+    if (build_out.find("curlee_bounds_guard") != std::string::npos)
+    {
+        fail("expected struct_array_64.curlee to emit no bounds guard");
+    }
+}
+
+static void check_struct_array_64(const fs::path& dir)
+{
+    const fs::path fixture = dir / "struct_array_64.curlee";
+    check_for_fixture(fixture, /*strict=*/true, 0,
+                      "struct_array_64.curlee under --strict-loops");
+
+    std::string run_out;
+    std::string run_err;
+    run_cli({"curlee", "run", fixture.string()}, run_out, run_err);
+    if (run_out.find("result 30") == std::string::npos)
+    {
+        fail("expected struct_array_64.curlee to return 30:\n" + run_out);
+    }
+
+    check_struct_array_64_no_guard(dir);
+}
+
+// A constant out-of-bounds index into a struct array is rejected the same
+// way as a scalar array's, reusing the existing bounds machinery.
+static void check_struct_array_oob_rejected(const fs::path& dir)
+{
+    std::string out;
+    std::string err;
+    const fs::path oob = dir / "struct_array_oob.curlee";
+    const int rc = run_cli({"curlee", "check", oob.string()}, out, err);
+    if (rc == 0)
+    {
+        fail("expected an out-of-bounds struct array index to fail check");
+    }
+    if (err.find("out of bounds") == std::string::npos)
+    {
+        fail("expected an out-of-bounds diagnostic, got:\n" + err);
+    }
+}
+
+// A whole-element assignment to a struct array slot is rejected; only
+// per-field assignment (`a[i].field = v;`) is supported.
+static void check_struct_array_whole_element_rejected(const fs::path& dir)
+{
+    std::string out;
+    std::string err;
+    const fs::path whole = dir / "struct_array_whole_element.curlee";
+    const int rc = run_cli({"curlee", "check", whole.string()}, out, err);
+    if (rc == 0)
+    {
+        fail("expected a whole-element struct array assignment to be "
+             "rejected");
+    }
+    if (err.find("whole-element assignment") == std::string::npos)
+    {
+        fail("expected a whole-element-assignment diagnostic, got:\n" + err);
+    }
+}
+
+// An enum usable as a parameter and return type, by value, opaque to
+// contracts but otherwise working end to end (check/run/build).
+static void check_enum_signatures_builds(const fs::path& dir)
+{
+    const fs::path fixture = dir / "enum_signatures.curlee";
+    std::string build_out;
+    std::string build_err;
+    const int build_rc = run_cli(
+        {"curlee", "build", "-o", "-", fixture.string()}, build_out,
+        build_err);
+    if (build_rc != 0)
+    {
+        fail("expected enum_signatures.curlee to build: " + build_err);
+    }
+}
+
+static void check_enum_signatures(const fs::path& dir)
+{
+    const fs::path fixture = dir / "enum_signatures.curlee";
+    check_for_fixture(fixture, /*strict=*/false, 0,
+                      "enum_signatures.curlee");
+
+    std::string run_out;
+    std::string run_err;
+    run_cli({"curlee", "run", fixture.string()}, run_out, run_err);
+    if (run_out.find("result 1") == std::string::npos)
+    {
+        fail("expected enum_signatures.curlee to return 1:\n" + run_out);
+    }
+
+    check_enum_signatures_builds(dir);
+}
+
+// The emitted C guards the unproven struct array write at run time, and
+// the VM traps on it.
+static void check_struct_array_unproven_build_and_run(const fs::path& fixture)
+{
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "build", "-o", "-", fixture.string()}, out, err);
+    if (out.find("curlee_bounds_guard(") == std::string::npos)
+    {
+        fail("expected a runtime bounds guard on the struct array write");
+    }
+    std::string run_out;
+    std::string run_err;
+    const int rc =
+        run_cli({"curlee", "run", fixture.string()}, run_out, run_err);
+    if (rc == 0 ||
+        run_err.find("array index out of bounds") == std::string::npos)
+    {
+        fail("expected the VM to trap on the out-of-range struct array write");
+    }
+}
+
+// A struct array write inside a contract-less loop whose index can pass
+// the end is accepted by plain `check` but flagged by --strict-loops, then
+// guarded at run time: the same outcomes as a scalar array's unproven
+// access.
+static void check_struct_array_unproven_guarded(const fs::path& dir)
+{
+    const fs::path fixture = dir / "struct_array_unproven.curlee";
+    check_for_fixture(fixture, /*strict=*/false, 0,
+                      "struct_array_unproven.curlee (plain check)");
+    check_for_fixture(fixture, /*strict=*/true, 1,
+                      "struct_array_unproven.curlee (--strict-loops)");
+    check_struct_array_unproven_build_and_run(fixture);
+}
+
+struct StructRejectCase
+{
+    const char* fixture;
+    const char* diag;
+};
+
+// Each program's contract is false at run time (or its struct state is
+// one the verifier cannot follow), so `check` must reject it: struct
+// state left stale by a branch, loop, match arm, reassignment or call, a
+// struct parameter's `requires` the argument violates, and an inherited
+// `ensures` that does not hold.
+static const StructRejectCase kStructRejectCases[] = {
+    {"struct_array_branch_wrong.curlee", "ensures clause not satisfied"},
+    {"struct_array_while_wrong.curlee", "ensures clause not satisfied"},
+    {"struct_array_single_pass_wrong.curlee", "ensures clause not satisfied"},
+    {"struct_array_match_wrong.curlee", "ensures clause not satisfied"},
+    {"struct_array_global_call_wrong.curlee", "ensures clause not satisfied"},
+    {"struct_reassign_wrong.curlee", "ensures clause not satisfied"},
+    {"struct_reassign_branch.curlee", "is not a struct value here"},
+    {"struct_requires_wrong.curlee", "requires clause not satisfied"},
+    {"struct_requires_name_wrong.curlee", "requires clause not satisfied"},
+    {"struct_requires_inherit_wrong.curlee", "ensures clause not satisfied"},
+};
+
+static void check_struct_state_rejected(const fs::path& dir)
+{
+    for (const auto& c : kStructRejectCases)
+    {
+        std::string out;
+        std::string err;
+        const fs::path fixture = dir / c.fixture;
+        if (run_cli({"curlee", "check", fixture.string()}, out, err) == 0)
+        {
+            fail(std::string("expected ") + c.fixture + " to fail check");
+        }
+        if (err.find(c.diag) == std::string::npos)
+        {
+            fail(std::string("expected '") + c.diag + "' for " + c.fixture +
+                 ", got:\n" + err);
+        }
+    }
+}
+
+// A struct parameter's `requires` is proved at the call (literal and
+// named arguments) and its `ensures` inherited: 5 + 1 and 1 + 1 sum to 8.
+static void check_struct_requires_ok(const fs::path& dir)
+{
+    const fs::path fixture = dir / "struct_requires_ok.curlee";
+    check_for_fixture(fixture, /*strict=*/false, 0,
+                      "struct_requires_ok.curlee");
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "run", fixture.string()}, out, err);
+    if (out.find("result 8") == std::string::npos)
+    {
+        fail("expected struct_requires_ok.curlee to return 8:\n" + out);
+    }
+}
+
+// Bool struct fields: a Bool-field array filled in a `for` loop under
+// --strict-loops, and a Bool field proved through a call.
+static void check_struct_bool_fields(const fs::path& dir)
+{
+    const fs::path fixture = dir / "struct_bool_fields.curlee";
+    check_for_fixture(fixture, /*strict=*/true, 0,
+                      "struct_bool_fields.curlee under --strict-loops");
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "run", fixture.string()}, out, err);
+    if (out.find("result 3") == std::string::npos)
+    {
+        fail("expected struct_bool_fields.curlee to return 3:\n" + out);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -545,7 +796,8 @@ int main(int argc, char** argv)
     // ingest_u8_16.expected, else_if_chain.expected,
     // else_if_chain_nested.expected, for_loop.expected,
     // for_loop_nested.expected, for_continue.expected,
-    // while_continue_ok.expected.
+    // while_continue_ok.expected, struct_array_64.expected,
+    // struct_bool_fields.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -556,7 +808,8 @@ int main(int argc, char** argv)
           "shadow_arrays", "extern_static", "float", "ingest_u8_16",
           "else_if_chain", "else_if_chain_nested",
           "for_loop", "for_loop_nested",
-          "for_continue", "while_continue_ok"})
+          "for_continue", "while_continue_ok",
+          "struct_array_64", "struct_bool_fields"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));
@@ -864,6 +1117,18 @@ int main(int argc, char** argv)
     check_single_pass_break(fixtures_dir);
     check_match_break_wrong_decreases_rejected(fixtures_dir);
     check_match_all_arms_break_ok(fixtures_dir);
+
+    // Structs and enums as parameters/return values, and arrays of structs.
+    check_struct_signatures(fixtures_dir);
+    check_struct_signatures_wrong_rejected(fixtures_dir);
+    check_struct_array_64(fixtures_dir);
+    check_struct_array_oob_rejected(fixtures_dir);
+    check_struct_array_whole_element_rejected(fixtures_dir);
+    check_enum_signatures(fixtures_dir);
+    check_struct_state_rejected(fixtures_dir);
+    check_struct_requires_ok(fixtures_dir);
+    check_struct_bool_fields(fixtures_dir);
+    check_struct_array_unproven_guarded(fixtures_dir);
 
     std::cout << "OK\n";
     return 0;

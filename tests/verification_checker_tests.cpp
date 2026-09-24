@@ -564,46 +564,55 @@ int main()
     }
 
     {
-        // Expression lowering: MemberExpr is not supported by the solver-side expression
-        // language, even if the program type-checks.
+        // Expression lowering: a struct field IS usable once the verifier can
+        // see through the binding's own shape (a struct literal, here) — see
+        // struct_value_fields in checker.cpp. A struct value the verifier
+        // canNOT see through (returned from a call, here) still fails
+        // closed, with its own clean diagnostic rather than silently being
+        // treated as Int/unconstrained.
         const std::string source = "struct S { x: Int; }\n"
+                                   "fn make() -> S { return S{ x: 1 }; }\n"
                                    "fn f(x: Int) -> Int [ requires x > 0; ] { return x; }\n"
                                    "fn main() -> Int {\n"
-                                   "  let s: S = S{ x: 1 };\n"
+                                   "  let s: S = make();\n"
                                    "  f(s.x);\n"
                                    "  return 0;\n"
                                    "}\n";
 
-        const auto verified = verify_program(source, "member expr unsupported in call arg test");
+        const auto verified =
+            verify_program(source, "untraceable struct member test");
         if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
         {
-            fail("expected verification to fail for member expr unsupported in call arg test");
+            fail("expected an untraceable struct's field to fail");
         }
         const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
-        if (!has_message_substr(diags, "unsupported expression in verification"))
+        if (!has_message_substr(diags, "is not a struct value here"))
         {
-            fail("expected unsupported expression diagnostic for member expr call arg");
+            fail("expected a 'not a struct value' diagnostic");
         }
     }
 
     {
-        // Expression lowering: MemberExpr in return position should surface an error.
+        // Same untraceable-struct case, in return position instead of a call
+        // argument.
         const std::string source = "struct S { x: Int; }\n"
+                                   "fn make() -> S { return S{ x: 0 }; }\n"
                                    "fn bad() -> Int [ ensures result > 0; ] {\n"
-                                   "  let s: S = S{ x: 0 };\n"
+                                   "  let s: S = make();\n"
                                    "  return s.x;\n"
                                    "}\n"
                                    "fn main() -> Int { return bad(); }\n";
 
-        const auto verified = verify_program(source, "member expr unsupported in return test");
+        const auto verified =
+            verify_program(source, "untraceable struct return test");
         if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
         {
-            fail("expected verification to fail for member expr unsupported in return test");
+            fail("expected an untraceable struct return's field to fail");
         }
         const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
-        if (!has_message_substr(diags, "unsupported expression in verification"))
+        if (!has_message_substr(diags, "is not a struct value here"))
         {
-            fail("expected unsupported expression diagnostic for member expr return");
+            fail("expected a 'not a struct value' diagnostic");
         }
     }
 

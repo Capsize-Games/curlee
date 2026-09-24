@@ -121,6 +121,21 @@ struct FloatObligation
 };
 
 /**
+ * @brief One scalar field of a struct-typed value, tracked by the verifier
+ * as its own Z3 symbol (see LoweringContext::struct_field_vars).
+ *
+ * `kind` is Int or Bool only in the MVP: an unsigned (U8-U64) field exists
+ * structurally (codegen/the VM support it) but is not yet modeled here, so
+ * it is never stored as a StructFieldValue — a contract mentioning it fails
+ * closed the same way any other un-modeled name does.
+ */
+struct StructFieldValue
+{
+    z3::expr expr;
+    curlee::types::TypeKind kind;
+};
+
+/**
  * @brief Context used when lowering predicates to Z3 expressions.
  *
  * Holds temporary results and symbol maps for int and bool variables.
@@ -144,6 +159,35 @@ struct LoweringContext
     // Only used by the verifier's expression lowering (predicates are
     // Int/Bool-only and cannot reference array elements).
     std::unordered_map<std::string_view, z3::expr> array_vars;
+
+    // A struct-typed value's fields, tracked one Z3 symbol per scalar field
+    // rather than as a single opaque term: binding name -> field name ->
+    // value (and its kind, since a struct can mix Int and Bool fields).
+    // Populated for a struct parameter at function entry (fresh, otherwise
+    // unconstrained symbols) and for a `let`/assignment whose value is a
+    // struct literal or another struct-typed name. Read by PredMember
+    // (`p.x`) and by the verifier's own MemberExpr lowering.
+    std::unordered_map<std::string_view,
+                       std::unordered_map<std::string_view, StructFieldValue>>
+        struct_field_vars;
+
+    // The returned value's fields when the function's result type is a
+    // struct: field name -> value, mirroring result_int/result_bool. Set
+    // by check_return when the return expression's fields are known (a
+    // struct literal, or a name already tracked in struct_field_vars);
+    // left empty otherwise, so `result.x` fails closed rather than
+    // silently proving nothing.
+    std::unordered_map<std::string_view, StructFieldValue> result_struct_fields;
+
+    // Fixed-size array-of-structs bindings (`let a: [P; N] = ...`), one Z3
+    // array-sort term per scalar field: array name -> field name -> term.
+    // The struct-of-arrays decomposition reuses the existing Int/Bool array
+    // theory per field instead of a new Z3 datatype sort. Bounds obligations
+    // are unaffected (they depend only on the index and the array's length,
+    // both tracked the same way as a scalar-element array).
+    std::unordered_map<std::string_view,
+                       std::unordered_map<std::string_view, z3::expr>>
+        array_field_vars;
 
     // Names whose type is F32/F64 in the current scope that the carrier CANNOT
     // model (issue #305 phase F3). This set is the *fail-closed guard* only: it

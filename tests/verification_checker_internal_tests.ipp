@@ -38,12 +38,8 @@ static std::unique_ptr<curlee::parser::Expr> make_expr_ptr(curlee::parser::Expr&
     return std::make_unique<curlee::parser::Expr>(std::move(e));
 }
 
-static curlee::parser::Pred make_pred(
-    curlee::source::Span span,
-    std::variant<curlee::parser::PredInt, curlee::parser::PredBool, curlee::parser::PredFloat,
-                 curlee::parser::PredName, curlee::parser::PredCall, curlee::parser::PredUnary,
-                 curlee::parser::PredBinary, curlee::parser::PredGroup>
-        node)
+static curlee::parser::Pred make_pred(curlee::source::Span span,
+                                      decltype(curlee::parser::Pred::node) node)
 {
     curlee::parser::Pred p;
     p.span = span;

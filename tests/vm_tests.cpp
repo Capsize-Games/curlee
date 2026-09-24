@@ -22,9 +22,207 @@ static std::string sibling_exe(const char* argv0, const char* name)
     return (bin.parent_path() / name).string();
 }
 
+namespace vm = curlee::vm;
+
+struct PointConsts
+{
+    std::uint16_t name;
+    std::uint16_t x;
+    std::uint16_t y;
+};
+
+static PointConsts add_point_consts(vm::Chunk& chunk)
+{
+    const auto add = [&chunk](const char* text)
+    {
+        return static_cast<std::uint16_t>(
+            chunk.add_constant(vm::Value::string_v(text)));
+    };
+    return {add("Point"), add("x"), add("y")};
+}
+
+// Pushes Point{x: x, y: y}.
+static void emit_point(vm::Chunk& chunk, const PointConsts& c,
+                       std::int64_t x, std::int64_t y)
+{
+    chunk.emit_constant(vm::Value::int_v(x));
+    chunk.emit_constant(vm::Value::int_v(y));
+    chunk.emit(vm::OpCode::MakeStruct);
+    chunk.emit_u16(c.name);
+    chunk.emit_u16(2);
+    chunk.emit_u16(c.x);
+    chunk.emit_u16(c.y);
+}
+
+static void emit_field_op(vm::Chunk& chunk, vm::OpCode op, std::uint16_t field)
+{
+    chunk.emit(op);
+    chunk.emit_u16(field);
+}
+
+static void expect_int_result(const vm::Chunk& chunk, std::int64_t want,
+                              const char* what)
+{
+    vm::VM machine;
+    const auto res = machine.run(chunk);
+    if (!res.ok || !(res.value == vm::Value::int_v(want)))
+    {
+        fail(std::string("expected ") + what + " to return " +
+             std::to_string(want) + ", got '" + res.error + "'");
+    }
+}
+
+static void expect_run_error(const vm::Chunk& chunk, const char* want)
+{
+    vm::VM machine;
+    const auto res = machine.run(chunk);
+    if (res.ok || res.error != want)
+    {
+        fail(std::string("expected VM error '") + want + "', got '" +
+             res.error + "'");
+    }
+}
+
+// Point{10, 20}.x = 99, then reads back `read`.
+static vm::Chunk set_x_then_read(bool read_y)
+{
+    vm::Chunk chunk;
+    const PointConsts c = add_point_consts(chunk);
+    emit_point(chunk, c, 10, 20);
+    chunk.emit_constant(vm::Value::int_v(99));
+    emit_field_op(chunk, vm::OpCode::SetField, c.x);
+    emit_field_op(chunk, vm::OpCode::GetField, read_y ? c.y : c.x);
+    chunk.emit(vm::OpCode::Return);
+    return chunk;
+}
+
+// SetField replaces only the named field; the others keep their values.
+static void check_set_field_replaces_one_field()
+{
+    expect_int_result(set_x_then_read(false), 99, "the updated field");
+    expect_int_result(set_x_then_read(true), 20, "an untouched field");
+}
+
+// SetField works on the popped copy: the struct still held in a local
+// keeps its old field value, and the updated copy carries the new one.
+static void check_set_field_leaves_other_copies()
+{
+    for (const bool read_updated : {false, true})
+    {
+        vm::Chunk chunk;
+        chunk.max_locals = 2;
+        const PointConsts c = add_point_consts(chunk);
+        emit_point(chunk, c, 10, 20);
+        chunk.emit_local(vm::OpCode::StoreLocal, 0);
+        chunk.emit_local(vm::OpCode::LoadLocal, 0);
+        chunk.emit_constant(vm::Value::int_v(99));
+        emit_field_op(chunk, vm::OpCode::SetField, c.x);
+        chunk.emit_local(vm::OpCode::StoreLocal, 1);
+        chunk.emit_local(vm::OpCode::LoadLocal, read_updated ? 1 : 0);
+        emit_field_op(chunk, vm::OpCode::GetField, c.x);
+        chunk.emit(vm::OpCode::Return);
+        expect_int_result(chunk, read_updated ? 99 : 10, "the local copy");
+    }
+}
+
+static void check_set_field_on_non_struct()
+{
+    vm::Chunk chunk;
+    const PointConsts c = add_point_consts(chunk);
+    chunk.emit_constant(vm::Value::int_v(1));
+    chunk.emit_constant(vm::Value::int_v(2));
+    emit_field_op(chunk, vm::OpCode::SetField, c.x);
+    expect_run_error(chunk, "member access expects Struct");
+}
+
+static void check_set_field_unknown_field()
+{
+    vm::Chunk chunk;
+    const PointConsts c = add_point_consts(chunk);
+    const auto z = static_cast<std::uint16_t>(
+        chunk.add_constant(vm::Value::string_v("z")));
+    emit_point(chunk, c, 1, 2);
+    chunk.emit_constant(vm::Value::int_v(5));
+    emit_field_op(chunk, vm::OpCode::SetField, z);
+    expect_run_error(chunk, "unknown struct field");
+}
+
+static void check_set_field_underflow()
+{
+    vm::Chunk chunk;
+    const PointConsts c = add_point_consts(chunk);
+    chunk.emit_constant(vm::Value::int_v(1));
+    emit_field_op(chunk, vm::OpCode::SetField, c.x);
+    expect_run_error(chunk, "stack underflow");
+}
+
+static void check_set_field_bad_operand()
+{
+    vm::Chunk not_a_name;
+    const auto idx = static_cast<std::uint16_t>(
+        not_a_name.add_constant(vm::Value::int_v(7)));
+    emit_field_op(not_a_name, vm::OpCode::SetField, idx);
+    expect_run_error(not_a_name, "invalid struct field name");
+
+    vm::Chunk truncated;
+    truncated.emit(vm::OpCode::SetField);
+    expect_run_error(truncated, "invalid struct field name");
+}
+
+// Stores [Point{1, 2}; 2] in local 0.
+static void emit_point_array_local(vm::Chunk& chunk, const PointConsts& c)
+{
+    emit_point(chunk, c, 1, 2);
+    chunk.emit_constant(vm::Value::int_v(2));
+    chunk.emit(vm::OpCode::ArrayNew);
+    chunk.emit_u16(c.name);
+    chunk.emit_local(vm::OpCode::StoreLocal, 0);
+}
+
+// Replaces element 1 of the local array with Point{7, 8}, then reads the
+// `x` of the element at `index`.
+static vm::Chunk struct_array_read(std::int64_t index)
+{
+    vm::Chunk chunk;
+    chunk.max_locals = 1;
+    const PointConsts c = add_point_consts(chunk);
+    emit_point_array_local(chunk, c);
+    chunk.emit_local(vm::OpCode::LoadLocal, 0);
+    chunk.emit_constant(vm::Value::int_v(1));
+    emit_point(chunk, c, 7, 8);
+    chunk.emit(vm::OpCode::ArraySet);
+    chunk.emit_local(vm::OpCode::LoadLocal, 0);
+    chunk.emit_constant(vm::Value::int_v(index));
+    chunk.emit(vm::OpCode::ArrayGet);
+    emit_field_op(chunk, vm::OpCode::GetField, c.x);
+    chunk.emit(vm::OpCode::Return);
+    return chunk;
+}
+
+// Array elements may be structs: ArrayNew repeats one and ArraySet
+// replaces one, leaving the other elements as they were.
+static void check_struct_array_elements()
+{
+    expect_int_result(struct_array_read(1), 7, "the replaced element");
+    expect_int_result(struct_array_read(0), 1, "the untouched element");
+}
+
+static void check_struct_field_opcodes()
+{
+    check_set_field_replaces_one_field();
+    check_set_field_leaves_other_copies();
+    check_set_field_on_non_struct();
+    check_set_field_unknown_field();
+    check_set_field_underflow();
+    check_set_field_bad_operand();
+    check_struct_array_elements();
+}
+
 int main(int argc, char** argv)
 {
     using namespace curlee::vm;
+
+    check_struct_field_opcodes();
 
     struct EnvVarGuard
     {
@@ -1396,7 +1594,7 @@ int main(int argc, char** argv)
 
         VM vm;
         const auto res = vm.run(chunk);
-        if (res.ok || res.error != "array element must be Int")
+        if (res.ok || res.error != "array element must be Int or Struct")
         {
             fail("expected ArrayNew non-Int repeat guard");
         }
@@ -1415,7 +1613,7 @@ int main(int argc, char** argv)
 
         VM vm;
         const auto res = vm.run(chunk);
-        if (res.ok || res.error != "array element must be Int")
+        if (res.ok || res.error != "array element must be Int or Struct")
         {
             fail("expected ArraySet non-Int element guard");
         }

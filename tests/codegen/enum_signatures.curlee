@@ -1,0 +1,23 @@
+enum Choice {
+  Yes(Int);
+  No;
+}
+
+fn pick(flag: Bool) -> Choice {
+  if (flag) {
+    return Choice::Yes(1);
+  }
+  return Choice::No;
+}
+
+fn unwrap_or(c: Choice, fallback: Int) -> Int {
+  if (variant_is(c, Choice::Yes)) {
+    return variant_unwrap(c, Choice::Yes);
+  }
+  return fallback;
+}
+
+fn main() -> Int {
+  let c: Choice = pick(true);
+  return unwrap_or(c, 99);
+}

@@ -1933,7 +1933,52 @@ class Parser
             return pred;
         }
 
-        return parse_pred_primary();
+        return parse_pred_postfix();
+    }
+
+    // Consumes the field identifier after an already-matched '.' and
+    // wraps `pred` in a PredMember access.
+    std::variant<Pred, curlee::diag::Diagnostic>
+    parse_pred_member_access(Pred pred)
+    {
+        if (auto err = consume(TokenKind::Identifier,
+                               "expected field name after '.'");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token field = previous();
+        Pred access;
+        access.span = span_cover(pred.span, field.span);
+        access.node = PredMember{
+            .base = std::make_unique<Pred>(std::move(pred)),
+            .field = field.lexeme};
+        return access;
+    }
+
+    // `<primary>.<field>` chained any number of times (`p.x`, and, once a
+    // struct can nest another, `p.a.b` — though struct-in-struct fields are
+    // out of the MVP's own scope, so only one level is ever meaningful
+    // today). Mirrors parse_call()'s `.member` chaining for expressions.
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic>
+    parse_pred_postfix()
+    {
+        auto base_res = parse_pred_primary();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(base_res))
+        {
+            return base_res;
+        }
+        Pred pred = std::get<Pred>(std::move(base_res));
+        while (match(TokenKind::Dot))
+        {
+            auto access_res = parse_pred_member_access(std::move(pred));
+            if (std::holds_alternative<curlee::diag::Diagnostic>(access_res))
+            {
+                return access_res;
+            }
+            pred = std::get<Pred>(std::move(access_res));
+        }
+        return pred;
     }
 
     // Builds the Pred a const scalar folds to at a bare-identifier
@@ -2862,7 +2907,7 @@ class Parser
 
     // The generated `__for_lo <= i` / `i <= __for_hi` invariants, followed
     // by whatever extra `invariant` clauses the user wrote in the for
-    // loop's own contract block (conjoined; see docs/loop-contracts.md).
+    // loop's own contract block (conjoined with the generated ones).
     [[nodiscard]] std::vector<Pred> build_for_invariants(
         curlee::source::Span span, std::string_view i_name,
         std::vector<Pred> user_invariants)
@@ -3543,6 +3588,52 @@ class Parser
                     .node = IndexAssignStmt{.name = base_name->name,
                                             .index = std::move(*idx->index),
                                             .value = std::move(value)},
+                };
+                return stmt;
+            }
+        }
+
+        // Struct array element field assignment: `arr[i].x = expr;`. The
+        // expression parser's `.member` postfix chaining (parse_call(),
+        // shared with plain `p.x`) already produces
+        // MemberExpr{ base: IndexExpr{ base: NameExpr, index }, member } for
+        // this shape with no grammar changes needed here — only the
+        // assignment-target recognition below is new.
+        auto* mem = std::get_if<MemberExpr>(&expr.node);
+        if (mem != nullptr && mem->base != nullptr)
+        {
+            auto* idx = std::get_if<IndexExpr>(&mem->base->node);
+            const auto* base_name =
+                idx != nullptr && idx->base != nullptr
+                    ? std::get_if<NameExpr>(&idx->base->node)
+                    : nullptr;
+            if (base_name != nullptr && check(TokenKind::Equal))
+            {
+                advance(); // consume '='
+
+                auto rhs_res = parse_expr();
+                if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
+                {
+                    return std::get<curlee::diag::Diagnostic>(
+                        std::move(rhs_res));
+                }
+                Expr value = std::get<Expr>(std::move(rhs_res));
+
+                if (auto err = consume(TokenKind::Semicolon,
+                                       "expected ';' after assignment");
+                    err.has_value())
+                {
+                    return *err;
+                }
+                const Token semi = previous();
+
+                const Token first = tokens_[start_pos];
+                Stmt stmt{
+                    .span = span_cover(first.span, semi.span),
+                    .node = IndexAssignStmt{.name = base_name->name,
+                                            .index = std::move(*idx->index),
+                                            .value = std::move(value),
+                                            .field = mem->member},
                 };
                 return stmt;
             }
@@ -4990,7 +5081,12 @@ class Dumper
     {
         out_ << s.name << "[";
         dump_expr(s.index);
-        out_ << "] = ";
+        out_ << "]";
+        if (!s.field.empty())
+        {
+            out_ << "." << s.field;
+        }
+        out_ << " = ";
         dump_expr(s.value);
         out_ << ";";
     }
@@ -5277,6 +5373,12 @@ class Dumper
         out_ << " " << curlee::lexer::to_string(p.op) << " ";
         dump_pred(*p.rhs);
         out_ << ")";
+    }
+
+    void dump_pred_node(const PredMember& p)
+    {
+        dump_pred(*p.base);
+        out_ << "." << p.field;
     }
 };
 

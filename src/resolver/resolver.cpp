@@ -874,6 +874,13 @@ class Resolver
         resolve_pred(*p.lhs);
         resolve_pred(*p.rhs);
     }
+
+    // `p.field`: the field name is not a variable reference (mirrors
+    // resolve_expr_node(StructLiteralExpr) above); only the base resolves.
+    void resolve_pred_node(const curlee::parser::PredMember& p, Span)
+    {
+        resolve_pred(*p.base);
+    }
 };
 
 } // namespace

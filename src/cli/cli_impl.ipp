@@ -751,6 +751,7 @@ bool chunk_uses_python_call(const curlee::vm::Chunk& chunk)
 
         // GCOVR_EXCL_START
         case curlee::vm::OpCode::GetField:
+        case curlee::vm::OpCode::SetField:
             operand_bytes = 2;
             break;
 

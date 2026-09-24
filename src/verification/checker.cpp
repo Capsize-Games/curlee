@@ -48,9 +48,12 @@ using curlee::parser::MemberExpr;
 using curlee::parser::NameExpr;
 using curlee::parser::ReturnStmt;
 using curlee::parser::PortIOExpr;
+using curlee::parser::PredMember;
 using curlee::parser::RuntimePhysReadExpr;
 using curlee::parser::RuntimePhysWriteExpr;
 using curlee::parser::Stmt;
+using curlee::parser::StructDecl;
+using curlee::parser::StructLiteralExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
@@ -156,6 +159,11 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             {
                 return "(" + pred_to_string(*node.inner) + ")";
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
+            {
+                return pred_to_string(*node.base) + "." +
+                       std::string(node.field);
+            }
 
             return "<pred>";
         },
@@ -192,6 +200,10 @@ void collect_pred_names(const curlee::parser::Pred& pred,
             else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
             {
                 collect_pred_names(*node.inner, names);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
+            {
+                collect_pred_names(*node.base, names);
             }
         },
         pred.node);
@@ -646,6 +658,14 @@ struct ArrayMeta
     // ingest_bounds reuse, or check_array_let's own per-slot facts for a
     // local `let`); std::nullopt otherwise.
     std::optional<std::vector<std::int64_t>> const_values;
+    // The element struct's name, set only when elem_kind == Struct — how a
+    // struct-element array's field reads/writes find the field's own
+    // declared type (struct_decls_.find(struct_name)).
+    std::string_view struct_name{};
+    // True for a module-level `static` struct array. A call may write it
+    // and no per-function state can follow that, so its contents are opaque
+    // (see struct_array_read_term); a local struct array is tracked exactly.
+    bool global = false;
 };
 
 // Static metadata for a module-level mutable binding (issue #287): the scalar
@@ -674,6 +694,9 @@ struct GlobalMeta
     // elements).
     std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
     std::optional<std::vector<std::int64_t>> const_values;
+    // The element struct's name, set only when elem_kind == Struct (mirrors
+    // ArrayMeta::struct_name).
+    std::string_view struct_name{};
 };
 
 struct ScopeState
@@ -701,6 +724,15 @@ struct ScopeState
     // Module-level mutable state names (issue #287): opaque to the solver;
     // contracts mentioning them get the module-state diagnostic.
     std::unordered_set<std::string_view> opaque_global_vars;
+    // Struct-typed bindings' scalar fields (name -> field -> value) and
+    // struct-array bindings' per-field Z3 arrays (array name -> field ->
+    // term), scoped and restored exactly like int_vars/array_vars above.
+    std::unordered_map<std::string_view,
+                       std::unordered_map<std::string_view, StructFieldValue>>
+        struct_field_vars;
+    std::unordered_map<std::string_view,
+                       std::unordered_map<std::string_view, z3::expr>>
+        array_field_vars;
     std::size_t facts_size = 0;
 };
 
@@ -735,6 +767,7 @@ class Verifier
 
     VerificationResult run(const curlee::parser::Program& program)
     {
+        collect_structs(program);
         collect_globals(program);
         collect_signatures(program);
 
@@ -789,6 +822,18 @@ class Verifier
     std::vector<z3::expr> facts_;
     std::vector<ScopeState> scopes_;
     std::unordered_map<std::string_view, FunctionSig> functions_;
+
+    // Struct declarations, by name, so a struct-typed parameter/return/local
+    // can bind one Z3 symbol per scalar field (see bind_struct_fields) and a
+    // struct-element array can do the same per field per array (see
+    // collect_structs). Enum names are tracked only well enough to accept
+    // one as a signature type (supported_type) — there is no field- or
+    // variant-level verifier model for them yet (no Pred grammar for
+    // `variant_is`/`variant_unwrap`), so a contract mentioning an enum value
+    // fails closed like any other un-modeled name.
+    std::unordered_map<std::string_view, const curlee::parser::StructDecl*>
+        struct_decls_;
+    std::unordered_set<std::string_view> enums_;
 
     // Call-graph fuel table (name -> declared fuel bound). Populated during
     // collect_signatures. A callee is costable only when it declares a `fuel`
@@ -989,6 +1034,8 @@ class Verifier
         state.opaque_global_vars = opaque_global_vars_;
         state.float_vars = lower_ctx_.float_vars;
         state.float_terms = lower_ctx_.float_terms;
+        state.struct_field_vars = lower_ctx_.struct_field_vars;
+        state.array_field_vars = lower_ctx_.array_field_vars;
         state.facts_size = facts_.size();
     }
 
@@ -1010,6 +1057,8 @@ class Verifier
         opaque_global_vars_ = state.opaque_global_vars;
         lower_ctx_.float_vars = state.float_vars;
         lower_ctx_.float_terms = state.float_terms;
+        lower_ctx_.struct_field_vars = state.struct_field_vars;
+        lower_ctx_.array_field_vars = state.array_field_vars;
         if (facts_.size() > state.facts_size)
         {
             facts_.erase(facts_.begin() + static_cast<std::ptrdiff_t>(state.facts_size),
@@ -1058,6 +1107,18 @@ class Verifier
         auto t = curlee::types::core_type_from_name(name.name);
         if (!t.has_value())
         {
+            // Struct/enum names (type_check.cpp already validated the
+            // declaration itself): accepted as a signature type here, with
+            // the field- or fully-opaque modeling collect_structs/
+            // bind_struct_fields set up for below.
+            if (struct_decls_.contains(name.name))
+            {
+                return TypeKind::Struct;
+            }
+            if (enums_.contains(name.name))
+            {
+                return TypeKind::Enum;
+            }
             diags_.push_back(error_at(name.span, "unknown type '" + std::string(name.name) + "'"));
             return std::nullopt;
         }
@@ -1083,6 +1144,95 @@ class Verifier
         diags_.push_back(error_at(name.span, "verification does not support type '" +
                                                  std::string(curlee::types::to_string(*t)) + "'"));
         return std::nullopt;
+    }
+
+    // The verifier's own MVP fragment for a struct FIELD: Int or Bool only.
+    // An unsigned (U8-U64) field exists structurally (codegen and the VM
+    // support it) but is not tracked as a StructFieldValue yet, so a
+    // contract cannot mention one. `std::nullopt` for any other field type
+    // (float, array, nested struct — all out of scope for a struct field)
+    // as well.
+    [[nodiscard]] static std::optional<TypeKind> scalar_struct_field_kind(
+        const curlee::parser::TypeName& type)
+    {
+        if (type.is_array() || type.is_capability)
+        {
+            return std::nullopt;
+        }
+        auto t = curlee::types::core_type_from_name(type.name);
+        if (!t.has_value() ||
+            (t->kind != TypeKind::Int && t->kind != TypeKind::Bool))
+        {
+            return std::nullopt;
+        }
+        return t->kind;
+    }
+
+    // Creates one fresh Z3 symbol per Int/Bool field of `struct_name`, for a
+    // struct-typed binding named `binding_name` that is otherwise
+    // UNCONSTRAINED (a parameter's actual argument is unknown beyond what
+    // `requires` asserts; a fresh binding from a struct literal is filled
+    // in separately by lower_struct_literal_fields). A field this MVP does
+    // not track (see scalar_struct_field_kind) is simply absent from the
+    // map, so `p.field` fails closed through PredMember's own diagnostic
+    // rather than silently.
+    void bind_struct_fields(std::string_view binding_name,
+                            std::string_view struct_name)
+    {
+        const auto it = struct_decls_.find(struct_name);
+        if (it == struct_decls_.end())
+        {
+            return;
+        }
+        lower_ctx_.struct_field_vars.insert_or_assign(
+            binding_name,
+            fresh_struct_field_symbols(binding_name, *it->second));
+    }
+
+    // Builds one fresh Z3 symbol per Int/Bool field of `decl`, named
+    // "<binding_name>.<field>" (fresh_symbol). Shared by bind_struct_fields
+    // (a parameter's fields) — a struct array's own fields are built the
+    // same way but as ARRAY-sort symbols instead, by
+    // declare_struct_array_var.
+    std::unordered_map<std::string_view, StructFieldValue>
+    fresh_struct_field_symbols(std::string_view binding_name,
+                               const StructDecl& decl)
+    {
+        std::unordered_map<std::string_view, StructFieldValue> fields;
+        for (const auto& f : decl.fields)
+        {
+            auto kind = scalar_struct_field_kind(f.type);
+            if (!kind.has_value())
+            {
+                continue;
+            }
+            const std::string sym_name =
+                std::string(binding_name) + "." + std::string(f.name);
+            fields.emplace(
+                f.name, StructFieldValue{fresh_symbol(sym_name, *kind), *kind});
+        }
+        return fields;
+    }
+
+    // The verifier-modeled kind of one field of a KNOWN struct (see
+    // scalar_struct_field_kind) — used wherever a field's Z3 sort must be
+    // known separately from its value (a struct-array read/write, where the
+    // value comes from array_field_vars rather than a fresh StructFieldValue).
+    [[nodiscard]] std::optional<TypeKind> struct_field_kind(
+        std::string_view struct_name, std::string_view field_name)
+    {
+        const auto decl_it = struct_decls_.find(struct_name);
+        if (decl_it == struct_decls_.end())
+        {
+            return std::nullopt;
+        }
+        const auto* field =
+            find_struct_decl_field(*decl_it->second, field_name);
+        if (field == nullptr)
+        {
+            return std::nullopt;
+        }
+        return scalar_struct_field_kind(field->type);
     }
 
     // True when a signature mentions F32/F64 in a parameter or in its result.
@@ -1391,6 +1541,21 @@ class Verifier
         return {min_v, max_v};
     }
 
+    // Struct/enum declarations, by name (type_check.cpp already validated
+    // them — field types, no duplicates — so this just indexes for lookup,
+    // not re-validates).
+    void collect_structs(const curlee::parser::Program& program)
+    {
+        for (const auto& s : program.structs)
+        {
+            struct_decls_.emplace(s.name, &s);
+        }
+        for (const auto& e : program.enums)
+        {
+            enums_.insert(e.name);
+        }
+    }
+
     // Collect module-level mutable state (issue #287) into globals_: name ->
     // scalar kind or array element-kind/length. The type checker validates the
     // declarations (supported kinds, literal initializers, duplicate names);
@@ -1407,25 +1572,38 @@ class Verifier
                 const auto len = g.type.array_len.has_value()
                                      ? parse_array_length_lexeme(*g.type.array_len)
                                      : std::optional<std::uint64_t>{};
-                if (!elem.has_value() || !is_array_element_kind(elem->kind) || !len.has_value() ||
-                    *len == 0)
+                if (!len.has_value() || *len == 0)
                 {
                     continue;
                 }
-                // A `const` array's own decoded values (per-element facts
-                // at a constant index, min/max otherwise) take precedence
-                // over the ingest path; the two are mutually exclusive by
-                // construction (a `const` array is never `ingest(...)`).
-                const auto const_vals = const_list_values(g.value);
-                const auto bounds = const_vals.has_value()
-                                        ? std::optional(min_max_of(*const_vals))
-                                        : ingest_min_max(g.value);
-                globals_.emplace(g.name,
-                                 GlobalMeta{.kind = TypeKind::Array,
-                                            .elem_kind = elem->kind,
-                                            .array_len = *len,
-                                            .ingest_bounds = bounds,
-                                            .const_values = const_vals});
+                if (elem.has_value() && is_array_element_kind(elem->kind))
+                {
+                    // A `const` array's own decoded values (per-element
+                    // facts at a constant index, min/max otherwise) take
+                    // precedence over the ingest path; the two are
+                    // mutually exclusive by construction (a `const` array
+                    // is never `ingest(...)`).
+                    const auto const_vals = const_list_values(g.value);
+                    const auto bounds =
+                        const_vals.has_value()
+                            ? std::optional(min_max_of(*const_vals))
+                            : ingest_min_max(g.value);
+                    globals_.emplace(
+                        g.name, GlobalMeta{.kind = TypeKind::Array,
+                                           .elem_kind = elem->kind,
+                                           .array_len = *len,
+                                           .ingest_bounds = bounds,
+                                           .const_values = const_vals});
+                }
+                else if (!elem.has_value() &&
+                         struct_decls_.contains(g.type.name))
+                {
+                    globals_.emplace(g.name,
+                                     GlobalMeta{.kind = TypeKind::Array,
+                                                .elem_kind = TypeKind::Struct,
+                                                .array_len = *len,
+                                                .struct_name = g.type.name});
+                }
                 continue;
             }
 
@@ -1485,13 +1663,21 @@ class Verifier
     // A FRESH array-sort Z3 symbol per source-level array binding (issue #278).
     // The MVP element kinds (Int/U8/U16/U32/U64) all lower to Int-sort values,
     // so every array is `(Array Int Int)`; `select` gives the element value and
-    // `store` the updated array. Naming follows fresh_symbol (`name@<counter>`)
-    // so reassignments/shadowing never conflate solver constants.
-    z3::expr fresh_array_symbol_with_id(std::string_view name, std::uint64_t binding_id)
+    // `store` the updated array. A struct array's Bool field is the one
+    // exception, `(Array Int Bool)`, chosen by `elem_kind`. Naming follows
+    // fresh_symbol (`name@<counter>`) so reassignments/shadowing never conflate
+    // solver constants.
+    z3::expr fresh_array_symbol_with_id(std::string_view name,
+                                        std::uint64_t binding_id,
+                                        TypeKind elem_kind = TypeKind::Int)
     {
-        const std::string sym_name = std::string(name) + "@" + std::to_string(binding_id);
+        const std::string sym_name =
+            std::string(name) + "@" + std::to_string(binding_id);
         auto& ctx = solver_.context();
-        return ctx.constant(sym_name.c_str(), ctx.array_sort(ctx.int_sort(), ctx.int_sort()));
+        const z3::sort elem_sort =
+            elem_kind == TypeKind::Bool ? ctx.bool_sort() : ctx.int_sort();
+        return ctx.constant(sym_name.c_str(),
+                            ctx.array_sort(ctx.int_sort(), elem_sort));
     }
 
     // A fresh array-sort symbol for a REBIND of an existing binding (if/loop
@@ -1525,6 +1711,107 @@ class Verifier
                             .binding_id = binding_id,
                             .ingest_bounds = ingest_bounds,
                             .const_values = const_values});
+    }
+
+    // Struct-array counterpart of declare_array_var: one fresh array-sort Z3
+    // term per scalar field (array_field_vars), not a single array_vars term
+    // — there is no single Z3 term for "the whole struct at index i". The
+    // SAME binding_id suffixes every field's symbol, so a shadowed/reused
+    // array name's fields never conflate with an earlier binding's.
+    void declare_struct_array_var(std::string_view name,
+                                  std::string_view struct_name,
+                                  std::uint64_t len, bool global = false)
+    {
+        const std::uint64_t binding_id = fresh_counter_++;
+        array_meta_.insert_or_assign(
+            name, ArrayMeta{.elem_kind = TypeKind::Struct,
+                            .len = len,
+                            .binding_id = binding_id,
+                            .struct_name = struct_name,
+                            .global = global});
+        lower_ctx_.array_field_vars.insert_or_assign(
+            name,
+            fresh_struct_array_field_symbols(name, struct_name, binding_id));
+    }
+
+    // One field's fresh array-sort symbol, named "<array_name>.<field>",
+    // of the field's own element sort (`kind`).
+    z3::expr fresh_struct_array_field_symbol(std::string_view array_name,
+                                             std::string_view field_name,
+                                             std::uint64_t binding_id,
+                                             TypeKind kind)
+    {
+        const std::string sym_name =
+            std::string(array_name) + "." + std::string(field_name);
+        return fresh_array_symbol_with_id(sym_name, binding_id, kind);
+    }
+
+    // One fresh array-sort Z3 symbol per scalar field of `struct_name`,
+    // named "<array_name>.<field>@<binding_id>" (fresh_array_symbol_with_id)
+    // — the array_field_vars counterpart of fresh_struct_field_symbols.
+    std::unordered_map<std::string_view, z3::expr>
+    fresh_struct_array_field_symbols(std::string_view array_name,
+                                     std::string_view struct_name,
+                                     std::uint64_t binding_id)
+    {
+        std::unordered_map<std::string_view, z3::expr> fields;
+        const auto decl_it = struct_decls_.find(struct_name);
+        if (decl_it == struct_decls_.end()) // GCOVR_EXCL_LINE
+        {
+            return fields; // GCOVR_EXCL_LINE
+        }
+        for (const auto& f : decl_it->second->fields)
+        {
+            if (const auto kind = scalar_struct_field_kind(f.type))
+            {
+                fields.emplace(
+                    f.name, fresh_struct_array_field_symbol(
+                                array_name, f.name, binding_id, *kind));
+            }
+        }
+        return fields;
+    }
+
+    // Rebinds each of a struct array's field arrays to a fresh symbol of
+    // the same sort: its contents are unknown again. The struct-array
+    // counterpart of the fresh_array_symbol rebinding a scalar array gets
+    // when a branch or loop may have written it.
+    void havoc_struct_array(std::string_view name)
+    {
+        const auto it = lower_ctx_.array_field_vars.find(name);
+        if (it == lower_ctx_.array_field_vars.end())
+        {
+            return;
+        }
+        for (auto& [field, term] : it->second)
+        {
+            const std::string sym = std::string(name) + "." +
+                                    std::string(field) + "@" +
+                                    std::to_string(fresh_counter_++);
+            term = solver_.context().constant(sym.c_str(), term.get_sort());
+        }
+    }
+
+    // Drops what the verifier knows about struct state a branch, match
+    // arm or loop body may have changed: a struct value assigned there is
+    // no longer tracked (its fields fail closed), and a struct array
+    // written there has fresh, unconstrained field arrays. Scalars are
+    // joined to the disjunction of the branch-end values instead; doing
+    // that per field would keep more facts, but this never proves
+    // anything false, which is the requirement.
+    void havoc_struct_state(
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
+    {
+        for (const auto& name : assigned_names)
+        {
+            if (shadowed_names.count(name) != 0)
+            {
+                continue;
+            }
+            lower_ctx_.struct_field_vars.erase(name);
+            havoc_struct_array(name);
+        }
     }
 
     // Look up an array binding's current array-sort Z3 term.
@@ -1937,6 +2224,14 @@ class Verifier
                         found = true;
                     }
                 }
+                else if constexpr (std::is_same_v<Node, PredMember>)
+                {
+                    if (node.base != nullptr &&
+                        pred_mentions_opaque_read(*node.base))
+                    {
+                        found = true;
+                    }
+                }
             },
             pred.node);
         return found;
@@ -1990,6 +2285,14 @@ class Verifier
                 else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
                 {
                     if (node.inner != nullptr && pred_mentions_global(*node.inner))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, PredMember>)
+                {
+                    if (node.base != nullptr &&
+                        pred_mentions_global(*node.base))
                     {
                         found = true;
                     }
@@ -2050,6 +2353,14 @@ class Verifier
                         found = true;
                     }
                 }
+                else if constexpr (std::is_same_v<Node, PredMember>)
+                {
+                    if (node.base != nullptr &&
+                        pred_mentions_port_opaque_read(*node.base))
+                    {
+                        found = true;
+                    }
+                }
             },
             pred.node);
         return found;
@@ -2101,6 +2412,14 @@ class Verifier
                 else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
                 {
                     if (node.inner != nullptr && pred_mentions_result(*node.inner))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, PredMember>)
+                {
+                    if (node.base != nullptr &&
+                        pred_mentions_result(*node.base))
                     {
                         found = true;
                     }
@@ -2778,6 +3097,153 @@ class Verifier
                 facts_.push_back(negated ? !cond_value.expr : cond_value.expr);
             }
         }
+    }
+
+    // A struct array's field, resolved once: its own metadata (length,
+    // struct name), its Z3 array-sort term, and the field's verifier kind
+    // (Int/Bool) — bundled so callers need one lookup, not three. Finding
+    // the field in array_field_vars already means scalar_struct_field_kind
+    // succeeded for it when the array was declared (the only way in —
+    // fresh_struct_array_field_symbols), so find_struct_array_field's own
+    // re-derivation of the kind below cannot fail.
+    struct StructArrayFieldRef
+    {
+        const ArrayMeta* meta;
+        z3::expr array_term;
+        TypeKind field_kind;
+    };
+
+    Diagnostic unknown_array_error(Span span, std::string_view array_name)
+    {
+        return error_at(span,
+                        "unknown array '" + std::string(array_name) + "'");
+    }
+
+    std::variant<StructArrayFieldRef, Diagnostic> find_struct_array_field(
+        Span span, std::string_view array_name, std::string_view field_name)
+    {
+        const auto meta_it = array_meta_.find(array_name);
+        if (meta_it == array_meta_.end() ||
+            meta_it->second.elem_kind != TypeKind::Struct)
+        {
+            return unknown_array_error(span, array_name);
+        }
+        const ArrayMeta& meta = meta_it->second;
+        const auto& arr_fields = lower_ctx_.array_field_vars.at(array_name);
+        const auto field_it = arr_fields.find(field_name);
+        if (field_it == arr_fields.end())
+        {
+            return error_at(span, "unknown or unmodeled struct field '" +
+                                      std::string(field_name) + "'");
+        }
+        const auto kind = struct_field_kind(meta.struct_name, field_name);
+        return StructArrayFieldRef{&meta, field_it->second, *kind};
+    }
+
+    // Lowers `index_expr`, validates it is Int-kinded, and (when enabled)
+    // discharges its bounds obligation against `len` — every step a
+    // struct array's field read/write needs before touching its own Z3
+    // array term.
+    std::variant<ExprValue, Diagnostic> lower_checked_index(
+        Span span, std::string_view array_name, const Expr& index_expr,
+        std::uint64_t len)
+    {
+        auto idx_res = lower_expr(index_expr);
+        if (std::holds_alternative<Diagnostic>(idx_res))
+        {
+            return std::get<Diagnostic>(std::move(idx_res));
+        }
+        auto idx = std::get<ExprValue>(std::move(idx_res));
+        if (idx.kind != TypeKind::Int)
+        {
+            return error_at(span, "array index must be an Int expression");
+        }
+        if (bounds_check_enabled_)
+        {
+            check_array_index_bounds(span, array_name, idx.expr, len);
+        }
+        return idx;
+    }
+
+    // Resolves `array_name.field_name` at `index_expr` to its field ref
+    // and its lowered, bounds-checked index — the shared first half of
+    // both a struct array field READ (lower_struct_array_field_read) and
+    // WRITE (lower_struct_field_assign_inputs).
+    std::variant<std::pair<StructArrayFieldRef, z3::expr>, Diagnostic>
+    resolve_struct_array_field_access(Span span, std::string_view array_name,
+                                      const Expr& index_expr,
+                                      std::string_view field_name)
+    {
+        auto found = find_struct_array_field(span, array_name, field_name);
+        if (std::holds_alternative<Diagnostic>(found))
+        {
+            return std::get<Diagnostic>(std::move(found));
+        }
+        const auto ref = std::get<StructArrayFieldRef>(found);
+        auto idx_res =
+            lower_checked_index(span, array_name, index_expr, ref.meta->len);
+        if (std::holds_alternative<Diagnostic>(idx_res))
+        {
+            return std::get<Diagnostic>(std::move(idx_res));
+        }
+        return std::pair{ref, std::get<ExprValue>(std::move(idx_res)).expr};
+    }
+
+    // The value read from a struct array's field at `idx`. A module-level
+    // array's contents are opaque (a call may have written it, and no
+    // per-function state follows that), so each read is a fresh
+    // unconstrained symbol; a local array's read is exact (select).
+    z3::expr struct_array_read_term(const StructArrayFieldRef& ref,
+                                    const z3::expr& idx)
+    {
+        if (ref.meta->global)
+        {
+            return fresh_symbol("global_struct_field", ref.field_kind);
+        }
+        return z3::select(ref.array_term, idx);
+    }
+
+    // `a[i].x`: a struct array element's field, composed directly rather
+    // than through lower_expr's own IndexExpr case — there is no single Z3
+    // term for "the whole struct at index i" (see array_field_vars's own
+    // comment), only one per field.
+    ExprLowerResult lower_struct_array_field_read(Span span,
+                                                  std::string_view array_name,
+                                                  const Expr& index_expr,
+                                                  std::string_view field_name)
+    {
+        auto resolved = resolve_struct_array_field_access(
+            span, array_name, index_expr, field_name);
+        if (std::holds_alternative<Diagnostic>(resolved))
+        {
+            return std::get<Diagnostic>(std::move(resolved));
+        }
+        const auto [ref, idx] =
+            std::get<std::pair<StructArrayFieldRef, z3::expr>>(resolved);
+        return ExprValue{struct_array_read_term(ref, idx), ref.field_kind,
+                         false};
+    }
+
+    // `p.x`: a plain struct-typed name's field, or `result.x` — though
+    // `result` never appears in lower_expr's own input (only in a Pred, via
+    // PredMember), so struct_field_vars is the only source here.
+    ExprLowerResult lower_struct_field_read(Span span,
+                                            std::string_view base_name,
+                                            std::string_view field_name)
+    {
+        const auto vars_it = lower_ctx_.struct_field_vars.find(base_name);
+        if (vars_it == lower_ctx_.struct_field_vars.end())
+        {
+            return error_at(span, "'" + std::string(base_name) +
+                                      "' is not a struct value here");
+        }
+        const auto field_it = vars_it->second.find(field_name);
+        if (field_it == vars_it->second.end())
+        {
+            return error_at(span, "unknown or unmodeled struct field '" +
+                                      std::string(field_name) + "'");
+        }
+        return ExprValue{field_it->second.expr, field_it->second.kind, false};
     }
 
     ExprLowerResult lower_expr(const Expr& e)
@@ -3603,6 +4069,39 @@ class Verifier
                     return error_at(e.span, "array literals are only supported as 'let' "
                                             "initializers in verification expressions");
                 }
+                else if constexpr (std::is_same_v<Node, MemberExpr>)
+                {
+                    if (node.base == nullptr)
+                    {
+                        return error_at(e.span, "invalid member access");
+                    }
+                    // `a[i].x`: a struct array element's field.
+                    const auto* idx = std::get_if<IndexExpr>(&node.base->node);
+                    if (idx != nullptr && idx->base != nullptr &&
+                        idx->index != nullptr)
+                    {
+                        const auto* arr_name =
+                            std::get_if<NameExpr>(&idx->base->node);
+                        if (arr_name != nullptr)
+                        {
+                            return lower_struct_array_field_read(
+                                e.span, arr_name->name, *idx->index,
+                                node.member);
+                        }
+                    }
+                    // `p.x`: a plain struct-typed name's field.
+                    const auto* base_name =
+                        std::get_if<NameExpr>(&node.base->node);
+                    if (base_name == nullptr)
+                    {
+                        return error_at(e.span,
+                                        "struct field access requires a "
+                                        "plain name base in verification "
+                                        "expressions");
+                    }
+                    return lower_struct_field_read(e.span, base_name->name,
+                                                   node.member);
+                }
 
                 return error_at(e.span, "unsupported expression in verification");
             },
@@ -4024,10 +4523,40 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, MemberExpr>)
                 {
-                    if (node.base != nullptr)
+                    if (node.base == nullptr)
                     {
-                        walk_expr_for_obligations(*node.base);
+                        return;
                     }
+                    // `a[i].x` on an array of structs: the base IndexExpr's
+                    // bounds obligation still needs discharging, but NOT via
+                    // the generic IndexExpr branch above, which assumes a
+                    // scalar array's single whole-array Z3 term — a struct
+                    // array has none (see array_field_vars). lower_expr's
+                    // own MemberExpr case, called on the WHOLE expression
+                    // here (not just the base), composes the bounds check
+                    // with the field lookup correctly for a struct array.
+                    const auto* idx = std::get_if<IndexExpr>(&node.base->node);
+                    if (idx != nullptr && idx->base != nullptr)
+                    {
+                        const auto* arr_name =
+                            std::get_if<NameExpr>(&idx->base->node);
+                        const auto meta_it =
+                            arr_name != nullptr
+                                ? array_meta_.find(arr_name->name)
+                                : array_meta_.end();
+                        if (meta_it != array_meta_.end() &&
+                            meta_it->second.elem_kind == TypeKind::Struct)
+                        {
+                            auto lowered = lower_expr(e);
+                            if (std::holds_alternative<Diagnostic>(lowered))
+                            {
+                                diags_.push_back(
+                                    std::get<Diagnostic>(std::move(lowered)));
+                            }
+                            return;
+                        }
+                    }
+                    walk_expr_for_obligations(*node.base);
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::ArrayLiteralExpr>)
                 {
@@ -4110,6 +4639,78 @@ class Verifier
         {
             walk_expr_for_obligations(arg);
         }
+    }
+
+    using StructFieldMap =
+        std::unordered_map<std::string_view, StructFieldValue>;
+
+    // Parameter kinds check_call models at a call site: scalars, plus
+    // struct values (their Int/Bool fields are bound from the argument)
+    // and enum values (opaque to contracts, so nothing to bind).
+    [[nodiscard]] static bool call_modelled_param_kind(TypeKind k)
+    {
+        return k == TypeKind::Int || k == TypeKind::Bool ||
+               k == TypeKind::Struct || k == TypeKind::Enum;
+    }
+
+    // A struct argument's scalar fields, for binding the callee's struct
+    // parameter: the argument's own traced field values when
+    // struct_value_fields can see through it, else one fresh
+    // unconstrained symbol per field — so a callee `requires` on an
+    // untraceable argument is reported unproven rather than silently
+    // assumed, and an inherited `ensures` states nothing false about it.
+    StructFieldMap struct_arg_fields(const Expr& arg,
+                                     std::string_view struct_name)
+    {
+        if (auto traced = struct_value_fields(arg, struct_name))
+        {
+            return std::move(*traced);
+        }
+        const auto decl_it = struct_decls_.find(struct_name);
+        if (decl_it == struct_decls_.end())
+        {
+            return {};
+        }
+        return fresh_struct_field_symbols("call_arg", *decl_it->second);
+    }
+
+    // A struct/enum argument has no single Z3 value: it is walked for its
+    // own obligations, a placeholder keeps `arg_exprs` aligned with the
+    // parameters, and a struct's fields land in `fields`.
+    void lower_aggregate_call_arg(const Expr& arg, TypeKind param_kind,
+                                  const Function::Param& param,
+                                  std::vector<z3::expr>& arg_exprs,
+                                  std::optional<StructFieldMap>& fields)
+    {
+        walk_expr_for_obligations(arg);
+        arg_exprs.push_back(solver_.context().int_val(0));
+        if (param_kind == TypeKind::Struct)
+        {
+            fields = struct_arg_fields(arg, param.type.name);
+        }
+    }
+
+    // Lowers one call argument, pushing its Z3 value onto `arg_exprs`.
+    // False (after a diagnostic) when a scalar argument cannot be lowered.
+    bool lower_call_arg(const Expr& arg, TypeKind param_kind,
+                        const Function::Param& param,
+                        std::vector<z3::expr>& arg_exprs,
+                        std::optional<StructFieldMap>& fields)
+    {
+        if (param_kind == TypeKind::Struct || param_kind == TypeKind::Enum)
+        {
+            lower_aggregate_call_arg(arg, param_kind, param, arg_exprs,
+                                     fields);
+            return true;
+        }
+        auto lowered = lower_expr(arg);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+            return false;
+        }
+        arg_exprs.push_back(std::get<ExprValue>(lowered).expr);
+        return true;
     }
 
     // Returns (via out param) the fresh call-result symbol when the callee has
@@ -4206,10 +4807,11 @@ class Verifier
             }
         }
 
-        // MVP: only reason about calls whose arguments are entirely Int/Bool.
+        // MVP: only reason about calls whose parameters are all modelled
+        // kinds (see call_modelled_param_kind).
         for (const auto k : sig.params)
         {
-            if (k != TypeKind::Int && k != TypeKind::Bool)
+            if (!call_modelled_param_kind(k))
             {
                 // Ref-array parameters (this ticket) are one of the non-scalar
                 // kinds this MVP gate bails out on below; forgetting a
@@ -4264,19 +4866,20 @@ class Verifier
             return;
         }
 
-        // Scalar Int/Bool callee: lower the arguments so parameter symbols can
-        // be bound for the call-site requires/ensures obligations.
+        // Lower the arguments so parameter symbols can be bound for the
+        // call-site requires/ensures obligations. A struct argument's
+        // fields are traced into `struct_args` (see lower_call_arg).
         std::vector<z3::expr> arg_exprs;
+        std::vector<std::optional<StructFieldMap>> struct_args(
+            call.args.size());
         arg_exprs.reserve(call.args.size());
-        for (const auto& arg : call.args)
+        for (std::size_t i = 0; i < call.args.size(); ++i)
         {
-            auto lowered = lower_expr(arg);
-            if (std::holds_alternative<Diagnostic>(lowered))
+            if (!lower_call_arg(call.args[i], sig.params[i],
+                                sig.decl->params[i], arg_exprs, struct_args[i]))
             {
-                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
                 return;
             }
-            arg_exprs.push_back(std::get<ExprValue>(lowered).expr);
         }
 
         const std::string callee_name_str(callee_name->name);
@@ -4302,6 +4905,10 @@ class Verifier
                 auto sym = solver_.context().bool_const(sym_name.c_str());
                 call_ctx.bool_vars.emplace(param.name, sym);
                 call_facts.push_back(sym == arg_exprs[i]);
+            }
+            if (struct_args[i].has_value())
+            {
+                call_ctx.struct_field_vars.emplace(param.name, *struct_args[i]);
             }
         }
 
@@ -4350,7 +4957,17 @@ class Verifier
         //
         // An opaque MMIO read value can never satisfy an ensures clause; reject
         // before lowering (mirrors the requires path above).
-        if (!sig.decl->ensures.empty())
+        //
+        // A struct- or enum-returning callee's `ensures` is proved against
+        // its OWN body (check_struct_return), but not inherited here: doing
+        // so would need the caller to see the SAME struct-field/whole-value
+        // model check_struct_return builds from the callee's return
+        // expression, which the caller does not have (it only has the
+        // callee's NAME and arguments, not its return statement's shape).
+        // Skipping inheritance is sound — the caller simply gets no fact
+        // about the call's result — never silently wrong.
+        if (!sig.decl->ensures.empty() && sig.result != TypeKind::Struct &&
+            sig.result != TypeKind::Enum)
         {
             LoweringContext post_ctx(solver_.context());
             post_ctx.ghost_fns = &ghost_fns_;
@@ -4364,6 +4981,11 @@ class Verifier
                 else if (sig.params[i] == TypeKind::Bool)
                 {
                     post_ctx.bool_vars.emplace(param.name, arg_exprs[i]);
+                }
+                else if (struct_args[i].has_value())
+                {
+                    post_ctx.struct_field_vars.emplace(param.name,
+                                                       *struct_args[i]);
                 }
             }
             // Ghost snapshots visible in the caller scope must also resolve in
@@ -4617,6 +5239,17 @@ class Verifier
             return;
         }
 
+        // A struct-typed return is intercepted before the generic Int/Bool/
+        // float paths below: `lower_expr` has no StructLiteralExpr/MemberExpr
+        // case (a struct is not a single scalar Z3 term), so falling through
+        // to it would hard-error on every struct-returning function that
+        // has an `ensures` clause.
+        if (expected_return == TypeKind::Struct)
+        {
+            check_struct_return(s, span, func);
+            return;
+        }
+
         auto lowered = lower_expr(*s.value);
         if (std::holds_alternative<Diagnostic>(lowered))
         {
@@ -4703,7 +5336,21 @@ class Verifier
             ensure_facts.push_back(result == value.expr);
         }
 
-        for (const auto& ens : func->ensures)
+        check_ensures_clauses(func->ensures, ensure_ctx, ensure_facts);
+        drain_pending_float_obligations(span);
+    }
+
+    // Lowers and discharges each of `ensures` against `ensure_ctx`
+    // (result_int/result_bool/result_struct_fields, whichever the return
+    // type set up), pushing its own diagnostic rather than the caller's
+    // if a clause fails to lower. Shared by the scalar Int/Bool return
+    // path above and check_struct_return below, so the two cannot drift
+    // apart.
+    void check_ensures_clauses(const std::vector<curlee::parser::Pred>& ensures,
+                               const LoweringContext& ensure_ctx,
+                               const std::vector<z3::expr>& ensure_facts)
+    {
+        for (const auto& ens : ensures)
         {
             auto lowered_pred = lower_predicate(ens, ensure_ctx);
             if (std::holds_alternative<Diagnostic>(lowered_pred))
@@ -4711,11 +5358,10 @@ class Verifier
                 diags_.push_back(std::get<Diagnostic>(std::move(lowered_pred)));
                 continue;
             }
-
-            check_obligation(ens, ensure_ctx, std::get<z3::expr>(lowered_pred), ens.span,
-                             ensure_facts, "ensures clause not satisfied");
+            check_obligation(ens, ensure_ctx, std::get<z3::expr>(lowered_pred),
+                             ens.span, ensure_facts,
+                             "ensures clause not satisfied");
         }
-        drain_pending_float_obligations(span);
     }
 
     // Overload for callers that do not have the statement span at hand (the
@@ -4724,6 +5370,118 @@ class Verifier
     void check_return(const ReturnStmt& s, TypeKind expected_return)
     {
         check_return(s, curlee::source::Span{}, expected_return);
+    }
+
+    // A struct-typed `return`: discharges the return expression's own local
+    // obligations (bounds, calls), then checks `func`'s `ensures` clauses
+    // against whatever fields of the returned value struct_value_fields can
+    // see through — a struct literal's own field expressions, or a plain
+    // name already tracked in struct_field_vars. Anything else leaves
+    // `result`'s fields empty, so `result.x` fails closed via PredMember's
+    // own diagnostic rather than silently proving something.
+    void check_struct_return(const ReturnStmt& s, Span span,
+                             const Function* func)
+    {
+        walk_expr_for_obligations(*s.value);
+
+        LoweringContext ensure_ctx = lower_ctx_;
+        const std::string_view struct_name = func->return_type->name;
+        auto fields = struct_value_fields(*s.value, struct_name);
+        if (fields.has_value())
+        {
+            ensure_ctx.result_struct_fields = std::move(*fields);
+        }
+
+        check_ensures_clauses(func->ensures, ensure_ctx, {});
+        drain_pending_float_obligations(span);
+    }
+
+    // Sees through a struct-typed expression's shape to its scalar fields,
+    // when the shape is one this MVP can model directly: a struct literal
+    // (each field's own initializer is lowered fresh), or a plain name
+    // already bound in struct_field_vars (a parameter, or a `let` from one
+    // of these two shapes — see check_stmt_node(LetStmt)). Anything else (a
+    // call's return value, a struct read out of an array, ...) is
+    // std::nullopt, and the caller leaves `result`'s fields empty rather
+    // than guessing at them.
+    std::optional<std::unordered_map<std::string_view, StructFieldValue>>
+    struct_value_fields(const Expr& e, std::string_view struct_name)
+    {
+        if (const auto* lit = std::get_if<StructLiteralExpr>(&e.node))
+        {
+            return lower_struct_literal_fields(*lit, struct_name);
+        }
+        if (const auto* name = std::get_if<NameExpr>(&e.node))
+        {
+            if (auto it = lower_ctx_.struct_field_vars.find(name->name);
+                it != lower_ctx_.struct_field_vars.end())
+            {
+                return it->second;
+            }
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] static const curlee::parser::StructDeclField*
+    find_struct_decl_field(const StructDecl& decl, std::string_view field_name)
+    {
+        for (const auto& f : decl.fields)
+        {
+            if (f.name == field_name)
+            {
+                return &f;
+            }
+        }
+        return nullptr;
+    }
+
+    // Lowers one field of a struct LITERAL to its own fresh value (each
+    // field's initializer is an arbitrary expression, unlike a
+    // parameter's unconstrained symbol) — the mechanism `return P{ x: a +
+    // 1, ... };` needs for `ensures result.x == a + 1;` to be provable at
+    // all. nullopt when the field should be skipped: no declared field
+    // of that name, a field type this MVP does not track (see
+    // scalar_struct_field_kind), or an initializer that does not lower
+    // to a plain Int/Bool value.
+    std::optional<StructFieldValue> lower_struct_literal_field(
+        const StructDecl& decl,
+        const curlee::parser::StructLiteralExprField& field)
+    {
+        const auto* decl_field = find_struct_decl_field(decl, field.name);
+        const auto kind = decl_field
+                              ? scalar_struct_field_kind(decl_field->type)
+                              : std::nullopt;
+        if (field.value == nullptr || !kind.has_value())
+        {
+            return std::nullopt;
+        }
+        auto lowered = lower_expr(*field.value);
+        if (!std::holds_alternative<ExprValue>(lowered))
+        {
+            return std::nullopt;
+        }
+        return StructFieldValue{std::get<ExprValue>(lowered).expr, *kind};
+    }
+
+    std::optional<std::unordered_map<std::string_view, StructFieldValue>>
+    lower_struct_literal_fields(const StructLiteralExpr& lit,
+                                std::string_view struct_name)
+    {
+        const auto decl_it = struct_decls_.find(struct_name);
+        if (decl_it == struct_decls_.end())
+        {
+            return std::nullopt;
+        }
+        std::unordered_map<std::string_view, StructFieldValue> fields;
+        for (const auto& field : lit.fields)
+        {
+            auto value = lower_struct_literal_field(*decl_it->second, field);
+            if (value.has_value())
+            {
+                fields.emplace(field.name, std::move(*value));
+            }
+        }
+        return fields;
     }
 
     void check_stmt(const Stmt& s, TypeKind expected_return)
@@ -4830,7 +5588,10 @@ class Verifier
     void check_array_let(const LetStmt& s)
     {
         const auto elem = curlee::types::core_type_from_name(s.type.name);
-        if (!elem.has_value() || !is_array_element_kind(elem->kind))
+        const bool is_struct_array =
+            !elem.has_value() && struct_decls_.contains(s.type.name);
+        if (!is_struct_array &&
+            (!elem.has_value() || !is_array_element_kind(elem->kind)))
         {
             // Defense in depth: the type checker rejects unsupported element
             // types first; just scan the initializer for call obligations.
@@ -4842,6 +5603,18 @@ class Verifier
         {
             diags_.push_back(error_at(s.type.span, "array length must be a positive integer "
                                                    "literal"));
+            check_expr_for_calls(s.value);
+            return;
+        }
+
+        if (is_struct_array)
+        {
+            // No per-slot initialization facts (a scalar Int array gets
+            // them below): a struct array's initial contents are unknown
+            // until written. A table fully overwritten by a `for` loop
+            // before it is ever read needs nothing more — its values come
+            // from the writes' `store`s, not from the repeat literal.
+            declare_struct_array_var(s.name, s.type.name, *len);
             check_expr_for_calls(s.value);
             return;
         }
@@ -4974,6 +5747,27 @@ class Verifier
                                  std::string(s.type.name) + "'"));
             }
             check_expr_for_calls(s.value);
+
+            // A struct-typed `let` tracks its scalar fields exactly like a
+            // struct parameter (bind_struct_fields), when the initializer's
+            // shape is one struct_value_fields can see through — a struct
+            // literal, or a plain name already tracked. Anything else
+            // (a call's return value, ...) leaves the name untracked: `p.x`
+            // then fails closed via PredMember's own diagnostic, same as an
+            // ordinary non-scalar binding does today.
+            if (struct_decls_.contains(s.type.name))
+            {
+                if (auto fields = struct_value_fields(s.value, s.type.name);
+                    fields.has_value())
+                {
+                    lower_ctx_.struct_field_vars.insert_or_assign(
+                        s.name, std::move(*fields));
+                }
+                else
+                {
+                    lower_ctx_.struct_field_vars.erase(s.name);
+                }
+            }
             return;
         }
 
@@ -5304,7 +6098,30 @@ class Verifier
             }
             return;
         }
+        retrack_struct_assignment(s);
         (void)span;
+    }
+
+    // `p = <struct value>;` on a tracked struct binding: its fields are
+    // re-derived from the new value when struct_value_fields can see
+    // through it (a literal, or another tracked name), and dropped
+    // otherwise — never left pointing at the pre-assignment fields.
+    void retrack_struct_assignment(const AssignStmt& s)
+    {
+        if (!lower_ctx_.struct_field_vars.contains(s.name))
+        {
+            return;
+        }
+        const auto* lit = std::get_if<StructLiteralExpr>(&s.value.node);
+        auto fields = struct_value_fields(
+            s.value, lit != nullptr ? lit->type_name : std::string_view{});
+        if (fields.has_value())
+        {
+            lower_ctx_.struct_field_vars.insert_or_assign(
+                s.name, std::move(*fields));
+            return;
+        }
+        lower_ctx_.struct_field_vars.erase(s.name);
     }
 
     void check_stmt_node(const IndexAssignStmt& s, Span span, TypeKind)
@@ -5342,6 +6159,11 @@ class Verifier
                 span, "cannot assign to '" + std::string(s.name) +
                           "': this array is immutable (ingested or "
                           "'const')"));
+            return;
+        }
+        if (meta_it->second.elem_kind == TypeKind::Struct)
+        {
+            assign_struct_array_field(s, span);
             return;
         }
 
@@ -5389,6 +6211,82 @@ class Verifier
 
         const z3::expr updated = z3::store(*arr, idx.expr, val.expr);
         lower_ctx_.array_vars.insert_or_assign(s.name, updated);
+    }
+
+    // Lowers `value_expr`, pushing any diagnostic. Returns nullopt with NO
+    // diagnostic when the value's kind doesn't match `expected_kind` — a
+    // struct field this MVP does not model (e.g. U8), which the type
+    // checker already accepted at the field's own declared type, so there
+    // is nothing sound to store here (fails closed silently, the same way
+    // an unmodeled field's later READ fails closed with its own
+    // diagnostic instead).
+    std::optional<ExprValue> lower_matching_value(const Expr& value_expr,
+                                                  TypeKind expected_kind)
+    {
+        auto val_res = lower_expr(value_expr);
+        if (std::holds_alternative<Diagnostic>(val_res))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(val_res)));
+            return std::nullopt;
+        }
+        auto val = std::get<ExprValue>(std::move(val_res));
+        if (val.kind != expected_kind)
+        {
+            return std::nullopt;
+        }
+        return val;
+    }
+
+    // The field array, lowered index and lowered value `arr[i].field =
+    // expr;` needs to store, or nullopt once any diagnostic (pushed by
+    // the callees below) has already been reported. `s.field` empty
+    // (whole-element assignment) is unreachable in a valid program — the
+    // type checker already rejects it — so resolve_struct_array_field_
+    // access's own "unknown field" diagnostic for it is defense in
+    // depth, not a real user-facing path.
+    struct StructFieldAssignInputs
+    {
+        z3::expr array_term;
+        z3::expr index;
+        z3::expr value;
+    };
+
+    std::optional<StructFieldAssignInputs> lower_struct_field_assign_inputs(
+        Span span, const IndexAssignStmt& s)
+    {
+        auto resolved = resolve_struct_array_field_access(span, s.name,
+                                                           s.index, s.field);
+        if (std::holds_alternative<Diagnostic>(resolved))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(resolved)));
+            return std::nullopt;
+        }
+        const auto [ref, idx] =
+            std::get<std::pair<StructArrayFieldRef, z3::expr>>(resolved);
+        auto val = lower_matching_value(s.value, ref.field_kind);
+        if (!val.has_value())
+        {
+            return std::nullopt;
+        }
+        return StructFieldAssignInputs{ref.array_term, idx, val->expr};
+    }
+
+    // `arr[i].field = expr;` on an array of structs: bounds-checks the
+    // index (lower_struct_field_assign_inputs), then rebinds ONLY that
+    // field's own Z3 array to `store(field_array, i, value)` — the other
+    // fields' arrays are untouched, mirroring the exact read-over-write
+    // coherence the scalar path above gets from Z3's array theory, per
+    // field instead of once.
+    void assign_struct_array_field(const IndexAssignStmt& s, Span span)
+    {
+        auto inputs = lower_struct_field_assign_inputs(span, s);
+        if (!inputs.has_value())
+        {
+            return;
+        }
+        lower_ctx_.array_field_vars.at(s.name).insert_or_assign(
+            s.field,
+            z3::store(inputs->array_term, inputs->index, inputs->value));
     }
 
     void check_stmt_node(const BlockStmt& s, Span, TypeKind expected_return)
@@ -5570,6 +6468,7 @@ class Verifier
                 then_diverged, post_then_float,
                 else_side_diverged, post_else_float),
             assigned_names, shadowed_names);
+        havoc_struct_state(assigned_names, shadowed_names);
 
         // The if statement as a whole diverges only when EVERY path does:
         // the then-branch, and (if present) the else-branch too. With no
@@ -6194,6 +7093,7 @@ class Verifier
                     }
                 }
             }
+            havoc_struct_state(assigned_names, shadowed_names);
             return;
         }
 
@@ -6318,6 +7218,7 @@ class Verifier
                     itf->second = fresh_float_term(name, itf->second.kind);
                 }
             }
+            havoc_struct_state(assigned_names, shadowed_names);
 
             // Assume the invariants (facts) for the body, lowered against the
             // abstracted loop-carried symbols.
@@ -6496,6 +7397,7 @@ class Verifier
             // For a float condition this is the §4.3 step-6 not-taken side,
             // never `!` of the bare relation.
             assume_condition_fact(s.cond, /*negated=*/true);
+            havoc_struct_state(assigned_names, shadowed_names);
             return;
         }
 
@@ -6513,6 +7415,7 @@ class Verifier
                                       post_body_array, post_body_float, {}};
         build_while_break_join(s, frame, !body_diverged, post_body,
                                assigned_names, shadowed_names);
+        havoc_struct_state(assigned_names, shadowed_names);
     }
 
     // The normal-exit candidate for build_while_break_join: reasserts the
@@ -6694,6 +7597,7 @@ class Verifier
             filter_diverged_arms(arm_diverged, post_array), pre_float,
             filter_diverged_arms(arm_diverged, post_float), assigned_names,
             shadowed_names);
+        havoc_struct_state(assigned_names, shadowed_names);
 
         // The match as a whole diverges only when every arm does — sound
         // because Curlee's match is exhaustive (type_check.cpp rejects a
@@ -6758,6 +7662,9 @@ class Verifier
         lower_ctx_.int_vars.clear();
         lower_ctx_.bool_vars.clear();
         lower_ctx_.array_vars.clear();
+        lower_ctx_.struct_field_vars.clear();
+        lower_ctx_.result_struct_fields.clear();
+        lower_ctx_.array_field_vars.clear();
         phys_vars_.clear();
         array_meta_.clear();
         addr_of_consts_.clear();
@@ -6796,6 +7703,13 @@ class Verifier
         // model.
         for (const auto& [name, meta] : globals_)
         {
+            if (meta.kind == TypeKind::Array &&
+                meta.elem_kind == TypeKind::Struct)
+            {
+                declare_struct_array_var(name, meta.struct_name,
+                                         meta.array_len, /*global=*/true);
+                continue;
+            }
             if (meta.kind == TypeKind::Array)
             {
                 declare_array_var(name, *meta.elem_kind, meta.array_len,
@@ -6853,6 +7767,18 @@ class Verifier
             if (is_phys_element_kind(param_kind))
             {
                 opaque_read_vars_.insert(param.name);
+            }
+
+            // Struct parameters bind one Z3 symbol per scalar field (see
+            // bind_struct_fields), fresh and otherwise unconstrained. A
+            // `where` refinement on a struct parameter is not modeled: a
+            // refinement is a Bool predicate over the WHOLE value, and a
+            // struct has no single Z3 term to refine (out of scope here,
+            // same as for Phys).
+            if (param_kind == TypeKind::Struct)
+            {
+                bind_struct_fields(param.name, param.type.name);
+                continue;
             }
 
             // F32/F64 parameters bind to the `(r, e)` carrier (issue #305 F3):

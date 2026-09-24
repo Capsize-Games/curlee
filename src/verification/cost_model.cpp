@@ -720,6 +720,13 @@ bool CostModel::pred_mentions_name(const curlee::parser::Pred& pred,
                     found = true;
                 }
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
+            {
+                if (pred_mentions_name(*node.base, names))
+                {
+                    found = true;
+                }
+            }
         },
         pred.node);
     return found;

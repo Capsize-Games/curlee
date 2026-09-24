@@ -73,6 +73,15 @@ enum class OpCode : std::uint8_t
     EnumUnwrap,
     MakeStruct,
     GetField,
+    // Functional field update: pops the new value then the base struct, and
+    // pushes a NEW struct Value with just that field's shared_ptr replaced
+    // (every other field's shared_ptr is reused as-is — sound because they
+    // are never mutated in place, only replaced by a later SetField of
+    // their own). The u16 operand names the field the same way GetField's
+    // does. Used by `arr[i].field = v;` on an array of structs: ArrayGet
+    // reads the current element, SetField updates one field, ArraySet
+    // writes the updated struct back.
+    SetField,
     // Fixed-size arrays (issue #300, VM half of #278). ArrayNew pops the
     // repeat value then the count (both Int) and reads a u16 string-constant
     // index naming the element type ("Int"/"U8"/"U16"/"U32"/"U64"); it pushes

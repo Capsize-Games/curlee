@@ -1,0 +1,15 @@
+struct P {
+  x: Int;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  let p: P = P{ x: 0 };
+  p = P{ x: 1 };
+  return p.x;
+}
+
+fn main() -> Int {
+  return f();
+}

@@ -737,6 +737,54 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 return error_at(pred.span,
                                 "unknown predicate name '" + std::string(node.name) + "'");
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
+            {
+                // `p.field` / `result.field`: the base must be a plain name —
+                // a struct-typed parameter, or `result` when the function's
+                // return type is a struct (LoweringContext::struct_field_vars
+                // / result_struct_fields). A struct-in-struct base is out of
+                // this MVP's scope and gets its own clean diagnostic rather
+                // than silently falling through.
+                const auto* base_name =
+                    std::get_if<curlee::parser::PredName>(&node.base->node);
+                if (base_name == nullptr)
+                {
+                    return error_at(pred.span,
+                                    "struct field access in a predicate "
+                                    "requires a plain name base");
+                }
+                const std::unordered_map<std::string_view, StructFieldValue>*
+                    fields = nullptr;
+                if (base_name->name == "result")
+                {
+                    fields = &ctx.result_struct_fields;
+                }
+                else if (auto it = ctx.struct_field_vars.find(base_name->name);
+                        it != ctx.struct_field_vars.end())
+                {
+                    fields = &it->second;
+                }
+                if (fields == nullptr)
+                {
+                    return error_at(pred.span,
+                                    "'" + std::string(base_name->name) +
+                                        "' is not a struct value here");
+                }
+                const auto field_it = fields->find(node.field);
+                if (field_it == fields->end())
+                {
+                    return error_at(pred.span,
+                                    "unknown or unmodeled struct field '" +
+                                        std::string(node.field) + "'");
+                }
+                const auto& fv = field_it->second;
+                if (fv.kind == TypeKind::Bool)
+                {
+                    return TypedExpr{fv.expr, PredType::Bool, false,
+                                     std::nullopt, exact_facts(fv.expr)};
+                }
+                return TypedExpr{fv.expr, PredType::Int, false};
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
             {
                 // Calls in predicates are restricted to ghost functions, which
@@ -1193,6 +1241,12 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
             else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
             {
                 return pred_mentions_float_inner(*node.inner, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
+            {
+                // Struct fields are Int/Bool only in this MVP (see
+                // StructFieldValue) — never the float carrier.
+                return false;
             }
             return false;
         },

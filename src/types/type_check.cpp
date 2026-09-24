@@ -690,8 +690,16 @@ class Checker
                 {
                     const bool len_ok = init->kind == TypeKind::Array &&
                                         declared->array_len == init->array_len;
-                    const bool elem_ok = init->kind == TypeKind::Array &&
-                                         *declared->element_kind == *init->element_kind;
+                    // See the `let` binding's own version of this check for
+                    // why the element NAME (not just element_kind) must
+                    // match for a struct element.
+                    const bool same_elem_kind =
+                        init->kind == TypeKind::Array &&
+                        *declared->element_kind == *init->element_kind;
+                    const bool same_struct_name =
+                        *declared->element_kind != TypeKind::Struct ||
+                        declared->element_name == init->element_name;
+                    const bool elem_ok = same_elem_kind && same_struct_name;
                     const bool literal_adapt =
                         init->kind == TypeKind::Array && init->element_kind == TypeKind::Int &&
                         is_phys_element_kind(*declared->element_kind) &&
@@ -852,6 +860,33 @@ class Checker
         }
     }
 
+    // True when every field of `struct_name` is a type an array element (and
+    // its verifier field-tracking, see checker.cpp) can model: Int, Bool, or
+    // an unsigned fixed-width kind. A struct with a float, array, or nested
+    // struct field is out of scope for an array element (a struct's fields
+    // can be any storable type as a plain value; this is stricter, only for
+    // `[StructName; N]`).
+    [[nodiscard]] bool struct_ok_as_array_element(
+        std::string_view struct_name) const
+    {
+        const auto it = structs_.find(struct_name);
+        if (it == structs_.end()) // GCOVR_EXCL_LINE
+        {
+            return false; // GCOVR_EXCL_LINE
+        }
+        for (const auto& [field_name, field_type] : it->second.fields)
+        {
+            const bool ok = field_type.kind == TypeKind::Int ||
+                            field_type.kind == TypeKind::Bool ||
+                            is_phys_element_kind(field_type.kind);
+            if (!ok)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name)
     {
         // Fixed-size array type `[T; N]` (issue #278): T must be a storable
@@ -865,12 +900,34 @@ class Checker
                                         "' is not supported (float arrays are out of scope)");
                 return std::nullopt;
             }
-            if (!elem.has_value() || !is_array_element_kind(elem->kind))
+
+            TypeKind elem_kind;
+            if (elem.has_value() && is_array_element_kind(elem->kind))
+            {
+                elem_kind = elem->kind;
+            }
+            else if (!elem.has_value() && structs_.contains(name.name))
+            {
+                if (!struct_ok_as_array_element(name.name))
+                {
+                    error_at(name.span, "struct '" + std::string(name.name) +
+                                            "' has a field type that is not "
+                                            "supported as an array element "
+                                            "(expected Int, Bool, U8, U16, U32 "
+                                            "or U64 fields)");
+                    return std::nullopt;
+                }
+                elem_kind = TypeKind::Struct;
+            }
+            else
             {
                 error_at(name.span, "array element type '" + std::string(name.name) +
-                                        "' is not supported (expected Int, U8, U16, U32 or U64)");
+                                        "' is not supported (expected Int, U8, "
+                                        "U16, U32, U64 or a struct with only "
+                                        "those field types)");
                 return std::nullopt;
             }
+
             const auto len = parse_int_literal_value(*name.array_len);
             if (!len.has_value() || *len == 0)
             {
@@ -879,7 +936,7 @@ class Checker
             }
             return Type{.kind = TypeKind::Array,
                         .name = {},
-                        .element_kind = elem->kind,
+                        .element_kind = elem_kind,
                         .element_name = name.name,
                         .array_len = *len,
                         .is_ref = name.is_ref,
@@ -1058,8 +1115,17 @@ class Checker
             {
                 const bool len_ok = init->kind == TypeKind::Array &&
                                     declared->array_len == init->array_len;
-                const bool elem_ok = init->kind == TypeKind::Array &&
-                                     *declared->element_kind == *init->element_kind;
+                // Element-kind equality alone is not enough for a struct
+                // element: every struct shares TypeKind::Struct, so a
+                // mismatched struct NAME of the same shape (e.g. `[Other;
+                // N]` for a `[Tile; N]` binding) must still be rejected.
+                const bool same_elem_kind =
+                    init->kind == TypeKind::Array &&
+                    *declared->element_kind == *init->element_kind;
+                const bool same_struct_name =
+                    *declared->element_kind != TypeKind::Struct ||
+                    declared->element_name == init->element_name;
+                const bool elem_ok = same_elem_kind && same_struct_name;
                 const bool literal_adapt =
                     init->kind == TypeKind::Array &&
                     init->element_kind == TypeKind::Int &&
@@ -1334,6 +1400,20 @@ class Checker
         // array is rejected earlier, so this only matters for diagnostics).
         const Type elem_type{.kind = *target->first.element_kind,
                              .name = target->first.element_name};
+
+        if (elem_type.kind == TypeKind::Struct)
+        {
+            check_struct_array_field_assign(s, stmt_span, elem_type);
+            return;
+        }
+        if (!s.field.empty())
+        {
+            error_at(stmt_span, "cannot access field '" + std::string(s.field) +
+                                    "' on a scalar-element array '" +
+                                    std::string(s.name) + "'");
+            return;
+        }
+
         const auto value_t = check_expr(s.value, elem_type);
         if (!value_t.has_value())
         {
@@ -1351,6 +1431,79 @@ class Checker
                                     to_display_string(elem_type) + ", got " +
                                     to_display_string(*value_t));
         }
+    }
+
+    // `arr[i].field = value;` on an array of structs: `arr[i] = expr;`
+    // (whole-element assignment) is not supported for a struct array — only
+    // individual fields, matching what read access supports (`arr[i].x`).
+    void reject_whole_element_struct_assign(const IndexAssignStmt& s,
+                                            Span stmt_span)
+    {
+        error_at(stmt_span, "whole-element assignment to struct array '" +
+                                std::string(s.name) +
+                                "' is not supported; assign individual "
+                                "fields ('" + std::string(s.name) +
+                                "[i].field = value;')");
+    }
+
+    // `s.field`'s declared type, or nullopt after reporting its own
+    // "unknown field" diagnostic.
+    std::optional<Type> struct_assign_field_type(const IndexAssignStmt& s,
+                                                  Span stmt_span,
+                                                  const Type& elem_type)
+    {
+        const auto struct_it = structs_.find(elem_type.name);
+        if (struct_it == structs_.end()) // GCOVR_EXCL_LINE
+        {
+            return std::nullopt; // GCOVR_EXCL_LINE
+        }
+        const auto field_it = struct_it->second.fields.find(s.field);
+        if (field_it == struct_it->second.fields.end())
+        {
+            error_at(stmt_span, "unknown field '" + std::string(s.field) +
+                                    "' for struct '" +
+                                    std::string(elem_type.name) + "'");
+            return std::nullopt;
+        }
+        return field_it->second;
+    }
+
+    void check_struct_field_value_match(const IndexAssignStmt& s,
+                                        Span stmt_span, const Type& field_type,
+                                        const Type& value_t)
+    {
+        const bool int_literal_for_unsigned =
+            value_t.kind == TypeKind::Int &&
+            is_phys_element_kind(field_type.kind);
+        if (value_t != field_type && !int_literal_for_unsigned)
+        {
+            error_at(stmt_span,
+                    "struct field type mismatch in assignment to '" +
+                        std::string(s.name) + "[i]." + std::string(s.field) +
+                        "': expected " + to_display_string(field_type) +
+                        ", got " + to_display_string(value_t));
+        }
+    }
+
+    void check_struct_array_field_assign(const IndexAssignStmt& s,
+                                         Span stmt_span, const Type& elem_type)
+    {
+        if (s.field.empty())
+        {
+            reject_whole_element_struct_assign(s, stmt_span);
+            return;
+        }
+        auto field_type = struct_assign_field_type(s, stmt_span, elem_type);
+        if (!field_type.has_value())
+        {
+            return;
+        }
+        const auto value_t = check_expr(s.value, *field_type);
+        if (!value_t.has_value())
+        {
+            return;
+        }
+        check_struct_field_value_match(s, stmt_span, *field_type, *value_t);
     }
 
     void check_stmt_node(const ReturnStmt& s, Span stmt_span, Type expected_return)
@@ -1833,11 +1986,24 @@ class Checker
                                " is not supported (float arrays are out of scope)");
             return std::nullopt;
         }
-        if (!is_array_element_kind(value_t->kind))
+        if (value_t->kind == TypeKind::Struct)
+        {
+            if (!struct_ok_as_array_element(value_t->name))
+            {
+                error_at(span,
+                        "struct '" + std::string(value_t->name) +
+                            "' has a field type that is not supported as "
+                            "an array element (expected Int, Bool, U8, "
+                            "U16, U32 or U64 fields)");
+                return std::nullopt;
+            }
+        }
+        else if (!is_array_element_kind(value_t->kind))
         {
             error_at(span, "array literal element type " +
                                std::string(to_string(*value_t)) +
-                               " is not supported (expected Int, U8, U16, U32 or U64)");
+                               " is not supported (expected Int, U8, U16, U32, "
+                               "U64 or a struct with only those field types)");
             return std::nullopt;
         }
         const auto count = parse_int_literal_value(e.count_lexeme);

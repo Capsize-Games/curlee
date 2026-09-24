@@ -1596,7 +1596,8 @@ class CEmitter
                 }
                 else
                 {
-                    const std::string elem = emit_expr_as_text(*arr->value);
+                    const std::string elem =
+                        emit_static_repeat_value(*arr->value);
                     if (!diags_.empty())
                     {
                         return;
@@ -2241,10 +2242,14 @@ class CEmitter
                "\")";
     }
 
+    // `arr[i] = v;` is a plain C array element write: the array binding
+    // lowered to `T arr[N];` and the index/value are ordinary
+    // expressions. `arr[i].field = v;` (an array of structs) is the same
+    // C, plus a field access C already supports natively on an indexed
+    // struct array element — the bounds guard is unaffected, since it
+    // only ever depends on the index and the array's length.
     void emit_stmt_node(const IndexAssignStmt& stmt, Span span)
     {
-        // `arr[i] = v;` is a plain C array element write: the array binding
-        // lowered to `T arr[N];` and the index/value are ordinary expressions.
         const std::string index = emit_expr_as_text(stmt.index);
         const std::string value = emit_expr_as_text(stmt.value);
         if (!diags_.empty())
@@ -2255,7 +2260,10 @@ class CEmitter
         const std::string guarded = guard_index(span, base, index, stmt.name);
         const std::string guarded_value =
             guard_narrowing_value(span, value, stmt.name);
-        writer_.line(base + "[" + guarded + "] = " + guarded_value + ";");
+        const std::string field_suffix =
+            stmt.field.empty() ? "" : "." + std::string(stmt.field);
+        writer_.line(base + "[" + guarded + "]" + field_suffix + " = " +
+                     guarded_value + ";");
     }
 
     // A Curlee `{ ... }` block is a lexical scope (the resolver, type checker
@@ -2659,44 +2667,88 @@ class CEmitter
         return mangle_variant_name(expr.lhs, expr.rhs);
     }
 
-    std::string emit_expr_node(const StructLiteralExpr& expr, Span span)
+    // `.name = value` for one field of a struct literal, or nullopt after
+    // a diagnostic when the field is missing or fails to emit.
+    std::optional<std::string> emit_struct_field_init(
+        const StructLiteralExpr& expr, std::string_view field_name, Span span)
+    {
+        const auto* value = find_field_value(expr, field_name);
+        if (value == nullptr)
+        {
+            push_error(span, "missing field '" + std::string(field_name) +
+                             "' in struct literal for '" +
+                             std::string(expr.type_name) + "'");
+            return std::nullopt;
+        }
+        const std::string text = emit_expr_as_text(*value);
+        if (!diags_.empty())
+        {
+            return std::nullopt;
+        }
+        return "." + std::string(field_name) + " = " + text;
+    }
+
+    // Every field's init, in declaration order, comma separated.
+    std::optional<std::string> emit_struct_field_inits(
+        const StructLiteralExpr& expr, const StructDecl& decl, Span span)
+    {
+        std::string out;
+        for (const auto& field : decl.fields)
+        {
+            const auto init = emit_struct_field_init(expr, field.name, span);
+            if (!init.has_value())
+            {
+                return std::nullopt;
+            }
+            out += std::string(out.empty() ? "" : ", ") + *init;
+        }
+        return out;
+    }
+
+    // `{ .x = ..., .y = ... }`: the brace form of a struct literal, used
+    // inside a compound literal and, on its own, as a constant static
+    // initializer. nullopt after a diagnostic.
+    std::optional<std::string> emit_struct_literal_braces(
+        const StructLiteralExpr& expr, Span span)
     {
         const auto it = structs_.find(expr.type_name);
         if (it == structs_.end())
         {
             push_error(span, "unknown struct '" + std::string(expr.type_name) +
                              "' in freestanding target");
+            return std::nullopt;
+        }
+        const auto inits = emit_struct_field_inits(expr, *it->second, span);
+        if (!inits.has_value())
+        {
+            return std::nullopt;
+        }
+        return "{ " + *inits + " }";
+    }
+
+    std::string emit_expr_node(const StructLiteralExpr& expr, Span span)
+    {
+        const auto braces = emit_struct_literal_braces(expr, span);
+        if (!braces.has_value())
+        {
             return "0";
         }
-        const auto* decl = it->second;
-
         // C99 compound literal: (curlee_Point){ .x = ..., .y = ... }
-        std::string out = "((" + mangle_type_name(expr.type_name) + "){ ";
-        bool first = true;
-        for (const auto& field : decl->fields)
+        return "((" + mangle_type_name(expr.type_name) + ")" + *braces + ")";
+    }
+
+    // The repeat value of a static array initializer as C text. A struct
+    // literal is written as a plain brace initializer: a compound literal
+    // is not a constant expression in ISO C, which a static initializer
+    // requires.
+    std::string emit_static_repeat_value(const curlee::parser::Expr& value)
+    {
+        const auto* lit = std::get_if<StructLiteralExpr>(&value.node);
+        if (lit == nullptr)
         {
-            const auto* value = find_field_value(expr, field.name);
-            if (value == nullptr)
-            {
-                push_error(span, "missing field '" + std::string(field.name) +
-                                 "' in struct literal for '" + std::string(expr.type_name) +
-                                 "'");
-                return "0";
-            }
-            const std::string field_text = emit_expr_as_text(*value);
-            if (!diags_.empty())
-            {
-                return "0";
-            }
-            if (!first)
-            {
-                out += ", ";
-            }
-            out += "." + std::string(field.name) + " = " + field_text;
-            first = false;
+            return emit_expr_as_text(value);
         }
-        out += " })";
-        return out;
+        return emit_struct_literal_braces(*lit, value.span).value_or("0");
     }
 
     const curlee::parser::Expr* find_field_value(const StructLiteralExpr& literal,

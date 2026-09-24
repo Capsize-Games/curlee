@@ -70,6 +70,7 @@ static std::vector<curlee::vm::OpCode> decode_ops(const curlee::vm::Chunk& chunk
         case OpCode::Jump:
         case OpCode::JumpIfFalse:
         case OpCode::Call:
+        case OpCode::ArrayNew:
             ip += 2;
             break;
         case OpCode::Add:
@@ -92,6 +93,8 @@ static std::vector<curlee::vm::OpCode> decode_ops(const curlee::vm::Chunk& chunk
         case OpCode::ShiftRight:
         case OpCode::Mod:
         case OpCode::Pop:
+        case OpCode::ArrayGet:
+        case OpCode::ArraySet:
         case OpCode::Return:
         case OpCode::Ret:
         case OpCode::Print:
@@ -123,6 +126,7 @@ static std::vector<curlee::vm::OpCode> decode_ops(const curlee::vm::Chunk& chunk
         case OpCode::EnumIs:
         case OpCode::EnumUnwrap:
         case OpCode::GetField:
+        case OpCode::SetField:
             ip += 2;
             break;
         case OpCode::MakeStruct:
@@ -150,8 +154,50 @@ static bool contains_op(const std::vector<curlee::vm::OpCode>& ops, curlee::vm::
     return false;
 }
 
+// Compiles `main` over a two-element struct array `a` running `body`.
+static curlee::vm::Chunk struct_array_chunk(const std::string& body)
+{
+    return compile_to_chunk("struct P { x: Int; y: Int; }\n"
+                            "fn main() -> Int {\n"
+                            "    let a: [P; 2] = [P{ x: 1, y: 2 }; 2];\n" +
+                            body + "\n}");
+}
+
+static void expect_struct_array_result(const std::string& body,
+                                       std::int64_t want, const char* what)
+{
+    const auto res = run_chunk(struct_array_chunk(body));
+    if (!res.ok || !(res.value == curlee::vm::Value::int_v(want)))
+    {
+        fail(std::string("expected ") + what + " to evaluate to " +
+             std::to_string(want));
+    }
+}
+
+// `a[i].field = v;` emits a read-modify-write (ArrayGet, SetField,
+// ArraySet) that changes one field of one element and nothing else.
+static void check_struct_array_field_assign_emits()
+{
+    const std::string write = "    a[1].x = 5;\n";
+    const auto ops =
+        decode_ops(struct_array_chunk(write + "    return a[1].x;"));
+    if (!contains_op(ops, curlee::vm::OpCode::SetField) ||
+        !contains_op(ops, curlee::vm::OpCode::ArraySet))
+    {
+        fail("expected a[i].x = v to emit SetField and ArraySet");
+    }
+    expect_struct_array_result(write + "    return a[1].x;", 5,
+                               "the written field");
+    expect_struct_array_result(write + "    return a[0].x;", 1,
+                               "an untouched element");
+    expect_struct_array_result(write + "    return a[1].y;", 2,
+                               "an untouched field");
+}
+
 int main()
 {
+    check_struct_array_field_assign_emits();
+
     {
         const std::string source = "fn main() -> Int { let x: Int = 1; return x + 2; }";
 

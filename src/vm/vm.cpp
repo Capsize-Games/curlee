@@ -627,6 +627,47 @@ enum class FloatWidth
     }
 }
 
+// Decodes a u16 constant-pool operand naming a struct field. Returns
+// nullptr when the operand is truncated or does not name a string constant.
+[[nodiscard]] const std::string*
+read_field_name_operand(const Chunk& chunk, std::size_t& ip)
+{
+    if (ip + 1 >= chunk.code.size())
+    {
+        return nullptr;
+    }
+    const std::uint16_t lo = chunk.code[ip++];
+    const std::uint16_t hi = chunk.code[ip++];
+    const auto idx = static_cast<std::uint16_t>(lo | (hi << 8));
+    if (idx >= chunk.constants.size() ||
+        chunk.constants[idx].kind != ValueKind::String)
+    {
+        return nullptr;
+    }
+    return &chunk.constants[idx].string_value;
+}
+
+// Replaces one field of the popped struct value in place. `base` is this
+// stack slot's own copy, so other copies of the struct (array elements,
+// locals) keep their old field values. Returns an error message, or nullptr.
+[[nodiscard]] const char*
+replace_struct_field(Value& base, const std::string& field, Value&& value)
+{
+    if (base.kind != ValueKind::Struct)
+    {
+        return "member access expects Struct";
+    }
+    for (auto& [name, slot] : base.struct_fields)
+    {
+        if (name == field)
+        {
+            slot = std::make_shared<Value>(std::move(value));
+            return nullptr;
+        }
+    }
+    return "unknown struct field";
+}
+
 } // namespace
 
 bool VM::push(Value value)
@@ -1765,9 +1806,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array length must be >= 0", span);
             }
-            if (repeat->kind != ValueKind::Int)
+            if (repeat->kind != ValueKind::Int &&
+                repeat->kind != ValueKind::Struct)
             {
-                return err_result("array element must be Int", span);
+                return err_result("array element must be Int or Struct", span);
             }
 
             std::vector<Value> items;
@@ -1809,9 +1851,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array value must be Array", span);
             }
-            if (value->kind != ValueKind::Int)
+            if (value->kind != ValueKind::Int &&
+                value->kind != ValueKind::Struct)
             {
-                return err_result("array element must be Int", span);
+                return err_result("array element must be Int or Struct", span);
             }
             if (index->kind != ValueKind::Int || index->int_value < 0 ||
                 static_cast<std::size_t>(index->int_value) >= array->array_value->items.size())
@@ -2058,6 +2101,27 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("unknown struct field", span);
             }
+            break;
+        }
+        case OpCode::SetField:
+        {
+            const std::string* field = read_field_name_operand(chunk, ip);
+            if (field == nullptr)
+            {
+                return err_result("invalid struct field name", span);
+            }
+            auto new_value = pop();
+            auto base = pop();
+            if (!new_value.has_value() || !base.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (const char* e =
+                    replace_struct_field(*base, *field, std::move(*new_value)))
+            {
+                return err_result(e, span);
+            }
+            push(std::move(*base));
             break;
         }
         case OpCode::MakeEnum:
