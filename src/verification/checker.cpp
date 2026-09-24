@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <curlee/lexer/token.h>
+#include <curlee/parser/ast_walk.h>
 #include <curlee/types/type.h>
 #include <curlee/verification/checker.h>
 #include <curlee/verification/cost_model.h>
@@ -598,6 +599,23 @@ struct ArrayRefInfo
     TypeKind elem_kind = TypeKind::Int;
     std::uint64_t len = 0;
     bool is_mut = false;
+};
+
+// Runs a callable when it goes out of scope, on every path out of the
+// enclosing function.
+class ScopeExit
+{
+  public:
+    explicit ScopeExit(std::function<void()> on_exit)
+        : on_exit_(std::move(on_exit))
+    {
+    }
+    ScopeExit(const ScopeExit&) = delete;
+    ScopeExit& operator=(const ScopeExit&) = delete;
+    ~ScopeExit() { on_exit_(); }
+
+  private:
+    std::function<void()> on_exit_;
 };
 
 struct FunctionSig
@@ -4645,12 +4663,16 @@ class Verifier
         std::unordered_map<std::string_view, StructFieldValue>;
 
     // Parameter kinds check_call models at a call site: scalars, plus
-    // struct values (their Int/Bool fields are bound from the argument)
-    // and enum values (opaque to contracts, so nothing to bind).
+    // struct values (their Int/Bool fields are bound from the argument),
+    // enum values (opaque to contracts, so nothing to bind), and
+    // by-reference arrays (a contract cannot mention array elements, so
+    // there is nothing to bind either; what the callee may do to a `&mut`
+    // array is forget_mut_ref_array_facts' job).
     [[nodiscard]] static bool call_modelled_param_kind(TypeKind k)
     {
         return k == TypeKind::Int || k == TypeKind::Bool ||
-               k == TypeKind::Struct || k == TypeKind::Enum;
+               k == TypeKind::Struct || k == TypeKind::Enum ||
+               k == TypeKind::Array;
     }
 
     // A struct argument's scalar fields, for binding the callee's struct
@@ -4701,6 +4723,13 @@ class Verifier
         {
             lower_aggregate_call_arg(arg, param_kind, param, arg_exprs,
                                      fields);
+            return true;
+        }
+        if (param_kind == TypeKind::Array)
+        {
+            // A `&a` / `&mut a` argument has no scalar value; the
+            // placeholder keeps `arg_exprs` aligned with the parameters.
+            arg_exprs.push_back(solver_.context().bool_val(true));
             return true;
         }
         auto lowered = lower_expr(arg);
@@ -4776,6 +4805,12 @@ class Verifier
             return;
         }
 
+        // Whatever the path below does (contract checks, inheritance, an
+        // early return for an unmodelled parameter), the arrays this call
+        // passes by `&mut` are unknown once it returns.
+        const ScopeExit forget_arrays{
+            [&] { forget_mut_ref_array_facts(call, sig); }};
+
         // FU-2: record that the enclosing initializer/RHS touches an unmodelled
         // float-signature call, whatever early-exit path this call takes (a
         // float-signature callee may exit via the non-Int/Bool-parameter branch
@@ -4813,11 +4848,6 @@ class Verifier
         {
             if (!call_modelled_param_kind(k))
             {
-                // Ref-array parameters (this ticket) are one of the non-scalar
-                // kinds this MVP gate bails out on below; forgetting a
-                // `&mut` argument's facts is required regardless, so it
-                // runs before the early return.
-                forget_mut_ref_array_facts(call, sig);
                 // The callee has non-scalar parameters (e.g. unsigned element kinds). If an
                 // argument derives from an opaque read, any contract on that parameter
                 // cannot be proven - fail loudly instead of silently skipping.
@@ -6536,6 +6566,65 @@ class Verifier
         return candidates;
     }
 
+    // Arrays an expression passes by `&mut`. The callee may write them, so —
+    // like an element assignment — they are changed by the statement that
+    // holds the call, and a branch or loop body containing it carries a
+    // changed array out to the join.
+    static void collect_mut_ref_arrays(const curlee::parser::Expr& e,
+                                       std::unordered_set<std::string_view>& out)
+    {
+        const auto note = [&](const curlee::parser::Expr& sub)
+        {
+            const auto* ref = std::get_if<curlee::parser::RefArgExpr>(&sub.node);
+            if (ref != nullptr && ref->is_mut)
+            {
+                out.insert(ref->name);
+            }
+        };
+        curlee::parser::for_each_subexpr(e, note);
+    }
+
+    // collect_mut_ref_arrays over a statement's own expressions (nested
+    // blocks are collect_assigned_names' recursion, not this function's).
+    static void collect_stmt_mut_refs(const curlee::parser::Stmt& stmt,
+                                      std::unordered_set<std::string_view>& out)
+    {
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, LetStmt> ||
+                              std::is_same_v<Node, GhostLetStmt> ||
+                              std::is_same_v<Node, AssignStmt> ||
+                              std::is_same_v<Node, MatchStmt>)
+                {
+                    collect_mut_ref_arrays(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
+                {
+                    collect_mut_ref_arrays(node.index, out);
+                    collect_mut_ref_arrays(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                {
+                    if (node.value.has_value())
+                    {
+                        collect_mut_ref_arrays(*node.value, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, ExprStmt>)
+                {
+                    collect_mut_ref_arrays(node.expr, out);
+                }
+                else if constexpr (std::is_same_v<Node, IfStmt> ||
+                                   std::is_same_v<Node, WhileStmt>)
+                {
+                    collect_mut_ref_arrays(node.cond, out);
+                }
+            },
+            stmt.node);
+    }
+
     // Collect the set of names a loop body ASSIGNS (reassignment targets),
     // recursively through nested blocks, if/while/match bodies, and unsafe
     // blocks. These are exactly the loop-carried variables: names the body
@@ -6546,6 +6635,7 @@ class Verifier
     {
         for (const auto& stmt : block.stmts)
         {
+            collect_stmt_mut_refs(stmt, out);
             std::visit(
                 [&](const auto& node)
                 {
@@ -7052,6 +7142,7 @@ class Verifier
         std::unordered_set<std::string_view> assigned_names;
         std::unordered_set<std::string_view> shadowed_names;
         collect_assigned_names(*s.body, assigned_names);
+        collect_mut_ref_arrays(s.cond, assigned_names);
         collect_declared_names(*s.body, shadowed_names);
         if (s.continue_step != nullptr)
         {
