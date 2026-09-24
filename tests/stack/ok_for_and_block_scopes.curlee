@@ -1,0 +1,34 @@
+// run: 2415
+// Names declared inside a `for` loop, a plain block or an `if` branch stay
+// inside it. Two `for` loops one after the other, or nested, each have
+// their own bounds, and a `let` that reuses an outer name hides it only
+// until the block ends. The VM and the compiled C must agree.
+fn main() -> Int
+{
+    let buf: [U8; 64] = [0; 64];
+    let n: Int = 0;
+    for (y in 0..4) {
+        for (x in 0..16) {
+            buf[y * 16 + x] = 1;
+        }
+    }
+    for (i in 0..4) {
+        n = n + 100;
+    }
+    for (j in 0..3) {
+        n = n + 1;
+    }
+    let x: Int = 1;
+    {
+        let x: Int = 2;
+        n = n + x * 1000;
+    }
+    if (n > 0) {
+        let x: Int = 10;
+        n = n + x;
+    } else {
+        let x: Int = 20;
+        n = n + x;
+    }
+    return n + buf[63] + x;
+}
