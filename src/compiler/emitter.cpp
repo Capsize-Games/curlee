@@ -356,6 +356,11 @@ class Emitter
     // id themselves, but TypeInfo is keyed by it.
     std::size_t current_expr_id_ = 0;
     std::unordered_map<std::string_view, std::uint16_t> locals_;
+    // Slots handed out so far in the current function (parameters first).
+    // A slot is never reused: a name leaving its scope drops only its
+    // mapping in locals_, so a later `let` of the same name in a sibling or
+    // enclosing scope gets a slot of its own.
+    std::uint16_t slot_count_ = 0;
     // Module-level mutable state (issue #287): name -> VM local-slot. The slots
     // live in the low region of the locals array and persist across the whole
     // run (function locals start after them).
@@ -460,6 +465,20 @@ class Emitter
         chunk_.spans.push_back(span);
     }
 
+    std::uint16_t allocate_slot()
+    {
+        return static_cast<std::uint16_t>(local_base_ + slot_count_++);
+    }
+
+    // Runs `emit` as a nested lexical scope: a `let` inside it hides an
+    // outer binding of the same name only until the scope ends.
+    template <class F> void in_scope(F&& emit)
+    {
+        const auto outer = locals_;
+        emit();
+        locals_ = outer;
+    }
+
     void emit_function(const Function& fn, bool is_main)
     {
         current_is_main_ = is_main;
@@ -471,6 +490,7 @@ class Emitter
         // across calls without requiring VM local snapshots.
         locals_.clear();
         local_base_ = next_local_base_;
+        slot_count_ = static_cast<std::uint16_t>(fn.params.size());
 
         if (is_main)
         {
@@ -564,7 +584,7 @@ class Emitter
         chunk_.emit(is_main ? OpCode::Return : OpCode::Ret, fn.span);
 
         // Reserve this function's locals slot range.
-        next_local_base_ = static_cast<std::uint16_t>(local_base_ + locals_.size());
+        next_local_base_ = static_cast<std::uint16_t>(local_base_ + slot_count_);
     }
 
     void emit_stmt(const Stmt& stmt)
@@ -615,9 +635,8 @@ class Emitter
             const auto* arr = std::get_if<ArrayLiteralExpr>(&stmt.value.node);
             if (arr != nullptr && arr->is_list)
             {
-                const auto next = local_base_ + locals_.size();
-                const auto slot = static_cast<std::uint16_t>(next);
-                locals_.emplace(stmt.name, slot);
+                const auto slot = allocate_slot();
+                locals_.insert_or_assign(stmt.name, slot);
                 emit_list_array_initializer(span, stmt.name, stmt.type, *arr,
                                             slot);
                 return;
@@ -627,8 +646,8 @@ class Emitter
             {
                 return;
             }
-            const auto slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
-            locals_.emplace(stmt.name, slot);
+            const auto slot = allocate_slot();
+            locals_.insert_or_assign(stmt.name, slot);
             chunk_.emit_local(OpCode::StoreLocal, slot, span);
             return;
         }
@@ -639,8 +658,8 @@ class Emitter
             return;
         }
 
-        const auto slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
-        locals_.emplace(stmt.name, slot);
+        const auto slot = allocate_slot();
+        locals_.insert_or_assign(stmt.name, slot);
         chunk_.emit_local(OpCode::StoreLocal, slot, span);
     }
 
@@ -711,8 +730,7 @@ class Emitter
     // the array and index are reloaded) is parked here instead.
     std::uint16_t emit_scratch_store(Span span)
     {
-        const auto slot =
-            static_cast<std::uint16_t>(local_base_ + locals_.size());
+        const auto slot = allocate_slot();
         chunk_.emit_local(OpCode::StoreLocal, slot, span);
         return slot;
     }
@@ -824,28 +842,32 @@ class Emitter
         chunk_.emit(OpCode::Pop, span);
     }
 
+    // Emits `block`'s statements in a scope of their own, stopping at the
+    // first diagnostic.
+    void emit_scoped_block(const curlee::parser::Block& block)
+    {
+        in_scope(
+            [&]
+            {
+                for (const auto& nested : block.stmts)
+                {
+                    emit_stmt(nested);
+                    if (!diags_.empty())
+                    {
+                        return;
+                    }
+                }
+            });
+    }
+
     void emit_stmt_node(const BlockStmt& stmt, Span)
     {
-        for (const auto& nested : stmt.block->stmts)
-        {
-            emit_stmt(nested);
-            if (!diags_.empty())
-            {
-                return;
-            }
-        }
+        emit_scoped_block(*stmt.block);
     }
 
     void emit_stmt_node(const UnsafeStmt& stmt, Span)
     {
-        for (const auto& nested : stmt.body->stmts)
-        {
-            emit_stmt(nested);
-            if (!diags_.empty())
-            {
-                return;
-            }
-        }
+        emit_scoped_block(*stmt.body);
     }
 
     void emit_stmt_node(const IfStmt& stmt, Span)
@@ -859,13 +881,10 @@ class Emitter
         chunk_.emit(OpCode::JumpIfFalse, stmt.cond.span);
         const auto else_patch = emit_u16_placeholder(stmt.cond.span);
 
-        for (const auto& s : stmt.then_block->stmts)
+        emit_scoped_block(*stmt.then_block);
+        if (!diags_.empty())
         {
-            emit_stmt(s);
-            if (!diags_.empty())
-            {
-                return;
-            }
+            return;
         }
 
         if (stmt.else_block != nullptr)
@@ -874,13 +893,10 @@ class Emitter
             const auto end_patch = emit_u16_placeholder(stmt.cond.span);
 
             patch_u16(else_patch, static_cast<std::uint16_t>(ip()));
-            for (const auto& s : stmt.else_block->stmts)
+            emit_scoped_block(*stmt.else_block);
+            if (!diags_.empty())
             {
-                emit_stmt(s);
-                if (!diags_.empty())
-                {
-                    return;
-                }
+                return;
             }
             patch_u16(end_patch, static_cast<std::uint16_t>(ip()));
         }
@@ -904,14 +920,11 @@ class Emitter
         const auto exit_patch = emit_u16_placeholder(stmt.cond.span);
 
         loop_stack_.push_back(LoopCtx{});
-        for (const auto& s : stmt.body->stmts)
+        emit_scoped_block(*stmt.body);
+        if (!diags_.empty())
         {
-            emit_stmt(s);
-            if (!diags_.empty())
-            {
-                loop_stack_.pop_back();
-                return;
-            }
+            loop_stack_.pop_back();
+            return;
         }
 
         // `continue` targets `continue_step`'s start if there is one
@@ -974,7 +987,7 @@ class Emitter
             return;
         }
 
-        const auto match_slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
+        const auto match_slot = allocate_slot();
         chunk_.emit_local(OpCode::StoreLocal, match_slot, stmt.value.span);
 
         const auto locals_before_match = locals_;
@@ -1007,7 +1020,7 @@ class Emitter
 
             if (arm.pattern.payload_name.has_value())
             {
-                const auto payload_slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
+                const auto payload_slot = allocate_slot();
                 const auto inserted = locals_.emplace(*arm.pattern.payload_name, payload_slot);
                 if (!inserted.second)
                 {
