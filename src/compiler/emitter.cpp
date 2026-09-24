@@ -3,6 +3,7 @@
 #include <curlee/lexer/token.h>
 #include <curlee/types/type.h>
 #include <curlee/types/type_check.h>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
@@ -1258,11 +1259,49 @@ class Emitter
         std::visit([&](const auto& node) { emit_expr_node(node, expr.span); }, expr.node);
     }
 
+    // The value of an integer literal as written: decimal, or `0x` hex,
+    // either with `_` separators (`0xFD00_0000`, `1_000`) — the forms the
+    // verifier and the emitted C already accept. nullopt when it does not
+    // fit an int64.
+    static std::optional<long long> int_literal_value(std::string_view lexeme)
+    {
+        std::string digits;
+        for (const char c : lexeme)
+        {
+            if (c != '_')
+            {
+                digits.push_back(c);
+            }
+        }
+        int base = 10;
+        if (digits.size() > 2 && digits[0] == '0' &&
+            (digits[1] == 'x' || digits[1] == 'X'))
+        {
+            base = 16;
+            digits.erase(0, 2);
+        }
+        long long value = 0;
+        const auto end = digits.data() + digits.size();
+        const auto [ptr, ec] = std::from_chars(digits.data(), end, value, base);
+        if (ec != std::errc{} || ptr != end)
+        {
+            return std::nullopt;
+        }
+        return value;
+    }
+
     void emit_expr_node(const curlee::parser::IntExpr& expr, Span span)
     {
-        const std::string literal(expr.lexeme);
-        const long long value = std::stoll(literal);
-        chunk_.emit_constant(Value::int_v(value), span);
+        const auto value = int_literal_value(expr.lexeme);
+        if (!value.has_value())
+        {
+            diags_.push_back(error_at(span, "integer literal '" +
+                                                std::string(expr.lexeme) +
+                                                "' does not fit a 64-bit "
+                                                "signed integer"));
+            return;
+        }
+        chunk_.emit_constant(Value::int_v(*value), span);
     }
 
     // True when the expression's checked type is F32/F64 (issue #305). With no
