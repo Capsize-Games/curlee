@@ -1,0 +1,20 @@
+// reject: requires clause not satisfied
+// `draw`'s precondition bounds its loop by the array's length; a call
+// with n = 100 must be refused at the call site.
+struct Tile {
+    dx: Int;
+}
+
+static tiles: [Tile; 64] = [Tile{ dx: 0 }; 64];
+
+fn draw(a: &[Tile; 64], n: Int) -> Int
+[ requires 0 <= n && n <= 64; ]
+{
+    let sum: Int = 0;
+    for (i in 0..n) {
+        sum = sum + a[i].dx;
+    }
+    return sum;
+}
+
+fn main() -> Int { return draw(&tiles, 100); }

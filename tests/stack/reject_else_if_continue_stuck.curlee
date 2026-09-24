@@ -1,0 +1,25 @@
+// reject: decreases expression does not strictly decrease each iteration
+// The `continue` in the first arm skips the increment, so `n - i` does
+// not decrease when `i % 3 == 0`.
+fn classify(n: Int) -> Int
+[ requires 0 <= n && n <= 100; ]
+{
+    let i: Int = 0;
+    let count: Int = 0;
+    while (i < n)
+        [ invariant 0 <= i && i <= n;
+          decreases n - i; ]
+    {
+        if (i % 3 == 0) {
+            continue;
+        } else if (i < 10) {
+            count = count + 1;
+        } else {
+            count = count + 2;
+        }
+        i = i + 1;
+    }
+    return count;
+}
+
+fn main() -> Int { return classify(60); }

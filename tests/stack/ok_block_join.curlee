@@ -1,0 +1,89 @@
+// run: 25
+// Controls for the block, `if`, `break` and `continue` rejections: what
+// each construct really guarantees is still provable, and the VM and C
+// agree on it.
+fn pick(c: Int) -> Int
+[ ensures result == 5 || result == 7; ]
+{
+    let m: Int = 0;
+    if (c > 0) {
+        m = 5;
+    } else {
+        m = 7;
+    }
+    return m;
+}
+
+fn in_block() -> Int
+[ ensures result == 5; ]
+{
+    let m: Int = 0;
+    {
+        m = 5;
+    }
+    return m;
+}
+
+fn in_nested_if() -> Int
+[ ensures result == 6; ]
+{
+    let m: Int = 0;
+    {
+        let t: Int = 1;
+        if (t > 0) {
+            m = 6;
+        }
+    }
+    return m;
+}
+
+fn in_block_loop() -> Int
+[ ensures result == 0 || result == 5; ]
+{
+    let m: Int = 0;
+    {
+        let i: Int = 0;
+        while (i < 3)
+            [ invariant 0 <= i && i <= 3; invariant m == 0 || m == 5;
+              decreases 3 - i; ]
+        {
+            m = 5;
+            i = i + 1;
+        }
+    }
+    return m;
+}
+
+fn stop_early(x: Int, n: Int) -> Int
+[ requires 0 <= n && n <= 10; ensures 0 <= result && result <= 10; ]
+{
+    let i: Int = 0;
+    while (i < n)
+        [ invariant 0 <= i && i <= n; decreases n - i; ]
+    {
+        if (x > 5) {
+            break;
+        }
+        i = i + 1;
+    }
+    return i;
+}
+
+fn count_up(n: Int) -> Int
+[ requires 0 <= n && n <= 10; ensures result == n; ]
+{
+    let i: Int = 0;
+    while (i < n)
+        [ invariant 0 <= i && i <= n; decreases n - i; ]
+    {
+        i = i + 1;
+        continue;
+    }
+    return i;
+}
+
+fn main() -> Int
+{
+    return pick(1) + in_block() + in_nested_if() + in_block_loop() +
+        stop_early(9, 3) + count_up(4);
+}

@@ -1,0 +1,21 @@
+// trap: array index out of bounds
+// A field read at an index the verifier cannot bound, on a local struct
+// array, is guarded in the emitted C as well as trapped by the VM.
+struct Tile {
+    dx: Int;
+    dy: Int;
+}
+
+fn main() -> Int
+{
+    let t: [Tile; 4] = [Tile{ dx: 1, dy: 2 }; 4];
+    let s: Int = 0;
+    let i: Int = 0;
+    let n: Int = 9;
+    while (i < n)
+    {
+        s = s + t[i].dx;
+        i = i + 1;
+    }
+    return s;
+}

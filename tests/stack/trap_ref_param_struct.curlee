@@ -1,0 +1,25 @@
+// trap: array index out of bounds
+// Called with n = 9 the guarded read must stop the program in the VM and
+// in the compiled C, not read past the array.
+struct Tile {
+    dx: Int;
+    dy: Int;
+}
+
+fn total(a: &[Tile; 4], n: Int) -> Int
+{
+    let s: Int = 0;
+    let i: Int = 0;
+    while (i < n)
+    {
+        s = s + a[i].dx + a[i].dy;
+        i = i + 1;
+    }
+    return s;
+}
+
+fn main() -> Int
+{
+    let t: [Tile; 4] = [Tile{ dx: 1, dy: 2 }; 4];
+    return total(&t, 9);
+}

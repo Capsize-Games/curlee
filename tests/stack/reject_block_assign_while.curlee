@@ -1,0 +1,19 @@
+// reject: ensures clause not satisfied
+// The same through a loop nested in a plain block.
+fn f() -> Int
+[ ensures result == 0; ]
+{
+    let m: Int = 0;
+    {
+        let i: Int = 0;
+        while (i < 3)
+            [ invariant 0 <= i && i <= 3; decreases 3 - i; ]
+        {
+            m = 5;
+            i = i + 1;
+        }
+    }
+    return m;
+}
+
+fn main() -> Int { return f(); }

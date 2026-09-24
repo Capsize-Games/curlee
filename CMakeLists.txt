@@ -1818,6 +1818,22 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
   set_tests_properties(curlee_verify_ref_array PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
+
+  # The language features used together (tests/stack/*.curlee): `for`,
+  # `break`/`continue`, `else if`, `const` tables, by-reference array
+  # parameters of scalars and structs, narrowing stores and plain blocks.
+  # Each program's leading comments say whether it must prove under
+  # `--strict-loops`, be rejected, carry a runtime guard or trap; accepted
+  # programs must give the same result in the VM and the compiled C. Same
+  # gating as the other C-toolchain-dependent tests in this block (needs a
+  # host `cc`).
+  add_test(
+    NAME curlee_verify_stack_interactions
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_stack_interactions.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_stack_interactions PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
 endif()
 
 # --- Freestanding runtime (runtime/rt.c + runtime/rt.h) ---
