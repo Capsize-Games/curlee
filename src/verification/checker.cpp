@@ -599,6 +599,8 @@ struct ArrayRefInfo
     TypeKind elem_kind = TypeKind::Int;
     std::uint64_t len = 0;
     bool is_mut = false;
+    // The element struct's name, set only when elem_kind == Struct.
+    std::string_view struct_name{};
 };
 
 // Runs a callable when it goes out of scope, on every path out of the
@@ -1329,8 +1331,11 @@ class Verifier
         const auto len = type_name.array_len.has_value()
                              ? parse_array_length_lexeme(*type_name.array_len)
                              : std::optional<std::uint64_t>{};
-        if (!elem.has_value() || !is_array_element_kind(elem->kind) ||
-            !len.has_value() || *len == 0)
+        const bool struct_elem =
+            !elem.has_value() && struct_decls_.contains(type_name.name);
+        const bool scalar_elem =
+            elem.has_value() && is_array_element_kind(elem->kind);
+        if (!(struct_elem || scalar_elem) || !len.has_value() || *len == 0)
         {
             diags_.push_back(
                 error_at(type_name.span, "unsupported by-reference array "
@@ -1338,7 +1343,10 @@ class Verifier
             return std::nullopt;
         }
         return ArrayRefInfo{
-            .elem_kind = elem->kind, .len = *len, .is_mut = type_name.is_mut};
+            .elem_kind = struct_elem ? TypeKind::Struct : elem->kind,
+            .len = *len,
+            .is_mut = type_name.is_mut,
+            .struct_name = struct_elem ? type_name.name : std::string_view{}};
     }
 
     void collect_signatures(const curlee::parser::Program& program)
@@ -4778,6 +4786,11 @@ class Verifier
             {
                 continue;
             }
+            if (meta_it->second.elem_kind == TypeKind::Struct)
+            {
+                havoc_struct_array(ref_arg->name);
+                continue;
+            }
             declare_array_var(ref_arg->name, meta_it->second.elem_kind,
                               meta_it->second.len);
         }
@@ -7912,6 +7925,12 @@ class Verifier
             if (param_kind == TypeKind::Array)
             {
                 const auto& info = sig_it->second.param_array_info[i];
+                if (info->elem_kind == TypeKind::Struct)
+                {
+                    declare_struct_array_var(param.name, info->struct_name,
+                                             info->len);
+                    continue;
+                }
                 declare_array_var(param.name, info->elem_kind, info->len);
                 continue;
             }
