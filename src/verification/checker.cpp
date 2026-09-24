@@ -7492,73 +7492,25 @@ class Verifier
             pop_scope();
         }
 
-        // Post-state, no `break` in this loop AND the body reaches its
-        // own natural end at least along the modeled path (the common
-        // case, and exactly the loop's pre-break/continue behavior,
-        // unchanged): the loop exits with invariant && !cond as facts
-        // in the continuation, and the loop-carried names rebound to
-        // their POST-BODY symbols
-        // (the values after the final iteration). pop_scope above
-        // restored the PRE-loop bindings, so carry the post-body
-        // bindings of the loop-carried names forward, then lower the
-        // invariant/!cond facts against those post-loop symbols. Without
-        // this the continuation would see the pre-loop value (e.g.
-        // `total` still pinned to its entry `let` fact) and BOTH accept
-        // false postconditions about loop-carried values and fail true
-        // ones — the finding that reopened #268. Names shadowed by a
-        // `let` inside the body are skipped: their assignments target
-        // the shadow, and the outer binding is unchanged by the loop.
-        // A body that ALWAYS diverges (every path ends in break/continue,
-        // e.g. `while (c) [...] { if (x) { continue; } else { continue; } }`)
-        // falls through to build_while_break_join below instead, which
-        // correctly omits the (nonexistent) normal-exit candidate rather
-        // than asserting invariant/!cond about stale pre-loop symbols.
+        // Post-state. The loop is left either through its condition going
+        // false, in a state that satisfies the invariant, or through a
+        // `break`. With no `break` and a body that reaches its own end,
+        // the continuation is just the first of those: the invariant and
+        // !cond as facts, with the loop-carried names rebound to their
+        // POST-BODY symbols (the values after the final iteration).
+        // pop_scope above restored the PRE-loop bindings, so the post-body
+        // bindings are carried forward before the invariant/!cond facts
+        // are lowered against them. Without this the continuation would
+        // see the pre-loop value (e.g. `total` still pinned to its entry
+        // `let` fact) and BOTH accept false postconditions about
+        // loop-carried values and fail true ones — the finding that
+        // reopened #268.
+        const LoopExitState post_body{post_body_int, post_body_bool,
+                                      post_body_array, post_body_float, {}};
         if (frame.break_exits.empty() && !body_diverged)
         {
-            for (const auto& name : assigned_names)
-            {
-                if (shadowed_names.count(name) != 0)
-                {
-                    continue;
-                }
-                auto it = post_body_int.find(name);
-                auto itb = post_body_bool.find(name);
-                auto ita = post_body_array.find(name);
-                auto itf = post_body_float.find(name);
-                if (it != post_body_int.end())
-                {
-                    lower_ctx_.int_vars.insert_or_assign(name, it->second);
-                }
-                else if (itb != post_body_bool.end())
-                {
-                    lower_ctx_.bool_vars.insert_or_assign(name, itb->second);
-                }
-                else if (ita != post_body_array.end())
-                {
-                    lower_ctx_.array_vars.insert_or_assign(name, ita->second);
-                }
-                else if (itf != post_body_float.end())
-                {
-                    if (itf->second.has_value())
-                    {
-                        lower_ctx_.float_vars.erase(name);
-                        lower_ctx_.float_terms.insert_or_assign(
-                            name, *itf->second);
-                        // Re-establish the carrier invariant for the value
-                        // carried out of the loop (the abstraction's `e >= 0`
-                        // fact was scoped to the preservation pass and has
-                        // been popped).
-                        facts_.push_back(
-                            itf->second->e >= solver_.context().real_val(0));
-                    }
-                    else
-                    {
-                        lower_ctx_.float_terms.erase(name);
-                        lower_ctx_.float_vars.insert(name);
-                    }
-                }
-            }
-
+            carry_post_body_bindings(post_body, assigned_names,
+                                     shadowed_names);
             for (const auto& inv : s.invariants)
             {
                 auto lowered_inv = lower_loop_clause(inv);
@@ -7578,32 +7530,137 @@ class Verifier
             return;
         }
 
-        // Post-state WITH `break`: the continuation is the disjunction of
-        // the normal-exit state (as above) and each break's captured
-        // state. build_while_break_join does the normal-exit half
-        // exactly as above, then joins it with every break_exits entry
-        // via the same join_branch_states machinery an if/else uses —
-        // each candidate's own retained facts (the normal exit's
-        // invariant/!cond, or a break's slice of facts_) are re-asserted
-        // first, matching if/else's retained_facts pattern, so they
-        // survive the preservation pass's pop_scope having already
-        // discarded the live solver history they came from.
-        const LoopExitState post_body{post_body_int, post_body_bool,
-                                      post_body_array, post_body_float, {}};
-        build_while_break_join(s, frame, !body_diverged, post_body,
-                               assigned_names, shadowed_names);
+        // Post-state with a `break`, or with a body whose every path
+        // breaks or continues: the continuation is the disjunction of the
+        // condition-false exit and each break's captured state, joined
+        // with the same join_branch_states machinery an if/else uses. The
+        // condition-false exit is a candidate even when the body never
+        // reaches its own end: the loop may not run at all, or may leave
+        // after a `continue`, and its state satisfies invariant && !cond
+        // either way. Each candidate's facts hold only together with its
+        // own bindings.
+        build_while_break_join(
+            s, frame,
+            body_diverged ? fresh_cond_exit_state(assigned_names,
+                                                  shadowed_names)
+                          : post_body,
+            assigned_names, shadowed_names);
         havoc_struct_state(assigned_names, shadowed_names);
     }
 
-    // The normal-exit candidate for build_while_break_join: reasserts the
-    // invariant/!cond facts (the same ones the no-break fast path above
-    // asserts) and hands back the post-body bindings, ready to join
-    // alongside the break exits.
-    LoopExitState assert_normal_exit_candidate(
-        const WhileStmt& s, const LoopExitState& post_body)
+    // Rebinds each loop-carried name to its symbol in `state`, so
+    // invariant/!cond lowered next describe that state. A name shadowed by
+    // a `let` in the body is skipped: its assignments target the shadow,
+    // and the outer binding is unchanged by the loop.
+    void carry_post_body_bindings(
+        const LoopExitState& state,
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
     {
-        const auto facts_start =
-            static_cast<std::ptrdiff_t>(facts_.size());
+        for (const auto& name : assigned_names)
+        {
+            if (shadowed_names.count(name) != 0)
+            {
+                continue;
+            }
+            auto it = state.int_vars.find(name);
+            auto itb = state.bool_vars.find(name);
+            auto ita = state.array_vars.find(name);
+            auto itf = state.float_vars.find(name);
+            if (it != state.int_vars.end())
+            {
+                lower_ctx_.int_vars.insert_or_assign(name, it->second);
+            }
+            else if (itb != state.bool_vars.end())
+            {
+                lower_ctx_.bool_vars.insert_or_assign(name, itb->second);
+            }
+            else if (ita != state.array_vars.end())
+            {
+                lower_ctx_.array_vars.insert_or_assign(name, ita->second);
+            }
+            else if (itf != state.float_vars.end())
+            {
+                if (itf->second.has_value())
+                {
+                    lower_ctx_.float_vars.erase(name);
+                    lower_ctx_.float_terms.insert_or_assign(name,
+                                                            *itf->second);
+                    // Re-establish the carrier invariant for the value
+                    // carried out of the loop (the abstraction's `e >= 0`
+                    // fact was scoped to the preservation pass and has
+                    // been popped).
+                    facts_.push_back(
+                        itf->second->e >= solver_.context().real_val(0));
+                }
+                else
+                {
+                    lower_ctx_.float_terms.erase(name);
+                    lower_ctx_.float_vars.insert(name);
+                }
+            }
+        }
+    }
+
+    // The bindings of a loop left through its condition when the body
+    // never reaches its own end, so there is no post-body symbol to
+    // carry: each loop-carried name gets a fresh one, constrained only by
+    // the invariant and !cond lowered against it (a float that could not
+    // be modelled stays that way).
+    LoopExitState fresh_cond_exit_state(
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
+    {
+        LoopExitState exit;
+        for (const auto& name : assigned_names)
+        {
+            if (shadowed_names.count(name) != 0)
+            {
+                continue;
+            }
+            if (lower_ctx_.int_vars.contains(name))
+            {
+                exit.int_vars.insert_or_assign(
+                    name, fresh_symbol(name, TypeKind::Int));
+            }
+            else if (lower_ctx_.bool_vars.contains(name))
+            {
+                exit.bool_vars.insert_or_assign(
+                    name, fresh_symbol(name, TypeKind::Bool));
+            }
+            else if (lower_ctx_.array_vars.contains(name))
+            {
+                exit.array_vars.insert_or_assign(name,
+                                                 fresh_array_symbol(name));
+            }
+        }
+        for (const auto& [name, state] : snapshot_float_states(assigned_names))
+        {
+            if (shadowed_names.count(name) != 0)
+            {
+                continue;
+            }
+            exit.float_vars.insert_or_assign(
+                name, state.has_value()
+                          ? FloatState(fresh_float_term(name, state->kind))
+                          : std::nullopt);
+        }
+        return exit;
+    }
+
+    // The condition-false candidate for build_while_break_join: the
+    // invariant and !cond lowered against `exit`'s bindings, which are
+    // carried in only while they are lowered. They hold only on the path
+    // that leaves the loop through its condition, so they travel with
+    // that candidate instead of joining facts_.
+    LoopExitState assert_normal_exit_candidate(
+        const WhileStmt& s, const LoopExitState& exit,
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
+    {
+        push_scope();
+        const auto facts_start = static_cast<std::ptrdiff_t>(facts_.size());
+        carry_post_body_bindings(exit, assigned_names, shadowed_names);
         for (const auto& inv : s.invariants)
         {
             auto lowered_inv = lower_loop_clause(inv);
@@ -7613,12 +7670,11 @@ class Verifier
             }
         }
         assume_condition_fact(s.cond, /*negated=*/true);
-        // These hold only on the path that leaves the loop normally, so
-        // they travel with that candidate instead of joining facts_.
-        LoopExitState exit = post_body;
-        exit.retained_facts.assign(facts_.begin() + facts_start, facts_.end());
-        facts_.erase(facts_.begin() + facts_start, facts_.end());
-        return exit;
+        LoopExitState candidate = exit;
+        candidate.retained_facts.assign(facts_.begin() + facts_start,
+                                        facts_.end());
+        pop_scope();
+        return candidate;
     }
 
     // Each break's retained facts are re-asserted (mirrors if/else's
@@ -7683,21 +7739,17 @@ class Verifier
     }
 
     // The `break`-aware half of check_stmt_node(WhileStmt)'s post-state:
-    // see the comment at its one call site above. `normal_exit` is
-    // whether the body fell off its own end normally (`post_body` is
-    // only a valid candidate to join when it did).
+    // see the comment at its one call site above. `cond_exit` holds the
+    // bindings of the state in which the condition went false.
     void build_while_break_join(
-        const WhileStmt& s, const LoopFrame& frame, bool normal_exit,
-        const LoopExitState& post_body,
+        const WhileStmt& s, const LoopFrame& frame,
+        const LoopExitState& cond_exit,
         const std::unordered_set<std::string_view>& assigned_names,
         const std::unordered_set<std::string_view>& shadowed_names)
     {
         std::vector<LoopExitState> candidates;
-        if (normal_exit)
-        {
-            candidates.push_back(
-                assert_normal_exit_candidate(s, post_body));
-        }
+        candidates.push_back(assert_normal_exit_candidate(
+            s, cond_exit, assigned_names, shadowed_names));
         collect_break_exit_candidates(frame, candidates);
         join_while_break_candidates(candidates, assigned_names,
                                     shadowed_names);
