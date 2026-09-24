@@ -1,0 +1,15 @@
+// reject: array index out of bounds for 'TABLE' (array length 8)
+// Reading one past the table's end on the last iteration.
+const TABLE: [U8; 8] = [3, 1, 4, 1, 5, 9, 2, 6];
+
+fn total() -> Int
+{
+    let s: Int = 0;
+    for (i in 0..8) {
+        let t: U8 = TABLE[i + 1];
+        s = s + t;
+    }
+    return s;
+}
+
+fn main() -> Int { return total(); }

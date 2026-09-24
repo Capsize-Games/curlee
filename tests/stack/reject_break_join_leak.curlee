@@ -1,0 +1,19 @@
+// reject: ensures clause not satisfied
+// `x > 5` holds only on the path that breaks; the loop can also end
+// because `i < n` fails, so the postcondition must not follow.
+fn f(x: Int, n: Int) -> Int
+[ requires n >= 0; ensures result > 5; ]
+{
+    let i: Int = 0;
+    while (i < n)
+        [ invariant 0 <= i && i <= n; decreases n - i; ]
+    {
+        if (x > 5) {
+            break;
+        }
+        i = i + 1;
+    }
+    return x;
+}
+
+fn main() -> Int { return f(0, 3); }

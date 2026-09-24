@@ -1,0 +1,24 @@
+// reject: ensures clause not satisfied
+// The same, with the call inside an `if` branch.
+struct Tile {
+    kind: Int;
+    solid: Bool;
+}
+
+fn stomp(a: &mut [Tile; 4]) -> Unit
+{
+    a[0].kind = 9;
+    return;
+}
+
+fn main() -> Int
+[ ensures result == 1; ]
+{
+    let t: [Tile; 4] = [Tile{ kind: 0, solid: false }; 4];
+    t[0].kind = 1;
+    let c: Int = 1;
+    if (c > 0) {
+        stomp(&mut t);
+    }
+    return t[0].kind;
+}

@@ -1,0 +1,23 @@
+// run: 21
+// guarded: 4
+// A loop without a contract reads through a `&[U8; 4]` parameter. That
+// parameter is a pointer in the emitted C, so the runtime guard must use
+// the declared length 4, not the size of the pointer.
+fn sum(buf: &[U8; 4], n: Int) -> Int
+{
+    let s: Int = 0;
+    let i: Int = 0;
+    while (i < n)
+    {
+        let v: U8 = buf[i];
+        s = s + v;
+        i = i + 1;
+    }
+    return s;
+}
+
+fn main() -> Int
+{
+    let a: [U8; 4] = [7; 4];
+    return sum(&a, 3);
+}
