@@ -13,6 +13,8 @@
 //                              `expect: pass` fixtures)
 //   // parse: <text>           `curlee parse` stdout must contain <text>
 //                              (repeatable; for `expect: pass` fixtures)
+//   // run-error: <text>       `curlee run` must fail with <text> on stderr
+//                              (repeatable; for `expect: pass` fixtures)
 //
 // A fixture that names no `expect:` directive is an error, so a typo cannot
 // turn a rejection test into a silent pass.
@@ -38,6 +40,7 @@ struct Fixture
     std::vector<std::string> flags;
     std::vector<std::string> run_output;
     std::vector<std::string> parse_output;
+    std::vector<std::string> run_errors;
 };
 
 struct Captured
@@ -107,7 +110,8 @@ void read_directive(const std::string& line, Fixture& fx)
         std::vector<std::string>* into;
     } lists[] = {{"// error:", &fx.errors},
                  {"// run:", &fx.run_output},
-                 {"// parse:", &fx.parse_output}};
+                 {"// parse:", &fx.parse_output},
+                 {"// run-error:", &fx.run_errors}};
     for (const auto& entry : lists)
     {
         if (auto value = after(line, entry.key); !value.empty())
@@ -172,6 +176,24 @@ bool check_run(const Fixture& fx)
     return true;
 }
 
+bool check_run_errors(const Fixture& fx)
+{
+    if (fx.run_errors.empty())
+    {
+        return true;
+    }
+    const auto ran = run_cli({"curlee", "run", fx.path.string()});
+    for (const auto& want : fx.run_errors)
+    {
+        if (ran.rc == 0 || !contains(ran.err, want))
+        {
+            return fail(fx, "run error lacks '" + want + "'",
+                        ran.out + ran.err);
+        }
+    }
+    return true;
+}
+
 bool check_parse(const Fixture& fx)
 {
     if (fx.parse_output.empty())
@@ -205,7 +227,8 @@ bool run_fixture(const Fixture& fx)
         return fail(fx, "expected " + fx.expect, got.err);
     }
     return check_errors(fx, got) &&
-           (fx.expect == "fail" || (check_run(fx) && check_parse(fx)));
+           (fx.expect == "fail" ||
+            (check_run(fx) && check_run_errors(fx) && check_parse(fx)));
 }
 
 std::vector<fs::path> fixture_paths()

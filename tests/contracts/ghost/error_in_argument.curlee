@@ -1,0 +1,13 @@
+// An error in an argument of a ghost call is reported.
+// expect: fail
+// error: unknown ghost function 'helper'
+
+fn helper(i: Int) -> Int { return i; }
+
+ghost fn ok(i: Int) -> Bool { return i >= 0; }
+
+fn f(i: Int) -> Int
+  [ requires ok(helper(i)); ]
+{
+  return i;
+}
