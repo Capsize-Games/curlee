@@ -233,8 +233,9 @@ bootable kernel ELF:
   loop-invariant machinery discharges this for bounded ring indices); the verifier models the
   array with Z3 `select`/`store`, so read-over-write coherence is exact. MVP scope: arrays are
   `let` bindings only — no struct fields/params/returns/ghost snapshots, no multi-dimensional
-  indexing, and predicates cannot reference array elements. `curlee run` rejects arrays (they
-  are freestanding-only).
+  indexing. A contract can read an element of a `static` array or a `&[T; N]` parameter
+  (`level[i]`, `old(level[i])`; see `docs/contract-language.md`). `curlee run` rejects arrays
+  (they are freestanding-only).
 - **Address-of a Curlee-owned array** `addr_of(arr)` (issue #286): the physical address of a
   freestanding-local `let q: [T; N]` or module-level `static q: [T; N]` fixed-size array's
   storage, as an `Int` — the DMA-descriptor-filling primitive for virtio_net.c (`rx_desc[s].addr
@@ -270,10 +271,11 @@ bootable kernel ELF:
   emits file-scope C `static` variables (arrays as `static <elem> name[N]`), so a host
   harness calling `curlee_main()` twice observes the second call seeing the first call's
   writes. **Verifier story (MVP):** each function sees a fresh opaque symbol per global, so
-  reads are uninterpreted and contracts/refinements/invariants mentioning a global are
+  reads are uninterpreted and contracts/refinements/invariants mentioning a scalar global are
   rejected with a hard diagnostic — the honest answer for state that persists across
   independent entry points; within one function, assignment rebinds the name (the #268 path),
-  giving read-over-write coherence. Statics are module-private (no cross-module extern
+  giving read-over-write coherence, and a call to a function that may write a static leaves it
+  unknown. A contract can read an element of a static array (`docs/contract-language.md`). Statics are module-private (no cross-module extern
   mechanism). Scalar statics run on the VM (persistent low locals slots); array statics are
   freestanding-only, and global array element accesses are still bounds-checked like local
   arrays.

@@ -162,6 +162,15 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             {
                 return "(" + pred_to_string(*node.inner) + ")";
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
+            {
+                return std::string(node.array) + "[" +
+                       pred_to_string(*node.index) + "]";
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
+            {
+                return "old(" + pred_to_string(*node.inner) + ")";
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
             {
                 return pred_to_string(*node.base) + "." +
@@ -201,6 +210,14 @@ void collect_pred_names(const curlee::parser::Pred& pred,
                 collect_pred_names(*node.rhs, names);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
+            {
+                collect_pred_names(*node.inner, names);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
+            {
+                collect_pred_names(*node.index, names);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
             {
                 collect_pred_names(*node.inner, names);
             }
@@ -644,54 +661,6 @@ struct FunctionSig
     std::vector<const curlee::parser::GhostLetStmt*> ghost_lets;
 };
 
-// Static metadata for a fixed-size array binding (issue #278): the element
-// kind (determines the Z3 array sort and the type of element reads) and the
-// compile-time length (determines the bounds obligation).
-struct ArrayMeta
-{
-    TypeKind elem_kind = TypeKind::Int;
-    std::uint64_t len = 0;
-    // Per-function unique identity of THIS declaration (issue #286 review
-    // round 1): every `let q: [T; N]` / `static q: [T; N]` binding gets its
-    // own id, so `addr_of`'s opaque address constant is keyed by binding, not
-    // by name. Two distinct arrays that share a name (a local shadowing a
-    // static, or nested shadowed lets) then lower to DISTINCT constants and
-    // the solver can no longer conflate their addresses. The id doubles as
-    // the `@<n>` suffix of the array-sort symbol (`fresh_array_symbol`), so a
-    // binding's array term and address constant are named consistently.
-    std::uint64_t binding_id = 0;
-    // For an ingested array or a `const` array (list or repeat literal):
-    // the compile-time minimum and maximum element value. Every read of
-    // THIS binding assumes `min <= a[j] <= max` instead of the element
-    // kind's own width-based range fact — both an ingested array (the
-    // resolver's ingestion pass is its only writer, and it runs once,
-    // before verification) and a `const` array (immutable by
-    // construction, enforced by the immutability checks below) never
-    // change after this point, so a bound derived from the actual data
-    // is sound and can be tighter than the declared element width.
-    // std::nullopt for every other array (including a mutable `static`).
-    std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
-    // For a `const` array with a list literal whose elements are all
-    // compile-time constants only: the exact per-element values, in
-    // order. A read at a compile-time-constant index uses the exact
-    // value directly instead of the weaker min/max fact above. Ingested
-    // arrays and repeat-literal consts do not set this (their per-slot
-    // values are already handled by check_narrowing_store, this ticket's
-    // ingest_bounds reuse, or check_array_let's own per-slot facts for a
-    // local `let`); std::nullopt otherwise.
-    std::optional<std::vector<std::int64_t>> const_values;
-    // The element struct's name, set only when elem_kind == Struct — how a
-    // struct-element array's field reads/writes find the field's own
-    // declared type (struct_decls_.find(struct_name)).
-    std::string_view struct_name{};
-    // True while the name denotes a module-level `static` array (a local
-    // that shadows it, or a parameter of the same name, is not global). A
-    // call that may write the static rebinds it to a fresh array symbol; a
-    // struct array's contents are additionally opaque on every read (see
-    // struct_array_read_term), a local struct array is tracked exactly.
-    bool global = false;
-};
-
 // Static metadata for a module-level mutable binding (issue #287): the scalar
 // kind, or the array element kind + length for `[T; N]` statics. A scalar
 // global is OPAQUE per function (see check_function): a fresh, unconstrained
@@ -787,6 +756,7 @@ class Verifier
         // Wire the ghost function table into the shared lowering context so
         // predicate calls in requires/ensures lower to uninterpreted functions.
         lower_ctx_.ghost_fns = &ghost_fns_;
+        lower_ctx_.array_meta = &array_meta_;
     }
 
     VerificationResult run(const curlee::parser::Program& program)
@@ -2280,6 +2250,24 @@ class Verifier
                         found = true;
                     }
                 }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredIndex>)
+                {
+                    if (node.index != nullptr &&
+                        pred_mentions_opaque_read(*node.index))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredOld>)
+                {
+                    if (node.inner != nullptr &&
+                        pred_mentions_opaque_read(*node.inner))
+                    {
+                        found = true;
+                    }
+                }
                 else if constexpr (std::is_same_v<Node, PredMember>)
                 {
                     if (node.base != nullptr &&
@@ -2341,6 +2329,24 @@ class Verifier
                 else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
                 {
                     if (node.inner != nullptr && pred_mentions_global(*node.inner))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredIndex>)
+                {
+                    if (node.index != nullptr &&
+                        pred_mentions_global(*node.index))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredOld>)
+                {
+                    if (node.inner != nullptr &&
+                        pred_mentions_global(*node.inner))
                     {
                         found = true;
                     }
@@ -2409,6 +2415,24 @@ class Verifier
                         found = true;
                     }
                 }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredIndex>)
+                {
+                    if (node.index != nullptr &&
+                        pred_mentions_port_opaque_read(*node.index))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredOld>)
+                {
+                    if (node.inner != nullptr &&
+                        pred_mentions_port_opaque_read(*node.inner))
+                    {
+                        found = true;
+                    }
+                }
                 else if constexpr (std::is_same_v<Node, PredMember>)
                 {
                     if (node.base != nullptr &&
@@ -2468,6 +2492,24 @@ class Verifier
                 else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
                 {
                     if (node.inner != nullptr && pred_mentions_result(*node.inner))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredIndex>)
+                {
+                    if (node.index != nullptr &&
+                        pred_mentions_result(*node.index))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredOld>)
+                {
+                    if (node.inner != nullptr &&
+                        pred_mentions_result(*node.inner))
                     {
                         found = true;
                     }
@@ -2739,7 +2781,185 @@ class Verifier
         diags_.push_back(std::move(d));
     }
 
-    void add_fact(const curlee::parser::Pred& pred)
+    // Whether the array element reads a clause made are proved in bounds
+    // (Check) or only assumed to have been (Trust). A clause is checked
+    // where it is first stated or proved: a `requires` in its own function,
+    // an `ensures` at each exit, a loop invariant at entry and after each
+    // iteration. Where the clause is only relied on (a callee's `requires`
+    // at a call site, an inherited `ensures`, an invariant assumed at a loop
+    // head) its reads were already checked at the place it was stated.
+    enum class ReadUse
+    {
+        Check,
+        Trust,
+    };
+
+    static z3::expr bind_quantified(const z3::expr& body,
+                                    const std::vector<z3::expr>& vars)
+    {
+        if (vars.empty())
+        {
+            return body;
+        }
+        z3::expr_vector bound(body.ctx());
+        for (const auto& v : vars)
+        {
+            bound.push_back(v);
+        }
+        return z3::forall(bound, body);
+    }
+
+    z3::expr read_in_bounds(const ArrayRead& read, const ArrayMeta& meta)
+    {
+        const z3::expr len =
+            solver_.context().int_val(std::to_string(meta.len).c_str());
+        return read.index >= 0 && read.index < len;
+    }
+
+    // What is known about the value of an element read, under the same
+    // rules as an element read in an expression: the exact value of a
+    // `const` array at a constant index, else an ingested or `const` array's
+    // value range, else the element width's range.
+    std::optional<z3::expr> element_fact(const ArrayRead& read,
+                                         const ArrayMeta& meta)
+    {
+        auto& ctx = solver_.context();
+        std::int64_t const_idx = 0;
+        if (meta.const_values.has_value() &&
+            read.index.is_numeral_i64(const_idx) && const_idx >= 0 &&
+            static_cast<std::size_t>(const_idx) < meta.const_values->size())
+        {
+            return read.element ==
+                   ctx.int_val((*meta.const_values)[static_cast<std::size_t>(
+                       const_idx)]);
+        }
+        if (meta.ingest_bounds.has_value())
+        {
+            return read.element >= ctx.int_val(meta.ingest_bounds->first) &&
+                   read.element <= ctx.int_val(meta.ingest_bounds->second);
+        }
+        if (has_range_fact(meta.elem_kind))
+        {
+            const z3::expr max = ctx.int_val(
+                std::string(unsigned_max_value_decimal(meta.elem_kind))
+                    .c_str());
+            return read.element >= 0 && read.element <= max;
+        }
+        return std::nullopt;
+    }
+
+    // Proves that a read's index is in bounds wherever the read is
+    // evaluated, given the facts in force and `extra_facts`.
+    void check_read_in_bounds(const ArrayRead& read, const ArrayMeta& meta,
+                              const std::vector<z3::expr>& extra_facts)
+    {
+        const z3::expr goal = bind_quantified(
+            z3::implies(read.guard, read_in_bounds(read, meta)),
+            read.bound_vars);
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        for (const auto& fact : extra_facts)
+        {
+            solver_.add(fact);
+        }
+        solver_.add(!goal);
+        const auto res = solver_.check();
+        if (res != CheckResult::Unsat)
+        {
+            report_read_out_of_bounds(read, meta, res);
+        }
+        solver_.pop();
+    }
+
+    void report_read_out_of_bounds(const ArrayRead& read,
+                                   const ArrayMeta& meta, CheckResult res)
+    {
+        std::string message =
+            "array index out of bounds for '" + std::string(read.array) +
+            "' in a contract (array length " + std::to_string(meta.len) + ")";
+        if (res == CheckResult::Unknown)
+        {
+            message += " (solver returned unknown)";
+        }
+        Diagnostic d = error_at(read.span, message);
+        if (res == CheckResult::Sat && read.bound_vars.empty() &&
+            read.index.is_const())
+        {
+            add_model_note(d, {read.index});
+        }
+        d.notes.push_back(
+            Related{.message = "guard the read, e.g. `0 <= i && i < " +
+                               std::to_string(meta.len) + " && " +
+                               std::string(read.array) + "[i] ...`",
+                    .span = std::nullopt});
+        diags_.push_back(std::move(d));
+    }
+
+    // Records what the reads of one lowered clause imply, then (for Check)
+    // proves their bounds. The facts are added first: an index may itself
+    // be an element read (`a[b[i]]`).
+    void process_array_reads(
+        const std::vector<ArrayRead>& reads,
+        const std::unordered_map<std::string_view, ArrayMeta>& metas,
+        ReadUse use, const std::vector<z3::expr>& extra_facts)
+    {
+        for (const auto& read : reads)
+        {
+            const auto meta = metas.find(read.array);
+            if (meta == metas.end())
+            {
+                continue;
+            }
+            if (const auto fact = element_fact(read, meta->second))
+            {
+                facts_.push_back(bind_quantified(
+                    z3::implies(read.guard &&
+                                    read_in_bounds(read, meta->second),
+                                *fact),
+                    read.bound_vars));
+            }
+        }
+        for (const auto& read : reads)
+        {
+            const auto meta = metas.find(read.array);
+            if (use == ReadUse::Check && meta != metas.end())
+            {
+                check_read_in_bounds(read, meta->second, extra_facts);
+            }
+        }
+    }
+
+    // Lowers a contract clause that may read array elements. `base` says
+    // which arrays exist and what they hold. Returns the clause, or the
+    // diagnostic that stopped it.
+    std::variant<z3::expr, Diagnostic>
+    lower_clause(const curlee::parser::Pred& pred, const LoweringContext& base,
+                 ReadUse use, bool int_valued = false,
+                 const std::vector<z3::expr>& extra_facts = {})
+    {
+        std::vector<ArrayRead> reads;
+        LoweringContext ctx = base;
+        ctx.array_reads = &reads;
+        if (ctx.array_meta == nullptr)
+        {
+            ctx.array_meta = &array_meta_;
+        }
+        auto lowered = int_valued ? lower_predicate_int(pred, ctx)
+                                  : lower_predicate(pred, ctx);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            return std::get<Diagnostic>(std::move(lowered));
+        }
+        process_array_reads(reads, *ctx.array_meta, use, extra_facts);
+        return std::get<z3::expr>(std::move(lowered));
+    }
+
+    // Assumes `pred` for the rest of the scope. A `requires` may read
+    // array elements; every other caller (a refinement) may not.
+    void add_fact(const curlee::parser::Pred& pred, bool allow_reads = false)
     {
         // Opaque read values can never satisfy a contract: reject unconditionally
         // before attempting to lower, so no opaque-derived contract can silently pass.
@@ -2752,7 +2972,9 @@ class Verifier
                                         is_port, is_global);
             return;
         }
-        auto lowered = lower_predicate(pred, lower_ctx_);
+        auto lowered = allow_reads
+                           ? lower_clause(pred, lower_ctx_, ReadUse::Check)
+                           : lower_predicate(pred, lower_ctx_);
         if (std::holds_alternative<Diagnostic>(lowered))
         {
             diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
@@ -4856,6 +5078,51 @@ class Verifier
     // Returns (via out param) the fresh call-result symbol when the callee has
     // a scalar result, so a `let y = f(x);` binding can alias the result and
     // inherit the callee's ensures facts.
+    // Makes the arrays a callee's contract may read visible in `ctx`, as
+    // they are in the caller right now: the statics it can see, and each
+    // `&`/`&mut` parameter bound to the array the call passes for it. A
+    // static that a caller's local shadows is left out, and so is an array
+    // of structs (a contract cannot read its elements).
+    void bind_contract_arrays(
+        const CallExpr& call, const FunctionSig& sig, LoweringContext& ctx,
+        std::unordered_map<std::string_view, ArrayMeta>& metas)
+    {
+        const auto bind = [&](std::string_view as, std::string_view in_caller)
+        {
+            const auto meta = array_meta_.find(in_caller);
+            const auto term = lower_ctx_.array_vars.find(in_caller);
+            if (meta == array_meta_.end() ||
+                term == lower_ctx_.array_vars.end() ||
+                meta->second.elem_kind == TypeKind::Struct)
+            {
+                return;
+            }
+            ctx.array_vars.insert_or_assign(as, term->second);
+            metas.insert_or_assign(as, meta->second);
+        };
+        for (const auto& entry : globals_)
+        {
+            const auto meta = array_meta_.find(entry.first);
+            if (entry.second.kind == TypeKind::Array &&
+                meta != array_meta_.end() && meta->second.global)
+            {
+                bind(entry.first, entry.first);
+            }
+        }
+        const std::size_t n =
+            std::min(call.args.size(), sig.param_array_info.size());
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const auto* ref =
+                std::get_if<curlee::parser::RefArgExpr>(&call.args[i].node);
+            if (sig.param_array_info[i].has_value() && ref != nullptr)
+            {
+                bind(sig.decl->params[i].name, ref->name);
+            }
+        }
+        ctx.array_meta = &metas;
+    }
+
     // Ref-array aliasing soundness (this ticket): across a call, the caller
     // forgets what it knew about the elements of every array passed as
     // `&mut` — rebinding it to a fresh, unconstrained array-sort term via
@@ -4902,9 +5169,26 @@ class Verifier
 
     void check_call(const CallExpr& call, std::optional<z3::expr>* out_result = nullptr)
     {
-        // Whichever path below is taken, the statics the callee may write
-        // are unknown once the call returns.
-        const ScopeExit forget_statics{[&] { havoc_written_statics(call); }};
+        // Whichever path below is taken, the arrays passed by `&mut` and the
+        // statics the callee may write are unknown once the call returns.
+        // The path that inherits the callee's `ensures` applies this earlier,
+        // so they describe the state after the call.
+        const FunctionSig* callee_sig = nullptr;
+        bool effects_applied = false;
+        const auto apply_call_effects = [&]
+        {
+            if (effects_applied)
+            {
+                return;
+            }
+            effects_applied = true;
+            if (callee_sig != nullptr)
+            {
+                forget_mut_ref_array_facts(call, *callee_sig);
+            }
+            havoc_written_statics(call);
+        };
+        const ScopeExit forget_written_state{apply_call_effects};
 
         const auto* callee_name = std::get_if<NameExpr>(&call.callee->node);
         if (callee_name == nullptr)
@@ -4926,11 +5210,7 @@ class Verifier
             return;
         }
 
-        // Whatever the path below does (contract checks, inheritance, an
-        // early return for an unmodelled parameter), the arrays this call
-        // passes by `&mut` are unknown once it returns.
-        const ScopeExit forget_arrays{
-            [&] { forget_mut_ref_array_facts(call, sig); }};
+        callee_sig = &sig;
 
         // FU-2: record that the enclosing initializer/RHS touches an unmodelled
         // float-signature call, whatever early-exit path this call takes (a
@@ -5063,6 +5343,11 @@ class Verifier
             }
         }
 
+        // The callee's `requires` may read the statics and the array
+        // arguments as they are before the call.
+        std::unordered_map<std::string_view, ArrayMeta> call_arrays;
+        bind_contract_arrays(call, sig, call_ctx, call_arrays);
+
         // The callee's contract-block snapshots must be visible to the
         // call-site `requires` lowering (the resolver permits `requires` to
         // reference snapshot names), so re-lower them into call_ctx before the
@@ -5082,7 +5367,7 @@ class Verifier
                     is_global);
                 continue;
             }
-            auto lowered = lower_predicate(req, call_ctx);
+            auto lowered = lower_clause(req, call_ctx, ReadUse::Trust);
             if (std::holds_alternative<Diagnostic>(lowered))
             {
                 diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
@@ -5120,8 +5405,15 @@ class Verifier
         if (!sig.decl->ensures.empty() && sig.result != TypeKind::Struct &&
             sig.result != TypeKind::Enum)
         {
+            // The callee's `ensures` describes the state after the call: the
+            // arrays it may have written are unknown, `old(...)` is what
+            // they held before.
+            apply_call_effects();
+            std::unordered_map<std::string_view, ArrayMeta> post_arrays;
             LoweringContext post_ctx(solver_.context());
             post_ctx.ghost_fns = &ghost_fns_;
+            bind_contract_arrays(call, sig, post_ctx, post_arrays);
+            post_ctx.old_array_vars = call_ctx.array_vars;
             for (std::size_t i = 0; i < sig.decl->params.size() && i < arg_exprs.size(); ++i)
             {
                 const auto& param = sig.decl->params[i];
@@ -5185,7 +5477,7 @@ class Verifier
                         is_global);
                     continue;
                 }
-                auto lowered_ens = lower_predicate(ens, post_ctx);
+                auto lowered_ens = lower_clause(ens, post_ctx, ReadUse::Trust);
                 if (std::holds_alternative<Diagnostic>(lowered_ens))
                 {
                     diags_.push_back(std::get<Diagnostic>(std::move(lowered_ens)));
@@ -5374,6 +5666,7 @@ class Verifier
         if (!s.value.has_value())
         {
             drain_pending_float_obligations(span);
+            check_unit_exit(current_function_->decl);
             return;
         }
 
@@ -5491,6 +5784,21 @@ class Verifier
         drain_pending_float_obligations(span);
     }
 
+    // A function that returns Unit has no `result`, but its `ensures`
+    // clauses still describe the state it leaves behind (the statics it
+    // wrote), so they are proved at every `return;` and where the body
+    // ends.
+    void check_unit_exit(const Function* func)
+    {
+        if (func == nullptr || func->ensures.empty() ||
+            !current_function_.has_value() ||
+            current_function_->result != TypeKind::Unit)
+        {
+            return;
+        }
+        check_ensures_clauses(func->ensures, lower_ctx_, {});
+    }
+
     // Lowers and discharges each of `ensures` against `ensure_ctx`
     // (result_int/result_bool/result_struct_fields, whichever the return
     // type set up), pushing its own diagnostic rather than the caller's
@@ -5503,7 +5811,9 @@ class Verifier
     {
         for (const auto& ens : ensures)
         {
-            auto lowered_pred = lower_predicate(ens, ensure_ctx);
+            auto lowered_pred =
+                lower_clause(ens, ensure_ctx, ReadUse::Check,
+                             /*int_valued=*/false, ensure_facts);
             if (std::holds_alternative<Diagnostic>(lowered_pred))
             {
                 diags_.push_back(std::get<Diagnostic>(std::move(lowered_pred)));
@@ -7100,7 +7410,8 @@ class Verifier
     // contract). `int_clause` selects the Int-valued lowering used by
     // `decreases` variant expressions.
     std::optional<z3::expr> lower_loop_clause(const curlee::parser::Pred& pred,
-                                              bool int_clause = false)
+                                              bool int_clause = false,
+                                              ReadUse use = ReadUse::Trust)
     {
         if (pred_mentions_opaque_read(pred))
         {
@@ -7111,8 +7422,7 @@ class Verifier
                                         is_port, is_global);
             return std::nullopt;
         }
-        auto lowered =
-            int_clause ? lower_predicate_int(pred, lower_ctx_) : lower_predicate(pred, lower_ctx_);
+        auto lowered = lower_clause(pred, lower_ctx_, use, int_clause);
         if (std::holds_alternative<Diagnostic>(lowered))
         {
             diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
@@ -7132,7 +7442,7 @@ class Verifier
     {
         for (const auto& inv : invariants)
         {
-            auto lowered_inv = lower_loop_clause(inv);
+            auto lowered_inv = lower_loop_clause(inv, false, ReadUse::Check);
             if (lowered_inv.has_value())
             {
                 check_obligation(
@@ -7150,7 +7460,8 @@ class Verifier
         check_invariants_preserved(invariants);
         if (decreases.has_value() && variant_before.has_value())
         {
-            auto lowered_v = lower_loop_clause(*decreases, /*int_clause=*/true);
+            auto lowered_v = lower_loop_clause(*decreases, /*int_clause=*/true,
+                                               ReadUse::Check);
             if (lowered_v.has_value())
             {
                 check_obligation(
@@ -7434,7 +7745,7 @@ class Verifier
         // Entry invariants: prove against pre-loop facts (checked, not assumed).
         for (const auto& inv : s.invariants)
         {
-            auto lowered_inv = lower_loop_clause(inv);
+            auto lowered_inv = lower_loop_clause(inv, false, ReadUse::Check);
             if (lowered_inv.has_value())
             {
                 check_obligation(inv, lower_ctx_, *lowered_inv, inv.span, {},
@@ -7445,7 +7756,8 @@ class Verifier
         // Variant well-foundedness at entry: D >= 0 (real entry state).
         if (s.decreases.has_value())
         {
-            auto lowered_v = lower_loop_clause(*s.decreases, /*int_clause=*/true);
+            auto lowered_v = lower_loop_clause(
+                *s.decreases, /*int_clause=*/true, ReadUse::Check);
             if (lowered_v.has_value())
             {
                 const auto& d = *s.decreases;
@@ -7990,6 +8302,13 @@ class Verifier
         return candidates;
     }
 
+    static bool ends_with_return(const Block& body)
+    {
+        return !body.stmts.empty() &&
+               std::holds_alternative<curlee::parser::ReturnStmt>(
+                   body.stmts.back().node);
+    }
+
     void check_function(const Function& f)
     {
         auto sig_it = functions_.find(f.name);
@@ -8023,6 +8342,7 @@ class Verifier
         lower_ctx_.int_vars.clear();
         lower_ctx_.bool_vars.clear();
         lower_ctx_.array_vars.clear();
+        lower_ctx_.old_array_vars.clear();
         lower_ctx_.struct_field_vars.clear();
         lower_ctx_.result_struct_fields.clear();
         lower_ctx_.array_field_vars.clear();
@@ -8191,6 +8511,10 @@ class Verifier
             }
         }
 
+        // What `old(...)` in an `ensures` clause refers to: every array as it
+        // is when the function is entered.
+        lower_ctx_.old_array_vars = lower_ctx_.array_vars;
+
         // Contract-block ghost snapshots are lowered into the function's solver
         // context BEFORE requires/ensures are added, so the function's own
         // postcondition can reference them (the roadmap's pre-state snapshot
@@ -8209,7 +8533,7 @@ class Verifier
         // diagnostic and is not silently dropped.
         for (const auto& req : f.requires_clauses)
         {
-            add_fact(req);
+            add_fact(req, /*allow_reads=*/true);
         }
 
         for (const auto& stmt : f.body.stmts)
@@ -8224,6 +8548,10 @@ class Verifier
         // re-lowers body expressions and would otherwise re-buffer the same
         // obligations.
         drain_pending_float_obligations(f.body.span);
+        if (!ends_with_return(f.body))
+        {
+            check_unit_exit(&f);
+        }
 
         // Static fuel (WCET) obligation: if the function declares a `fuel`
         // bound, the symbolic cost of the body must not exceed it. The cost

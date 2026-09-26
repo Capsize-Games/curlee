@@ -1,0 +1,19 @@
+// An invariant that reads elements must be preserved like any other.
+// expect: fail
+// error: loop invariant is not preserved by an iteration
+
+static level: [Int; 4] = [0; 4];
+
+fn fill(v: Int) -> Unit
+{
+  let i: Int = 0;
+  while (i < 4)
+    [ invariant 0 <= i && i <= 4;
+      invariant level[0] == v;
+      decreases 4 - i; ]
+  {
+    level[0] = v + 1;
+    i = i + 1;
+  }
+  return;
+}

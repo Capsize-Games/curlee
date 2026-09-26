@@ -1,0 +1,24 @@
+// The caller may rely on a callee's `ensures` about a static, including
+// `old`, in the state after the call.
+// expect: pass
+// run: result 6
+
+static level: [Int; 4] = [0; 4];
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    ensures level[i] == old(level[i]) + 1; ]
+{
+  level[i] = level[i] + 1;
+  return;
+}
+
+fn f() -> Int
+  [ ensures result == 6; ]
+{
+  level[1] = 5;
+  bump(1);
+  return level[1];
+}
+
+fn main() -> Int { return f(); }

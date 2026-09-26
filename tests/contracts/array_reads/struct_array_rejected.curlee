@@ -1,0 +1,15 @@
+// The elements of an array of structs cannot be read in a contract.
+// expect: fail
+// error: is not an array that a contract can read here
+
+struct P {
+  x: Int;
+}
+
+static ps: [P; 2] = [P { x: 0 }; 2];
+
+fn f() -> Int
+  [ requires ps[0] == 1; ]
+{
+  return 0;
+}

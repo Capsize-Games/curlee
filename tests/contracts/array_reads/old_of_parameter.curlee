@@ -1,0 +1,8 @@
+// `old` of a parameter is the parameter: it cannot be assigned.
+// expect: pass
+
+fn same(x: Int) -> Int
+  [ ensures result == old(x); ]
+{
+  return x;
+}

@@ -1,0 +1,20 @@
+// A `&mut` array parameter: `old` is the array at entry, the plain name the
+// array at exit; the caller sees both.
+// expect: pass
+
+fn inc(a: &mut [Int; 4]) -> Unit
+  [ ensures a[0] == old(a[0]) + 1; ]
+{
+  a[0] = a[0] + 1;
+  return;
+}
+
+static buf: [Int; 4] = [0; 4];
+
+fn main() -> Int
+  [ ensures result == 6; ]
+{
+  buf[0] = 5;
+  inc(&mut buf);
+  return buf[0];
+}

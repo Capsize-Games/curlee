@@ -92,3 +92,64 @@ iteration. An `extern fn` is assumed to write every `extern static`, since
 the host code behind it can. Before this rule, a static array kept the
 contents the caller had written even when a callee wrote it (issue #57), and
 a scalar static kept its value the same way.
+
+## Array elements in contracts
+
+A contract can read an element of a static array or of a `&[T; N]` /
+`&mut [T; N]` parameter with `name[index]`:
+
+```curlee
+static level: [Int; 4] = [0; 4];
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    requires level[i] < 100;
+    ensures level[i] == old(level[i]) + 1; ]
+{
+  level[i] = level[i] + 1;
+  return;
+}
+```
+
+Reads are allowed in `requires`, `ensures` and loop `invariant` /
+`decreases`. They are not allowed in `fuel` bounds, in `where` refinements or
+in `ghost let`, and only arrays can be indexed: a scalar static still cannot
+appear in a contract, and the elements of an array of structs cannot be read.
+
+`index` is any integer expression over the parameters and other reads. It is
+proved to lie in `0..N-1` wherever the read is evaluated, and a read that
+cannot be shown in bounds is an error:
+
+- in `a && b`, `b` is evaluated only where `a` holds, so `0 <= i && i < 4 &&
+  level[i] > 0` is accepted;
+- in `a || b`, `b` is evaluated only where `a` is false, so `i < 0 || i >= 4 ||
+  level[i] > 0` is accepted;
+- a `requires` may rely on the `requires` clauses before it;
+- an `ensures` may rely on everything the verifier knows at the `return`.
+
+### What a clause refers to
+
+- In `requires`, a static or parameter array is its contents at entry. At a
+  call, the verifier proves the callee's `requires` in the caller's current
+  state, with each array parameter bound to the array passed for it.
+- In `ensures`, it is the contents when the function returns. `old(e)` is
+  `e` evaluated in the state at entry; it is allowed only in `ensures`, and
+  since parameters cannot be assigned, it matters only for arrays. After a
+  call, the caller may rely on the callee's `ensures`, with `old` meaning the
+  state just before the call and the statics and `&mut` arrays the callee may
+  write unknown apart from what the `ensures` says.
+- A parameter with the same name as a static hides it, as in the body.
+- If a caller has a local with the same name as a static, a callee's clause
+  about that static cannot be evaluated there and is reported.
+
+### `ensures` on functions that return `Unit`
+
+A function that returns `Unit` has no `result`, but its `ensures` clauses
+describe the state it leaves behind. They are proved at every `return;` and
+at the end of the body. Before, they were not checked at all.
+
+### Values the verifier knows for an element
+
+A read of an element has the same known range as a read in the body: the
+width of `U8`, `U16` and `U32` elements, the value range of an ingested
+array, and the exact value of a `const` array at a constant index.

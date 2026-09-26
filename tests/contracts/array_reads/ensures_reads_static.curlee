@@ -1,0 +1,21 @@
+// An `ensures` on a Unit function can state what the function left in a
+// static array.
+// expect: pass
+// run: result 42
+
+static level: [Int; 4] = [0; 4];
+
+fn set_level(i: Int, v: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    requires 0 <= v && v <= 100;
+    ensures level[i] == v;
+    ensures 0 <= level[i] && level[i] <= 100; ]
+{
+  level[i] = v;
+  return;
+}
+
+fn main() -> Int {
+  set_level(1, 42);
+  return level[1];
+}

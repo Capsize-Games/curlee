@@ -1,0 +1,22 @@
+// A callee that writes the static says nothing about the other elements
+// unless its contract does.
+// expect: fail
+// error: ensures clause not satisfied
+
+static level: [Int; 4] = [0; 4];
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    ensures level[i] == old(level[i]) + 1; ]
+{
+  level[i] = level[i] + 1;
+  return;
+}
+
+fn f() -> Int
+  [ ensures result == 9; ]
+{
+  level[2] = 9;
+  bump(1);
+  return level[2];
+}

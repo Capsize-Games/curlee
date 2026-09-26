@@ -1,0 +1,11 @@
+// ...and to the index inside `old`.
+// expect: fail
+// error: array index out of bounds for 'level' in a contract
+
+static level: [Int; 4] = [0; 4];
+
+fn take(i: Int) -> Unit
+  [ ensures level[0] == old(level[i]); ]
+{
+  return;
+}

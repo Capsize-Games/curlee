@@ -2019,6 +2019,53 @@ class Parser
         return expr;
     }
 
+    // `old(<pred>)`, with the `old` identifier already consumed.
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic>
+    parse_pred_old(const Token& name)
+    {
+        advance(); // consume '('
+        auto inner_res = parse_pred();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(inner_res))
+        {
+            return inner_res;
+        }
+        if (auto err =
+                consume(TokenKind::RParen, "expected ')' after old(...)");
+            err.has_value())
+        {
+            return *err;
+        }
+        Pred pred;
+        pred.span = span_cover(name.span, previous().span);
+        pred.node = PredOld{.inner = std::make_unique<Pred>(
+                                std::get<Pred>(std::move(inner_res)))};
+        return pred;
+    }
+
+    // `name[<pred>]`, with the array name already consumed.
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic>
+    parse_pred_index(const Token& name)
+    {
+        advance(); // consume '['
+        auto index_res = parse_pred();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(index_res))
+        {
+            return index_res;
+        }
+        if (auto err =
+                consume(TokenKind::RBracket, "expected ']' after index");
+            err.has_value())
+        {
+            return *err;
+        }
+        Pred pred;
+        pred.span = span_cover(name.span, previous().span);
+        pred.node = PredIndex{.array = name.lexeme,
+                              .index = std::make_unique<Pred>(
+                                  std::get<Pred>(std::move(index_res)))};
+        return pred;
+    }
+
     [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_primary()
     {
         if (match(TokenKind::IntLiteral))
@@ -2055,6 +2102,15 @@ class Parser
         if (match(TokenKind::Identifier))
         {
             const Token name = previous();
+
+            if (name.lexeme == "old" && check(TokenKind::LParen))
+            {
+                return parse_pred_old(name);
+            }
+            if (check(TokenKind::LBracket))
+            {
+                return parse_pred_index(name);
+            }
 
             // A `--define` or `const` name folds inside a contract exactly
             // like it does in an ordinary expression (this ticket closes
@@ -5379,6 +5435,20 @@ class Dumper
     {
         dump_pred(*p.base);
         out_ << "." << p.field;
+    }
+
+    void dump_pred_node(const PredIndex& p)
+    {
+        out_ << p.array << "[";
+        dump_pred(*p.index);
+        out_ << "]";
+    }
+
+    void dump_pred_node(const PredOld& p)
+    {
+        out_ << "old(";
+        dump_pred(*p.inner);
+        out_ << ")";
     }
 };
 
