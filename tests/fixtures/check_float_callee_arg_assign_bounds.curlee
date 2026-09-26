@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 review, blocker 2): the assignment variant of the
+// float-signature callee argument case. `x = h(q[i]);` must discharge the
+// bounds obligation on `q[i]` (rc 0 before the fix).
+fn h(n : Int) -> F32 { return 0.0; }
+
+fn f(i : Int) -> Int
+{
+    let q : [Int; 8] = [0; 8];
+    let x : F32 = 0.0;
+    x = h(q[i]);
+    return 0;
+}
+
+fn main() -> Int { return f(0); }

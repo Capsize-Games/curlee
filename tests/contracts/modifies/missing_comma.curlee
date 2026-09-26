@@ -1,0 +1,12 @@
+// Names are separated by commas.
+// expect: fail
+// error: expected ',' or ';' in 'modifies'
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ modifies a b; ]
+{
+  return;
+}

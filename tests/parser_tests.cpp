@@ -12,9 +12,131 @@ static void fail(const std::string& msg)
     std::exit(1);
 }
 
+using TokenVec = std::vector<curlee::lexer::Token>;
+
+// Lex `src` (the tokens view into it) or fail the test naming `what`.
+static TokenVec lex_ok(const std::string& src, const char* what)
+{
+    auto lexed = curlee::lexer::lex(src);
+    if (!std::holds_alternative<TokenVec>(lexed))
+    {
+        fail(std::string("lex failed on ") + what);
+    }
+    return std::get<TokenVec>(std::move(lexed));
+}
+
+// Lex and parse `src` (the AST views into it) or fail naming `what`.
+static curlee::parser::Program parse_ok(const std::string& src,
+                                        const char* what)
+{
+    const TokenVec toks = lex_ok(src, what);
+    auto parsed = curlee::parser::parse(toks);
+    if (!std::holds_alternative<curlee::parser::Program>(parsed))
+    {
+        fail(std::string("parse failed on ") + what);
+    }
+    return std::move(std::get<curlee::parser::Program>(parsed));
+}
+
+// `a[i].field = v;` records the field on the IndexAssignStmt and dumps
+// back in the same shape.
+static void check_index_field_assign_parses()
+{
+    const std::string src = "struct P { x: Int; }\n"
+                            "fn main() -> Unit {\n"
+                            "  let a: [P; 2] = [P{ x: 0 }; 2];\n"
+                            "  a[1].x = 5;\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "index-field assignment");
+    const auto& assign = std::get<curlee::parser::IndexAssignStmt>(
+        prog.functions[0].body.stmts[1].node);
+    if (assign.name != "a" || assign.field != "x")
+    {
+        fail("expected an IndexAssignStmt targeting a[..].x");
+    }
+    if (curlee::parser::dump(prog).find("a[1].x = 5;") == std::string::npos)
+    {
+        fail("dump missing a[1].x = 5;");
+    }
+}
+
+// True when parsing `src` fails with a diagnostic containing `needle`.
+static bool parse_fails_with(const std::string& src,
+                             const std::string& needle)
+{
+    const TokenVec toks = lex_ok(src, "the program under test");
+    const auto parsed = curlee::parser::parse(toks);
+    const auto* diags =
+        std::get_if<std::vector<curlee::diag::Diagnostic>>(&parsed);
+    if (diags == nullptr)
+    {
+        return false;
+    }
+    for (const auto& d : *diags)
+    {
+        if (d.message.find(needle) != std::string::npos)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A second `.field` after the indexed field is not an assignment target.
+static void check_index_nested_field_assign_rejected()
+{
+    const std::string src = "fn main() -> Unit {\n"
+                            "  a[0].x.y = 1;\n"
+                            "}\n";
+    if (!parse_fails_with(src, "expected ';' after expression"))
+    {
+        fail("expected a[0].x.y = 1; not to parse as an assignment");
+    }
+}
+
+// `result.x` and `p.x` parse inside a contract clause as a PredMember
+// over a plain name, and dump back with the same spelling.
+static void check_pred_member_parses()
+{
+    const std::string src = "struct P { x: Int; }\n"
+                            "fn f(p: P) -> P [ ensures result.x == p.x; ] "
+                            "{ return p; }\n";
+    const auto prog = parse_ok(src, "field access in a contract");
+    const auto& cmp = std::get<curlee::parser::PredBinary>(
+        prog.functions[0].ensures[0].node);
+    const auto& lhs = std::get<curlee::parser::PredMember>(cmp.lhs->node);
+    if (lhs.field != "x" ||
+        !std::holds_alternative<curlee::parser::PredName>(lhs.base->node))
+    {
+        fail("expected result.x as a PredMember over a PredName");
+    }
+    if (curlee::parser::dump(prog).find("(result.x equal_equal p.x)") ==
+        std::string::npos)
+    {
+        fail("dump missing (result.x equal_equal p.x)");
+    }
+}
+
+// A '.' in a contract clause must be followed by a field name.
+static void check_pred_member_needs_field_name()
+{
+    const std::string src = "fn f(p: Int) -> Int\n"
+                            "  [ ensures result. == 1; ]\n"
+                            "{ return p; }\n";
+    if (!parse_fails_with(src, "expected field name after '.'"))
+    {
+        fail("expected a dangling '.' in a contract to fail to parse");
+    }
+}
+
 int main()
 {
     using namespace curlee;
+
+    check_index_field_assign_parses();
+    check_index_nested_field_assign_rejected();
+    check_pred_member_parses();
+    check_pred_member_needs_field_name();
 
     auto expect_parse_error_contains = [](const std::string& src, const std::string& needle)
     {
@@ -1743,9 +1865,9 @@ fn main() -> Unit {
     expect_parse_error_contains("fn f(x: ) -> Int { return 0; }\n", "expected type name");
 
     // Contract block errors.
-    expect_parse_error_contains(
-        "fn f() -> Int [ foo; ] { return 0; }\n",
-        "expected 'requires', 'ensures', 'ghost let', or 'fuel' in contract block");
+    expect_parse_error_contains("fn f() -> Int [ foo; ] { return 0; }\n",
+                                "expected 'requires', 'ensures', 'ghost let', "
+                                "'modifies', or 'fuel' in contract block");
     expect_parse_error_contains("fn f() -> Int [ requires true ] { return 0; }\n",
                                 "expected ';' after contract clause");
     expect_parse_error_contains("fn f() -> Int [ requires true; ",
@@ -2069,6 +2191,296 @@ fn main() -> Int { return f(); }
         if (!std::holds_alternative<parser::Program>(parsed))
         {
             fail("parse failed on body ghost let program");
+        }
+    }
+
+    // An `else if` chain must parse to exactly the AST that hand-nesting
+    // the `if` inside every `else` block would produce. Compare the
+    // dumper's canonical text for both forms.
+    {
+        const std::string chain_src = R"(fn bucket(x: Int) -> Int {
+  if (x < 0) {
+    return 0;
+  } else if (x < 10) {
+    return 1;
+  } else if (x < 100) {
+    return 2;
+  } else {
+    return 3;
+  }
+}
+fn main() -> Int { return bucket(42); }
+)";
+        const std::string nested_src = R"(fn bucket(x: Int) -> Int {
+  if (x < 0) {
+    return 0;
+  } else {
+    if (x < 10) {
+      return 1;
+    } else {
+      if (x < 100) {
+        return 2;
+      } else {
+        return 3;
+      }
+    }
+  }
+}
+fn main() -> Int { return bucket(42); }
+)";
+        const auto chain_lexed = lexer::lex(chain_src);
+        const auto nested_lexed = lexer::lex(nested_src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(chain_lexed) ||
+            !std::holds_alternative<std::vector<lexer::Token>>(nested_lexed))
+        {
+            fail("lex failed on else-if chain or its nested twin");
+        }
+        const auto chain_parsed =
+            parser::parse(std::get<std::vector<lexer::Token>>(chain_lexed));
+        const auto nested_parsed =
+            parser::parse(std::get<std::vector<lexer::Token>>(nested_lexed));
+        if (!std::holds_alternative<parser::Program>(chain_parsed) ||
+            !std::holds_alternative<parser::Program>(nested_parsed))
+        {
+            fail("parse failed on else-if chain or its nested twin");
+        }
+        const auto& chain_prog = std::get<parser::Program>(chain_parsed);
+        const auto& nested_prog = std::get<parser::Program>(nested_parsed);
+        const std::string chain_dump = parser::dump(chain_prog);
+        const std::string nested_dump = parser::dump(nested_prog);
+        if (chain_dump != nested_dump)
+        {
+            fail("else-if chain AST must match its hand-nested twin:\n" +
+                 chain_dump + "\n---\n" + nested_dump);
+        }
+
+        // Spans: each `else if` arm is a synthetic single-statement Block
+        // whose span is the nested if-statement's own span, so a
+        // diagnostic inside an arm still points at that arm's source.
+        const auto& fn = chain_prog.functions[0];
+        const auto& outer_if = std::get<parser::IfStmt>(fn.body.stmts[0].node);
+        if (outer_if.else_block == nullptr ||
+            outer_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the first 'else if' to be a synthetic block");
+        }
+        const auto& second_stmt = outer_if.else_block->stmts[0];
+        if (second_stmt.span.start != outer_if.else_block->span.start ||
+            second_stmt.span.end != outer_if.else_block->span.end)
+        {
+            fail("expected the synthetic block's span to match its "
+                 "lone statement's span");
+        }
+        const auto& second_if = std::get<parser::IfStmt>(second_stmt.node);
+        if (second_if.else_block == nullptr ||
+            second_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the second 'else if' to be a synthetic block too");
+        }
+        const auto& third_stmt = second_if.else_block->stmts[0];
+        const auto& third_if = std::get<parser::IfStmt>(third_stmt.node);
+        if (third_if.else_block == nullptr ||
+            third_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the final 'else' to be a real block with the "
+                 "return statement");
+        }
+    }
+
+    // `else if` with a missing block is a clear parse error, same as a
+    // plain `else` with a missing block.
+    expect_parse_error_contains(
+        "fn main() -> Unit { if (true) { return; } else if (false) return; }\n",
+        "expected '{' to start block");
+
+    // Any number of `else if` arms, no final `else`, still parses.
+    {
+        const std::string src = R"(fn f(x: Int) -> Unit {
+  if (x == 0) {
+    return;
+  } else if (x == 1) {
+    return;
+  } else if (x == 2) {
+    return;
+  }
+}
+fn main() -> Unit { return; }
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on else-if chain with no final else");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("parse failed on else-if chain with no final else");
+        }
+        const auto& prog = std::get<parser::Program>(parsed);
+        const auto& fn = prog.functions[0];
+        const auto& outer_if = std::get<parser::IfStmt>(fn.body.stmts[0].node);
+        const auto& second_if =
+            std::get<parser::IfStmt>(outer_if.else_block->stmts[0].node);
+        if (second_if.else_block == nullptr ||
+            second_if.else_block->stmts.size() != 1)
+        {
+            fail("expected the second arm's else-if to still be synthetic");
+        }
+        const auto& third_if =
+            std::get<parser::IfStmt>(second_if.else_block->stmts[0].node);
+        if (third_if.else_block != nullptr)
+        {
+            fail("expected the last arm to have no final else");
+        }
+    }
+
+    // `for (i in a..b) { BODY }` desugars to a BlockStmt holding two
+    // hoisted `let`s and an `if (__for_lo < __for_hi) { let i = ...;
+    // while (...) { BODY; i = i + 1; } }` — see parser.cpp's
+    // build_for_stmt. Checked structurally (not by dump-comparison,
+    // since the generated invariant/decreases have no hand-written
+    // source form to compare against).
+    {
+        const std::string src = R"(fn main() -> Unit {
+  for (i in 0..8) {
+    return;
+  }
+}
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on for-loop program");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("parse failed on for-loop program");
+        }
+        const auto& prog = std::get<parser::Program>(parsed);
+        const auto& fn = prog.functions[0];
+        if (fn.body.stmts.size() != 1)
+        {
+            fail("expected the for-loop to desugar to one top-level stmt");
+        }
+        const auto& outer = std::get<parser::BlockStmt>(fn.body.stmts[0].node);
+        if (outer.block->stmts.size() != 3)
+        {
+            fail("expected two hoisted lets plus the zero-iteration if");
+        }
+        const auto& outer_stmts = outer.block->stmts;
+        const auto& let_lo = std::get<parser::LetStmt>(outer_stmts[0].node);
+        const auto& let_hi = std::get<parser::LetStmt>(outer_stmts[1].node);
+        if (let_lo.name != "__for_lo" || let_hi.name != "__for_hi")
+        {
+            fail("expected the hoisted bounds named __for_lo/__for_hi");
+        }
+        const auto& outer_if = std::get<parser::IfStmt>(outer_stmts[2].node);
+        if (outer_if.else_block != nullptr)
+        {
+            fail("expected no else branch on the zero-iteration guard");
+        }
+        if (outer_if.then_block->stmts.size() != 2)
+        {
+            fail("expected the guard's then-block to hold let i + while");
+        }
+        const auto& let_i =
+            std::get<parser::LetStmt>(outer_if.then_block->stmts[0].node);
+        if (let_i.name != "i")
+        {
+            fail("expected the induction variable let-bound as 'i'");
+        }
+        const auto& loop =
+            std::get<parser::WhileStmt>(outer_if.then_block->stmts[1].node);
+        if (loop.invariants.size() != 2 || !loop.decreases.has_value())
+        {
+            fail("expected two generated invariants and one decreases");
+        }
+        if (loop.continue_step == nullptr ||
+            loop.continue_step->stmts.size() != 1)
+        {
+            fail("expected a one-statement continue_step advancing 'i'");
+        }
+        const auto& step =
+            std::get<parser::AssignStmt>(loop.continue_step->stmts[0].node);
+        if (step.name != "i")
+        {
+            fail("expected continue_step to advance 'i'");
+        }
+    }
+
+    // `for` with a missing block is a clear parse error, same as `while`
+    // and `if`.
+    expect_parse_error_contains(
+        "fn main() -> Unit { for (i in 0..8) return; }\n",
+        "expected '{' to start block");
+
+    // Assigning the induction variable is a compile error (checked at
+    // parse time, before the generated `i = i + 1;` step is appended).
+    expect_parse_error_contains(
+        "fn main() -> Unit { for (i in 0..8) { i = 1; } }\n",
+        "induction variable");
+
+    // A nested `let` with the same name as the induction variable
+    // shadows it — reassigning THAT local is not an error.
+    {
+        const std::string src = R"(fn main() -> Unit {
+  for (i in 0..8) {
+    let i: Int = 0;
+    i = i + 1;
+  }
+}
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on shadowed-induction-variable program");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("expected shadowing the induction variable to parse");
+        }
+    }
+
+    // `break;`/`continue;` parse as their own Stmt kinds, and
+    // dump to the expected keyword-plus-semicolon text.
+    {
+        const std::string src = R"(fn main() -> Unit {
+  while (true) {
+    break;
+    continue;
+  }
+}
+)";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on break/continue program");
+        }
+        const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
+        const auto parsed = parser::parse(toks);
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("parse failed on break/continue program");
+        }
+        const auto& prog = std::get<parser::Program>(parsed);
+        const auto& loop =
+            std::get<parser::WhileStmt>(prog.functions[0].body.stmts[0].node);
+        if (loop.body->stmts.size() != 2)
+        {
+            fail("expected break and continue as two body statements");
+        }
+        (void)std::get<parser::BreakStmt>(loop.body->stmts[0].node);
+        (void)std::get<parser::ContinueStmt>(loop.body->stmts[1].node);
+        const std::string dumped = parser::dump(prog);
+        if (dumped.find("break;") == std::string::npos ||
+            dumped.find("continue;") == std::string::npos)
+        {
+            fail("dump missing break/continue");
         }
     }
 

@@ -1,0 +1,19 @@
+// run: 31
+// A `const` table indexed inside a `for`. The table's largest entry (9)
+// is what lets the invariant `s <= 9 * i` be preserved by `s + t`.
+const TABLE: [U8; 8] = [3, 1, 4, 1, 5, 9, 2, 6];
+
+fn total() -> Int
+[ ensures result >= 0 && result <= 72; ]
+{
+    let s: Int = 0;
+    for (i in 0..8)
+        [ invariant 0 <= s && s <= 9 * i; ]
+    {
+        let t: U8 = TABLE[i];
+        s = s + t;
+    }
+    return s;
+}
+
+fn main() -> Int { return total(); }

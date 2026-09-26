@@ -1,0 +1,40 @@
+// run: 135
+// The engine's shape: one function fills a `[Tile; 64]` table through a
+// `&mut` parameter, another reads its first `n` entries through `&`. Both
+// loops pass `check --strict-loops` with no runtime guard; the bound on
+// `n` comes from the callee's own `requires`, which the call site proves.
+struct Tile {
+    dx: Int;
+    dy: Int;
+    tile: Int;
+    attr: Int;
+}
+
+static tiles: [Tile; 64] = [Tile{ dx: 0, dy: 0, tile: 0, attr: 0 }; 64];
+
+fn build(a: &mut [Tile; 64]) -> Unit
+{
+    for (i in 0..64) {
+        a[i].dx = i;
+        a[i].dy = i * 2;
+        a[i].tile = i;
+        a[i].attr = 0;
+    }
+    return;
+}
+
+fn draw(a: &[Tile; 64], n: Int) -> Int
+[ requires 0 <= n && n <= 64; ]
+{
+    let sum: Int = 0;
+    for (i in 0..n) {
+        sum = sum + a[i].dx + a[i].dy;
+    }
+    return sum;
+}
+
+fn main() -> Int
+{
+    build(&mut tiles);
+    return draw(&tiles, 10);
+}

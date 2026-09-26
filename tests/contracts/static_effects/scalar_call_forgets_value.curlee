@@ -1,0 +1,19 @@
+// The same for a scalar static.
+// expect: fail
+// error: ensures clause not satisfied
+
+static count: Int = 0;
+
+fn bump() -> Int {
+  count = count + 1;
+  return 0;
+}
+
+fn f() -> Int
+  [ ensures result == 5; ]
+{
+  count = 5;
+  let z: Int = bump();
+  let now: Int = count;
+  return now;
+}

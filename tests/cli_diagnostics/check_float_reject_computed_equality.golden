@@ -1,0 +1,4 @@
+tests/fixtures/check_float_reject_computed_equality.curlee:7:13: error: floating-point equality on a computed value has no margin and is not supported in verification predicates
+  |
+  |     ensures result == v + 1.0; ]
+  |             ^^^^^^^^^^^^^^^^^

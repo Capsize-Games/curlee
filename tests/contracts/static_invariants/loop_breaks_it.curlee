@@ -1,0 +1,19 @@
+// A loop that can leave it false after an iteration is rejected at the loop.
+// expect: fail
+// error: static invariant of 'level' may not be kept by an iteration of this loop
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn grow() -> Unit
+{
+  let i: Int = 0;
+  while (i < 4)
+    [ invariant 0 <= i && i <= 4;
+      decreases 4 - i; ]
+  {
+    level[i] = level[i] + 1;
+    i = i + 1;
+  }
+  return;
+}

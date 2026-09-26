@@ -1,0 +1,10 @@
+// Rounding is towards negative infinity: -9 >> 1 is not -4.
+// expect: fail
+// error: ensures clause not satisfied
+
+fn shifted(x: Int) -> Int
+  [ requires x == 0 - 9;
+    ensures result == 0 - 4; ]
+{
+  return x >> 1;
+}

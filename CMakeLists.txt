@@ -110,16 +110,25 @@ add_executable(curlee
   src/bundle/bundle.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
   src/source/line_map.cpp
   src/source/source_file.cpp
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -244,16 +253,25 @@ add_executable(curlee_cli_diagnostics_golden_tests
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
   src/source/line_map.cpp
   src/source/source_file.cpp
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -261,6 +279,51 @@ add_executable(curlee_cli_diagnostics_golden_tests
 target_include_directories(curlee_cli_diagnostics_golden_tests PRIVATE include)
 target_link_libraries(curlee_cli_diagnostics_golden_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_diagnostics_golden_tests)
+
+# Issue #311 phase I-A robustness: no `ingest(...)` failure may abort the
+# process. Directory / symlink / FIFO / unreadable-file / NUL-path cases build
+# their filesystem objects in a temp tree and assert a span-precise
+# non-zero-exit diagnostic. The same binary also carries the phase I-A TOCTOU
+# regression, whose bounded racing harness needs threads.
+find_package(Threads REQUIRED)
+
+add_executable(curlee_ingest_robustness_tests
+  tests/ingest_robustness_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/interop/npy_reader.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_ingest_robustness_tests PRIVATE include)
+target_link_libraries(curlee_ingest_robustness_tests PRIVATE Z3::Z3 Threads::Threads)
+curlee_add_build_info(curlee_ingest_robustness_tests)
+
+add_test(NAME curlee_ingest_robustness_tests COMMAND curlee_ingest_robustness_tests)
+set_tests_properties(curlee_ingest_robustness_tests
+                     PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR} TIMEOUT 300)
 
 add_executable(curlee_python_runner_fake_error
   tests/python_runner_fake_error.cpp
@@ -432,18 +495,37 @@ add_test(NAME curlee_lsp_internal_tests COMMAND curlee_lsp_internal_tests)
 
 add_executable(curlee_fuzz_regression_tests
   tests/fuzz_regression_tests.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/compiler/emitter.cpp
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
 )
 target_include_directories(curlee_fuzz_regression_tests PRIVATE include)
 target_link_libraries(curlee_fuzz_regression_tests PRIVATE Z3::Z3)
+
+# Strict `.npy` reader unit tests (issue #311): exhaustive prefix truncation of
+# a valid blob must fail cleanly (no partial ingest), plus the accepted/rejected
+# descriptor, rank, order and payload-shape matrix.
+add_executable(curlee_npy_reader_tests
+  tests/npy_reader_tests.cpp
+  src/interop/npy_reader.cpp
+)
+target_include_directories(curlee_npy_reader_tests PRIVATE include)
+
+add_test(NAME curlee_npy_reader_tests COMMAND curlee_npy_reader_tests)
 
 add_test(
   NAME curlee_fuzz_regression_tests
@@ -508,6 +590,8 @@ add_executable(curlee_cli_fmt_tests
   tests/cli_fmt_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -520,7 +604,14 @@ add_executable(curlee_cli_fmt_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -535,6 +626,8 @@ add_executable(curlee_cli_bundle_tests
   tests/cli_bundle_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -547,7 +640,14 @@ add_executable(curlee_cli_bundle_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -560,6 +660,8 @@ add_executable(curlee_cli_deps_lock_tests
   tests/cli_deps_lock_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -572,7 +674,14 @@ add_executable(curlee_cli_deps_lock_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -585,6 +694,8 @@ add_executable(curlee_cli_bundle_golden_tests
   tests/cli_bundle_golden_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -597,7 +708,14 @@ add_executable(curlee_cli_bundle_golden_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -610,6 +728,8 @@ add_executable(curlee_cli_version_tests
   tests/cli_version_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -622,7 +742,14 @@ add_executable(curlee_cli_version_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -637,6 +764,8 @@ add_executable(curlee_cli_bad_args_tests
   tests/cli_bad_args_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -649,7 +778,14 @@ add_executable(curlee_cli_bad_args_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -664,6 +800,8 @@ add_executable(curlee_cli_lex_parse_error_tests
   tests/cli_lex_parse_error_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -676,7 +814,14 @@ add_executable(curlee_cli_lex_parse_error_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -691,6 +836,8 @@ add_executable(curlee_cli_check_import_error_tests
   tests/cli_check_import_error_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -703,7 +850,14 @@ add_executable(curlee_cli_check_import_error_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -718,6 +872,8 @@ add_executable(curlee_cli_check_import_cycle_tests
   tests/cli_check_import_cycle_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -730,7 +886,14 @@ add_executable(curlee_cli_check_import_cycle_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -745,6 +908,8 @@ add_executable(curlee_cli_check_import_depth_tests
   tests/cli_check_import_depth_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -757,7 +922,14 @@ add_executable(curlee_cli_check_import_depth_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -772,6 +944,8 @@ add_executable(curlee_cli_check_imported_main_tests
   tests/cli_check_imported_main_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -784,7 +958,14 @@ add_executable(curlee_cli_check_imported_main_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -799,6 +980,8 @@ add_executable(curlee_cli_check_duplicate_function_tests
   tests/cli_check_duplicate_function_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -811,7 +994,14 @@ add_executable(curlee_cli_check_duplicate_function_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -822,10 +1012,12 @@ curlee_add_build_info(curlee_cli_check_duplicate_function_tests)
 
 add_test(NAME curlee_cli_check_duplicate_function_tests COMMAND curlee_cli_check_duplicate_function_tests)
 
-add_executable(curlee_cli_check_import_order_tests
-  tests/cli_check_import_order_tests.cpp
+add_executable(curlee_cli_check_strict_loops_tests
+  tests/cli_check_strict_loops_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -838,7 +1030,533 @@ add_executable(curlee_cli_check_import_order_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_strict_loops_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_strict_loops_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_strict_loops_tests)
+
+add_test(NAME curlee_cli_check_strict_loops_tests COMMAND curlee_cli_check_strict_loops_tests)
+
+add_executable(curlee_cli_check_strict_loops_condition_tests
+  tests/cli_check_strict_loops_condition_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_strict_loops_condition_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_strict_loops_condition_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_strict_loops_condition_tests)
+
+add_test(NAME curlee_cli_check_strict_loops_condition_tests
+        COMMAND curlee_cli_check_strict_loops_condition_tests)
+
+add_executable(curlee_cli_check_trunc_divmod_tests
+  tests/cli_check_trunc_divmod_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_trunc_divmod_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_trunc_divmod_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_trunc_divmod_tests)
+
+add_test(NAME curlee_cli_check_trunc_divmod_tests
+        COMMAND curlee_cli_check_trunc_divmod_tests)
+
+add_executable(curlee_cli_check_narrowing_tests
+  tests/cli_check_narrowing_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_narrowing_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_narrowing_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_narrowing_tests)
+
+add_test(NAME curlee_cli_check_narrowing_tests
+        COMMAND curlee_cli_check_narrowing_tests)
+
+add_executable(curlee_cli_check_narrowing_u64_tests
+  tests/cli_check_narrowing_u64_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_narrowing_u64_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_narrowing_u64_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_narrowing_u64_tests)
+
+add_test(NAME curlee_cli_check_narrowing_u64_tests
+        COMMAND curlee_cli_check_narrowing_u64_tests)
+
+add_executable(curlee_cli_check_narrowing_strict_loops_tests
+  tests/cli_check_narrowing_strict_loops_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_narrowing_strict_loops_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_narrowing_strict_loops_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_narrowing_strict_loops_tests)
+
+add_test(NAME curlee_cli_check_narrowing_strict_loops_tests
+        COMMAND curlee_cli_check_narrowing_strict_loops_tests)
+
+add_executable(curlee_cli_check_narrowing_strict_loops_u64_tests
+  tests/cli_check_narrowing_strict_loops_u64_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_narrowing_strict_loops_u64_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_narrowing_strict_loops_u64_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_narrowing_strict_loops_u64_tests)
+
+add_test(NAME curlee_cli_check_narrowing_strict_loops_u64_tests
+        COMMAND curlee_cli_check_narrowing_strict_loops_u64_tests)
+
+add_executable(curlee_cli_check_widening_tests
+  tests/cli_check_widening_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_widening_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_widening_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_widening_tests)
+
+add_test(NAME curlee_cli_check_widening_tests
+        COMMAND curlee_cli_check_widening_tests)
+
+add_executable(curlee_cli_check_widening_range_facts_tests
+  tests/cli_check_widening_range_facts_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_widening_range_facts_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_widening_range_facts_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_widening_range_facts_tests)
+
+add_test(NAME curlee_cli_check_widening_range_facts_tests
+        COMMAND curlee_cli_check_widening_range_facts_tests)
+
+add_executable(curlee_cli_check_ingest_immutable_tests
+  tests/cli_check_ingest_immutable_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_ingest_immutable_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_ingest_immutable_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_ingest_immutable_tests)
+
+add_test(NAME curlee_cli_check_ingest_immutable_tests
+        COMMAND curlee_cli_check_ingest_immutable_tests)
+
+add_executable(curlee_cli_check_ingest_bounds_tests
+  tests/cli_check_ingest_bounds_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_ingest_bounds_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_ingest_bounds_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_ingest_bounds_tests)
+
+add_test(NAME curlee_cli_check_ingest_bounds_tests
+        COMMAND curlee_cli_check_ingest_bounds_tests)
+
+add_executable(curlee_cli_check_const_scalar_tests
+  tests/cli_check_const_scalar_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_const_scalar_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_const_scalar_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_const_scalar_tests)
+
+add_test(NAME curlee_cli_check_const_scalar_tests
+        COMMAND curlee_cli_check_const_scalar_tests)
+
+add_executable(curlee_cli_check_const_array_tests
+  tests/cli_check_const_array_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_cli_check_const_array_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_const_array_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_const_array_tests)
+
+add_test(NAME curlee_cli_check_const_array_tests
+        COMMAND curlee_cli_check_const_array_tests)
+
+add_executable(curlee_contract_fixtures_tests
+  tests/contract_fixtures_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_contract_fixtures_tests PRIVATE include)
+target_link_libraries(curlee_contract_fixtures_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_contract_fixtures_tests)
+target_compile_definitions(curlee_contract_fixtures_tests PRIVATE
+  CURLEE_TEST_CONTRACTS_DIR="${CMAKE_SOURCE_DIR}/tests/contracts")
+
+add_test(NAME curlee_contract_fixtures_tests
+        COMMAND curlee_contract_fixtures_tests)
+
+add_executable(curlee_cli_check_import_order_tests
+  tests/cli_check_import_order_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -853,6 +1571,8 @@ add_executable(curlee_cli_check_import_path_tests
   tests/cli_check_import_path_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -865,7 +1585,14 @@ add_executable(curlee_cli_check_import_path_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -889,6 +1616,8 @@ add_executable(curlee_cli_fuel_tests
   tests/cli_fuel_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -901,7 +1630,14 @@ add_executable(curlee_cli_fuel_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -916,6 +1652,8 @@ add_executable(curlee_cli_profile_tests
   tests/cli_profile_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -928,7 +1666,14 @@ add_executable(curlee_cli_profile_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -946,6 +1691,17 @@ add_executable(curlee_vm_tests
 target_include_directories(curlee_vm_tests PRIVATE include)
 
 add_test(NAME curlee_vm_tests COMMAND curlee_vm_tests)
+
+# Focused F32/F64 opcode coverage (issue #305 phase F2 review): drives the
+# float opcodes through the VM API directly, because a float comparison's Bool
+# result cannot be observed through the language today.
+add_executable(curlee_vm_float_tests
+  tests/vm_float_tests.cpp
+  src/vm/vm.cpp
+)
+target_include_directories(curlee_vm_float_tests PRIVATE include)
+
+add_test(NAME curlee_vm_float_tests COMMAND curlee_vm_float_tests)
 
 add_executable(curlee_vm_internal_io_unit_tests
   tests/vm_internal_io_unit_tests.cpp
@@ -996,16 +1752,25 @@ add_test(
 add_executable(curlee_e2e_tests
   tests/e2e_tests.cpp
   src/compiler/emitter.cpp
+  src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   src/parser/parser.cpp
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
+  src/resolver/ingest.cpp
   src/source/line_map.cpp
   src/source/source_file.cpp
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
 )
@@ -1065,7 +1830,14 @@ add_test(NAME curlee_verification_tests COMMAND curlee_verification_tests)
 
 add_executable(curlee_verification_predicate_lowering_tests
   tests/verification_predicate_lowering_tests.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
 )
 target_include_directories(curlee_verification_predicate_lowering_tests PRIVATE include)
@@ -1083,7 +1855,14 @@ add_executable(curlee_verification_checker_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
 )
 target_include_directories(curlee_verification_checker_tests PRIVATE include)
@@ -1097,7 +1876,14 @@ add_executable(curlee_verification_checker_internal_tests
   src/parser/parser.cpp
   src/types/type_check.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
 )
 target_include_directories(curlee_verification_checker_internal_tests PRIVATE include)
@@ -1119,6 +1905,8 @@ add_executable(curlee_codegen_tests
   tests/codegen_tests.cpp
   src/bundle/bundle.cpp
   src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
   src/diag/render.cpp
@@ -1131,7 +1919,14 @@ add_executable(curlee_codegen_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1164,7 +1959,8 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
 
   # Each smoke test writes its emitted .c into its own subdirectory to avoid
   # races when ctest runs tests in parallel.
-  foreach(_fixture arith control_flow while_loop struct_fixture enum_match match_stmt phys_mem phys_param empty_union_enum forward_ref unit_empty match_unit_arms mixed_payload_enum phys_param_forward while_loop_unit multi_function extern_fn io_port unsigned_widen u64_widen array phys_read_runtime phys_write_runtime addr_of shadow_arrays extern_static kernel_libgcc32 kernel_libgcc32_extern kernel_libgcc32_u64_only kernel_nolibgcc32)
+  foreach(_fixture arith control_flow while_loop struct_fixture enum_match match_stmt phys_mem phys_param empty_union_enum forward_ref unit_empty match_unit_arms mixed_payload_enum phys_param_forward while_loop_unit multi_function extern_fn io_port unsigned_widen u64_widen array phys_read_runtime phys_write_runtime addr_of shadow_arrays extern_static ingest_u8_16 kernel_libgcc32 kernel_libgcc32_extern kernel_libgcc32_u64_only kernel_nolibgcc32
+      struct_signatures struct_array_64 struct_bool_fields enum_signatures)
     set(_fixture_workdir "${CMAKE_BINARY_DIR}/codegen_smoke_${_fixture}")
     file(MAKE_DIRECTORY "${_fixture_workdir}")
     add_test(
@@ -1180,6 +1976,28 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
       WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     )
   endforeach()
+
+  # Float codegen compile smoke (issue #305 phase F2): F32/F64 emit `float`/
+  # `double`, so the emitted C is compiled WITHOUT the kernel boot flag set.
+  # -mno-sse cannot express a float-typed signature at all on the x86_64 SysV
+  # ABI ("SSE register return with SSE disabled"); -ffp-contract=off pins the
+  # non-contracted IEEE arithmetic the VM's float opcodes compute. Registered
+  # separately from the ${_fixture} loop above, which keeps the boot flags.
+  set(_float_workdir "${CMAKE_BINARY_DIR}/codegen_smoke_float")
+  file(MAKE_DIRECTORY "${_float_workdir}")
+  add_test(
+    NAME curlee_codegen_compile_float
+    COMMAND ${CMAKE_COMMAND}
+      -Dcurlee_binary=$<TARGET_FILE:curlee>
+      -Dcurlee_fixture=${CMAKE_SOURCE_DIR}/tests/codegen/float.curlee
+      -Dcurlee_cc=${CURLEE_FREESTANDING_CC}
+      -Dcurlee_workdir=${_float_workdir}
+      -Dcurlee_extra_flags=-ffp-contract=off
+      -P ${CMAKE_SOURCE_DIR}/cmake/codegen_compile_smoke.cmake
+  )
+  set_tests_properties(curlee_codegen_compile_float PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
 
   # Extern-static handoff smoke (issue #297): a hand-written .S stub (the
   # boot.S analogue) writes a fixed value into the externally-linkable Curlee
@@ -1253,6 +2071,72 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
     COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/freestanding_ci.sh --binary $<TARGET_FILE:curlee>
   )
   set_tests_properties(curlee_freestanding_ci PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # Truncating `/`/`%` cross-check (issue #270 follow-up): the verifier's
+  # proof, the VM and the compiled-and-executed emitted C must agree across
+  # a table of Int sign/magnitude combinations. Needs a host `cc`, hence
+  # gated the same as the other C-toolchain-dependent tests in this block.
+  add_test(
+    NAME curlee_verify_trunc_divmod
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_trunc_divmod.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_trunc_divmod PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # Narrowing-store cross-check: the verifier's proof, the VM and the
+  # compiled-and-executed emitted C must agree on every accepted
+  # proven-in-range U8/U16/U32/U64 store. Same gating as the other
+  # C-toolchain-dependent tests in this block (needs a host `cc`).
+  add_test(
+    NAME curlee_verify_narrowing
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_narrowing.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_narrowing PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # The real use case for `const` array list literals (the NES master
+  # palette): the verifier's proof, the VM, and the compiled-and-
+  # executed emitted C must all agree on every one of its 64 entries.
+  # Same gating as the other C-toolchain-dependent tests in this block.
+  add_test(
+    NAME curlee_verify_nes_palette
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_nes_palette.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_nes_palette PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # By-reference array parameters: `clear(buf: &mut [U8; N], c:
+  # U8)` on a static framebuffer proves its own loop's bounds obligation
+  # with no runtime guard under `--strict-loops`, and the write through
+  # `&mut` is visible to the caller with the verifier's proof, the VM, and
+  # the compiled-and-executed emitted C all agreeing. Same gating as the
+  # other C-toolchain-dependent tests in this block (needs a host `cc`).
+  add_test(
+    NAME curlee_verify_ref_array
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_ref_array.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_ref_array PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # The language features used together (tests/stack/*.curlee): `for`,
+  # `break`/`continue`, `else if`, `const` tables, by-reference array
+  # parameters of scalars and structs, narrowing stores and plain blocks.
+  # Each program's leading comments say whether it must prove under
+  # `--strict-loops`, be rejected, carry a runtime guard or trap; accepted
+  # programs must give the same result in the VM and the compiled C. Same
+  # gating as the other C-toolchain-dependent tests in this block (needs a
+  # host `cc`).
+  add_test(
+    NAME curlee_verify_stack_interactions
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_stack_interactions.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_verify_stack_interactions PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
 endif()

@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3: the non-trivial floating-point contract of §6 verifies
+// end to end. `v + bias` is the in-fragment linear shape; the literal-scaled
+// `3.0 * v` is the leak/decay shape (a literal factor keeps it linear). The
+// bound on `leak` carries slack because §4.3 step 5's margin rule requires the
+// proved gap to dominate the accumulated rounding error — the §6 prose's exact
+// `300.0` bound is therefore NOT in fragment, while 301.0 is.
+fn neuron_step(v : F64, bias : F64) -> F64
+  [ requires v >= 0.0 && v <= 100.0;
+    requires bias >= 0.0 && bias <= 1.0;
+    ensures result >= 0.0 && result <= 200.0; ]
+{
+    return v + bias;
+}
+
+fn leak(v : F64) -> F64
+  [ requires v >= 0.0 && v <= 100.0;
+    ensures result >= 0.0 && result <= 301.0; ]
+{
+    return 3.0 * v;
+}
+
+fn main() -> Int
+{
+    let a : F64 = neuron_step(1.0, 0.5);
+    let b : F64 = leak(2.0);
+    return 0;
+}

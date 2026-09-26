@@ -1,0 +1,19 @@
+// A callee's `requires` about a static is proved in the caller's state.
+// expect: pass
+// run: result 5
+
+static level: [Int; 4] = [0; 4];
+
+fn take(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    requires level[i] > 0;
+    ensures result == level[i]; ]
+{
+  return level[i];
+}
+
+fn main() -> Int {
+  level[1] = 5;
+  let v: Int = take(1);
+  return v;
+}

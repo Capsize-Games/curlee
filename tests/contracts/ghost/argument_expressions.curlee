@@ -1,0 +1,22 @@
+// The arguments are substituted as expressions, and a caller name that
+// equals a ghost parameter name is not confused with it.
+// expect: pass
+// run: result 4
+
+ghost fn lt(x: Int, y: Int) -> Bool { return x < y; }
+ghost fn twice(x: Int) -> Int { return x * 2; }
+
+fn gap(x: Int, y: Int) -> Int
+  [ requires lt(y, x);
+    ensures result > 0;
+    ensures result == x - y; ]
+{
+  return x - y;
+}
+
+fn main() -> Int
+  [ ensures result == twice(2); ]
+{
+  let r: Int = gap(6, 2);
+  return r;
+}

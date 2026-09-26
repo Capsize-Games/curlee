@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 §5.2/§5.6: equality on a COMPUTED float has no interval
+// argument (an interval cannot prove equality), so it is a hard error with a
+// precise span rather than an obligation that silently degrades.
+fn bump(v : F64) -> F64
+  [ requires v >= 0.0 && v <= 10.0;
+    ensures result == v + 1.0; ]
+{
+    return v + 1.0;
+}
+
+fn main() -> Int
+{
+    let a : F64 = bump(1.0);
+    return 0;
+}

@@ -1,0 +1,17 @@
+// `const` scalars (usable in array lengths and contracts) and `const`
+// array list literals (immutable, exact per-element values at a
+// constant index).
+const ROWS: Int = 2;
+const COLS: Int = 3;
+const GRID: [Int; ROWS * COLS] = [1, 2, 3, 4, 5, 6];
+
+fn grid_at(row: Int, col: Int) -> Int
+  [ requires 0 <= row && row < ROWS && 0 <= col && col < COLS;
+    ensures result >= 1 && result <= ROWS * COLS; ]
+{
+  return GRID[row * COLS + col];
+}
+
+fn main() -> Int {
+  return grid_at(1, 2);
+}

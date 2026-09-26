@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <curlee/source/span.h>
@@ -128,6 +129,11 @@ static void expect_roundtrip(const curlee::vm::Chunk& expected,
         case curlee::vm::ValueKind::Bool:
             expect(a.bool_value == b.bool_value, what + ": bool constant");
             break;
+        case curlee::vm::ValueKind::F32:
+        case curlee::vm::ValueKind::F64:
+            // Bit-exact: the codec serializes the IEEE-754 bit pattern.
+            expect(a.float_value == b.float_value, what + ": float constant");
+            break;
         case curlee::vm::ValueKind::String:
             expect_eq(a.string_value, b.string_value, what + ": string constant");
             break;
@@ -214,6 +220,10 @@ static std::vector<std::uint8_t> encode_chunk_v1(const curlee::vm::Chunk& chunk)
         case curlee::vm::ValueKind::Enum:
             fail("v1 encoder does not support enum constants");
             break;
+        case curlee::vm::ValueKind::F32:
+        case curlee::vm::ValueKind::F64:
+            fail("v1 encoder does not support float constants");
+            break;
         }
     }
 
@@ -240,11 +250,95 @@ int main()
         expect_roundtrip(chunk, bytes, "v2 roundtrip");
     }
 
+    // v2 float roundtrip (issue #305 phase F2). Float constants serialize as
+    // their IEEE-754 bit patterns (kind 4 = binary32, kind 5 = binary64), so
+    // decode is bit-exact. Floats are deliberately NOT added to the shared
+    // `chunk` above: the v1 encoder test below pins the legacy format, which
+    // predates the float kinds.
+    {
+        Chunk fc;
+        fc.max_locals = 1;
+        fc.code = {0x01};
+        fc.spans = {Span{.start = 0, .end = 1}};
+        fc.constants = {Value::f32_v(0.1F), Value::f64_v(0.1), Value::f64_v(-0.0),
+                        Value::f32_v(1.0F / 3.0F), Value::f64_v(1.0e308)};
+
+        const auto bytes = curlee::vm::encode_chunk(fc);
+        expect_roundtrip(fc, bytes, "v2 float roundtrip");
+
+        const auto decoded = curlee::vm::decode_chunk(bytes);
+        const auto& got = std::get<Chunk>(decoded);
+        expect(got.constants[0].kind == curlee::vm::ValueKind::F32 &&
+                   got.constants[0].float_value == static_cast<double>(0.1F),
+               "f32 constant bit roundtrip");
+        expect(got.constants[1].kind == curlee::vm::ValueKind::F64 &&
+                   got.constants[1].float_value == 0.1,
+               "f64 constant bit roundtrip");
+        expect(got.constants[2].float_value == 0.0 && std::signbit(got.constants[2].float_value),
+               "negative zero constant roundtrip");
+        expect(got.constants[3].float_value == static_cast<double>(1.0F / 3.0F),
+               "f32 one-third constant bit roundtrip");
+        expect(got.constants[4].float_value == 1.0e308, "large f64 constant roundtrip");
+    }
+
     // v1 decode compatibility.
     {
         Chunk c1 = chunk;
         const auto bytes = encode_chunk_v1(c1);
         expect_roundtrip(c1, bytes, "v1 decode");
+    }
+
+    // Kinds 4/5 (F32/F64) are v2-only (issue #305 review). A v1 chunk carrying
+    // one must be rejected as an unknown kind — the pre-F2 behaviour — even when
+    // the payload bytes are well-formed, so the gate is the version and not the
+    // payload length.
+    {
+        auto bytes = append_magic_and_ver(1);
+        append_u32(bytes, 0);           // max_locals
+        append_u32(bytes, 0);           // code_len
+        append_u32(bytes, 0);           // spans_len
+        append_u32(bytes, 1);           // constants_len
+        append_u8(bytes, 4);            // kind: f32
+        append_u32(bytes, 0x3F800000U); // payload: 1.0f (valid, must not be read)
+        expect_decode_err(bytes, "unknown constant kind");
+    }
+    {
+        auto bytes = append_magic_and_ver(1);
+        append_u32(bytes, 0);
+        append_u32(bytes, 0);
+        append_u32(bytes, 0);
+        append_u32(bytes, 1);
+        append_u8(bytes, 5);                      // kind: f64
+        append_u64(bytes, 0x3FF0000000000000ULL); // payload: 1.0 (valid)
+        expect_decode_err(bytes, "unknown constant kind");
+    }
+
+    // ...and the same kinds decode in a v2 chunk (the additive F2 change).
+    {
+        auto bytes = append_magic_and_ver(2);
+        append_u64(bytes, 0); // max_locals
+        append_u64(bytes, 0); // code_len
+        append_u64(bytes, 0); // spans_len
+        append_u64(bytes, 2); // constants_len
+        append_u8(bytes, 4);
+        append_u32(bytes, 0x3F800000U); // 1.0f
+        append_u8(bytes, 5);
+        append_u64(bytes, 0x3FF0000000000000ULL); // 1.0
+
+        const auto decoded = curlee::vm::decode_chunk(bytes);
+        const auto* err = std::get_if<curlee::vm::ChunkDecodeError>(&decoded);
+        if (err != nullptr)
+        {
+            fail("v2 chunk with float kinds should decode: " + err->message);
+        }
+        const auto& got = std::get<Chunk>(decoded);
+        expect_eq(got.constants.size(), std::size_t{2}, "v2 float kinds: constant count");
+        expect(got.constants[0].kind == curlee::vm::ValueKind::F32 &&
+                   got.constants[0].float_value == 1.0,
+               "v2 f32 constant decoded");
+        expect(got.constants[1].kind == curlee::vm::ValueKind::F64 &&
+                   got.constants[1].float_value == 1.0,
+               "v2 f64 constant decoded");
     }
 
     // Header / version errors.
@@ -450,6 +544,29 @@ int main()
         append_u8(bytes, 2);
         append_u64(bytes, 1);
         expect_decode_err(bytes, "truncated string constant");
+    }
+    {
+        auto bytes = append_magic_and_ver(2);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 1);
+        append_u8(bytes, 4);
+        append_u8(bytes, 0);
+        expect_decode_err(bytes, "truncated f32 constant");
+    }
+    {
+        auto bytes = append_magic_and_ver(2);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 0);
+        append_u64(bytes, 1);
+        append_u8(bytes, 5);
+        // Fewer than the 8 payload bytes a binary64 constant needs.
+        append_u8(bytes, 0);
+        append_u8(bytes, 0);
+        append_u8(bytes, 0);
+        expect_decode_err(bytes, "truncated f64 constant");
     }
     {
         auto bytes = append_magic_and_ver(2);

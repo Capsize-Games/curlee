@@ -1,0 +1,19 @@
+// Struct parameter/return by value, with a field-level ensures on the
+// result proved back through the call.
+struct Point {
+  x: Int;
+  y: Int;
+}
+
+fn translate(p: Point, dx: Int, dy: Int) -> Point
+  [ ensures result.x == p.x + dx;
+    ensures result.y == p.y + dy; ]
+{
+  return Point{ x: p.x + dx, y: p.y + dy };
+}
+
+fn main() -> Int {
+  let start: Point = Point{ x: 1, y: 2 };
+  let moved: Point = translate(start, 3, 4);
+  return moved.x + moved.y;
+}

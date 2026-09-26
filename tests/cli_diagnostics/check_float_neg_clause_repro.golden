@@ -1,0 +1,6 @@
+tests/fixtures/check_float_neg_clause_repro.curlee:12:13: error: ensures clause not satisfied
+  |
+  |     ensures !(result > 1.00000000000000011102230246251565404236306680908203125); ]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: goal: !((result > 1.00000000000000011102230246251565404236306680908203125))
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

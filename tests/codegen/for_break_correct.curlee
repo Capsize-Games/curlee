@@ -1,0 +1,15 @@
+fn count_to_stop(stop: Int) -> Int
+  [ ensures result >= 0 && result <= 10; ]
+{
+  let count: Int = 0;
+  for (i in 0..10)
+    [ invariant 0 <= count && count <= i; ]
+  {
+    if (i == stop) {
+      break;
+    }
+    count = count + 1;
+  }
+  return count;
+}
+fn main() -> Int { return count_to_stop(3); }

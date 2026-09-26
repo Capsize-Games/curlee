@@ -1,0 +1,19 @@
+// reject: narrowing store out of range for 'buf' (U8, max 255)
+// The same loop storing `i * 100`: 700 does not fit a U8 element.
+fn fill_until(buf: &mut [U8; 8], stop: Int) -> Int
+[ requires 0 <= stop && stop <= 8; ]
+{
+    let n: Int = 0;
+    for (i in 0..8) {
+        if (i == stop) {
+            break;
+        }
+        buf[i] = i * 100;
+        n = n + 1;
+    }
+    return n;
+}
+
+static BUF: [U8; 8] = [0; 8];
+
+fn main() -> Int { return fill_until(&mut BUF, 5); }

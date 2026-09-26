@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §3.3: the byte cap, stated independently of the element cap (the
+// binding constraint for the widest accepted dtype):
+//   ingest oversized: 1048576 payload bytes exceeds the 524288-byte (512 KiB) limit
+
+static w: [U64; 131072] = ingest("too_many_bytes.npy");

@@ -1,0 +1,23 @@
+// Arrays of structs (`[Tile; N]`), filled and read back field by field.
+// `a[i].field = v;` writes one field of one element (a whole-element
+// write is not supported); bounds are proven the same way a scalar
+// array's are, so this passes `check --strict-loops` with no runtime
+// guards.
+struct Tile {
+  dx: Int;
+  dy: Int;
+}
+
+static tiles: [Tile; 8] = [Tile{ dx: 0, dy: 0 }; 8];
+
+fn fill() -> Int {
+  for (i in 0..8) {
+    tiles[i].dx = i;
+    tiles[i].dy = i * 2;
+  }
+  return tiles[5].dx + tiles[5].dy;
+}
+
+fn main() -> Int {
+  return fill();
+}

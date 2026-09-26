@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 review, blocker 1): a float-typed assignment RHS
+// must still be walked for obligations. `x = f64(q[i]);` must discharge the
+// bounds obligation on `q[i]` even though `x` is float-typed; before the fix
+// the assignment path fell through without lowering the RHS (rc 0).
+fn f(i : Int) -> Int
+{
+    let q : [Int; 8] = [0; 8];
+    let x : F64 = 0.5;
+    x = f64(q[i]);
+    return 0;
+}
+
+fn main() -> Int { return f(0); }

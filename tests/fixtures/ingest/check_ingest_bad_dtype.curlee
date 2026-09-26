@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §3.1/§4.3: big-endian descriptors are rejected (never silently
+// byte-swapped), as is every dtype outside {|u1, <u2, <u4, <u8, <i8}:
+//   ingest format: unsupported descriptor '>u2'
+
+static w: [U16; 4] = ingest("big_endian.npy");

@@ -1,0 +1,9 @@
+struct Tile {
+  dx: Int;
+}
+
+fn main() -> Int {
+  let tiles: [Tile; 4] = [Tile{ dx: 0 }; 4];
+  tiles[0] = Tile{ dx: 1 };
+  return tiles[0].dx;
+}

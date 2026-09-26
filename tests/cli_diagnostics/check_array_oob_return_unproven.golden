@@ -1,0 +1,7 @@
+tests/fixtures/check_array_oob_return_unproven.curlee:7:10: error: array index out of bounds for 'q' (array length 8)
+  |
+  |   return q[i];
+  |          ^^^^
+note: model:
+i@0 = (- 1)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

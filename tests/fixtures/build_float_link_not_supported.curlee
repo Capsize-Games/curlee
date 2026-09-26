@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+// F2 follow-up (issue #305, found by the F2 verification review): a float
+// program whose signatures are all Int/Unit still needs SSE-register
+// arithmetic. The x86_64 `build --link` path compiles the kernel with
+// -mno-sse -mno-sse2 (the boot stub never sets CR4.OSFXSR), which forces x87
+// and 80-bit excess precision, so the kernel would not agree with the verified
+// VM; `build --link` now fails closed on any F32/F64. The exact diagnostic is
+// pinned by tests/cli_diagnostics/build_float_link_not_supported.stderr.golden.
+fn main() -> Int
+{
+    let a : F32 = -69002024.0;
+    let b : F32 = 1.39593148e13;
+    let c : F32 = -1.83532581e19;
+    let r : F32 = a * b + c;
+    return 0;
+}

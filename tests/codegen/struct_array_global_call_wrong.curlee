@@ -1,0 +1,22 @@
+struct P {
+  x: Int;
+}
+
+static buf: [P; 4] = [P{ x: 0 }; 4];
+
+fn set() -> Int {
+  buf[0].x = 9;
+  return 0;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0].x = 0;
+  let z: Int = set();
+  return buf[0].x;
+}
+
+fn main() -> Int {
+  return f();
+}

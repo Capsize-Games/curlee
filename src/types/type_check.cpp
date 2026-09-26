@@ -4,9 +4,11 @@
 #include <cstdint>
 #include <curlee/parser/ast.h>
 #include <curlee/types/type_check.h>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -22,9 +24,12 @@ using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
 using curlee::parser::BlockStmt;
+using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
+using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
+using curlee::parser::FloatExpr;
 using curlee::parser::Function;
 using curlee::parser::GroupExpr;
 using curlee::parser::GhostLetStmt;
@@ -42,6 +47,11 @@ using curlee::parser::RuntimePhysWriteExpr;
 using curlee::parser::ScopedNameExpr;
 using curlee::parser::Stmt;
 using curlee::parser::StructLiteralExpr;
+using curlee::parser::PhysReadExpr;
+using curlee::parser::PhysWriteExpr;
+using curlee::parser::PortIOExpr;
+using curlee::parser::RefArgExpr;
+using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
@@ -67,6 +77,19 @@ static std::string join_path(const std::vector<std::string_view>& parts)
 static bool is_widening_unsigned(TypeKind kind)
 {
     return kind == TypeKind::U8 || kind == TypeKind::U16 || kind == TypeKind::U32;
+}
+
+// True when a value of kind `from` may stand in for a `to`-typed position
+// without an explicit conversion: `from` is U8/U16/U32 and `to` is Int. This
+// is the SAME widening `is_widening_unsigned` already grants binary
+// operators, extended to `let`, assignment, argument passing, return and
+// array-index positions — every position a value can occupy without itself
+// being an operator operand. U64 never widens (is_widening_unsigned already
+// excludes it), so a `U64` value in any of these positions is still a hard
+// type mismatch.
+static bool widens_to_int(TypeKind from, TypeKind to)
+{
+    return to == TypeKind::Int && is_widening_unsigned(from);
 }
 
 // True if an expression is a plain Int literal, unwrapping grouping parens
@@ -203,6 +226,27 @@ static bool is_array_repeat_int_literal(const Expr& e)
     return plain_int_literal(*arr->value) != nullptr;
 }
 
+// The list-literal counterpart of is_array_repeat_int_literal: true if
+// every element of `[e0, e1, ..., eN]` is a plain Int literal, e.g.
+// `[0, 1, 2]`. Used by the same Int-literal -> unsigned element
+// adaptation, extended to the list form (this ticket).
+static bool is_array_list_int_literals(const Expr& e)
+{
+    const auto* arr = std::get_if<curlee::parser::ArrayLiteralExpr>(&e.node);
+    if (arr == nullptr || !arr->is_list || arr->list_elements.empty())
+    {
+        return false;
+    }
+    for (const auto& el : arr->list_elements)
+    {
+        if (plain_int_literal(el) == nullptr)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // True if a lexeme is a plain compile-time integer literal: decimal digits,
 // hex (0x...) form, with optional underscore separators. Used for phys()
 // addresses and port I/O ports (both must be constants).
@@ -334,6 +378,7 @@ class Checker
                 continue;
             }
             functions_.emplace(f.name, *sig);
+            function_bodies_.emplace(f.name, &f);
         }
 
         for (const auto& f : program.functions)
@@ -350,16 +395,42 @@ class Checker
 
   private:
     std::unordered_map<std::string_view, FunctionType> functions_;
+    // Ref-array aliasing (Rule B below): each function's AST, keyed by
+    // name, so a call site can inspect the CALLEE's own body
+    // without re-checking it. Populated in the same signature-collection
+    // pass as `functions_`, so it is complete before any body is checked
+    // regardless of declaration order.
+    std::unordered_map<std::string_view, const Function*> function_bodies_;
+    // Memoized result of collect_direct_array_names() over a function's
+    // whole body, keyed by function name. A pure syntactic property of the
+    // AST (not of check order), so it is safe to fill in lazily and reuse.
+    std::unordered_map<std::string_view, std::unordered_set<std::string_view>>
+        direct_global_refs_cache_;
     // Module-level mutable state (issue #287): name -> declared type. Populated
     // before function bodies are checked so reads/assignments resolve; the
     // resolver already reports duplicate names in the root scope.
     std::unordered_map<std::string_view, Type> globals_;
+    // Names of `globals_` array entries that are immutable: declared
+    // `ingest("…")` (issue #306 track 1 / #311, the resolver's ingestion
+    // pass is the array's only writer, running once before verification)
+    // or `const` (this ticket, the parser/type checker are the only
+    // "writer" — the declaration's own initializer). An IndexAssignStmt
+    // targeting one of these is rejected here rather than left to
+    // silently mutate compile-time-known data the verifier's range facts
+    // assume is fixed.
+    std::unordered_set<std::string_view> immutable_globals_;
     std::unordered_set<std::string> imported_module_keys_;
     std::unordered_map<std::string_view, std::string> imported_module_aliases_;
     std::vector<Scope> scopes_;
     std::vector<Diagnostic> diags_;
     TypeInfo info_;
     int unsafe_depth_ = 0;
+    // Spans of expressions that are floating-point comparisons (F64 >= F64 =>
+    // Bool, issue #305), recorded at the comparison and consulted by
+    // consumes_float_bool at every position that would consume such a Bool.
+    // Keyed by span (not node id) because the consuming site sees a different
+    // node than the comparison itself (a group/parenthesised condition).
+    std::set<std::pair<std::size_t, std::size_t>> float_bool_spans_;
 
     struct StructInfo
     {
@@ -483,6 +554,28 @@ class Checker
         return false;
     }
 
+    // True if every element of a `const` array's list literal is a
+    // compile-time constant (is_constant_static_initializer's own scope:
+    // a plain/negated Int literal or a Bool literal — a `--define`/`const`
+    // reference already folded to one of those by the parser). Reports a
+    // span-precise error naming the offending element and returns false
+    // otherwise, so the caller can `continue` past this declaration.
+    bool const_array_list_elements_ok(const ArrayLiteralExpr& arr,
+                                      std::string_view name)
+    {
+        for (const auto& el : arr.list_elements)
+        {
+            if (!is_constant_static_initializer(el))
+            {
+                error_at(el.span, "const array '" + std::string(name) +
+                                      "': every element must be a compile-time "
+                                      "constant");
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Collect and validate module-level `static` declarations (issue #287).
     // MVP types are the storable scalars (Int/Bool/U8/U16/U32/U64) and
     // fixed-size arrays `[T; N]`; the initializer must be a compile-time
@@ -542,14 +635,29 @@ class Checker
 
             if (kind == TypeKind::Array)
             {
-                // The initializer must be a repeat literal whose count matches
-                // the declared length (type matching below).
+                // The initializer must be a repeat literal, an `ingest(...)`,
+                // or (this ticket) a list literal `[e0, e1, ...]`; count/
+                // length matching happens below either way. A `const` array's
+                // list literal additionally requires every element to be a
+                // compile-time constant (a `let` array's may be arbitrary
+                // expressions; this is what "elements must be constant in
+                // const" means in practice).
                 const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node);
-                if (arr == nullptr || arr->value == nullptr)
+                const bool has_shape =
+                    arr != nullptr &&
+                    (arr->value != nullptr || arr->is_ingest || arr->is_list);
+                if (!has_shape)
                 {
-                    error_at(g.value.span, "static array '" + std::string(g.name) +
-                                               "': initializer must be an array repeat "
-                                               "literal [v; N]");
+                    error_at(g.value.span,
+                            "static array '" + std::string(g.name) +
+                                "': initializer must be an array repeat "
+                                "literal [v; N], ingest(...), or a list "
+                                "literal [e0, e1, ...]");
+                    continue;
+                }
+                if (g.is_const && arr->is_list &&
+                    !const_array_list_elements_ok(*arr, g.name))
+                {
                     continue;
                 }
             }
@@ -582,12 +690,21 @@ class Checker
                 {
                     const bool len_ok = init->kind == TypeKind::Array &&
                                         declared->array_len == init->array_len;
-                    const bool elem_ok = init->kind == TypeKind::Array &&
-                                         *declared->element_kind == *init->element_kind;
+                    // See the `let` binding's own version of this check for
+                    // why the element NAME (not just element_kind) must
+                    // match for a struct element.
+                    const bool same_elem_kind =
+                        init->kind == TypeKind::Array &&
+                        *declared->element_kind == *init->element_kind;
+                    const bool same_struct_name =
+                        *declared->element_kind != TypeKind::Struct ||
+                        declared->element_name == init->element_name;
+                    const bool elem_ok = same_elem_kind && same_struct_name;
                     const bool literal_adapt =
                         init->kind == TypeKind::Array && init->element_kind == TypeKind::Int &&
                         is_phys_element_kind(*declared->element_kind) &&
-                        is_array_repeat_int_literal(g.value);
+                        (is_array_repeat_int_literal(g.value) ||
+                         is_array_list_int_literals(g.value));
                     if (!len_ok || (!elem_ok && !literal_adapt))
                     {
                         error_at(g.span, "array type mismatch in static: expected " +
@@ -623,6 +740,14 @@ class Checker
             }
 
             globals_.emplace(g.name, *declared);
+            if (kind == TypeKind::Array)
+            {
+                const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node);
+                if ((arr != nullptr && arr->is_ingest) || g.is_const)
+                {
+                    immutable_globals_.insert(g.name);
+                }
+            }
         }
     }
 
@@ -735,6 +860,33 @@ class Checker
         }
     }
 
+    // True when every field of `struct_name` is a type an array element (and
+    // its verifier field-tracking, see checker.cpp) can model: Int, Bool, or
+    // an unsigned fixed-width kind. A struct with a float, array, or nested
+    // struct field is out of scope for an array element (a struct's fields
+    // can be any storable type as a plain value; this is stricter, only for
+    // `[StructName; N]`).
+    [[nodiscard]] bool struct_ok_as_array_element(
+        std::string_view struct_name) const
+    {
+        const auto it = structs_.find(struct_name);
+        if (it == structs_.end()) // GCOVR_EXCL_LINE
+        {
+            return false; // GCOVR_EXCL_LINE
+        }
+        for (const auto& [field_name, field_type] : it->second.fields)
+        {
+            const bool ok = field_type.kind == TypeKind::Int ||
+                            field_type.kind == TypeKind::Bool ||
+                            is_phys_element_kind(field_type.kind);
+            if (!ok)
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name)
     {
         // Fixed-size array type `[T; N]` (issue #278): T must be a storable
@@ -742,12 +894,40 @@ class Checker
         if (name.is_array())
         {
             const auto elem = core_type_from_name(name.name);
-            if (!elem.has_value() || !is_array_element_kind(elem->kind))
+            if (elem.has_value() && is_float_kind(elem->kind))
             {
                 error_at(name.span, "array element type '" + std::string(name.name) +
-                                        "' is not supported (expected Int, U8, U16, U32 or U64)");
+                                        "' is not supported (float arrays are out of scope)");
                 return std::nullopt;
             }
+
+            TypeKind elem_kind;
+            if (elem.has_value() && is_array_element_kind(elem->kind))
+            {
+                elem_kind = elem->kind;
+            }
+            else if (!elem.has_value() && structs_.contains(name.name))
+            {
+                if (!struct_ok_as_array_element(name.name))
+                {
+                    error_at(name.span, "struct '" + std::string(name.name) +
+                                            "' has a field type that is not "
+                                            "supported as an array element "
+                                            "(expected Int, Bool, U8, U16, U32 "
+                                            "or U64 fields)");
+                    return std::nullopt;
+                }
+                elem_kind = TypeKind::Struct;
+            }
+            else
+            {
+                error_at(name.span, "array element type '" + std::string(name.name) +
+                                        "' is not supported (expected Int, U8, "
+                                        "U16, U32, U64 or a struct with only "
+                                        "those field types)");
+                return std::nullopt;
+            }
+
             const auto len = parse_int_literal_value(*name.array_len);
             if (!len.has_value() || *len == 0)
             {
@@ -756,9 +936,11 @@ class Checker
             }
             return Type{.kind = TypeKind::Array,
                         .name = {},
-                        .element_kind = elem->kind,
+                        .element_kind = elem_kind,
                         .element_name = name.name,
-                        .array_len = *len};
+                        .array_len = *len,
+                        .is_ref = name.is_ref,
+                        .is_mut = name.is_mut};
         }
 
         // MVP: capability types are introduced by the explicit `cap <name>` syntax.
@@ -834,10 +1016,16 @@ class Checker
 
         for (const auto& p : f.params)
         {
-            if (p.type.is_array())
+            // Arrays may cross a function boundary only by reference
+            // (this ticket): `&[T; N]` / `&mut [T; N]`. An array parameter
+            // without `&`/`&mut` is still rejected, matching the pre-existing
+            // by-value restriction (no slices/borrows/copies).
+            if (p.type.is_array() && !p.type.is_ref)
             {
-                error_at(p.type.span, "array types are only supported as local 'let' "
-                                      "bindings in the MVP (not as parameters)");
+                error_at(p.type.span,
+                        "array types are only supported as local 'let' "
+                        "bindings or by-reference parameters "
+                        "('&[T; N]' / '&mut [T; N]') in the MVP");
                 return std::nullopt;
             }
             auto pt = type_from_ast(p.type);
@@ -901,10 +1089,18 @@ class Checker
         // Mirror resolver semantics: declare before checking initializer.
         declare_var(s.name, *declared);
 
-        auto init = check_expr(s.value);
+        // The annotation contextually types a float literal initializer.
+        auto init = check_expr(s.value, *declared);
         if (!init.has_value())
         {
             return;
+        }
+
+        // After the initializer is checked, so a float comparison inside it has
+        // been recorded: a Bool binding may not consume one yet (issue #305).
+        if (declared->kind == TypeKind::Bool)
+        {
+            reject_float_bool_position(s.value);
         }
 
         if (*init != *declared)
@@ -919,19 +1115,37 @@ class Checker
             {
                 const bool len_ok = init->kind == TypeKind::Array &&
                                     declared->array_len == init->array_len;
-                const bool elem_ok = init->kind == TypeKind::Array &&
-                                     *declared->element_kind == *init->element_kind;
+                // Element-kind equality alone is not enough for a struct
+                // element: every struct shares TypeKind::Struct, so a
+                // mismatched struct NAME of the same shape (e.g. `[Other;
+                // N]` for a `[Tile; N]` binding) must still be rejected.
+                const bool same_elem_kind =
+                    init->kind == TypeKind::Array &&
+                    *declared->element_kind == *init->element_kind;
+                const bool same_struct_name =
+                    *declared->element_kind != TypeKind::Struct ||
+                    declared->element_name == init->element_name;
+                const bool elem_ok = same_elem_kind && same_struct_name;
                 const bool literal_adapt =
                     init->kind == TypeKind::Array &&
                     init->element_kind == TypeKind::Int &&
                     is_phys_element_kind(*declared->element_kind) &&
-                    is_array_repeat_int_literal(s.value);
+                    (is_array_repeat_int_literal(s.value) ||
+                     is_array_list_int_literals(s.value));
                 if (!len_ok || (!elem_ok && !literal_adapt))
                 {
                     error_at(stmt_span, "array type mismatch in let: expected " +
                                             to_display_string(*declared) + ", got " +
                                             to_display_string(*init));
                 }
+                return;
+            }
+
+            // U8/U16/U32 widen implicitly to Int in a `let` (this ticket):
+            // `let v: Int = t[2];` on a `[U8; N]` element is accepted with no
+            // conversion call, mirroring arithmetic's existing widening.
+            if (widens_to_int(init->kind, declared->kind))
+            {
                 return;
             }
 
@@ -975,19 +1189,26 @@ class Checker
             return;
         }
 
-        auto init = check_expr(s.value);
+        std::optional<Type> declared;
+        if (s.type.has_value())
+        {
+            declared = type_from_ast(*s.type);
+            if (!declared.has_value())
+            {
+                return;
+            }
+        }
+
+        // The annotation (when present) contextually types a float literal
+        // initializer (issue #305 §5.2), exactly like an ordinary `let`.
+        auto init = check_expr(s.value, declared);
         if (!init.has_value())
         {
             return;
         }
 
-        if (s.type.has_value())
+        if (declared.has_value())
         {
-            auto declared = type_from_ast(*s.type);
-            if (!declared.has_value())
-            {
-                return;
-            }
             if (*init != *declared)
             {
                 const auto widen = u64_widening_from_int(*declared, *init, s.value);
@@ -1045,13 +1266,22 @@ class Checker
             return;
         }
 
-        auto value_t = check_expr(s.value);
+        auto value_t = check_expr(s.value, target->first);
         if (!value_t.has_value())
         {
             return;
         }
 
-        if (*value_t != target->first)
+        // After the RHS is checked, so a float comparison inside it has been
+        // recorded (issue #305): a Bool assignment may not consume one yet.
+        if (target->first.kind == TypeKind::Bool)
+        {
+            reject_float_bool_position(s.value);
+        }
+
+        const bool assign_widens =
+            widens_to_int(value_t->kind, target->first.kind);
+        if (*value_t != target->first && !assign_widens)
         {
             error_at(stmt_span, "type mismatch in assignment: expected " +
                                     std::string(to_string(target->first)) + ", got " +
@@ -1114,12 +1344,42 @@ class Checker
                      "cannot assign to unknown name '" + std::string(s.name) + "'");
             return;
         }
-        if (!target->second)
+        // An ingested or `const` array's content is compile-time-fixed (its
+        // only "writer" is the resolver's ingestion pass or the
+        // declaration's own initializer, either way before verification);
+        // a runtime store here is rejected before the generic read-only
+        // check below so the diagnostic names the real reason instead of
+        // the parameter/ghost-snapshot message.
+        if (immutable_globals_.contains(s.name))
         {
-            error_at(stmt_span,
-                     "cannot assign to '" + std::string(s.name) +
-                         "': parameters and ghost snapshots are read-only "
-                         "(assignment targets must be local 'let' bindings)");
+            error_at(stmt_span, "cannot assign to '" + std::string(s.name) +
+                                    "': this array is immutable (ingested "
+                                    "or 'const')");
+            return;
+        }
+        // A `&mut [T; N]` parameter (this ticket) is the one read-only
+        // binding whose ELEMENTS may still be written: that is the whole
+        // point of `&mut`. `is_mut` is only ever set together with
+        // `is_ref` (never on a local/static array's own Type), so this
+        // check alone is enough to identify it.
+        const bool is_mut_ref_array = target->first.kind == TypeKind::Array &&
+                                      target->first.is_mut;
+        if (!target->second && !is_mut_ref_array)
+        {
+            if (target->first.kind == TypeKind::Array && target->first.is_ref)
+            {
+                error_at(stmt_span,
+                         "cannot assign to '" + std::string(s.name) +
+                             "': '&' is read-only (use '&mut' to write)");
+            }
+            else
+            {
+                error_at(stmt_span,
+                         "cannot assign to '" + std::string(s.name) +
+                             "': parameters and ghost snapshots are "
+                             "read-only (assignment targets must be local "
+                             "'let' bindings)");
+            }
             return;
         }
         if (target->first.kind != TypeKind::Array)
@@ -1129,13 +1389,32 @@ class Checker
         }
 
         const auto index_t = check_expr(s.index);
-        if (index_t.has_value() && index_t->kind != TypeKind::Int)
+        if (index_t.has_value() && index_t->kind != TypeKind::Int &&
+            !is_widening_unsigned(index_t->kind))
         {
             error_at(s.index.span, "array index must be an Int expression");
         }
         check_constant_index_bounds(target->first, s.index, stmt_span);
 
-        const auto value_t = check_expr(s.value);
+        // The element type contextually types a float literal value (a float
+        // array is rejected earlier, so this only matters for diagnostics).
+        const Type elem_type{.kind = *target->first.element_kind,
+                             .name = target->first.element_name};
+
+        if (elem_type.kind == TypeKind::Struct)
+        {
+            check_struct_array_field_assign(s, stmt_span, elem_type);
+            return;
+        }
+        if (!s.field.empty())
+        {
+            error_at(stmt_span, "cannot access field '" + std::string(s.field) +
+                                    "' on a scalar-element array '" +
+                                    std::string(s.name) + "'");
+            return;
+        }
+
+        const auto value_t = check_expr(s.value, elem_type);
         if (!value_t.has_value())
         {
             return;
@@ -1143,8 +1422,6 @@ class Checker
 
         // The value must match the element type, with the unsigned-literal
         // adaptation (`rx[i] = 2` on a [U8; N] array, mirroring port_outb).
-        const Type elem_type{.kind = *target->first.element_kind,
-                             .name = target->first.element_name};
         const bool int_literal_for_unsigned =
             value_t->kind == TypeKind::Int && is_phys_element_kind(elem_type.kind);
         if (*value_t != elem_type && !int_literal_for_unsigned)
@@ -1154,6 +1431,79 @@ class Checker
                                     to_display_string(elem_type) + ", got " +
                                     to_display_string(*value_t));
         }
+    }
+
+    // `arr[i].field = value;` on an array of structs: `arr[i] = expr;`
+    // (whole-element assignment) is not supported for a struct array — only
+    // individual fields, matching what read access supports (`arr[i].x`).
+    void reject_whole_element_struct_assign(const IndexAssignStmt& s,
+                                            Span stmt_span)
+    {
+        error_at(stmt_span, "whole-element assignment to struct array '" +
+                                std::string(s.name) +
+                                "' is not supported; assign individual "
+                                "fields ('" + std::string(s.name) +
+                                "[i].field = value;')");
+    }
+
+    // `s.field`'s declared type, or nullopt after reporting its own
+    // "unknown field" diagnostic.
+    std::optional<Type> struct_assign_field_type(const IndexAssignStmt& s,
+                                                  Span stmt_span,
+                                                  const Type& elem_type)
+    {
+        const auto struct_it = structs_.find(elem_type.name);
+        if (struct_it == structs_.end()) // GCOVR_EXCL_LINE
+        {
+            return std::nullopt; // GCOVR_EXCL_LINE
+        }
+        const auto field_it = struct_it->second.fields.find(s.field);
+        if (field_it == struct_it->second.fields.end())
+        {
+            error_at(stmt_span, "unknown field '" + std::string(s.field) +
+                                    "' for struct '" +
+                                    std::string(elem_type.name) + "'");
+            return std::nullopt;
+        }
+        return field_it->second;
+    }
+
+    void check_struct_field_value_match(const IndexAssignStmt& s,
+                                        Span stmt_span, const Type& field_type,
+                                        const Type& value_t)
+    {
+        const bool int_literal_for_unsigned =
+            value_t.kind == TypeKind::Int &&
+            is_phys_element_kind(field_type.kind);
+        if (value_t != field_type && !int_literal_for_unsigned)
+        {
+            error_at(stmt_span,
+                    "struct field type mismatch in assignment to '" +
+                        std::string(s.name) + "[i]." + std::string(s.field) +
+                        "': expected " + to_display_string(field_type) +
+                        ", got " + to_display_string(value_t));
+        }
+    }
+
+    void check_struct_array_field_assign(const IndexAssignStmt& s,
+                                         Span stmt_span, const Type& elem_type)
+    {
+        if (s.field.empty())
+        {
+            reject_whole_element_struct_assign(s, stmt_span);
+            return;
+        }
+        auto field_type = struct_assign_field_type(s, stmt_span, elem_type);
+        if (!field_type.has_value())
+        {
+            return;
+        }
+        const auto value_t = check_expr(s.value, *field_type);
+        if (!value_t.has_value())
+        {
+            return;
+        }
+        check_struct_field_value_match(s, stmt_span, *field_type, *value_t);
     }
 
     void check_stmt_node(const ReturnStmt& s, Span stmt_span, Type expected_return)
@@ -1167,13 +1517,21 @@ class Checker
             return;
         }
 
-        auto value_t = check_expr(*s.value);
+        auto value_t = check_expr(*s.value, expected_return);
         if (!value_t.has_value())
         {
             return;
         }
 
-        if (*value_t != expected_return)
+        // After the return value is checked, so a float comparison inside it has
+        // been recorded (issue #305): a Bool return may not consume one yet.
+        if (expected_return.kind == TypeKind::Bool)
+        {
+            reject_float_bool_position(*s.value);
+        }
+
+        if (*value_t != expected_return &&
+            !widens_to_int(value_t->kind, expected_return.kind))
         {
             error_at(stmt_span, "return type mismatch: expected " +
                                     std::string(to_string(expected_return)) + ", got " +
@@ -1213,6 +1571,10 @@ class Checker
             error_at(s.cond.span, "if condition type mismatch: expected Bool, got " +
                                       std::string(to_string(*cond_t)));
         }
+        // F3 (issue #305 §4.3 step 6): a floating-point comparison IS legal as an
+        // if/while condition — the verifier installs the margin-carrying
+        // asymmetric branch facts for it. Only a Bool-valued *consumption*
+        // elsewhere stays a hard error.
 
         push_scope();
         for (const auto& stmt : s.then_block->stmts)
@@ -1240,14 +1602,26 @@ class Checker
             error_at(s.cond.span, "while condition type mismatch: expected Bool, got " +
                                       std::string(to_string(*cond_t)));
         }
+        // F3: as above — a float comparison in a while condition is in fragment.
 
         push_scope();
         for (const auto& stmt : s.body->stmts)
         {
             check_stmt(stmt, expected_return);
         }
+        if (s.continue_step != nullptr)
+        {
+            for (const auto& stmt : s.continue_step->stmts)
+            {
+                check_stmt(stmt, expected_return);
+            }
+        }
         pop_scope();
     }
+
+    void check_stmt_node(const BreakStmt&, Span, Type) {}
+
+    void check_stmt_node(const ContinueStmt&, Span, Type) {}
 
     void check_stmt_node(const MatchStmt& s, Span stmt_span, Type expected_return)
     {
@@ -1387,10 +1761,35 @@ class Checker
         }
     }
 
-    [[nodiscard]] std::optional<Type> check_expr(const Expr& e)
+    /**
+     * @brief Type-check an expression, optionally under a known float context.
+     *
+     * `float_hint` carries a known float type (F32/F64) down to float *literals*
+     * so that `let x: F32 = 0.5;`, an argument to an `F32`/`F64` parameter and an
+     * `F32`/`F64` return all contextually type the literal (issue #305 §5.2).
+     * Only the nodes that can contain a literal — the literal itself, grouping,
+     * unary and binary expressions — forward the hint; every other node ignores
+     * it. With no known float type, a float literal defaults to F64.
+     */
+    [[nodiscard]] std::optional<Type> check_expr(const Expr& e,
+                                                 std::optional<Type> float_hint = std::nullopt)
     {
-        auto t =
-            std::visit([&](const auto& node) { return check_expr_node(node, e.span); }, e.node);
+        auto t = std::visit(
+            [&](const auto& node) -> std::optional<Type>
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, FloatExpr> || std::is_same_v<Node, GroupExpr> ||
+                              std::is_same_v<Node, curlee::parser::UnaryExpr> ||
+                              std::is_same_v<Node, BinaryExpr>)
+                {
+                    return check_expr_node(node, e.span, float_hint);
+                }
+                else
+                {
+                    return check_expr_node(node, e.span);
+                }
+            },
+            e.node);
         if (t.has_value())
         {
             info_.expr_types.emplace(e.id, *t);
@@ -1401,6 +1800,21 @@ class Checker
     [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::IntExpr&, Span)
     {
         return Type{.kind = TypeKind::Int};
+    }
+
+    // Floating-point literal (issue #305 §5.2): contextually typed. A known
+    // F32/F64 context (annotation, F32/F64 parameter, F32/F64 return) wins;
+    // with no known float type the literal defaults to F64. There are no
+    // suffixes — `1.5f` lexes as `1.5` followed by the identifier `f`, which is
+    // a parse error rather than a suffix.
+    [[nodiscard]] std::optional<Type> check_expr_node(const FloatExpr&, Span,
+                                                      std::optional<Type> float_hint)
+    {
+        if (float_hint.has_value() && is_float_kind(float_hint->kind))
+        {
+            return Type{.kind = float_hint->kind};
+        }
+        return Type{.kind = TypeKind::F64};
     }
 
     [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::BoolExpr&, Span)
@@ -1477,7 +1891,8 @@ class Checker
         }
 
         const auto index_t = check_expr(*e.index);
-        if (index_t.has_value() && index_t->kind != TypeKind::Int)
+        if (index_t.has_value() && index_t->kind != TypeKind::Int &&
+            !is_widening_unsigned(index_t->kind))
         {
             error_at(e.index->span, "array index must be an Int expression");
             return std::nullopt;
@@ -1488,8 +1903,73 @@ class Checker
         return Type{.kind = *base_t->element_kind, .name = base_t->element_name};
     }
 
+    // One element of a list literal `[e0, e1, ..., eN]`: type-checked on
+    // its own, then compared against the first element's kind (every
+    // element must share one element kind — no mixed-width lists). Split
+    // out of check_array_list_literal to keep it under the function-size
+    // limit.
+    [[nodiscard]] std::optional<TypeKind> check_array_list_element(
+        const Expr& el, std::optional<TypeKind> want)
+    {
+        const auto t = check_expr(el);
+        if (!t.has_value())
+        {
+            return std::nullopt;
+        }
+        if (is_float_kind(t->kind) || !is_array_element_kind(t->kind))
+        {
+            error_at(el.span, "array literal element type " +
+                                  std::string(to_string(*t)) +
+                                  " is not supported (expected Int, U8, "
+                                  "U16, U32 or U64)");
+            return std::nullopt;
+        }
+        if (want.has_value() && t->kind != *want)
+        {
+            error_at(el.span, "array literal element type mismatch: expected " +
+                                  std::string(to_string(*want)) + ", got " +
+                                  std::string(to_string(*t)));
+            return std::nullopt;
+        }
+        return t->kind;
+    }
+
+    // List-literal counterpart of the repeat-form path above: every
+    // element is checked individually and must share one element kind;
+    // the literal's own length is however many elements it has (the
+    // caller compares that against the declared array length, naming
+    // both on a mismatch exactly as it already does for the repeat
+    // form's length).
+    [[nodiscard]] std::optional<Type>
+    check_array_list_literal(const ArrayLiteralExpr& e, Span span)
+    {
+        if (e.list_elements.empty())
+        {
+            error_at(span, "array literal must have at least one element");
+            return std::nullopt;
+        }
+        std::optional<TypeKind> elem_kind;
+        for (const auto& el : e.list_elements)
+        {
+            const auto kind = check_array_list_element(el, elem_kind);
+            if (!kind.has_value())
+            {
+                return std::nullopt;
+            }
+            elem_kind = kind;
+        }
+        return Type{.kind = TypeKind::Array,
+                    .element_kind = *elem_kind,
+                    .element_name = to_string(*elem_kind),
+                    .array_len = e.list_elements.size()};
+    }
+
     [[nodiscard]] std::optional<Type> check_expr_node(const ArrayLiteralExpr& e, Span span)
     {
+        if (e.is_list)
+        {
+            return check_array_list_literal(e, span);
+        }
         if (e.value == nullptr)
         {
             error_at(span, "invalid array literal");
@@ -1500,11 +1980,30 @@ class Checker
         {
             return std::nullopt;
         }
-        if (!is_array_element_kind(value_t->kind))
+        if (is_float_kind(value_t->kind))
+        {
+            error_at(span, "array literal element type " + std::string(to_string(*value_t)) +
+                               " is not supported (float arrays are out of scope)");
+            return std::nullopt;
+        }
+        if (value_t->kind == TypeKind::Struct)
+        {
+            if (!struct_ok_as_array_element(value_t->name))
+            {
+                error_at(span,
+                        "struct '" + std::string(value_t->name) +
+                            "' has a field type that is not supported as "
+                            "an array element (expected Int, Bool, U8, "
+                            "U16, U32 or U64 fields)");
+                return std::nullopt;
+            }
+        }
+        else if (!is_array_element_kind(value_t->kind))
         {
             error_at(span, "array literal element type " +
                                std::string(to_string(*value_t)) +
-                               " is not supported (expected Int, U8, U16, U32 or U64)");
+                               " is not supported (expected Int, U8, U16, U32, "
+                               "U64 or a struct with only those field types)");
             return std::nullopt;
         }
         const auto count = parse_int_literal_value(e.count_lexeme);
@@ -1519,9 +2018,10 @@ class Checker
                     .array_len = *count};
     }
 
-    [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::UnaryExpr& e, Span span)
+    [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::UnaryExpr& e, Span span,
+                                                      std::optional<Type> float_hint)
     {
-        const auto rhs = check_expr(*e.rhs);
+        const auto rhs = check_expr(*e.rhs, float_hint);
         if (!rhs.has_value())
         {
             return std::nullopt;
@@ -1530,9 +2030,15 @@ class Checker
         using curlee::lexer::TokenKind;
         if (e.op == TokenKind::Minus)
         {
+            // Unary negation is defined on floats too (issue #305 §5.2):
+            // `-v` is the same F32/F64 type as `v`.
+            if (is_float_kind(rhs->kind))
+            {
+                return *rhs;
+            }
             if (rhs->kind != TypeKind::Int)
             {
-                error_at(span, "unary '-' expects Int");
+                error_at(span, "unary '-' expects Int, F32 or F64");
                 return std::nullopt;
             }
             return Type{.kind = TypeKind::Int};
@@ -1563,16 +2069,143 @@ class Checker
         return std::nullopt;                          // GCOVR_EXCL_LINE
     }
 
-    [[nodiscard]] std::optional<Type> check_expr_node(const BinaryExpr& e, Span span)
+    // The mixed-operand diagnostic for a float binary operator: the language has
+    // no implicit numeric conversions, so F32/F64 with anything else (including
+    // each other) is a hard error naming the explicit conversion to reach for
+    // (issue #305 §5.2, §7).
+    [[nodiscard]] static std::string float_operand_mix_message(const Type& lhs, const Type& rhs)
     {
-        const auto lhs = check_expr(*e.lhs);
-        const auto rhs = check_expr(*e.rhs);
+        const Type& fp = is_float_kind(lhs.kind) ? lhs : rhs;
+        const Type& other = is_float_kind(lhs.kind) ? rhs : lhs;
+        if (is_float_kind(other.kind))
+        {
+            return "cannot mix F32 and F64 operands (no implicit conversion; "
+                   "use f32(...) or f64(...))";
+        }
+        return "cannot mix " + std::string(to_string(other.kind)) + " and " +
+               std::string(to_string(fp.kind)) + " operands (no implicit conversion; use " +
+               (fp.kind == TypeKind::F32 ? "f32" : "f64") + "(...))";
+    }
+
+    // The float arm of the binary-operator rule (issue #305 §5.2): `+ - * /` and
+    // the six comparisons are defined on same-typed F32/F64 operands, while `%`
+    // and the bitwise/shift operators are hard errors on floats.
+    [[nodiscard]] std::optional<Type> check_float_binary(curlee::lexer::TokenKind op,
+                                                         const Type& lhs, const Type& rhs,
+                                                         Span span)
+    {
+        using curlee::lexer::TokenKind;
+        const bool arithmetic = op == TokenKind::Plus || op == TokenKind::Minus ||
+                                op == TokenKind::Star || op == TokenKind::Slash;
+        const bool comparison = op == TokenKind::EqualEqual || op == TokenKind::BangEqual ||
+                                op == TokenKind::Less || op == TokenKind::LessEqual ||
+                                op == TokenKind::Greater || op == TokenKind::GreaterEqual;
+        if (op == TokenKind::Percent)
+        {
+            error_at(span, "'%' is not supported on floating-point operands");
+            return std::nullopt;
+        }
+        if (!arithmetic && !comparison)
+        {
+            // `& | ^ << >>` — the only operators left once `%` and `&&`/`||` are
+            // routed elsewhere.
+            error_at(span, "bitwise operators do not support floating-point operands");
+            return std::nullopt;
+        }
+        if (lhs.kind != rhs.kind)
+        {
+            error_at(span, float_operand_mix_message(lhs, rhs));
+            return std::nullopt;
+        }
+        return Type{.kind = comparison ? TypeKind::Bool : lhs.kind};
+    }
+
+    // True when a Bool-valued expression is (or wraps, via grouping, negation or
+    // `&&`/`||`) a floating-point comparison (issue #305 §4.3 step 6). Such a
+    // Bool carries a rounding margin the verifier cannot reason about until F3
+    // supplies the asymmetric branch facts, so it may not be consumed as a
+    // Boolean value yet.
+    [[nodiscard]] bool consumes_float_bool(const Expr& e) const
+    {
+        if (float_bool_spans_.contains({e.span.start, e.span.end}))
+        {
+            return true;
+        }
+        if (const auto* group = std::get_if<GroupExpr>(&e.node); group != nullptr)
+        {
+            return consumes_float_bool(*group->inner);
+        }
+        if (const auto* unary = std::get_if<curlee::parser::UnaryExpr>(&e.node); unary != nullptr)
+        {
+            return consumes_float_bool(*unary->rhs);
+        }
+        const auto* binary = std::get_if<BinaryExpr>(&e.node);
+        if (binary == nullptr || (binary->op != curlee::lexer::TokenKind::AndAnd &&
+                                  binary->op != curlee::lexer::TokenKind::OrOr))
+        {
+            return false;
+        }
+        const bool lhs_float = consumes_float_bool(*binary->lhs);
+        const bool rhs_float = consumes_float_bool(*binary->rhs);
+        return lhs_float || rhs_float;
+    }
+
+    // Reject a floating-point comparison consumed as a Bool value with a
+    // span-precise hard error — never a silently accepted predicate
+    // (issue #305 §4.3 step 6).
+    //
+    // `condition_position` distinguishes the two cases:
+    //   * an `if`/`while` condition is a LEGAL float-comparison position; the
+    //     verifier simply cannot reason about it until F3 supplies the
+    //     margin-carrying branch facts, so the message says "not implemented
+    //     yet" rather than implying the position itself is out of scope;
+    //   * any other Bool-valued position (binding, assignment, return) is
+    //     permanently out of scope for the current fragment.
+    void reject_float_bool_position(const Expr& e, bool condition_position = false)
+    {
+        if (!consumes_float_bool(e))
+        {
+            return;
+        }
+        if (condition_position)
+        {
+            error_at(e.span,
+                     "verification of floating-point comparisons in conditions is not "
+                     "implemented yet");
+            return;
+        }
+        error_at(e.span, "floating-point comparisons are not supported in this position yet");
+    }
+
+    [[nodiscard]] std::optional<Type> check_expr_node(const BinaryExpr& e, Span span,
+                                                      std::optional<Type> float_hint)
+    {
+        const auto lhs = check_expr(*e.lhs, float_hint);
+        const auto rhs = check_expr(*e.rhs, float_hint);
         if (!lhs.has_value() || !rhs.has_value())
         {
             return std::nullopt;
         }
 
         using curlee::lexer::TokenKind;
+
+        // Floating point (issue #305 §5.2): an operator with an F32/F64 operand
+        // takes the float arm; `&&`/`||` keep the Bool-only rule below.
+        if ((is_float_kind(lhs->kind) || is_float_kind(rhs->kind)) && e.op != TokenKind::AndAnd &&
+            e.op != TokenKind::OrOr)
+        {
+            auto result = check_float_binary(e.op, *lhs, *rhs, span);
+            if (result.has_value() && result->kind == TypeKind::Bool)
+            {
+                // A floating-point comparison (issue #305 §4.3 step 6). Record
+                // its span so the Bool-consuming positions can reject it: F1 has
+                // no margin-carrying branch facts, so the result is not usable as
+                // a Boolean value yet.
+                float_bool_spans_.insert({span.start, span.end});
+            }
+            return result;
+        }
+
         switch (e.op)
         {
         // Arithmetic (issue #274): Int+Int stays Int; U8/U16/U32 operands —
@@ -1762,6 +2395,265 @@ class Checker
         return fit->second;
     }
 
+    // Ref-array aliasing (Rule B below): every array-binding name
+    // syntactically written in `e` — a NameExpr or RefArgExpr naming
+    // a `globals_` entry — is inserted into `out`. Mirrors
+    // assign_expr_ids_program's per-node-kind Expr recursion (parser.cpp)
+    // so a name buried in a nested call argument, operand or field is
+    // still found; filtering to `globals_` here (rather than in a
+    // separate pass) keeps the result directly usable without a type walk.
+    void collect_direct_array_names(
+        const Expr& e, std::unordered_set<std::string_view>& out) const
+    {
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, NameExpr> ||
+                              std::is_same_v<Node, RefArgExpr>)
+                {
+                    if (globals_.contains(node.name))
+                    {
+                        out.insert(node.name);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, UnaryExpr>)
+                {
+                    collect_direct_array_names(*node.rhs, out);
+                }
+                else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                {
+                    collect_direct_array_names(*node.lhs, out);
+                    collect_direct_array_names(*node.rhs, out);
+                }
+                else if constexpr (std::is_same_v<Node, CallExpr>)
+                {
+                    collect_direct_array_names(*node.callee, out);
+                    for (const auto& arg : node.args)
+                    {
+                        collect_direct_array_names(arg, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, MemberExpr> ||
+                                   std::is_same_v<Node, PhysReadExpr>)
+                {
+                    collect_direct_array_names(*node.base, out);
+                }
+                else if constexpr (std::is_same_v<Node, PhysWriteExpr>)
+                {
+                    collect_direct_array_names(*node.base, out);
+                    collect_direct_array_names(*node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, PortIOExpr>)
+                {
+                    collect_direct_array_names(*node.port, out);
+                    if (node.value != nullptr)
+                    {
+                        collect_direct_array_names(*node.value, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
+                {
+                    collect_direct_array_names(*node.addr, out);
+                }
+                else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
+                {
+                    collect_direct_array_names(*node.addr, out);
+                    collect_direct_array_names(*node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, AddrOfExpr>)
+                {
+                    if (node.target != nullptr)
+                    {
+                        collect_direct_array_names(*node.target, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, GroupExpr>)
+                {
+                    collect_direct_array_names(*node.inner, out);
+                }
+                else if constexpr (std::is_same_v<Node, StructLiteralExpr>)
+                {
+                    for (const auto& f : node.fields)
+                    {
+                        if (f.value != nullptr)
+                        {
+                            collect_direct_array_names(*f.value, out);
+                        }
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, IndexExpr>)
+                {
+                    collect_direct_array_names(*node.base, out);
+                    collect_direct_array_names(*node.index, out);
+                }
+                else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
+                {
+                    if (node.value != nullptr)
+                    {
+                        collect_direct_array_names(*node.value, out);
+                    }
+                    for (const auto& el : node.list_elements)
+                    {
+                        collect_direct_array_names(el, out);
+                    }
+                }
+            },
+            e.node);
+    }
+
+    // Statement-level counterpart of collect_direct_array_names(Expr):
+    // mirrors assign_expr_ids_stmt's per-node-kind Stmt recursion, plus
+    // IndexAssignStmt's own `name` (an element WRITE by name, which
+    // — unlike a read — is not reachable via any nested Expr).
+    void collect_direct_array_names(
+        const Stmt& s, std::unordered_set<std::string_view>& out) const
+    {
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, LetStmt> ||
+                              std::is_same_v<Node, GhostLetStmt> ||
+                              std::is_same_v<Node, AssignStmt>)
+                {
+                    collect_direct_array_names(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
+                {
+                    if (globals_.contains(node.name))
+                    {
+                        out.insert(node.name);
+                    }
+                    collect_direct_array_names(node.index, out);
+                    collect_direct_array_names(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                {
+                    if (node.value.has_value())
+                    {
+                        collect_direct_array_names(*node.value, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, ExprStmt>)
+                {
+                    collect_direct_array_names(node.expr, out);
+                }
+                else if constexpr (std::is_same_v<Node, BlockStmt>)
+                {
+                    collect_direct_array_names(*node.block, out);
+                }
+                else if constexpr (std::is_same_v<Node, IfStmt>)
+                {
+                    collect_direct_array_names(node.cond, out);
+                    collect_direct_array_names(*node.then_block, out);
+                    if (node.else_block != nullptr)
+                    {
+                        collect_direct_array_names(*node.else_block, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, WhileStmt>)
+                {
+                    collect_direct_array_names(node.cond, out);
+                    collect_direct_array_names(*node.body, out);
+                }
+                else if constexpr (std::is_same_v<Node, MatchStmt>)
+                {
+                    collect_direct_array_names(node.value, out);
+                    for (const auto& arm : node.arms)
+                    {
+                        if (arm.body != nullptr)
+                        {
+                            collect_direct_array_names(*arm.body, out);
+                        }
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, UnsafeStmt>)
+                {
+                    collect_direct_array_names(*node.body, out);
+                }
+            },
+            s.node);
+    }
+
+    void collect_direct_array_names(
+        const curlee::parser::Block& b,
+        std::unordered_set<std::string_view>& out) const
+    {
+        for (const auto& stmt : b.stmts)
+        {
+            collect_direct_array_names(stmt, out);
+        }
+    }
+
+    // Memoized set of `globals_` names syntactically written anywhere in
+    // `fn_name`'s own body (Rule B below). A pure AST property, safe to
+    // compute lazily regardless of check order (see function_bodies_).
+    [[nodiscard]] const std::unordered_set<std::string_view>&
+    direct_global_refs(std::string_view fn_name)
+    {
+        if (const auto cached = direct_global_refs_cache_.find(fn_name);
+            cached != direct_global_refs_cache_.end())
+        {
+            return cached->second;
+        }
+        std::unordered_set<std::string_view> refs;
+        const auto it = function_bodies_.find(fn_name);
+        if (it != function_bodies_.end())
+        {
+            collect_direct_array_names(it->second->body, refs);
+        }
+        auto emplaced =
+            direct_global_refs_cache_.emplace(fn_name, std::move(refs));
+        return emplaced.first->second;
+    }
+
+    // Ref-array aliasing (this ticket). Rule A: the same array may not be
+    // passed twice in one call when either corresponding parameter is
+    // `&mut` — two independent Z3 array-sort terms for what is actually
+    // one runtime array would let the callee "prove" facts that do not
+    // hold (see Rule B's comment for the same soundness concern). Rule B:
+    // a callee may not directly name (read, write, or forward by
+    // reference) a module static that this call also passes to it as
+    // `&mut` — the callee's own body-check gives that static's global
+    // term and the `&mut` parameter's term no relationship, so a proof
+    // that one is unaffected by writes through the other would be sound
+    // in the verifier's model but false at runtime if they alias. Both
+    // rules are checked once, here, syntactically (by argument name),
+    // which is sufficient because scope resolution guarantees one name
+    // names one binding within a single argument list.
+    void check_ref_arg_aliasing(const CallExpr& e,
+                               std::string_view callee_name, Span span)
+    {
+        const auto& refs = direct_global_refs(callee_name);
+        for (std::size_t i = 0; i < e.args.size(); ++i)
+        {
+            const auto* ref_i = std::get_if<RefArgExpr>(&e.args[i].node);
+            if (ref_i == nullptr)
+            {
+                continue;
+            }
+            if (ref_i->is_mut && refs.contains(ref_i->name))
+            {
+                error_at(span, "'" + std::string(callee_name) + "' names '" +
+                                   std::string(ref_i->name) +
+                                   "' directly; it cannot also be passed to "
+                                   "it as '&mut'");
+            }
+            for (std::size_t j = i + 1; j < e.args.size(); ++j)
+            {
+                const auto* ref_j = std::get_if<RefArgExpr>(&e.args[j].node);
+                if (ref_j != nullptr && ref_j->name == ref_i->name &&
+                    (ref_i->is_mut || ref_j->is_mut))
+                {
+                    error_at(span, "'" + std::string(ref_i->name) +
+                                       "' is passed twice in one call and "
+                                       "at least one parameter is '&mut'");
+                }
+            }
+        }
+    }
+
     [[nodiscard]] std::optional<Type> check_expr_node(const CallExpr& e, Span span)
     {
         if (is_python_ffi_call(*e.callee))
@@ -1820,7 +2712,7 @@ class Checker
                 return Type{.kind = TypeKind::Enum, .name = callee_scoped->lhs};
             }
 
-            const auto arg_t = check_expr(e.args[0]);
+            const auto arg_t = check_expr(e.args[0], *var_it->second.payload);
             if (arg_t.has_value() && *arg_t != *var_it->second.payload)
             {
                 error_at(span, "enum payload type mismatch for '" +
@@ -2330,6 +3222,20 @@ class Checker
             return *var_it->second.payload;
         }
 
+        // Explicit numeric conversions (issue #305 §5.2): `f32(e)` / `f64(e)` are
+        // the ONLY way to move between Int, F32 and F64 — there is no implicit
+        // conversion in either direction, and F32 <-> F64 (lossy one way) must be
+        // spelled out. The float -> Int truncating conversion is computation-only
+        // and out of scope here.
+        if (callee_name == "f32" || callee_name == "f64")
+        {
+            if (!check_builtin_arity(1, callee_name))
+            {
+                return std::nullopt;
+            }
+            return check_numeric_conversion(callee_name, e.args[0], span);
+        }
+
         const auto it = functions_.find(callee_name);
         if (it == functions_.end())
         {
@@ -2346,14 +3252,21 @@ class Checker
             return std::nullopt;
         }
 
+        // Ref-array aliasing (this ticket): checked once per call, ahead of
+        // the per-argument type loop below (which only ever compares one
+        // argument against its own parameter and cannot see across them).
+        check_ref_arg_aliasing(e, callee_name, span);
+
         for (std::size_t i = 0; i < e.args.size(); ++i)
         {
-            const auto arg_t = check_expr(e.args[i]);
+            // The parameter's type contextually types a float literal argument.
+            const auto arg_t = check_expr(e.args[i], sig.params[i]);
             if (!arg_t.has_value())
             {
                 continue;
             }
-            if (*arg_t != sig.params[i])
+            if (*arg_t != sig.params[i] &&
+                !widens_to_int(arg_t->kind, sig.params[i].kind))
             {
                 error_at(span,
                          "argument type mismatch for call to '" + std::string(callee_name) + "'");
@@ -2361,6 +3274,28 @@ class Checker
         }
 
         return sig.result;
+    }
+
+    // `f32(e)` / `f64(e)` (issue #305 §5.2): an explicit numeric conversion from
+    // Int, F32 or F64. Every other argument type is a hard error, the result is
+    // always the named float width, and the argument is checked under that width
+    // so a float literal is typed by the conversion (`f32(1.5)` is F32).
+    [[nodiscard]] std::optional<Type> check_numeric_conversion(std::string_view name,
+                                                               const Expr& arg, Span span)
+    {
+        const TypeKind result_kind = name == "f32" ? TypeKind::F32 : TypeKind::F64;
+        const auto arg_t = check_expr(arg, Type{.kind = result_kind});
+        if (!arg_t.has_value())
+        {
+            return std::nullopt;
+        }
+        if (arg_t->kind != TypeKind::Int && !is_float_kind(arg_t->kind))
+        {
+            error_at(span, std::string(name) + " expects an Int, F32 or F64 argument, got " +
+                               std::string(to_string(*arg_t)));
+            return std::nullopt;
+        }
+        return Type{.kind = result_kind};
     }
 
     [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::PhysExpr& e, Span span)
@@ -2704,9 +3639,43 @@ class Checker
         return Type{.kind = TypeKind::Int};
     }
 
-    [[nodiscard]] std::optional<Type> check_expr_node(const GroupExpr& e, Span)
+    [[nodiscard]] std::optional<Type>
+    check_expr_node(const RefArgExpr& e, Span span)
     {
-        return check_expr(*e.inner);
+        // `&a` / `&mut a` (this ticket): the target must be a plain array
+        // binding name, resolving through lookup_var to TypeKind::Array —
+        // the same rule as addr_of's target above, but for an ordinary
+        // by-reference call argument rather than a raw address.
+        const auto target_t = lookup_var(e.name);
+        if (!target_t.has_value())
+        {
+            error_at(span, "unknown name '" + std::string(e.name) + "'");
+            return std::nullopt;
+        }
+        if (target_t->kind != TypeKind::Array)
+        {
+            error_at(span, "'&'/'&mut' expects a fixed-size array binding, "
+                           "got '" + std::string(e.name) + "' of type " +
+                               std::string(to_string(*target_t)));
+            return std::nullopt;
+        }
+        if (e.is_mut && immutable_globals_.contains(e.name))
+        {
+            error_at(span, "cannot pass '" + std::string(e.name) +
+                               "' as '&mut': this array is immutable "
+                               "(ingested or 'const')");
+            return std::nullopt;
+        }
+        Type ref_t = *target_t;
+        ref_t.is_ref = true;
+        ref_t.is_mut = e.is_mut;
+        return ref_t;
+    }
+
+    [[nodiscard]] std::optional<Type> check_expr_node(const GroupExpr& e, Span,
+                                                      std::optional<Type> float_hint)
+    {
+        return check_expr(*e.inner, float_hint);
     }
 
     [[nodiscard]] std::optional<Type> check_expr_node(const StructLiteralExpr& e, Span span)
@@ -2732,7 +3701,7 @@ class Checker
                 continue;
             }
 
-            const auto init_t = check_expr(*field.value);
+            const auto init_t = check_expr(*field.value, f_it->second);
             if (!init_t.has_value())
             {
                 continue;

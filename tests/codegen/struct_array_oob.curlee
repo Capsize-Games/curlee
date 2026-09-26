@@ -1,0 +1,13 @@
+struct Tile {
+  dx: Int;
+}
+
+static tiles: [Tile; 4] = [Tile{ dx: 0 }; 4];
+
+fn bad() -> Int {
+  return tiles[10].dx;
+}
+
+fn main() -> Int {
+  return bad();
+}

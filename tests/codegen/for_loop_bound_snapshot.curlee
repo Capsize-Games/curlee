@@ -1,0 +1,9 @@
+fn main() -> Int {
+  let n: Int = 5;
+  let count: Int = 0;
+  for (i in 0..n) {
+    n = n + 100;
+    count = count + 1;
+  }
+  return count;
+}

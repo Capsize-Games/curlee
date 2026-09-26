@@ -1,0 +1,24 @@
+enum Choice {
+  Stop;
+  Go;
+}
+
+fn count_up(n: Int) -> Int
+  [ requires n > 0; ]
+{
+  let total: Int = 0;
+  let i: Int = 0;
+  let c: Choice = Choice::Go;
+  while (i < n)
+    [ invariant 0 <= i && i <= n;
+      decreases n - i; ]
+  {
+    match (c) {
+      Choice::Stop => { break; }
+      Choice::Go => { total = total + 1; }
+    }
+  }
+  return total;
+}
+
+fn main() -> Int { return count_up(3); }

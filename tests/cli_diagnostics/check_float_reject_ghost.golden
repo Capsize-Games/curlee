@@ -1,0 +1,4 @@
+tests/fixtures/check_float_reject_ghost.curlee:7:15: error: ghost snapshots of floating-point values are not supported in verification
+  |
+  |     ghost let g = 1.5;
+  |               ^^^^^^^^

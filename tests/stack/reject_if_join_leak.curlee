@@ -1,0 +1,18 @@
+// reject: ensures clause not satisfied
+// Facts proved inside one branch (n > 5 holds only on the path where the
+// loop ran) must not be assumed after the `if`. For n = 0 the result is 0.
+fn f(n: Int) -> Int
+[ ensures result > 5; ]
+{
+    let x: Int = 0;
+    if (n > 5) {
+        while (x < n)
+            [ invariant n > 5 && 0 <= x && x <= n; decreases n - x; ]
+        {
+            x = x + 1;
+        }
+    }
+    return n;
+}
+
+fn main() -> Int { return f(0); }

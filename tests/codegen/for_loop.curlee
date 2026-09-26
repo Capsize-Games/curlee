@@ -1,0 +1,7 @@
+fn main() -> Int {
+  let q: [Int; 8] = [0; 8];
+  for (i in 0..8) {
+    q[i] = i;
+  }
+  return q[7];
+}

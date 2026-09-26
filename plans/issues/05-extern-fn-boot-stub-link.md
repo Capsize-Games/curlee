@@ -13,7 +13,7 @@ Two freestanding realities remain after the codegen and runtime issues:
    wires `curlee build --link` to produce `kernel.elf` loadable by qemu (multiboot2).
 
 Today there is no `extern` concept at all: every function must have a body ([`ast.h`](include/curlee/parser/ast.h:274)),
-and the emitter hard-fails on unknown functions ([`emitter_impl.ipp`](src/compiler/emitter_impl.ipp:162)).
+and the emitter hard-fails on unknown functions ([`emitter.cpp`](src/compiler/emitter.cpp:162)).
 The capability machinery (`--cap`, `required_capabilities` in
 [`cli_impl.ipp`](src/cli/cli_impl.ipp:1134)) already exists and is reused unchanged.
 

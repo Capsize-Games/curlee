@@ -1,0 +1,18 @@
+// Array of structs filled and read back through per-field indexed access,
+// the [P; N] pattern used for tables like a metasprite list.
+struct Cell {
+  value: Int;
+}
+
+static cells: [Cell; 8] = [Cell{ value: 0 }; 8];
+
+fn fill() -> Int {
+  for (i in 0..8) {
+    cells[i].value = i * 2;
+  }
+  return cells[7].value;
+}
+
+fn main() -> Int {
+  return fill();
+}

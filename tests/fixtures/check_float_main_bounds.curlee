@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 review): the same un-registration defect at the entry
+// point. `main` itself carries a float parameter, so its body must still be
+// verified — a float-typed entry point may not un-verify the whole program.
+fn main(a : F32, i : Int) -> Int
+{
+    let q : [Int; 8] = [0; 8];
+    let v : Int = q[i];
+    return v;
+}

@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §4.1: blob paths resolve like import root #1 (the declaring
+// source file's directory). `..` escapes that root, so it is rejected:
+//   ingest path must be relative and must not contain '..'
+
+static w: [U8; 16] = ingest("../w_u8_16.npy");

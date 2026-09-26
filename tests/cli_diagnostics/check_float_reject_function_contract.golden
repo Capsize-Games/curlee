@@ -1,0 +1,13 @@
+tests/fixtures/check_float_reject_function_contract.curlee:7:14: error: a floating-point value cannot be compared with an Int/Bool value in a predicate (write a float literal such as 0.0)
+  |
+  |   [ requires v >= 0;
+  |              ^^^^^^
+tests/fixtures/check_float_reject_function_contract.curlee:10:12: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F64
+  |
+  |     return v + bias;
+  |            ^^^^^^^^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_reject_function_contract.curlee:8:13: error: a floating-point value cannot be compared with an Int/Bool value in a predicate (write a float literal such as 0.0)
+  |
+  |     ensures result >= 0; ]
+  |             ^^^^^^^^^^^

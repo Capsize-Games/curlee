@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 review): a call-site precondition obligation inside a
+// float-bearing function must still be discharged. The unused F32 parameter
+// must not cause the body to be skipped, which would silently drop the
+// `need` call's `requires x > 5` obligation.
+fn need(x : Int) -> Int
+  [ requires x > 5; ]
+{
+    return x;
+}
+
+fn relay(a : F32) -> Int
+{
+    return need(0);
+}
+
+fn main() -> Int
+{
+    return relay(1.5);
+}

@@ -1,0 +1,24 @@
+tests/fixtures/check_float_neg_clause_boundary_mid1.curlee:14:13: error: ensures clause not satisfied
+  |
+  |     ensures !(result > 1.00000000000000011102230246251565404236306680908203125); ]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: goal: !((result > 1.00000000000000011102230246251565404236306680908203125))
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_neg_clause_boundary_mid1.curlee:21:13: error: ensures clause not satisfied
+  |
+  |     ensures !(result >= 1.00000000000000011102230246251565404236306680908203125); ]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: goal: !((result >= 1.00000000000000011102230246251565404236306680908203125))
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_neg_clause_boundary_mid1.curlee:28:13: error: ensures clause not satisfied
+  |
+  |     ensures !(result < 1.00000000000000011102230246251565404236326680908203125); ]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: goal: !((result < 1.00000000000000011102230246251565404236326680908203125))
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_neg_clause_boundary_mid1.curlee:35:13: error: ensures clause not satisfied
+  |
+  |     ensures !(result <= 1.00000000000000011102230246251565404236326680908203125); ]
+  |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: goal: !((result <= 1.00000000000000011102230246251565404236326680908203125))
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

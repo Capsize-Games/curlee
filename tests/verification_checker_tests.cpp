@@ -3,6 +3,7 @@
 #include <curlee/diag/diagnostic.h>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
+#include <curlee/source/span.h>
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
 #include <iostream>
@@ -48,6 +49,27 @@ verify_program(std::string_view source, const std::string& what)
 
     const auto& type_info = std::get<curlee::types::TypeInfo>(typed);
     return curlee::verification::verify(program, type_info);
+}
+
+// Like verify_program, but also captures the unproven-array-access spans
+// (the list `curlee check --strict-loops` and codegen's runtime guard both
+// consume) so a test can assert which accesses were, or were not, proven
+// sound for every loop iteration.
+static std::variant<curlee::verification::Verified, std::vector<curlee::diag::Diagnostic>>
+verify_program_accesses(std::string_view source, const std::string& what,
+                        std::vector<curlee::source::Span>& out_unproven)
+{
+    auto program = parse_program_or_fail(source, what);
+
+    const auto typed = curlee::types::type_check(program);
+    if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(typed))
+    {
+        fail("expected type checking to succeed for " + what);
+    }
+
+    const auto& type_info = std::get<curlee::types::TypeInfo>(typed);
+    return curlee::verification::verify(program, type_info, nullptr,
+                                        &out_unproven);
 }
 
 static bool has_message_substr(const std::vector<curlee::diag::Diagnostic>& diags,
@@ -542,46 +564,55 @@ int main()
     }
 
     {
-        // Expression lowering: MemberExpr is not supported by the solver-side expression
-        // language, even if the program type-checks.
+        // Expression lowering: a struct field IS usable once the verifier can
+        // see through the binding's own shape (a struct literal, here) — see
+        // struct_value_fields in checker.cpp. A struct value the verifier
+        // canNOT see through (returned from a call, here) still fails
+        // closed, with its own clean diagnostic rather than silently being
+        // treated as Int/unconstrained.
         const std::string source = "struct S { x: Int; }\n"
+                                   "fn make() -> S { return S{ x: 1 }; }\n"
                                    "fn f(x: Int) -> Int [ requires x > 0; ] { return x; }\n"
                                    "fn main() -> Int {\n"
-                                   "  let s: S = S{ x: 1 };\n"
+                                   "  let s: S = make();\n"
                                    "  f(s.x);\n"
                                    "  return 0;\n"
                                    "}\n";
 
-        const auto verified = verify_program(source, "member expr unsupported in call arg test");
+        const auto verified =
+            verify_program(source, "untraceable struct member test");
         if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
         {
-            fail("expected verification to fail for member expr unsupported in call arg test");
+            fail("expected an untraceable struct's field to fail");
         }
         const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
-        if (!has_message_substr(diags, "unsupported expression in verification"))
+        if (!has_message_substr(diags, "is not a struct value here"))
         {
-            fail("expected unsupported expression diagnostic for member expr call arg");
+            fail("expected a 'not a struct value' diagnostic");
         }
     }
 
     {
-        // Expression lowering: MemberExpr in return position should surface an error.
+        // Same untraceable-struct case, in return position instead of a call
+        // argument.
         const std::string source = "struct S { x: Int; }\n"
+                                   "fn make() -> S { return S{ x: 0 }; }\n"
                                    "fn bad() -> Int [ ensures result > 0; ] {\n"
-                                   "  let s: S = S{ x: 0 };\n"
+                                   "  let s: S = make();\n"
                                    "  return s.x;\n"
                                    "}\n"
                                    "fn main() -> Int { return bad(); }\n";
 
-        const auto verified = verify_program(source, "member expr unsupported in return test");
+        const auto verified =
+            verify_program(source, "untraceable struct return test");
         if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
         {
-            fail("expected verification to fail for member expr unsupported in return test");
+            fail("expected an untraceable struct return's field to fail");
         }
         const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
-        if (!has_message_substr(diags, "unsupported expression in verification"))
+        if (!has_message_substr(diags, "is not a struct value here"))
         {
-            fail("expected unsupported expression diagnostic for member expr return");
+            fail("expected a 'not a struct value' diagnostic");
         }
     }
 
@@ -658,9 +689,10 @@ int main()
     }
 
     {
-        // Expression lowering: '/' now lowers to Z3 Euclidean division (issue #270).
-        // An unconstrained x can violate `result > 0` (x = -1 gives x / 2 = -1), so
-        // the ensures still fails, but via the contract, not an unsupported-op error.
+        // Expression lowering: '/' lowers to truncating division (issue
+        // #270). An unconstrained x can violate `result > 0` (e.g. x <= 0
+        // truncates to <= 0), so the ensures still fails, but via the
+        // contract, not an unsupported-op error.
         const std::string source = "fn bad_div(x: Int) -> Int [ ensures result > 0; ] {\n"
                                    "  return x / 2;\n"
                                    "}\n"
@@ -2677,6 +2709,1008 @@ fn main() -> Int
         if (!std::holds_alternative<curlee::verification::Verified>(verified))
         {
             fail("expected verification to succeed for unsigned read widening");
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Issue #305 phase F3 — floating-point contract verification.
+    // ---------------------------------------------------------------------
+
+    {
+        // F3 end-to-end (issue #305 acceptance criterion 2): the §6 linear
+        // contract `v + bias` over F64 parameters verifies, and so does the
+        // literal-scaled `3.0 * v` shape. The bound on `leak` carries slack:
+        // §4.3 step 5's margin rule means the exact 300.0 bound of the §6 prose
+        // example is NOT in fragment (300 + the accumulated rounding error
+        // exceeds 300), so the in-fragment spelling of that contract allows the
+        // error budget.
+        const std::string source =
+            "fn neuron_step(v : F64, bias : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 100.0;\n"
+            "    requires bias >= 0.0 && bias <= 1.0;\n"
+            "    ensures result >= 0.0 && result <= 200.0; ]\n"
+            "{\n"
+            "  return v + bias;\n"
+            "}\n"
+            "fn leak(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 100.0;\n"
+            "    ensures result >= 0.0 && result <= 301.0; ]\n"
+            "{\n"
+            "  return 3.0 * v;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  let a : F64 = neuron_step(1.0, 0.5);\n"
+            "  let b : F64 = leak(2.0);\n"
+            "  return 0;\n"
+            "}\n";
+
+        const auto verified = verify_program(source, "float linear contract verification");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for the linear float contract");
+        }
+    }
+
+    {
+        // float_magnitude_unprovable_fails (B1): the §4.3 step-4 magnitude
+        // obligation is a proof obligation, not an assumption. `a * 1.0e200`
+        // with `a` bounded near 1.0e200 is in fragment (literal-scaled) but its
+        // real value is ~1.0e400, far outside F64's finite range.
+        const std::string source =
+            "fn m(a : F64) -> F64\n"
+            "  [ requires a >= 1.0e200 && a <= 1.0e201;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return a * 1.0e200;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float magnitude unprovable");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for an unprovable float magnitude");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "floating-point magnitude obligation not discharged"))
+        {
+            fail("expected the magnitude obligation diagnostic");
+        }
+    }
+
+    {
+        // float_magnitude_provable_ok: the same shape inside the finite range
+        // discharges cleanly.
+        const std::string source =
+            "fn m(a : F64) -> F64\n"
+            "  [ requires a >= 1.0 && a <= 2.0;\n"
+            "    ensures result >= 0.0 && result <= 5.0; ]\n"
+            "{\n"
+            "  return a * 2.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float magnitude provable");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for a provable float magnitude");
+        }
+    }
+
+    {
+        // float_cond_taken_branch_fact (B2, the review's counterexample): a float
+        // comparison in a condition must install the MARGIN-CARRYING taken fact
+        // `r_a + e_a >= r_b - e_b`, never the exact relation `r_a >= r_b`. With
+        // `v in [-1,1]`, `w in [0,1e15]` and `a = v + w`, only `r_v >= -e_a` is
+        // known inside the branch, so `ensures result >= 0.0` must NOT discharge
+        // (the exact fact would give `r_v >= 0` and wrongly pass).
+        const std::string source =
+            "fn c(v : F64, w : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 1.0;\n"
+            "    requires w >= 0.0 && w <= 1.0e15;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  let a : F64 = v + w;\n"
+            "  if (a >= 1.0e15)\n"
+            "  {\n"
+            "    return v;\n"
+            "  }\n"
+            "  return 0.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float branch-fact counterexample");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("the B2 branch-fact counterexample must NOT discharge");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "ensures clause not satisfied"))
+        {
+            fail("expected the counterexample to fail its ensures clause");
+        }
+    }
+
+    {
+        // float_neg_clause_boundary_fails (issue #305 phase F3, the negation
+        // role bug): `prove(!A)` was set to `deny(A)`, which is only a NECESSARY
+        // consequence of `!A`, so `ensures !(result > d_lo)` was discharged from
+        // a relation far weaker than the claim. The two literals straddle the
+        // midpoint between 1.0 and its + neighbour (RN -> 1.0 vs 1.0 + 2^-52),
+        // so `result > d_lo` is TRUE at runtime and the negated clause is false.
+        // It was accepted (Verified) before this fix.
+        const std::string source =
+            "fn f() -> F64\n"
+            "  [ requires true;\n"
+            "    ensures !(result > "
+            "1.00000000000000011102230246251565404236306680908203125); ]\n"
+            "{\n"
+            "  return 1.00000000000000011102230246251565404236326680908203125;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto rejected = verify_program(source, "float negated clause boundary");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(rejected))
+        {
+            fail("the negated-clause boundary false proof must NOT discharge");
+        }
+        const auto& neg_diags = std::get<std::vector<curlee::diag::Diagnostic>>(rejected);
+        if (!has_message_substr(neg_diags, "ensures clause not satisfied"))
+        {
+            fail("expected the negated-clause boundary case to fail its ensures clause");
+        }
+    }
+
+    {
+        // float_neg_clause_provable_ok: the provable negated fragment is
+        // unweakened by the fix. For `v in [-1,0]`, `assume(v > 0.0)` is false,
+        // so `prove(!(v > 0.0)) = !assume(v > 0.0)` is true. Negations whose
+        // operands are `>=`/`<=`, and `!` composed with `&&`/`||`, are covered in
+        // the same program.
+        const std::string source =
+            "fn neg_gt(v : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 0.0;\n"
+            "    ensures !(result > 0.0); ]\n"
+            "{ return v; }\n"
+            "fn neg_ge(v : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 0.0;\n"
+            "    ensures !(result >= 1.0); ]\n"
+            "{ return v; }\n"
+            "fn neg_le(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 1.0;\n"
+            "    ensures !(result <= -1.0); ]\n"
+            "{ return v; }\n"
+            "fn mixed(v : F64) -> F64\n"
+            "  [ requires v >= -1.0 && v <= 0.0;\n"
+            "    ensures !(result > 0.0) && result >= -1.0; ]\n"
+            "{ return v; }\n"
+            "fn or_case(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 1.0;\n"
+            "    ensures result <= 0.5 || result >= 0.5; ]\n"
+            "{ return v; }\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float provable negated clauses");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("the provable negated and non-negated float fragments must verify");
+        }
+    }
+
+    {
+        // float_compare_bool_binding_rejected (B2): a float comparison consumed
+        // as a Bool VALUE has no fact position to attach the margin pair to, so
+        // it is a span-precise hard error — here from the front end, which is the
+        // position gate the verifier relies on (the CLI fixture
+        // `check_float_reject_bool_position.curlee` pins the exact golden).
+        const std::string source =
+            "fn c(a : F64, b : F64) -> Int\n"
+            "{\n"
+            "  let flag : Bool = a >= b;\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        auto program = parse_program_or_fail(source, "float comparison as a Bool value");
+        const auto typed = curlee::types::type_check(program);
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(typed))
+        {
+            fail("expected a float comparison in a Bool binding to be rejected");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(typed);
+        if (!has_message_substr(diags, "floating-point comparisons are not supported in this"))
+        {
+            fail("expected the float-comparison-position hard error");
+        }
+    }
+
+    {
+        // float_mul_cross_term_margin (I5): the `|r_a| * e_b` cross term is
+        // required, not negligible. With `a == 1000` and the inexact literal
+        // `0.1` (e_b ~ 5.55e-18), the total budget is u*100 + 1000*e_b ~ 1.67e-14;
+        // dropping the cross term leaves ~1.11e-14, which would wrongly satisfy
+        // this bound. The assertion is that the contract FAILS.
+        const std::string source =
+            "fn f(a : F64) -> F64\n"
+            "  [ requires a >= 1000.0 && a <= 1000.0;\n"
+            "    ensures result <= 100.000000000000014; ]\n"
+            "{\n"
+            "  return a * 0.1;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float multiplication cross term");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("the cross-term margin case must fail (the |r_a|*e_b term is carried)");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "ensures clause not satisfied"))
+        {
+            fail("expected the cross-term case to fail its ensures clause");
+        }
+    }
+
+    {
+        // float_div_floor_provable_ok / float_div_no_floor_fails (I5) and the
+        // float_atom_in_int_position_rejected / non-linear / equality hard-error
+        // rules, each asserted on its own message.
+        const std::string ok_source =
+            "fn d(a : F64) -> F64\n"
+            "  [ requires a >= 0.0 && a <= 9.0;\n"
+            "    ensures result >= 0.0 && result <= 5.0; ]\n"
+            "{\n"
+            "  return a / 2.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto ok = verify_program(ok_source, "float division with a provable floor");
+        if (!std::holds_alternative<curlee::verification::Verified>(ok))
+        {
+            fail("expected verification to succeed for a provable divisor floor");
+        }
+
+        const std::string no_floor_source =
+            "fn d(a : F64) -> F64\n"
+            "  [ requires a >= 0.0 && a <= 9.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return a / 0.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto no_floor =
+            verify_program(no_floor_source, "float division with no positive floor");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(no_floor))
+        {
+            fail("expected verification to fail for a divisor with no positive floor");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(no_floor),
+                "floating-point division requires a positive divisor floor"))
+        {
+            fail("expected the divisor-floor diagnostic");
+        }
+
+        const std::string symbolic_divisor_source =
+            "fn d(a : F64, b : F64) -> F64\n"
+            "  [ requires a >= 0.0 && a <= 9.0;\n"
+            "    requires b >= 1.0 && b <= 2.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return a / b;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto symbolic =
+            verify_program(symbolic_divisor_source, "float division by a symbolic divisor");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(symbolic))
+        {
+            fail("expected a symbolic float divisor to be a hard error");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(symbolic),
+                "division by a non-constant floating-point divisor"))
+        {
+            fail("expected the non-constant-divisor hard error");
+        }
+
+        const std::string nonlinear_source =
+            "fn n(w : F64, x : F64) -> F64\n"
+            "  [ requires w >= 0.0 && w <= 1.0;\n"
+            "    requires x >= 0.0 && x <= 1.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return w * x;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto nonlinear = verify_program(nonlinear_source, "symbolic float product");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(nonlinear))
+        {
+            fail("expected a symbolic float product to be a hard error");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(nonlinear),
+                "non-linear multiplication of two floating-point terms"))
+        {
+            fail("expected the non-linear float product hard error");
+        }
+
+        const std::string equality_source =
+            "fn e(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 10.0;\n"
+            "    ensures result == v + 1.0; ]\n"
+            "{\n"
+            "  return v + 1.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto equality = verify_program(equality_source, "computed float equality");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(equality))
+        {
+            fail("expected computed float equality to be a hard error");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(equality),
+                "floating-point equality on a computed value has no margin"))
+        {
+            fail("expected the computed-equality hard error");
+        }
+    }
+
+    {
+        // float_atom_in_int_position_rejected (I6): the float carrier is a
+        // distinctly-tagged sort, so a float atom can never pass the Int gate of
+        // an Int-typed predicate slot — it is a hard error, never a silently
+        // Int-lowered (and therefore wrongly proved) obligation.
+        const std::string source =
+            "fn f(a : F64, n : Int) -> Int\n"
+            "  [ requires n > 0;\n"
+            "    ensures result >= n; ]\n"
+            "{\n"
+            "  let k : Int = n + 0;\n"
+            "  if (a >= 0.0)\n"
+            "  {\n"
+            "    return k;\n"
+            "  }\n"
+            "  return k;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+
+        const auto verified = verify_program(source, "float atom in an Int position");
+        // The mixed signature is the F3 fail-closed boundary; either way the
+        // program must NOT verify silently.
+        if (std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("a float atom must never be silently accepted in an Int/Bool position");
+        }
+    }
+
+    {
+        // float_ordering_insufficient_margin_fails (step 5): a comparison is
+        // provable only when the gap strictly dominates e_a + e_b. `v + 1.0` with
+        // `v in [0, 9]` cannot be proved `<= 10` (10 plus the accumulated
+        // rounding error exceeds the bound), and `<= 10.001` can.
+        const std::string tight =
+            "fn t(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 9.0;\n"
+            "    ensures result <= 10.0; ]\n"
+            "{\n"
+            "  return v + 1.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto tight_res = verify_program(tight, "float ordering with no margin");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(tight_res))
+        {
+            fail("expected the insufficient-margin contract to fail");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(tight_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the insufficient-margin ensures failure");
+        }
+
+        const std::string slack =
+            "fn t(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 9.0;\n"
+            "    ensures result <= 10.001; ]\n"
+            "{\n"
+            "  return v + 1.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto slack_res = verify_program(slack, "float ordering with a margin");
+        if (!std::holds_alternative<curlee::verification::Verified>(slack_res))
+        {
+            fail("expected the margin-carrying contract to verify");
+        }
+    }
+
+    {
+        // Issue #305 phase F3 soundness fix — strict float comparisons need a
+        // STRICT `prove` margin. Executed false proof #1: `v == 0.0` exactly,
+        // yet the non-strict prove margin discharged `result > 0.0` (and the
+        // `<` mirror) at HEAD f654fee.
+        const std::string gt_source =
+            "fn f(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 0.0;\n"
+            "    ensures result > 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto gt_res = verify_program(gt_source, "strict float prove margin (>)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(gt_res))
+        {
+            fail("a strict `>` clause with no margin must NOT discharge");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(gt_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the strict `>` clause to fail its ensures");
+        }
+
+        const std::string lt_source =
+            "fn f(v : F64) -> F64\n"
+            "  [ requires v >= 0.0 && v <= 0.0;\n"
+            "    ensures result < 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto lt_res = verify_program(lt_source, "strict float prove margin (<)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(lt_res))
+        {
+            fail("a strict `<` clause with no margin must NOT discharge");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(lt_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the strict `<` clause to fail its ensures");
+        }
+    }
+
+    {
+        // Executed false proof #2: the `deny` side of a strict `>` must be
+        // NON-strict. With `a == b == 1.0` the else branch runs and returns
+        // 5.0; the strict deny `<` (`1 < 1`) was a contradiction that let the
+        // else branch prove `result <= 0.0`.
+        const std::string source =
+            "fn branch(a : F64, b : F64) -> F64\n"
+            "  [ requires a >= 1.0 && a <= 1.0;\n"
+            "    requires b >= 1.0 && b <= 1.0;\n"
+            "    ensures result <= 0.0; ]\n"
+            "{\n"
+            "  if (a > b)\n"
+            "  {\n"
+            "    return 0.0;\n"
+            "  }\n"
+            "  else\n"
+            "  {\n"
+            "    return 5.0;\n"
+            "  }\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "strict float deny margin (else leak)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("the else branch of a strict `>` must not prove an impossible clause");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the else-branch clause to fail its ensures");
+        }
+
+        // The same deny fact is installed on the `while` exit path (the
+        // reviewer could not construct this case): with `a == b == 1.0` the
+        // condition is false, the body never runs, and the post-loop state must
+        // stay consistent so `return 5.0` cannot prove `result <= 0.0`.
+        const std::string while_source =
+            "fn w(a : F64, b : F64) -> F64\n"
+            "  [ requires a >= 1.0 && a <= 1.0;\n"
+            "    requires b >= 1.0 && b <= 1.0;\n"
+            "    ensures result <= 0.0; ]\n"
+            "{\n"
+            "  let x : F64 = a;\n"
+            "  while (x > b)\n"
+            "    [ invariant x >= 1.0 && x <= 1.0; ]\n"
+            "  {\n"
+            "    x = b;\n"
+            "  }\n"
+            "  return 5.0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto while_res = verify_program(while_source, "strict float deny margin (while)");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(while_res))
+        {
+            fail("a `while` exit must not install a contradictory strict deny fact");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(while_res),
+                                "ensures clause not satisfied"))
+        {
+            fail("expected the while-deny case to fail its ensures");
+        }
+    }
+
+    {
+        // Positive controls: the strictness correction must not reject a
+        // legitimately provable strict clause, and must leave the non-strict
+        // `>=`/`<=` fragment exactly as provable as before.
+        const std::string strict_source =
+            "fn gt(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result > 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn lt(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result < 10.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto strict_res = verify_program(strict_source, "strict float margin positive");
+        if (!std::holds_alternative<curlee::verification::Verified>(strict_res))
+        {
+            fail("a strict clause with a genuine margin must still verify");
+        }
+
+        const std::string nonstrict_source =
+            "fn ge(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result >= 0.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn le(v : F64) -> F64\n"
+            "  [ requires v >= 5.0 && v <= 6.0;\n"
+            "    ensures result <= 10.0; ]\n"
+            "{\n"
+            "  return v;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto nonstrict_res = verify_program(nonstrict_source, "non-strict float margin");
+        if (!std::holds_alternative<curlee::verification::Verified>(nonstrict_res))
+        {
+            fail("the non-strict `>=`/`<=` fragment must not be weakened");
+        }
+    }
+
+    {
+        // Issue #305 phase F3 fix — buffered obligations are discharged on every
+        // function exit path, and each obligation carries its own message.
+        //
+        // (a) The §4.3 step-3 divisor floor of a division in an Int-returning
+        // function: dropped at HEAD f654fee (rc 0), now a verification failure
+        // reported with the divisor-floor message.
+        const std::string floor_source =
+            "fn f(a : F64) -> Int\n"
+            "  [ requires true;\n"
+            "    ensures result >= 0; ]\n"
+            "{\n"
+            "  let t : F64 = a / 0.0;\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto floor_res = verify_program(floor_source, "buffered divisor floor");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(floor_res))
+        {
+            fail("the buffered divisor-floor obligation must be discharged");
+        }
+        const auto& floor_diags = std::get<std::vector<curlee::diag::Diagnostic>>(floor_res);
+        if (!has_message_substr(floor_diags, "floating-point division requires a positive divisor"))
+        {
+            fail("expected the divisor-floor message");
+        }
+
+        // (b) The §5.2 Int -> float exactness limit of `f64(n)` in an
+        // Int-returning function: also dropped at HEAD, now a failure reported
+        // with its OWN message (never the divisor-floor wording).
+        const std::string exact_source =
+            "fn f(n : Int) -> Int\n"
+            "  [ requires true;\n"
+            "    ensures result >= 0; ]\n"
+            "{\n"
+            "  let t : F64 = f64(n) + 0.0;\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto exact_res = verify_program(exact_source, "buffered int-to-float exactness");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(exact_res))
+        {
+            fail("the buffered Int -> float exactness obligation must be discharged");
+        }
+        const auto& exact_diags = std::get<std::vector<curlee::diag::Diagnostic>>(exact_res);
+        if (!has_message_substr(exact_diags, "Int -> floating-point conversion is exact only"))
+        {
+            fail("expected the Int -> float exactness message");
+        }
+        if (has_message_substr(exact_diags, "positive divisor floor"))
+        {
+            fail("the Int -> float exactness obligation must not be mislabelled as a "
+                 "divisor floor");
+        }
+    }
+
+    {
+        // A `while` loop with no invariant, whose condition (`i < 100`)
+        // outruns the array's length (8): `check` accepts it (the
+        // single-pass check only sees the loop-entry state `i == 0`), but
+        // the write is not proven sound for every iteration.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) { q[i] = 1; "
+                                   "i = i + 1; }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "unguarded single-pass write", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the unguarded "
+                "write loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "unguarded write loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // The same loop rewritten with a correct, bounded invariant: the
+        // write is proven sound for every iteration and needs no guard.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 8)\n"
+                                   "    [ invariant i >= 0 && i <= 8;\n"
+                                   "      decreases 8 - i; ]\n"
+                                   "  {\n"
+                                   "    q[i] = 1;\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "invariant-covered write", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for the "
+                "invariant-covered loop");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array accesses for the "
+                "invariant-covered loop");
+        }
+    }
+
+    {
+        // A correctly-bounded inner loop nested inside an outer loop with no
+        // contract: the inner access is still unproven, because the outer
+        // single-pass check only ever entered the inner loop once.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) {\n"
+                                   "    let j: Int = 0;\n"
+                                   "    while (j < 8)\n"
+                                   "      [ invariant j >= 0 && j <= 8;\n"
+                                   "        decreases 8 - j; ]\n"
+                                   "    {\n"
+                                   "      q[j] = j;\n"
+                                   "      j = j + 1;\n"
+                                   "    }\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified =
+            verify_program_accesses(source, "nested loop", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the nested loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "nested loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // A constant, in-range index inside the same unsound loop shape is
+        // always proven, regardless of loop context.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) { q[3] = 1; "
+                                   "i = i + 1; }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "constant in-range index", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the "
+                "constant-index loop");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array accesses for a constant "
+                "in-range index");
+        }
+    }
+
+    {
+        // A contract-less loop's CONDITION is re-evaluated every
+        // iteration, exactly like its body: `q[i]` reads past the array's
+        // length (8) once `i` grows past it, so this access must be
+        // unproven too, not just accesses inside the body.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (q[i] == 0) { i = i + 1; }\n"
+                                   "  return i;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "unguarded condition access", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the "
+                "unguarded condition-access loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "condition-access loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // The same shape, but the array access is inside a CALL argument
+        // the condition makes (`is_zero(q[i])`), not the condition's own
+        // top-level comparison. Call arguments are walked by a separate
+        // obligation path (walk_call_args_for_obligations); it must be
+        // covered by the same single-pass tracking.
+        const std::string source = "fn is_zero(x: Int) -> Bool {\n"
+                                   "  return x == 0;\n"
+                                   "}\n"
+                                   "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (is_zero(q[i])) { i = i + 1; }\n"
+                                   "  return i;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "condition call-argument access", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the "
+                "condition call-argument loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "condition call-argument loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // A loop with no contract, nested inside another loop with no
+        // contract, whose CONDITION (not body) has the array access: the
+        // outer loop's single-pass window must cover the inner loop's
+        // condition too.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (i < 100) {\n"
+                                   "    let j: Int = 0;\n"
+                                   "    while (q[j] == 0) { j = j + 1; }\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "nested condition access", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the nested "
+                "condition-access loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "nested condition-access loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // A contract loop's own condition check is unaffected by the
+        // single-pass window: it must still fail plain `check` (not just
+        // --strict-loops) exactly as before this change, because the
+        // invariant `i <= 8` does not itself bound the CONDITION's read of
+        // `q[i]` (evaluated even when i == 8, one past the last valid
+        // index) — a genuine contract bug, unrelated to single-pass
+        // tracking.
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let q: [Int; 8] = [0; 8];\n"
+                                   "  let i: Int = 0;\n"
+                                   "  while (q[i] == 0)\n"
+                                   "    [ invariant i >= 0 && i <= 8;\n"
+                                   "      decreases 8 - i; ]\n"
+                                   "  {\n"
+                                   "    i = i + 1;\n"
+                                   "  }\n"
+                                   "  return i;\n"
+                                   "}\n";
+        const auto verified =
+            verify_program(source, "contract loop condition access");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected the contract loop's condition access to still "
+                "fail plain verification");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "array index out of bounds for 'q'"))
+        {
+            fail("expected the contract loop's condition access to fail "
+                "with the plain out-of-bounds diagnostic, not a "
+                "single-pass one");
+        }
+    }
+
+    {
+        // Array-bounds obligation inside a callee via a ref-array
+        // parameter: a `&mut [U8; N]` parameter's bounds obligation uses
+        // its declared N exactly like a local array, once bound via
+        // declare_array_var — a properly invariant-covered loop needs no
+        // guard.
+        const std::string source =
+            "fn fill(buf: &mut [U8; 8], v: U8) -> Unit\n"
+            "{\n"
+            "  let i: Int = 0;\n"
+            "  while (i < 8)\n"
+            "    [ invariant 0 <= i && i <= 8;\n"
+            "      decreases 8 - i; ]\n"
+            "  {\n"
+            "    buf[i] = v;\n"
+            "    i = i + 1;\n"
+            "  }\n"
+            "  return;\n"
+            "}\n"
+            "static SEED: [U8; 1] = [5; 1];\n"
+            "static ARR: [U8; 8] = [0; 8];\n"
+            "fn main() -> Int {\n"
+            "  let v: U8 = SEED[0];\n"
+            "  fill(&mut ARR, v);\n"
+            "  return 0;\n"
+            "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "ref-array bounds via &mut param", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for the invariant-covered "
+                "&mut ref-array param loop");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array access for the invariant-covered "
+                "&mut ref-array param loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // Negative control for the test above: the same shape with NO
+        // invariant, so the loop condition (`i < 100`) outruns the
+        // parameter's declared length (8) — one unproven access, exactly
+        // like the pre-existing local-array case above, confirming the
+        // obligation is really keyed off the parameter's own N and not
+        // silently skipped or silently always-proven for a ref parameter.
+        const std::string source =
+            "fn fill(buf: &mut [U8; 8], v: U8) -> Unit\n"
+            "{\n"
+            "  let i: Int = 0;\n"
+            "  while (i < 100) { buf[i] = v; i = i + 1; }\n"
+            "  return;\n"
+            "}\n"
+            "static SEED: [U8; 1] = [5; 1];\n"
+            "static ARR: [U8; 8] = [0; 8];\n"
+            "fn main() -> Int {\n"
+            "  let v: U8 = SEED[0];\n"
+            "  fill(&mut ARR, v);\n"
+            "  return 0;\n"
+            "}\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "unguarded &mut ref-array param loop", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected plain verification to succeed for the unguarded "
+                "&mut ref-array param loop");
+        }
+        if (unproven.size() != 1)
+        {
+            fail("expected exactly one unproven array access for the "
+                "unguarded &mut ref-array param loop, got " +
+                std::to_string(unproven.size()));
+        }
+    }
+
+    {
+        // Narrowing-store obligation inside a callee via a ref-array
+        // parameter: an unconstrained Int stored into a `&mut [U8; N]`
+        // element's own width is a proof obligation exactly like a local
+        // `[U8; N]` array's own narrowing-store check
+        // (cli_check_narrowing_tests.cpp) — this is verified once, per
+        // the callee's own body, independent of any particular call
+        // site's argument.
+        const std::string source =
+            "fn store_unchecked(buf: &mut [U8; 4], v: Int) -> Unit\n"
+            "{\n"
+            "  buf[0] = v;\n"
+            "  return;\n"
+            "}\n"
+            "static ARR: [U8; 4] = [0; 4];\n"
+            "fn main() -> Int { store_unchecked(&mut ARR, 300); "
+            "return 0; }\n";
+        const auto verified =
+            verify_program(source, "unconstrained store through &mut param");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for an unconstrained store "
+                "through a &mut ref-array parameter");
+        }
+        const auto& diags =
+            std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(
+                diags, "narrowing store out of range for 'buf' (U8, max 255)"))
+        {
+            fail("expected the ref-array param narrowing diagnostic to name "
+                "'buf' exactly like a local array would");
+        }
+    }
+
+    {
+        // Width-based range fact inside a callee via a `&`-read-only
+        // ref-array parameter: a U8 element read through `&[U8; N]`
+        // carries its width's range fact (0 <= x < 256) the same way a
+        // local/static U8 array's read already does — proving t[x]'s own
+        // bounds obligation with no explicit contract, purely from the
+        // read value's declared width.
+        const std::string source = "fn probe(buf: &[U8; 4]) -> Int\n"
+                                   "{\n"
+                                   "  let x: U8 = buf[0];\n"
+                                   "  let t: [U8; 256] = [0; 256];\n"
+                                   "  return t[x] + 0;\n"
+                                   "}\n"
+                                   "static ARR: [U8; 4] = [0; 4];\n"
+                                   "fn main() -> Int { return probe(&ARR); }\n";
+        std::vector<curlee::source::Span> unproven;
+        const auto verified = verify_program_accesses(
+            source, "width fact through & ref-array param", unproven);
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected verification to succeed for a width fact read "
+                "through a & ref-array param");
+        }
+        if (!unproven.empty())
+        {
+            fail("expected no unproven array access when indexing by a "
+                "value read through a & ref-array param, got " +
+                std::to_string(unproven.size()));
         }
     }
 

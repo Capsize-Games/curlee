@@ -11,13 +11,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-CPP_EXTENSIONS = (".h", ".hpp", ".hh", ".hxx", ".c", ".cc", ".cpp", ".cxx")
+CPP_EXTENSIONS = (
+    ".h",
+    ".hpp",
+    ".hh",
+    ".hxx",
+    ".ipp",
+    ".c",
+    ".cc",
+    ".cpp",
+    ".cxx",
+)
 
 DEFAULT_THRESHOLDS = {
-    "line_length_soft": 100,
+    "line_length_soft": 79,
     "line_length_hard": 120,
-    "max_file_loc": 600,
-    "max_function_loc": 80,
+    "max_file_loc": 200,
+    "max_function_loc": 20,
+    "max_class_loc": 150,
     "max_function_complexity": 15,
     "duplicate_window_size": 6,
     "max_cross_file_duplicate_windows": 40,
@@ -26,7 +37,11 @@ DEFAULT_THRESHOLDS = {
 CONTROL_KEYWORDS = {"if", "for", "while", "switch", "catch"}
 FUNCTION_HEADER_RE = re.compile(
     r"^\s*(?!if\b|for\b|while\b|switch\b|catch\b|else\b)(?:[\w:<>,~*&\[\]\s]+)"
-    r"\b([A-Za-z_][\w:]*)\s*\([^;]*\)\s*(?:const\s*)?(?:noexcept\s*)?(?:->\s*[^\{]+)?\{\s*$"
+    r"\b([A-Za-z_][\w:]*)\s*\([^;]*\)\s*(?:const\s*)?"
+    r"(?:noexcept\s*)?(?:->\s*[^\{]+)?\{?\s*$"
+)
+CLASS_HEADER_RE = re.compile(
+    r"^\s*class\s+[A-Za-z_][\w]*(?:\s+final)?(?:\s*:\s*[^;]+)?\s*\{?\s*$"
 )
 TRAILING_WS_RE = re.compile(r"[ \t]+$")
 TODO_RE = re.compile(r"\b(TODO|FIXME|XXX)\b")
@@ -63,7 +78,7 @@ def run_git_ls_files(repo_root: Path) -> list[Path]:
         if not rel:
             continue
         path = repo_root / rel
-        if path.suffix.lower() in CPP_EXTENSIONS:
+        if path.is_file() and path.suffix.lower() in CPP_EXTENSIONS:
             files.append(path)
     return sorted(files)
 
@@ -215,8 +230,19 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
             continue
 
         start_line = i + 1
-        brace_balance = line.count("{") - line.count("}")
-        j = i + 1
+        brace_line = i
+        while brace_line < len(lines) and "{" not in lines[brace_line]:
+            brace_line += 1
+        if brace_line == len(lines):
+            i += 1
+            continue
+        if brace_line != i and lines[brace_line].strip() != "{":
+            i += 1
+            continue
+
+        brace_balance = lines[brace_line].count("{")
+        brace_balance -= lines[brace_line].count("}")
+        j = brace_line + 1
         while j < len(lines) and brace_balance > 0:
             brace_balance += lines[j].count("{") - lines[j].count("}")
             j += 1
@@ -269,12 +295,53 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
 
         i = max(j, i + 1)
 
+    class_metrics: list[dict[str, Any]] = []
+    i = 0
+    while i < len(lines):
+        if CLASS_HEADER_RE.match(lines[i]) is None:
+            i += 1
+            continue
+
+        start_line = i + 1
+        j = i
+        while j < len(lines) and "{" not in lines[j]:
+            j += 1
+        if j == len(lines):
+            break
+
+        brace_balance = lines[j].count("{") - lines[j].count("}")
+        j += 1
+        while j < len(lines) and brace_balance > 0:
+            brace_balance += lines[j].count("{") - lines[j].count("}")
+            j += 1
+
+        block = lines[i:j]
+        loc = sum(1 for line in block if is_code_line(line))
+        class_metrics.append(
+            {"start_line": start_line, "end_line": j, "loc": loc}
+        )
+        if loc > thresholds["max_class_loc"]:
+            violations.append(
+                Violation(
+                    rule="class.loc",
+                    severity="warning",
+                    message=(
+                        f"class at line {start_line} has {loc} code lines; "
+                        f"threshold is {thresholds['max_class_loc']}"
+                    ),
+                    line=start_line,
+                    details={"loc": loc, "end_line": j},
+                )
+            )
+        i = max(j, i + 1)
+
     normalized_for_dup = [normalize_for_dup(line) for line in lines]
 
     metrics = {
         "loc": non_empty_non_comment_loc,
         "line_count": len(lines),
         "functions": function_metrics,
+        "classes": class_metrics,
         "hard_length_count": len(hard_len_lines),
         "soft_length_count": len(soft_len_lines),
     }

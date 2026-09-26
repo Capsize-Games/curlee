@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §4.3: `.npy` 2.0 uses a u32 header length and is rejected with a
+// version-specific diagnostic naming the accepted version:
+//   ingest format: unsupported .npy version 2.0
+
+static w: [U8; 16] = ingest("v2.npy");

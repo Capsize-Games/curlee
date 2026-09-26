@@ -3,6 +3,8 @@
 
 #include <curlee/diag/diagnostic.h>
 #include <curlee/parser/ast.h>
+#include <curlee/source/span.h>
+#include <curlee/types/type_check.h>
 #include <string>
 #include <variant>
 #include <vector>
@@ -40,6 +42,21 @@ enum class Target
  * was rejected (e.g. a hosted-only builtin or an unsupported construct).
  */
 using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagnostic>>;
+
+/**
+ * @brief A narrowing store codegen must guard at runtime: the verifier
+ * could not prove it sound for every loop iteration (mirrors
+ * `curlee::verification::UnprovenNarrowingStore` by shape, not by including
+ * that header — codegen only depends on `curlee::source::Span` and
+ * `curlee::types::TypeKind`, both already-neutral types, the same way it
+ * depends on `curlee::source::Span` alone for `unproven_array_accesses`
+ * below rather than including the verification headers).
+ */
+struct UnprovenNarrowingStore
+{
+    curlee::source::Span span;
+    curlee::types::TypeKind elem_kind;
+};
 
 /**
  * @brief Emit freestanding C from a verified Program.
@@ -87,6 +104,42 @@ using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagno
  *    which file each (possibly imported) function came from and renders spans
  *    against that file.
  */
-[[nodiscard]] CodegenResult codegen_freestanding_c(const curlee::parser::Program& program);
+/**
+ * @param type_info Optional expression types recorded by the type checker. Used
+ *   to type a float literal as F32 or F64 (issue #305 phase F2): an F32 literal
+ *   must carry the `f` suffix, otherwise C would double-round it.
+ * @param freestanding_i386 True for the `--arch i386` freestanding target. F32/
+ *   F64 are rejected there with the §5.5 reasoned diagnostic (x87 excess
+ *   precision breaks the single-rounding model and `runtime/libgcc32_helpers.c`
+ *   ships no soft-float helpers); only x86_64 emits float C.
+ * @param freestanding_link True for the x86_64 `curlee build --link` kernel
+ *   target, which compiles the emitted C with the boot flag set
+ *   `-mno-sse -mno-sse2` (the boot stub never sets `CR4.OSFXSR`). That forces
+ *   x87/80-bit excess precision, so F32/F64 are rejected with a reasoned
+ *   span-precise diagnostic instead of emitting a kernel that disagrees with
+ *   the verified VM (issue #314; the `--target freestanding-c` path leaves this
+ *   false and still emits float C for a consumer that compiles with SSE2).
+ * @param unproven_array_accesses Spans of array accesses the verifier could
+ *   not prove sound for every loop iteration
+ *   (curlee::verification::verify's matching out-parameter, matched here by
+ *   source span — the caller runs verification and codegen over the SAME
+ *   Program, so spans identify the same AST node). Each listed access gets
+ *   a runtime bounds guard emitted before it (calling the runtime's
+ *   `curlee_panic`, runtime/rt.h) instead of the plain unguarded C index;
+ *   every other access is unaffected. Null (the default) emits no guards,
+ *   matching the pre-existing output byte-for-byte.
+ * @param unproven_narrowing_stores Same idea as `unproven_array_accesses`,
+ *   for a store into an unsigned array element (`U8`/`U16`/`U32`/`U64`)
+ *   the verifier could not prove fits that element's width for every loop
+ *   iteration. Each listed store gets a runtime range guard instead of the
+ *   plain unguarded C assignment.
+ */
+[[nodiscard]] CodegenResult codegen_freestanding_c(
+    const curlee::parser::Program& program,
+    const curlee::types::TypeInfo* type_info = nullptr,
+    bool freestanding_i386 = false, bool freestanding_link = false,
+    const std::vector<curlee::source::Span>* unproven_array_accesses = nullptr,
+    const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores =
+        nullptr);
 
 } // namespace curlee::codegen

@@ -1,0 +1,18 @@
+// A function that writes only through a call still owes the invariant, and
+// gets it from the callee.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn clear() -> Unit
+{
+  level[0] = 0;
+  return;
+}
+
+fn wrapper() -> Unit
+{
+  clear();
+  return;
+}

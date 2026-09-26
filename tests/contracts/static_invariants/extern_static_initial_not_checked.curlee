@@ -1,0 +1,13 @@
+// The host sets an `extern static` before Curlee runs, so its initializer is
+// only a default and is not checked against the invariant.
+// expect: pass
+
+extern static ticks: [Int; 4] = [0 - 5; 4]
+  invariant forall i in 0..4: 0 <= ticks[i];
+
+fn good(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    ensures result >= 0; ]
+{
+  return ticks[i];
+}

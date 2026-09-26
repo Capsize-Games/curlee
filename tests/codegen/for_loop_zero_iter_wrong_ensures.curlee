@@ -1,0 +1,10 @@
+fn f() -> Int
+  [ ensures result == 42; ]
+{
+  let total: Int = 0;
+  for (i in 5..2) {
+    total = total + 1;
+  }
+  return total;
+}
+fn main() -> Int { return f(); }

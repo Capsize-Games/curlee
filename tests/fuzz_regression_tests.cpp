@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <curlee/compiler/emitter.h>
+#include <curlee/interop/npy_reader.h>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
 #include <curlee/types/type_check.h>
@@ -102,6 +103,22 @@ void run_verification_fixture(const std::filesystem::path& path)
     (void)curlee::verification::verify(program, type_info);
 }
 
+// Constant-array ingestion (issue #311): the `.npy` reader is the untrusted
+// input parser (the same category as the bundle parser), so every byte string
+// must be handled without crashing — accepted or rejected, never partially
+// ingested and never read out of bounds.
+void run_ingest_fixture(const std::filesystem::path& path)
+{
+    const auto bytes = read_all_bytes(path);
+    const auto header = curlee::interop::parse_npy_header(bytes);
+    if (!header.has_value())
+    {
+        return;
+    }
+    (void)curlee::interop::verify_npy_payload_size(bytes, *header);
+    (void)curlee::interop::read_npy_elements(bytes, *header);
+}
+
 void run_vm_fixture(const std::filesystem::path& path)
 {
     const auto bytes = read_all_bytes(path);
@@ -150,6 +167,7 @@ int main(int argc, char** argv)
     const auto parser_files = collect_files(root / "parser");
     const auto verification_files = collect_files(root / "verification");
     const auto vm_files = collect_files(root / "vm");
+    const auto ingest_files = collect_files(root / "ingest");
 
     for (const auto& path : lexer_files)
     {
@@ -169,6 +187,11 @@ int main(int argc, char** argv)
     for (const auto& path : vm_files)
     {
         run_vm_fixture(path);
+    }
+
+    for (const auto& path : ingest_files)
+    {
+        run_ingest_fixture(path);
     }
 
     return 0;

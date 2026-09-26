@@ -1,0 +1,64 @@
+tests/fixtures/check_float_loop_poststate.curlee:25:12: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F64
+  |
+  |     return t;
+  |            ^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:18:13: error: ensures clause not satisfied
+  |
+  |     ensures result <= 0.0; ]
+  |             ^^^^^^^^^^^^^
+note: goal: (result <= 0.0)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:18:13: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F64
+  |
+  |     ensures result <= 0.0; ]
+  |             ^^^^^^^^^^^^^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:40:12: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F64
+  |
+  |     return t;
+  |            ^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:33:13: error: ensures clause not satisfied
+  |
+  |     ensures result >= 4.0; ]
+  |             ^^^^^^^^^^^^^
+note: goal: (result >= 4.0)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:33:13: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F64
+  |
+  |     ensures result >= 4.0; ]
+  |             ^^^^^^^^^^^^^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:54:12: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F32
+  |
+  |     return t;
+  |            ^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:47:13: error: ensures clause not satisfied
+  |
+  |     ensures result <= 0.0; ]
+  |             ^^^^^^^^^^^^^
+note: goal: (result <= 0.0)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:47:13: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F32
+  |
+  |     ensures result <= 0.0; ]
+  |             ^^^^^^^^^^^^^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:67:12: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F32
+  |
+  |     return t;
+  |            ^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:60:13: error: ensures clause not satisfied
+  |
+  |     ensures result >= 4.0; ]
+  |             ^^^^^^^^^^^^^
+note: goal: (result >= 4.0)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_loop_poststate.curlee:60:13: error: floating-point magnitude obligation not discharged: |r| can exceed the finite range of F32
+  |
+  |     ensures result >= 4.0; ]
+  |             ^^^^^^^^^^^^^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

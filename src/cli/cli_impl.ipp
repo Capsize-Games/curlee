@@ -6,6 +6,7 @@
 #include <cstdlib>
 #include <curlee/bundle/bundle.h>
 #include <curlee/cli/cli.h>
+#include <curlee/cli/dependency_id.h>
 #include <curlee/codegen/codegen.h>
 #include <curlee/compiler/emitter.h>
 #include <curlee/diag/render.h>
@@ -13,6 +14,7 @@
 #include <curlee/parser/parser.h>
 #include <curlee/resolver/module_loader.h>
 #include <curlee/resolver/resolver.h>
+#include <curlee/resolver/ingest.h>
 #include <curlee/source/source_file.h>
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
@@ -96,7 +98,17 @@ void print_usage(std::ostream& out)
     out << "  curlee <file.curlee>\n";
     out << "  curlee lex <file.curlee>\n";
     out << "  curlee parse <file.curlee>\n";
-    out << "  curlee check [--define NAME=VALUE]... <file.curlee>\n";
+    out << "  curlee check [--define NAME=VALUE]... [--strict-loops] "
+           "<file.curlee>\n";
+    out << "    --strict-loops: additionally reject any array access or\n";
+    out << "      narrowing store (into a U8/U16/U32/U64 array element) the\n";
+    out << "      verifier could not prove sound for every iteration of its\n";
+    out << "      enclosing loop (a `while` with no invariant/decreases\n";
+    out << "      contract block is checked once against its entry state,\n";
+    out << "      not generally — docs/loop-contracts.md). Off by default:\n";
+    out << "      the plain `check`/`build` gate is unchanged, and `build`\n";
+    out << "      always emits a runtime guard at each such access/store\n";
+    out << "      regardless of this flag.\n";
     out << "  curlee run [--fuel <n>] [--seed <n>] [--profile] [--profile-format <text|json>] "
            "[--bundle <file.bundle>] [--cap <capability>]... <file.curlee>\n";
     out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
@@ -141,6 +153,15 @@ void print_build_usage(std::ostream& out)
     out << "The full check pipeline runs first (lex -> parse -> resolve -> type-check -> "
             "verify).\n";
     out << "The verification gate applies: no proof, no build (nothing is emitted on failure).\n\n";
+    out << "Every array index access (read or write), and every narrowing\n";
+    out << "store into a U8/U16/U32/U64 array element, the verifier could\n";
+    out << "not prove sound for every iteration of its enclosing loop (see\n";
+    out << "`curlee check --strict-loops`) gets a runtime guard in the\n";
+    out << "emitted C: it calls the runtime's curlee_panic (runtime/rt.h)\n";
+    out << "instead of reading/writing out of bounds or storing an\n";
+    out << "out-of-range value. This is unconditional (no flag disables\n";
+    out << "it) and independent of --strict-loops, which only affects\n";
+    out << "`check`'s exit code.\n\n";
     out << "flags:\n";
     out << "  --target <target>   codegen target; the only supported value is `freestanding-c`\n";
     out << "                      (default). Other targets are rejected.\n";
@@ -280,6 +301,75 @@ void emit_diagnostics(std::ostream& out, const std::vector<curlee::diag::Diagnos
     {
         emit_diagnostic(out, diagnostic, file, format);
     }
+}
+
+// One access's `check --strict-loops` diagnostic: a `while` loop with no
+// invariant/decreases contract is checked once against its entry state, so
+// an access inside it is not proven sound for every iteration
+// (docs/loop-contracts.md).
+curlee::diag::Diagnostic make_strict_loop_diagnostic(curlee::source::Span span)
+{
+    curlee::diag::Diagnostic d;
+    d.severity = curlee::diag::Severity::Error;
+    d.message = "array index access is not proven in bounds for every loop "
+                "iteration";
+    d.span = span;
+    curlee::diag::Related hint;
+    hint.message = "hint: add an 'invariant'/'decreases' contract to the "
+                   "enclosing loop (docs/loop-contracts.md), or drop "
+                   "--strict-loops and accept the runtime guard 'curlee "
+                   "build' inserts here";
+    d.notes.push_back(std::move(hint));
+    return d;
+}
+
+// One diagnostic per span in `spans` (`check --strict-loops`'s
+// unproven-array-access list; see make_strict_loop_diagnostic above).
+void emit_strict_loop_diagnostics(
+    std::ostream& out, const std::vector<curlee::source::Span>& spans,
+    const curlee::source::SourceFile& file, DiagOutputFormat format)
+{
+    std::vector<curlee::diag::Diagnostic> diags;
+    for (const auto& span : spans)
+    {
+        diags.push_back(make_strict_loop_diagnostic(span));
+    }
+    emit_diagnostics(out, diags, file, format);
+}
+
+// Same rationale as make_strict_loop_diagnostic, for a narrowing store
+// (a value stored into an unsigned array element) instead of an array
+// index.
+curlee::diag::Diagnostic make_narrowing_strict_diagnostic(
+    const curlee::verification::UnprovenNarrowingStore& store)
+{
+    curlee::diag::Diagnostic d;
+    d.severity = curlee::diag::Severity::Error;
+    d.message = "narrowing store is not proven in range for every loop "
+                "iteration";
+    d.span = store.span;
+    curlee::diag::Related hint;
+    hint.message = "hint: add an 'invariant'/'decreases' contract to the "
+                   "enclosing loop (docs/loop-contracts.md), or drop "
+                   "--strict-loops and accept the runtime guard 'curlee "
+                   "build' inserts here";
+    d.notes.push_back(std::move(hint));
+    return d;
+}
+
+// Same rationale as emit_strict_loop_diagnostics, for
+// unproven_narrowing_stores.
+void emit_narrowing_strict_diagnostics(
+    std::ostream& out,
+    const std::vector<curlee::verification::UnprovenNarrowingStore>& stores,
+    const curlee::source::SourceFile& file, DiagOutputFormat format)
+{
+    std::vector<curlee::diag::Diagnostic> diags;
+    for (const auto& store : stores)
+    {
+        diags.push_back(make_narrowing_strict_diagnostic(store));
+    }
+    emit_diagnostics(out, diags, file, format);
 }
 
 void emit_profile(std::ostream& out, const curlee::vm::VmProfile& profile, bool ok,
@@ -465,64 +555,6 @@ std::string hash_text(std::string_view value)
         bytes.push_back(static_cast<std::uint8_t>(c));
     }
     return curlee::bundle::hash_bytes(bytes);
-}
-
-bool is_relative_inside(const std::filesystem::path& absolute_path,
-                        const std::filesystem::path& absolute_root)
-{
-    const auto rel = absolute_path.lexically_relative(absolute_root);
-    if (rel.empty())
-    {
-        return false;
-    }
-
-    const auto it = rel.begin();
-    if (it != rel.end() && *it == "..")
-    {
-        return false;
-    }
-
-    return true;
-}
-
-std::optional<std::string>
-stable_dependency_id_for_path(const std::filesystem::path& module_path,
-                              const std::filesystem::path& entry_dir,
-                              const std::vector<std::filesystem::path>& stdlib_roots)
-{
-    namespace fs = std::filesystem;
-
-    const fs::path abs_module = fs::absolute(module_path).lexically_normal();
-    const fs::path abs_entry = fs::absolute(entry_dir).lexically_normal();
-
-    auto format_rel = [](std::string_view prefix, const fs::path& rel_path) -> std::string
-    {
-        std::string rel = rel_path.generic_string();
-        if (ends_with(rel, ".curlee"))
-        {
-            rel.resize(rel.size() - std::string_view(".curlee").size());
-        }
-        return std::string(prefix) + rel;
-    };
-
-    if (is_relative_inside(abs_module, abs_entry))
-    {
-        return format_rel("entry/", abs_module.lexically_relative(abs_entry));
-    }
-
-    for (std::size_t i = 0; i < stdlib_roots.size(); ++i)
-    {
-        const fs::path abs_stdlib = fs::absolute(stdlib_roots[i]).lexically_normal();
-        if (!is_relative_inside(abs_module, abs_stdlib))
-        {
-            continue;
-        }
-
-        return format_rel("stdlib" + std::to_string(i) + "/",
-                          abs_module.lexically_relative(abs_stdlib));
-    }
-
-    return std::nullopt;
 }
 
 bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, std::string& error)
@@ -719,6 +751,7 @@ bool chunk_uses_python_call(const curlee::vm::Chunk& chunk)
 
         // GCOVR_EXCL_START
         case curlee::vm::OpCode::GetField:
+        case curlee::vm::OpCode::SetField:
             operand_bytes = 2;
             break;
 
@@ -802,7 +835,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   std::vector<curlee::bundle::ImportPin>* out_import_pins = nullptr,
                   std::vector<std::uint8_t>* out_bytecode = nullptr,
                   std::string* out_c_source = nullptr,
-                  const std::vector<curlee::parser::BuildDefine>& defines = {})
+                  const std::vector<curlee::parser::BuildDefine>& defines = {},
+                  bool freestanding_i386 = false,
+                  bool freestanding_link = false, bool strict_loops = false)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -838,6 +873,21 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
     // boundary: contract assumed, not verified" notice). These are rendered but
     // never cause the command to fail.
     std::vector<diag::Diagnostic> verify_notes;
+
+    // Array accesses the verifier could not prove sound for every loop
+    // iteration (a `while` with no invariant/decreases contract block is
+    // checked once against its entry state — docs/loop-contracts.md).
+    // `check --strict-loops` fails on a non-empty list; `build` passes it to
+    // codegen so each listed access gets a runtime guard. The default
+    // `check`/`run`/`build` behavior does not consult this list at all.
+    std::vector<source::Span> unproven_array_accesses;
+
+    // Same idea as unproven_array_accesses, for a store into an unsigned
+    // array element the verifier could not prove fits that element's width
+    // for every loop iteration (docs/loop-contracts.md's narrowing-store
+    // section).
+    std::vector<verification::UnprovenNarrowingStore>
+        unproven_narrowing_stores;
 
     // Function name -> owning source file path, populated during the import
     // merge. Used to render codegen diagnostics (whose spans are plain byte
@@ -953,7 +1003,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             if (!dependency_id_by_path.contains(key))
             {
                 const auto dependency_id =
-                    stable_dependency_id_for_path(stable_file.path, entry_dir, stdlib_roots);
+                    detail::stable_dependency_id_for_path(
+                        stable_file.path, entry_dir, stdlib_roots);
                 if (!dependency_id.has_value())
                 {
                     const diag::Diagnostic d{
@@ -1008,6 +1059,16 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             }
 
             auto mod_program = std::move(std::get<parser::Program>(parsed));
+
+            // Build-time constant-array ingestion (issue #311): resolve, read
+            // and validate every `ingest("…")` static array initializer in this
+            // module, relative to THIS file's directory (import root #1).
+            if (auto ingest_err = resolver::apply_ingest(mod_program, stable_file))
+            {
+                emit_diagnostic(std::cerr, *ingest_err, stable_file, diag_format);
+                visiting.erase(key);
+                return false;
+            }
 
             for (const auto& f : mod_program.functions)
             {
@@ -1104,6 +1165,17 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         }
 
         program = std::move(std::get<parser::Program>(parsed));
+
+        // Build-time constant-array ingestion (issue #311): resolve, read and
+        // validate every `ingest("…")` static array initializer before name
+        // resolution / type checking / verification / emission. Paths resolve
+        // relative to the entry file's directory (import root #1) and failures
+        // are hard, span-precise and never partial.
+        if (auto ingest_err = resolver::apply_ingest(program, file))
+        {
+            emit_diagnostic(std::cerr, *ingest_err, file, diag_format);
+            return false;
+        }
 
         // Verify imported modules (and their imports) first.
         visiting.insert(normalize_path(file.path));
@@ -1215,7 +1287,11 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         // failing the command; `verify` still returns Verified{} when the only
         // diagnostics are Notes.
         verify_notes.clear();
-        const auto verified = verification::verify(program, type_info, &verify_notes);
+        unproven_array_accesses.clear();
+        unproven_narrowing_stores.clear();
+        const auto verified = verification::verify(
+            program, type_info, &verify_notes, &unproven_array_accesses,
+            &unproven_narrowing_stores);
 
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(verified))
         {
@@ -1297,6 +1373,24 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
+        // `--strict-loops` (opt-in): the default `check` above already
+        // passed, so a plain build of this file keeps working either way.
+        // This gate additionally rejects any array access or narrowing
+        // store the verifier could not prove sound (in bounds, or in
+        // range) for every loop iteration of its enclosing loop, one
+        // diagnostic per access/store.
+        const bool have_unproven_access = !unproven_array_accesses.empty();
+        const bool have_unproven_store = !unproven_narrowing_stores.empty();
+        if (strict_loops && (have_unproven_access || have_unproven_store))
+        {
+            emit_strict_loop_diagnostics(std::cerr, unproven_array_accesses,
+                                        file, diag_format);
+            emit_narrowing_strict_diagnostics(std::cerr,
+                                              unproven_narrowing_stores, file,
+                                              diag_format);
+            return kExitError;
+        }
+
         return kExitOk;
     }
 
@@ -1311,7 +1405,25 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
-        const auto emitted = curlee::codegen::codegen_freestanding_c(program);
+        // The type info is required for the float literal widths (issue #305
+        // phase F2): an F32 literal must carry the `f` suffix. The i386 flag
+        // makes the freestanding target reject F32/F64 with the §5.5 reason; the
+        // link flag does the same for the x86_64 kernel target, which compiles
+        // the emitted C with the -mno-sse boot flag set (issue #314).
+        //
+        // codegen.h deliberately does not depend on checker.h (see its own
+        // UnprovenNarrowingStore), so the verifier's list is translated here.
+        std::vector<curlee::codegen::UnprovenNarrowingStore>
+            codegen_narrowing_stores;
+        codegen_narrowing_stores.reserve(unproven_narrowing_stores.size());
+        for (const auto& store : unproven_narrowing_stores)
+        {
+            codegen_narrowing_stores.push_back({store.span, store.elem_kind});
+        }
+        const auto emitted = curlee::codegen::codegen_freestanding_c(
+            program, last_type_info.has_value() ? &*last_type_info : nullptr,
+            freestanding_i386, freestanding_link, &unproven_array_accesses,
+            &codegen_narrowing_stores);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             // Codegen diagnostics carry the name of the function whose body
@@ -1394,7 +1506,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             }
         }
 
-        const auto emitted = compiler::emit_bytecode(program);
+        const auto emitted = compiler::emit_bytecode(
+            program, last_type_info.has_value() ? &*last_type_info : nullptr);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(emitted), file,
@@ -1439,7 +1552,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
-        const auto emitted = compiler::emit_bytecode(program);
+        const auto emitted = compiler::emit_bytecode(
+            program, last_type_info.has_value() ? &*last_type_info : nullptr);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(emitted), file,
@@ -1995,11 +2109,16 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
               const std::string& arch, DiagOutputFormat diag_format,
               const std::vector<curlee::parser::BuildDefine>& defines)
 {
+    const bool is_i386 = (arch == "i386");
     std::string c_source;
     const int rc =
         cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
                       diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
-                      defines);
+                      defines, /*freestanding_i386=*/is_i386,
+                      // Issue #314: the x86_64 --link kernel target compiles the
+                      // emitted C with -mno-sse -mno-sse2, so codegen fails closed
+                      // on F32/F64 (span-precise) before any artifact is written.
+                      /*freestanding_link=*/link);
     if (rc != kExitOk)
     {
         return rc;
@@ -2074,8 +2193,6 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 #endif
         return fs::path("runtime") / name;
     };
-
-    const bool is_i386 = (arch == "i386");
 
     // The 32-bit target uses its own boot stub: crt0.S switches to long mode
     // (64-bit kernel), crt0_i386.S stays in 32-bit protected mode.
@@ -2172,6 +2289,12 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     //    it — but gcc would otherwise use SSE instructions for 16-byte
     //    aligned `{0}` zero-fills of array locals (issue #278), which #UD
     //    without OSFXSR. Real kernels (e.g. Linux) compile with -mno-sse too.
+    //
+    //    Because these flags are in force, an F32/F64 program is rejected by
+    //    codegen before this point (issue #314): with no SSE register class the
+    //    compiler silently falls back to x87 (__FLT_EVAL_METHOD__ == 2) and
+    //    computes different bits from the verified VM. Enabling SSE in the boot
+    //    path is issue #314's scope; until then this command fails closed.
     {
         const std::string cmd = shell_quote(cc) +
                                 " -ffreestanding -fno-builtin -nostdlib -std=c11 "
@@ -3307,16 +3430,31 @@ int run(int argc, char** argv)
 
     if (cmd == "check")
     {
-        // `curlee check [--define NAME=VALUE]... <file.curlee>`: the same
-        // verification pipeline as `build`, with per-build-target constants
-        // (issue #296) so a module that sizes static arrays from defines can
-        // be verified standalone (joeos's `make check` passes the same defines
-        // the build uses). No codegen is emitted.
+        // `curlee check [--define NAME=VALUE]... [--strict-loops]
+        // <file.curlee>`: the same verification pipeline as `build`, with
+        // per-build-target constants (issue #296) so a module that sizes
+        // static arrays from defines can be verified standalone (joeos's
+        // `make check` passes the same defines the build uses). No codegen
+        // is emitted.
         std::optional<std::string> path;
         std::vector<curlee::parser::BuildDefine> defines;
+        bool strict_loops = false;
         for (std::size_t i = 0; i < args.size();)
         {
             const std::string_view a = args[i];
+
+            // `--strict-loops`: additionally reject any array access or
+            // narrowing store the verifier could not prove sound for every
+            // loop iteration (a `while` with no invariant/decreases
+            // contract is checked once against its entry state —
+            // docs/loop-contracts.md). Off by default: JOE has ~55 such
+            // loops today and must keep building.
+            if (a == "--strict-loops")
+            {
+                strict_loops = true;
+                ++i;
+                continue;
+            }
 
             if (a == "--define")
             {
@@ -3383,7 +3521,9 @@ int run(int argc, char** argv)
 
         return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel, std::nullopt, false,
                              diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
-                             nullptr, nullptr, defines);
+                             nullptr, nullptr, defines,
+                             /*freestanding_i386=*/false,
+                             /*freestanding_link=*/false, strict_loops);
     }
 
     if (args.size() != 1)

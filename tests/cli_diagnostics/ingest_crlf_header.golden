@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_crlf_header.curlee:9:22: error: ingest format: malformed header (control character in header)
+  |
+  | static w: [U8; 16] = ingest("crlf_header.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^

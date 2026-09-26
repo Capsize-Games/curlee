@@ -23,7 +23,9 @@ using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
 using curlee::parser::BlockStmt;
+using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
+using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
 using curlee::parser::Function;
@@ -124,11 +126,18 @@ class Resolver
             declare(f.name, f.span, "duplicate function");
         }
 
+        statics_by_name_.clear();
+        for (const auto& s : program.statics)
+        {
+            statics_by_name_.emplace(s.name, &s);
+        }
+
         // Resolve static initializers (literal-only by type-checker rule, but
         // resolve like any expression so uses are recorded).
         for (const auto& s : program.statics)
         {
             resolve_expr(s.value);
+            resolve_static_invariants(s);
         }
 
         // Second pass: resolve bodies.
@@ -146,6 +155,12 @@ class Resolver
 
   private:
     std::vector<Scope> scopes_;
+    // Depth of `while` nesting the resolver is currently inside, so a
+    // `break`/`continue` can be rejected when it appears outside any
+    // loop (the "innermost loop only, no labels" rule needs no depth
+    // beyond zero-vs-nonzero — see resolve_stmt_node(BreakStmt/
+    // ContinueStmt)).
+    int loop_depth_ = 0;
     Resolution resolution_;
     std::vector<Diagnostic> diagnostics_;
     std::optional<std::filesystem::path> base_path_;
@@ -155,6 +170,11 @@ class Resolver
     // the parser for imported-module parsing.
     std::vector<curlee::parser::BuildDefine> defines_;
     bool resolving_ensures_ = false;
+    // The static whose invariant is being resolved, if any.
+    std::optional<std::string_view> invariant_of_;
+    // The module-level statics of the program being resolved, by name.
+    std::unordered_map<std::string_view, const curlee::parser::StaticVarDecl*>
+        statics_by_name_;
 
     struct ModuleInfo
     {
@@ -344,6 +364,62 @@ class Resolver
         resolution_.uses.push_back(NameUse{.target = def->id, .span = span});
     }
 
+    // Every name in a `modifies` clause is a mutable module-level static (an
+    // `extern static`, for an `extern fn`, whose host code can only reach
+    // those).
+    void resolve_modifies(const Function& f)
+    {
+        for (const auto& entry : *f.modifies)
+        {
+            const auto problem = modifies_problem(f, entry.name);
+            if (problem.empty())
+            {
+                continue;
+            }
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = problem;
+            d.span = entry.span;
+            diagnostics_.push_back(std::move(d));
+        }
+    }
+
+    // Why `name` cannot be listed by `f`'s `modifies` clause; empty if it can.
+    [[nodiscard]] std::string modifies_problem(const Function& f,
+                                               std::string_view name) const
+    {
+        const auto found = statics_by_name_.find(name);
+        const std::string quoted = "'" + std::string(name) + "'";
+        if (found == statics_by_name_.end())
+        {
+            return quoted +
+                   " is not a static; 'modifies' lists module-level statics";
+        }
+        if (found->second->is_const)
+        {
+            return quoted + " is a constant and cannot be modified";
+        }
+        if (f.is_extern && !found->second->is_extern)
+        {
+            return "an extern fn can only modify extern statics, and " +
+                   quoted + " is not one";
+        }
+        return {};
+    }
+
+    // A static's invariant may read the array it belongs to and nothing else
+    // declared at module level: it has to stay true when only that array's
+    // writers are checked.
+    void resolve_static_invariants(const curlee::parser::StaticVarDecl& s)
+    {
+        invariant_of_ = s.name;
+        for (const auto& inv : s.invariants)
+        {
+            resolve_pred(inv);
+        }
+        invariant_of_.reset();
+    }
+
     void resolve_function(const Function& f)
     {
         push_scope();
@@ -388,6 +464,11 @@ class Resolver
         if (f.fuel_bound.has_value())
         {
             resolve_pred(*f.fuel_bound);
+        }
+
+        if (f.modifies.has_value())
+        {
+            resolve_modifies(f);
         }
 
         for (const auto& s : f.body.stmts)
@@ -518,12 +599,45 @@ class Resolver
             resolve_pred(*s.decreases);
         }
 
+        ++loop_depth_;
         push_scope();
         for (const auto& stmt : s.body->stmts)
         {
             resolve_stmt(stmt);
         }
+        if (s.continue_step != nullptr)
+        {
+            for (const auto& stmt : s.continue_step->stmts)
+            {
+                resolve_stmt(stmt);
+            }
+        }
         pop_scope();
+        --loop_depth_;
+    }
+
+    void resolve_stmt_node(const BreakStmt&, Span span)
+    {
+        if (loop_depth_ == 0)
+        {
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = "'break' outside a loop";
+            d.span = span;
+            diagnostics_.push_back(std::move(d));
+        }
+    }
+
+    void resolve_stmt_node(const ContinueStmt&, Span span)
+    {
+        if (loop_depth_ == 0)
+        {
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = "'continue' outside a loop";
+            d.span = span;
+            diagnostics_.push_back(std::move(d));
+        }
     }
 
     void resolve_stmt_node(const MatchStmt& s, Span)
@@ -557,6 +671,8 @@ class Resolver
     void resolve_expr_node(const NameExpr& e, Span span) { use_name(e.name, span); }
 
     void resolve_expr_node(const curlee::parser::IntExpr&, Span) {}
+    // A float literal is a value literal with no name to resolve (issue #305).
+    void resolve_expr_node(const curlee::parser::FloatExpr&, Span) {}
     void resolve_expr_node(const curlee::parser::BoolExpr&, Span) {}
     void resolve_expr_node(const curlee::parser::StringExpr&, Span) {}
 
@@ -684,6 +800,11 @@ class Resolver
         {
             resolve_expr(*e.value);
         }
+        // `[e0, e1, ..., eN]`: every element is an ordinary expression.
+        for (const auto& el : e.list_elements)
+        {
+            resolve_expr(el);
+        }
     }
 
     void resolve_expr_node(const curlee::parser::PhysExpr&, Span)
@@ -764,6 +885,14 @@ class Resolver
         }
     }
 
+    void resolve_expr_node(const curlee::parser::RefArgExpr& e, Span span)
+    {
+        // `&a` / `&mut a` (this ticket) references the array binding `a`
+        // directly by name (there is no nested Expr to resolve, unlike
+        // addr_of's `target` above), so it goes straight to use_name.
+        use_name(e.name, span);
+    }
+
     void resolve_expr_node(const ScopedNameExpr&, Span)
     {
         // `Enum::Variant` is not a variable reference; do not call use_name().
@@ -789,7 +918,43 @@ class Resolver
         {
             return;
         }
+        if (invariant_of_.has_value() && names_module_state(p.name))
+        {
+            report_foreign_state(p.name, span);
+            return;
+        }
         use_name(p.name, span);
+    }
+
+    // Whether `name` currently resolves to a module-level declaration rather
+    // than a variable bound inside the predicate being resolved.
+    [[nodiscard]] bool names_module_state(std::string_view name) const
+    {
+        return !scopes_.empty() && scopes_.front().defs.contains(name) &&
+               !(scopes_.size() > 1 && lookup_above_root(name));
+    }
+
+    [[nodiscard]] bool lookup_above_root(std::string_view name) const
+    {
+        for (std::size_t i = scopes_.size(); i > 1; --i)
+        {
+            if (scopes_[i - 1].defs.contains(name))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void report_foreign_state(std::string_view name, Span span)
+    {
+        Diagnostic d;
+        d.severity = Severity::Error;
+        d.message =
+            "a static invariant can only mention its own array, not '" +
+            std::string(name) + "'";
+        d.span = span;
+        diagnostics_.push_back(std::move(d));
     }
 
     void resolve_pred_node(const curlee::parser::PredCall& p, Span span)
@@ -805,6 +970,9 @@ class Resolver
 
     void resolve_pred_node(const curlee::parser::PredInt&, Span) {}
     void resolve_pred_node(const curlee::parser::PredBool&, Span) {}
+    // A float literal in a predicate names nothing (issue #305 phase F3); it
+    // lowers to the `(r, e)` carrier in the verifier.
+    void resolve_pred_node(const curlee::parser::PredFloat&, Span) {}
 
     void resolve_pred_node(const curlee::parser::PredGroup& p, Span) { resolve_pred(*p.inner); }
 
@@ -814,6 +982,55 @@ class Resolver
     {
         resolve_pred(*p.lhs);
         resolve_pred(*p.rhs);
+    }
+
+    // `p.field`: the field name is not a variable reference (mirrors
+    // resolve_expr_node(StructLiteralExpr) above); only the base resolves.
+    void resolve_pred_node(const curlee::parser::PredMember& p, Span)
+    {
+        resolve_pred(*p.base);
+    }
+
+    // `a[i]`: the array name resolves like any other use; the index is an
+    // ordinary predicate.
+    void resolve_pred_node(const curlee::parser::PredIndex& p, Span span)
+    {
+        if (invariant_of_.has_value() && p.array != *invariant_of_)
+        {
+            report_foreign_state(p.array, span);
+        }
+        else
+        {
+            use_name(p.array, span);
+        }
+        resolve_pred(*p.index);
+    }
+
+    // `forall v in lo..hi: body`: the range is resolved outside the bound
+    // variable's scope, the body inside it.
+    void resolve_pred_node(const curlee::parser::PredForall& p, Span span)
+    {
+        resolve_pred(*p.lo);
+        resolve_pred(*p.hi);
+        push_scope();
+        declare(p.var, span, "duplicate definition");
+        resolve_pred(*p.body);
+        pop_scope();
+    }
+
+    // `old(e)` compares with the state at function entry, so it only makes
+    // sense in a postcondition.
+    void resolve_pred_node(const curlee::parser::PredOld& p, Span span)
+    {
+        if (!resolving_ensures_)
+        {
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = "old() is only allowed in an 'ensures' clause";
+            d.span = span;
+            diagnostics_.push_back(std::move(d));
+        }
+        resolve_pred(*p.inner);
     }
 };
 
@@ -868,7 +1085,7 @@ bool is_builtin_call_name(std::string_view name)
         "phys_read_u8",    "phys_read_u16",   "phys_read_u32",
         "phys_read_u64",   "phys_write_u8",   "phys_write_u16",
         "phys_write_u32",  "phys_write_u64",
-        "addr_of",
+        "addr_of",         "f32",             "f64",
     };
     return builtins.contains(name);
 }

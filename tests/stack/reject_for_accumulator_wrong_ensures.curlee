@@ -1,0 +1,16 @@
+// reject: ensures clause not satisfied
+// The `for` loop's own bounds are known, but what it leaves in `m` is
+// not: `m` reaches 7, so `result <= 3` must not be provable.
+fn peak() -> Int
+[ ensures result <= 3; ]
+{
+    let m: Int = 0;
+    for (i in 0..8) {
+        if (i > m) {
+            m = i;
+        }
+    }
+    return m;
+}
+
+fn main() -> Int { return peak(); }

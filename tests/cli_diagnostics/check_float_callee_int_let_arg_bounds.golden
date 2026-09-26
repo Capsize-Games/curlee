@@ -1,0 +1,11 @@
+tests/fixtures/check_float_callee_int_let_arg_bounds.curlee:12:26: error: array index out of bounds for 'q' (array length 8)
+  |
+  |     let x : Int = h(1.5, q[i]);
+  |                          ^^^^
+note: model:
+i@0 = (- 1)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
+tests/fixtures/check_float_callee_int_let_arg_bounds.curlee:12:19: error: verification cannot model the result of 'h' because its signature involves floating-point values
+  |
+  |     let x : Int = h(1.5, q[i]);
+  |                   ^^^^^^^^^^^^

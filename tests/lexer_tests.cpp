@@ -38,9 +38,10 @@ int main()
     // Cover TokenKind stringification (used in diagnostics and tests).
     {
         constexpr TokenKind all_kinds[] = {
-            TokenKind::Eof,           TokenKind::Identifier,
-            TokenKind::IntLiteral,    TokenKind::PhysAddrLiteral,
-            TokenKind::StringLiteral, TokenKind::KwFn,
+            TokenKind::Eof,             TokenKind::Identifier,
+            TokenKind::IntLiteral,      TokenKind::FloatLiteral,
+            TokenKind::PhysAddrLiteral, TokenKind::StringLiteral,
+            TokenKind::KwFn,
             TokenKind::KwExtern,      TokenKind::KwLet,
             TokenKind::KwIf,          TokenKind::KwElse,
             TokenKind::KwWhile,       TokenKind::KwReturn,
@@ -53,6 +54,7 @@ int main()
             TokenKind::KwAs,          TokenKind::KwPhys,
             TokenKind::KwStruct,      TokenKind::KwEnum,
             TokenKind::KwMatch,       TokenKind::KwStatic,
+            TokenKind::KwConst,
             TokenKind::LParen,
             TokenKind::RParen,        TokenKind::LBrace,
             TokenKind::RBrace,        TokenKind::LBracket,
@@ -70,6 +72,9 @@ int main()
             TokenKind::Pipe,          TokenKind::Caret,
             TokenKind::Tilde,         TokenKind::ShiftLeft,
             TokenKind::ShiftRight,    TokenKind::Percent,
+            TokenKind::KwFor,         TokenKind::KwIn,
+            TokenKind::DotDot,        TokenKind::KwBreak,
+            TokenKind::KwContinue,
         };
 
         for (const auto kind : all_kinds)
@@ -140,6 +145,144 @@ int main()
         {
             fail("expected error for dangling '0x'");
         }
+    }
+
+    {
+        // Floating-point literals (issue #305): a fractional part and/or an
+        // exponent (`DIGITS '.' DIGITS [exp]` / `DIGITS exp`), with underscore
+        // separators tolerated in the digit runs.
+        const std::string src = "1.5 0.5 1.0e-3 2e10 1_0.5 6.02E+23 7e2_0";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for float literals");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::FloatLiteral, "1.5");
+        expect_token(toks, 1, TokenKind::FloatLiteral, "0.5");
+        expect_token(toks, 2, TokenKind::FloatLiteral, "1.0e-3");
+        expect_token(toks, 3, TokenKind::FloatLiteral, "2e10");
+        expect_token(toks, 4, TokenKind::FloatLiteral, "1_0.5");
+        expect_token(toks, 5, TokenKind::FloatLiteral, "6.02E+23");
+        expect_token(toks, 6, TokenKind::FloatLiteral, "7e2_0");
+        expect_token(toks, 7, TokenKind::Eof, "");
+    }
+
+    {
+        // A trailing '.' is not a float literal: `1.` is a lex error, which keeps
+        // member-style access and the integer path unambiguous (issue #305). The
+        // exact message is asserted so a mis-lex that produced a *different*
+        // diagnostic could not pass this case.
+        const std::string src = "1.";
+        const auto res = lex(src);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+        {
+            fail("expected error for a trailing '.' in a float literal");
+        }
+        const auto& d = std::get<curlee::diag::Diagnostic>(res);
+        if (d.message != "invalid float literal: expected digits after '.'")
+        {
+            fail("unexpected diagnostic message for a trailing '.' in a float literal");
+        }
+    }
+
+    {
+        // An exponent with no digits is a lex error (`1e`, `1e+`, `2E-`), with a
+        // message distinct from the trailing-'.' case — asserted, not just "some
+        // diagnostic was produced".
+        for (const std::string& src : {std::string("1e"), std::string("1e+"), std::string("2E-")})
+        {
+            const auto res = lex(src);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+            {
+                fail("expected error for an exponent with no digits: " + src);
+            }
+            const auto& d = std::get<curlee::diag::Diagnostic>(res);
+            if (d.message != "invalid float literal: expected digits in exponent")
+            {
+                fail("unexpected diagnostic message for exponent form: " + src);
+            }
+        }
+    }
+
+    {
+        // `for`/`in`/`..` (the range operator): `0..8` must lex as
+        // IntLiteral, DotDot, IntLiteral, not attempt a float literal on
+        // the first '.' and then fail on the second.
+        const std::string src = "for (i in 0..8)";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for a for-loop range header");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwFor, "for");
+        expect_token(toks, 1, TokenKind::LParen, "(");
+        expect_token(toks, 2, TokenKind::Identifier, "i");
+        expect_token(toks, 3, TokenKind::KwIn, "in");
+        expect_token(toks, 4, TokenKind::IntLiteral, "0");
+        expect_token(toks, 5, TokenKind::DotDot, "..");
+        expect_token(toks, 6, TokenKind::IntLiteral, "8");
+        expect_token(toks, 7, TokenKind::RParen, ")");
+        expect_token(toks, 8, TokenKind::Eof, "");
+    }
+
+    {
+        // A range between two names (`n..m`, e.g. a for-loop over
+        // variables rather than literals) lexes '..' as its own token
+        // too — it does not depend on either side being a digit.
+        const std::string src = "n..m";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for a name..name range");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::Identifier, "n");
+        expect_token(toks, 1, TokenKind::DotDot, "..");
+        expect_token(toks, 2, TokenKind::Identifier, "m");
+        expect_token(toks, 3, TokenKind::Eof, "");
+    }
+
+    {
+        // The range operator must not disturb float literals on either
+        // side of it, nor float literals elsewhere (e.g. inside a loop
+        // contract's `invariant`/`decreases` predicate, which share this
+        // same lexer): `1.5` and `0.5` must still lex as single
+        // FloatLiteral tokens, not be broken up by the '..' fix above.
+        const std::string src = "1.5..0.5 invariant x < 1.5;";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for floats adjacent to '..' and in a "
+                "contract clause");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::FloatLiteral, "1.5");
+        expect_token(toks, 1, TokenKind::DotDot, "..");
+        expect_token(toks, 2, TokenKind::FloatLiteral, "0.5");
+        expect_token(toks, 3, TokenKind::KwInvariant, "invariant");
+        expect_token(toks, 4, TokenKind::Identifier, "x");
+        expect_token(toks, 5, TokenKind::Less, "<");
+        expect_token(toks, 6, TokenKind::FloatLiteral, "1.5");
+        expect_token(toks, 7, TokenKind::Semicolon, ";");
+        expect_token(toks, 8, TokenKind::Eof, "");
+    }
+
+    {
+        // `break`/`continue` keywords.
+        const std::string src = "break; continue;";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for break/continue keywords");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwBreak, "break");
+        expect_token(toks, 1, TokenKind::Semicolon, ";");
+        expect_token(toks, 2, TokenKind::KwContinue, "continue");
+        expect_token(toks, 3, TokenKind::Semicolon, ";");
+        expect_token(toks, 4, TokenKind::Eof, "");
     }
 
     {

@@ -1,0 +1,16 @@
+// Passing a static by `&` to a function that only reads it stays allowed.
+// expect: pass
+
+static a: [Int; 4] = [0; 4];
+
+fn first(p: &[Int; 4]) -> Int
+  [ requires p[0] == 3;
+    ensures result == 3; ]
+{
+  return a[0] + p[0] - a[0];
+}
+
+fn main() -> Int {
+  a[0] = 3;
+  return first(&a);
+}

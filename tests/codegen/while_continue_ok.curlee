@@ -1,0 +1,17 @@
+fn main() -> Int {
+  let i: Int = 0;
+  let n: Int = 10;
+  let evens: Int = 0;
+  while (i < n)
+    [ invariant 0 <= i && i <= n;
+      decreases n - i; ]
+  {
+    if (i % 2 == 1) {
+      i = i + 1;
+      continue;
+    }
+    evens = evens + 1;
+    i = i + 1;
+  }
+  return evens;
+}

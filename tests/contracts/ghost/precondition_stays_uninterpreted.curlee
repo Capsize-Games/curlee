@@ -1,0 +1,16 @@
+// A ghost function with its own `requires` is not expanded: its body is only
+// meaningful where the precondition holds.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn ok(i: Int, d: Int) -> Bool
+  [ requires d != 0; ]
+{ return i >= 0 && i < 4; }
+
+static g: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires ok(i, 1); ]
+{
+  return g[i];
+}

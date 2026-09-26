@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+// Positive control for the strict-margin fix (issue #305 phase F3): a STRICT
+// comparison with a genuine margin still verifies. `v` is pinned to [5,6], so
+// the strict prove margins `r_a - e_a > r_b + e_b` (for `> 0.0`) and
+// `r_a + e_a < r_b - e_b` (for `< 10.0`) both hold with room to spare — the
+// strictness correction must not reject a legitimately provable strict clause.
+fn gt(v : F64) -> F64
+  [ requires v >= 5.0 && v <= 6.0;
+    ensures result > 0.0; ]
+{
+    return v;
+}
+
+fn lt(v : F64) -> F64
+  [ requires v >= 5.0 && v <= 6.0;
+    ensures result < 10.0; ]
+{
+    return v;
+}
+
+fn main() -> Int
+{
+    let a : F64 = gt(5.0);
+    let b : F64 = lt(6.0);
+    return 0;
+}

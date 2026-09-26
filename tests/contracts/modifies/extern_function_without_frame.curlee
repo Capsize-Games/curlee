@@ -1,0 +1,16 @@
+// Without a clause, an `extern fn` may write every `extern static`.
+// expect: fail
+// error: ensures clause not satisfied
+
+extern static ticks: [Int; 4] = [0; 4];
+extern static flags: [Int; 4] = [0; 4];
+
+extern fn host_tick() -> Unit;
+
+fn f() -> Int
+  [ ensures result == 4; ]
+{
+  flags[0] = 4;
+  host_tick();
+  return flags[0];
+}

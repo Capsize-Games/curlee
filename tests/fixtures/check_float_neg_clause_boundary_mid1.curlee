@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 soundness regression (the four-operator x both-orientation
+// negation family, magnitude ~1). Each pair of literals straddles the midpoint
+// between 1.0 and its + neighbour: LO rounds down to 1.0, HI rounds up to
+// 1.0 + 2^-52. Every negated clause below is therefore FALSE at runtime, so
+// every function must FAIL verification with an `ensures clause not satisfied`
+// diagnostic. Before the fix all four verified (rc 0, no output) because
+// `prove(!A)` used `deny(A)`.
+//
+//   HI = 1.00000000000000011102230246251565404236326680908203125  (RN -> 1 + 2^-52)
+//   LO = 1.00000000000000011102230246251565404236306680908203125  (RN -> 1.0)
+fn neg_gt() -> F64
+  [ requires true;
+    ensures !(result > 1.00000000000000011102230246251565404236306680908203125); ]
+{
+    return 1.00000000000000011102230246251565404236326680908203125;
+}
+
+fn neg_ge() -> F64
+  [ requires true;
+    ensures !(result >= 1.00000000000000011102230246251565404236306680908203125); ]
+{
+    return 1.00000000000000011102230246251565404236326680908203125;
+}
+
+fn neg_lt() -> F64
+  [ requires true;
+    ensures !(result < 1.00000000000000011102230246251565404236326680908203125); ]
+{
+    return 1.00000000000000011102230246251565404236306680908203125;
+}
+
+fn neg_le() -> F64
+  [ requires true;
+    ensures !(result <= 1.00000000000000011102230246251565404236326680908203125); ]
+{
+    return 1.00000000000000011102230246251565404236306680908203125;
+}
+
+fn main() -> Int
+{
+    return 0;
+}

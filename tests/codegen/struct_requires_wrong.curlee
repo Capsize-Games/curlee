@@ -1,0 +1,13 @@
+struct P {
+  x: Int;
+}
+
+fn f(p: P) -> Int
+  [ requires p.x > 0; ]
+{
+  return p.x;
+}
+
+fn main() -> Int {
+  return f(P{ x: 0 });
+}

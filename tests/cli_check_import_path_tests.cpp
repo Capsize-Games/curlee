@@ -8,6 +8,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <unistd.h>
 
 namespace fs = std::filesystem;
@@ -53,7 +54,7 @@ int main()
         std::string err;
     };
 
-    const auto run_check = [](const fs::path& entry)
+    const auto run_cli = [](std::vector<std::string> args)
     {
         std::ostringstream captured_out;
         std::ostringstream captured_err;
@@ -61,10 +62,12 @@ int main()
         std::streambuf* old_out = std::cout.rdbuf(captured_out.rdbuf());
         std::streambuf* old_err = std::cerr.rdbuf(captured_err.rdbuf());
 
-        std::string command = "curlee";
-        std::string subcommand = "check";
-        std::string file_arg = entry.string();
-        std::array<char*, 3> argv = {command.data(), subcommand.data(), file_arg.data()};
+        std::vector<char*> argv;
+        argv.reserve(args.size());
+        for (auto& arg : args)
+        {
+            argv.push_back(arg.data());
+        }
 
         RunResult run;
         run.rc = curlee::cli::run(static_cast<int>(argv.size()), argv.data());
@@ -76,6 +79,9 @@ int main()
         run.err = captured_err.str();
         return run;
     };
+
+    const auto run_check = [&](const fs::path& entry)
+    { return run_cli({"curlee", "check", entry.string()}); };
 
     const auto expect_contains = [](const std::string& text, std::string_view needle)
     {
@@ -301,6 +307,50 @@ int main()
             die("expected check to fail when stdlib python_ffi usage is not inside unsafe");
         }
         expect_contains(run.err, "python_ffi is not part of the Curlee v1 surface");
+    }
+
+    // #315: a bare entry filename has an empty parent_path(). It must resolve
+    // imports exactly like ./entry.curlee, never pass an empty path to
+    // filesystem::absolute and abort the process.
+    {
+        const fs::path root =
+            fs::temp_directory_path() / "curlee_cli_tests" /
+            ("bare_relative_import_" + std::to_string(pid));
+        std::error_code ec;
+        fs::remove_all(root, ec);
+        write_text(root / "mathmod.curlee",
+                   "fn add1(x: Int) -> Int { return x + 1; }\n");
+        write_text(root / "entry.curlee",
+                   "import mathmod;\n\n"
+                   "fn main() -> Int { return 42; }\n");
+
+        const fs::path old_cwd = fs::current_path();
+        fs::current_path(root);
+        const RunResult bare_check =
+            run_cli({"curlee", "check", "entry.curlee"});
+        const RunResult dotted_check =
+            run_cli({"curlee", "check", "./entry.curlee"});
+        const RunResult absolute_check =
+            run_cli({"curlee", "check", (root / "entry.curlee").string()});
+        const RunResult bare_run = run_cli({"curlee", "run", "entry.curlee"});
+        const RunResult bare_build = run_cli(
+            {"curlee", "build", "--target", "freestanding-c", "-o", "entry.c",
+             "entry.curlee"});
+        fs::current_path(old_cwd);
+
+        if (bare_check.rc != 0 || dotted_check.rc != 0 ||
+            absolute_check.rc != 0 || bare_run.rc != 0 ||
+            bare_build.rc != 0)
+        {
+            die("bare, ./, and absolute import forms must succeed; stderr:\n" +
+                bare_check.err + bare_run.err + bare_build.err);
+        }
+        expect_empty(bare_check.err, "bare check stderr");
+        expect_contains(bare_run.out, "curlee run: result 42");
+        if (!fs::is_regular_file(root / "entry.c"))
+        {
+            die("bare relative build did not write entry.c");
+        }
     }
 
     return 0;

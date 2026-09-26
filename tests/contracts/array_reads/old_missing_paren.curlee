@@ -1,0 +1,11 @@
+// `old(` is closed by `)`.
+// expect: fail
+// error: expected ')' after old(...)
+
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ ensures old(level[0] > 0; ]
+{
+  return 0;
+}

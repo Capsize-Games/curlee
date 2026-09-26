@@ -1,0 +1,11 @@
+// ...and the end of a body that has no `return`.
+// expect: fail
+// error: static invariant of 'level' may not hold when 'set' returns
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn set() -> Unit
+{
+  level[0] = 500;
+}

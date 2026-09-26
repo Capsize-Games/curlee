@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §4.1: the declared `[T; N]` is authoritative for shape and the blob
+// for data; a mismatch is a hard error naming both sides:
+//   ingest shape mismatch: blob has 65537 elements, declared [U8; 65536]
+
+static w: [U8; 65536] = ingest("shape_mismatch.npy");

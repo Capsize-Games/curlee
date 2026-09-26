@@ -1,0 +1,35 @@
+// A function that writes the static keeps its invariant; a reader may rely
+// on it.
+// expect: pass
+// run: result 51
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4; ]
+{
+  if (level[i] < 100) {
+    level[i] = level[i] + 1;
+  }
+  return;
+}
+
+fn get(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    ensures 0 <= result && result <= 100; ]
+{
+  return level[i];
+}
+
+fn main() -> Int {
+  let n: Int = 0;
+  while (n < 51)
+    [ invariant 0 <= n && n <= 51;
+      decreases 51 - n; ]
+  {
+    bump(1);
+    n = n + 1;
+  }
+  return get(1);
+}

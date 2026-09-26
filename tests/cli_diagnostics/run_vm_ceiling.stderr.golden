@@ -1,0 +1,4 @@
+tests/fixtures/ingest/run_vm_ceiling.curlee:12:25: error: ingest: 40000 elements exceeds the VM constant-pool ceiling of 32766 for this lowering
+  |
+  | static w: [U8; 40000] = ingest("w_u8_40000.npy");
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^

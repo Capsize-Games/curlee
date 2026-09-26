@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_too_many_bytes.curlee:7:27: error: ingest oversized: 1048576 payload bytes exceeds the 524288-byte (512 KiB) limit
+  |
+  | static w: [U64; 131072] = ingest("too_many_bytes.npy");
+  |                           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

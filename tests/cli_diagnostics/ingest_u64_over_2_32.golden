@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_u64_over_2_32.curlee:9:22: error: ingest element 3 of 'u64_over_2_32.npy' is out of range for [U64; 8]: U64 out of range: Int -> U64 widening requires 0 <= value < 2^32 (4294967296)
+  |
+  | static w: [U64; 8] = ingest("u64_over_2_32.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -1,0 +1,9 @@
+// A shift by a variable amount keeps the 64-bit model.
+// expect: pass
+
+fn by(x: Int, n: Int) -> Int
+  [ requires x == 16 && n == 2;
+    ensures result == 4; ]
+{
+  return x >> n;
+}

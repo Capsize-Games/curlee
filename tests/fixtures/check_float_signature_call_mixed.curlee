@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 follow-up FU-2, the "is needed" rule): a direct
+// float-signature call whose callee also has a modelled (Int) parameter is
+// needed — the unmodelled result is partly a function of a value the fragment
+// can reason about — so it fails closed rather than leaving the binding
+// silently unconstrained.
+fn g(a : F64, n : Int) -> Int { return n; }
+
+fn main() -> Int
+{
+    let x : Int = g(1.5, 7);
+    return x;
+}

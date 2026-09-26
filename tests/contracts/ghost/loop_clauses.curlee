@@ -1,0 +1,19 @@
+// Unfolding also applies in a loop `invariant` and `decreases`.
+// expect: pass
+
+ghost fn remaining(n: Int, i: Int) -> Int { return n - i; }
+ghost fn bounded(i: Int, n: Int) -> Bool { return i >= 0 && i <= n; }
+
+fn count(n: Int) -> Int
+  [ requires n >= 0;
+    ensures result == n; ]
+{
+  let i: Int = 0;
+  while (i < n)
+    [ invariant bounded(i, n);
+      decreases remaining(n, i); ]
+  {
+    i = i + 1;
+  }
+  return i;
+}

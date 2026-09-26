@@ -1,0 +1,23 @@
+// reject: ensures clause not satisfied
+// The same, with the call inside an `if` branch.
+static SEED: [U8; 1] = [7; 1];
+
+fn set_first(buf: &mut [U8; 4], v: U8) -> Unit
+{
+    buf[0] = v;
+    return;
+}
+
+fn main() -> Int
+[ ensures result == 1; ]
+{
+    let a: [U8; 4] = [0; 4];
+    a[0] = 1;
+    let v: U8 = SEED[0];
+    let c: Int = 1;
+    if (c > 0) {
+        set_first(&mut a, v);
+    }
+    let x: U8 = a[0];
+    return x + 0;
+}

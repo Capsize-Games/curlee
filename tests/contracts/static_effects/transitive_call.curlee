@@ -1,0 +1,20 @@
+// The writer is reached through another function.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 0;
+}
+
+fn middle() -> Int { let z: Int = set(); return 0; }
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  let z: Int = middle();
+  return buf[0];
+}

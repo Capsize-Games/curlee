@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 soundness regression (executed false proof #1): the
+// `prove` margin of a STRICT `>` comparison must itself be strict. `v` is
+// pinned to exactly 0.0, so `result > 0.0` is false at runtime — the VM
+// returns 0.0 and main() below would return 1. Before the fix the non-strict
+// prove margin `r_a - e_a >= r_b + e_b` discharged the clause (rc 0).
+fn f(v : F64) -> F64
+  [ requires v >= 0.0 && v <= 0.0;
+    ensures result > 0.0; ]
+{
+    return v;
+}
+
+fn main() -> Int
+{
+    let r : F64 = f(0.0);
+    if (r > 0.0)
+    {
+        return 0;
+    }
+    return 1;
+}

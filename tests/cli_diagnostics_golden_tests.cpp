@@ -1037,6 +1037,8 @@ int main(int argc, char** argv)
     const fs::path rel_array_oob_neg = fs::path("tests/fixtures/check_array_oob_neg.curlee");
     const fs::path rel_array_oob_unproven =
         fs::path("tests/fixtures/check_array_oob_unproven.curlee");
+    const fs::path rel_array_oob_return_unproven =
+        fs::path("tests/fixtures/check_array_oob_return_unproven.curlee");
     const fs::path rel_array_len_mismatch =
         fs::path("tests/fixtures/check_array_len_mismatch.curlee");
     const fs::path rel_array_elem_mismatch =
@@ -1083,6 +1085,147 @@ int main(int argc, char** argv)
     const fs::path rel_static_u8_scalar =
         fs::path("tests/fixtures/check_static_u8_scalar.curlee");
     const fs::path rel_static_oob = fs::path("tests/fixtures/check_static_oob.curlee");
+    // Constant-array ingestion fixtures (issue #306 track 1 / #311, phase I-A)
+    // live next to their `.npy` blobs, because an ingest path resolves relative
+    // to the declaring source file's directory (import root #1) and `..` is
+    // rejected by design.
+    const fs::path ingest_dir = fs::path("tests/fixtures/ingest");
+    // Floating-point support (issue #305): the F1 front end type-checks F32/F64
+    // and rejects every out-of-scope float construct with a span-precise hard
+    // error; the F2 codegen/VM work makes float programs RUN and EMIT (x86_64),
+    // while the i386 freestanding target rejects F32/F64 (§5.5).
+    const fs::path rel_float_ok = fs::path("tests/fixtures/check_float_ok.curlee");
+    const fs::path rel_run_float_value = fs::path("tests/fixtures/run_float_value.curlee");
+    const fs::path rel_float_reject_ops =
+        fs::path("tests/fixtures/check_float_reject_ops.curlee");
+    const fs::path rel_float_reject_contract =
+        fs::path("tests/fixtures/check_float_reject_contract.curlee");
+    const fs::path rel_float_reject_function_contract =
+        fs::path("tests/fixtures/check_float_reject_function_contract.curlee");
+    const fs::path rel_float_reject_bool_position =
+        fs::path("tests/fixtures/check_float_reject_bool_position.curlee");
+    const fs::path rel_float_reject_refinement =
+        fs::path("tests/fixtures/check_float_reject_refinement.curlee");
+    const fs::path rel_float_reject_ghost =
+        fs::path("tests/fixtures/check_float_reject_ghost.curlee");
+    const fs::path rel_build_float_local = fs::path("tests/fixtures/build_float_local.curlee");
+    // F2 follow-up (issue #305, found by the F2 verification review): the
+    // x86_64 `build --link` kernel target compiles the emitted C with
+    // -mno-sse -mno-sse2, which silently falls back to x87 for a float program
+    // that needs no SSE register class (all-Int signatures) and computes
+    // different bits from the verified VM. The link target now rejects F32/F64
+    // (issue #314 tracks enabling SSE on the boot path).
+    const fs::path rel_build_float_link_not_supported =
+        fs::path("tests/fixtures/build_float_link_not_supported.curlee");
+    // Regression (issue #305 review): a float-bearing signature must not skip the
+    // function body. Body-level obligations that do not depend on a float value
+    // (array bounds, integer call-site requires) are still checked.
+    const fs::path rel_float_body_bounds =
+        fs::path("tests/fixtures/check_float_body_bounds.curlee");
+    const fs::path rel_float_body_call_requires =
+        fs::path("tests/fixtures/check_float_body_call_requires.curlee");
+    const fs::path rel_float_main_bounds =
+        fs::path("tests/fixtures/check_float_main_bounds.curlee");
+    const fs::path rel_float_implicit_conversion =
+        fs::path("tests/fixtures/check_float_implicit_conversion.curlee");
+    const fs::path rel_float_predicate =
+        fs::path("tests/fixtures/check_float_predicate.curlee");
+    // Regression (issue #305 F1 review, blocker 1): a float-typed `let`
+    // initializer or assignment RHS must still be walked for obligations
+    // (array bounds), and (blocker 2) a float-signature or non-Int/Bool
+    // parameter callee must still lower its arguments. Every fixture below was
+    // silently accepted (rc 0, no output) before the fix.
+    const fs::path rel_float_let_index_bounds =
+        fs::path("tests/fixtures/check_float_let_index_bounds.curlee");
+    const fs::path rel_float_let_index_bounds_float_fn =
+        fs::path("tests/fixtures/check_float_let_index_bounds_float_fn.curlee");
+    const fs::path rel_float_assign_index_bounds =
+        fs::path("tests/fixtures/check_float_assign_index_bounds.curlee");
+    const fs::path rel_float_callee_arg_bounds =
+        fs::path("tests/fixtures/check_float_callee_arg_bounds.curlee");
+    const fs::path rel_float_callee_arg_assign_bounds =
+        fs::path("tests/fixtures/check_float_callee_arg_assign_bounds.curlee");
+    const fs::path rel_float_callee_int_let_arg_bounds =
+        fs::path("tests/fixtures/check_float_callee_int_let_arg_bounds.curlee");
+    const fs::path rel_unsigned_callee_arg_bounds =
+        fs::path("tests/fixtures/check_unsigned_callee_arg_bounds.curlee");
+    // Regression (issue #305 F1 follow-up FU-1): expressions inside an `unsafe`
+    // block must be given expression ids so TypeInfo resolves their types. A
+    // float binding plus Phys read/write inside `unsafe` (the F1 target shape)
+    // used to be rejected with spurious float/call diagnostics.
+    const fs::path rel_float_unsafe_phys =
+        fs::path("tests/fixtures/check_float_unsafe_phys.curlee");
+    // Regression (issue #305 F1 follow-up FU-2): the "cannot model the result"
+    // guard must not key on the syntactic root. A direct, clause-free
+    // float-signature call initializer leaves the binding soundly unconstrained
+    // (accepted); a compound initializer/RHS or a callee that mixes a modelled
+    // (Int/Bool) parameter with its float one IS needed and fails closed.
+    const fs::path rel_float_signature_call_direct =
+        fs::path("tests/fixtures/check_float_signature_call_direct.curlee");
+    const fs::path rel_float_signature_call_compound =
+        fs::path("tests/fixtures/check_float_signature_call_compound.curlee");
+    const fs::path rel_float_signature_call_mixed =
+        fs::path("tests/fixtures/check_float_signature_call_mixed.curlee");
+    const fs::path rel_float_signature_call_assign =
+        fs::path("tests/fixtures/check_float_signature_call_assign.curlee");
+    const fs::path rel_float_signature_call_assign_direct =
+        fs::path("tests/fixtures/check_float_signature_call_assign_direct.curlee");
+    // Issue #305 phase F3: the float-contract fixtures.
+    const fs::path rel_float_contract_linear =
+        fs::path("tests/fixtures/check_float_contract_linear.curlee");
+    const fs::path rel_float_reject_nonlinear_product =
+        fs::path("tests/fixtures/check_float_reject_nonlinear_product.curlee");
+    const fs::path rel_float_reject_computed_equality =
+        fs::path("tests/fixtures/check_float_reject_computed_equality.curlee");
+    const fs::path rel_float_div_no_floor =
+        fs::path("tests/fixtures/check_float_div_no_floor.curlee");
+    const fs::path rel_float_cond_branch_fact =
+        fs::path("tests/fixtures/check_float_cond_branch_fact.curlee");
+    // Issue #305 phase F3 soundness fix: strict float comparisons need a strict
+    // `prove` margin and a non-strict `deny` margin. The first two fixtures pin
+    // the two executed false proofs (a strict `>`/`<` clause discharged for
+    // equal operands, and the else branch of `if (a > b)` proving anything for
+    // a == b); the third pins the same deny fact on the `while` exit path. The
+    // two positive controls pin that a genuinely provable strict clause and the
+    // unchanged non-strict `>=`/`<=` fragment still verify.
+    const fs::path rel_float_strict_prove_gt =
+        fs::path("tests/fixtures/check_float_strict_prove_gt.curlee");
+    const fs::path rel_float_strict_prove_lt =
+        fs::path("tests/fixtures/check_float_strict_prove_lt.curlee");
+    const fs::path rel_float_else_leak = fs::path("tests/fixtures/check_float_else_leak.curlee");
+    const fs::path rel_float_while_deny = fs::path("tests/fixtures/check_float_while_deny.curlee");
+    const fs::path rel_float_strict_margin_ok =
+        fs::path("tests/fixtures/check_float_strict_margin_ok.curlee");
+    const fs::path rel_float_nonstrict_margin_ok =
+        fs::path("tests/fixtures/check_float_nonstrict_margin_ok.curlee");
+    // Issue #305 phase F3 fix: the §4.3 step-3 divisor floor buffered while
+    // lowering an expression in an Int-returning function used to be dropped
+    // (rc 0); every function exit path must now discharge it.
+    const fs::path rel_float_div_floor_buffered =
+        fs::path("tests/fixtures/check_float_div_floor_buffered.curlee");
+    // Issue #305 phase F3 soundness fix (negation role): `prove(!A)` must be
+    // `!assume(A)` (the contrapositive of `A => assume(A)`), NOT `deny(A)`,
+    // which is only necessary for `!A`. The three must-fail fixtures below were
+    // all silently accepted (rc 0) before the fix; the positive control pins
+    // that the provable negated and non-negated fragments are unweakened.
+    const fs::path rel_float_neg_clause_repro =
+        fs::path("tests/fixtures/check_float_neg_clause_repro.curlee");
+    const fs::path rel_float_neg_clause_boundary_mid1 =
+        fs::path("tests/fixtures/check_float_neg_clause_boundary_mid1.curlee");
+    const fs::path rel_float_neg_clause_boundary_mid100 =
+        fs::path("tests/fixtures/check_float_neg_clause_boundary_mid100.curlee");
+    const fs::path rel_float_neg_clause_ok =
+        fs::path("tests/fixtures/check_float_neg_clause_ok.curlee");
+    // Issue #305 phase F3 loop-carried soundness blocker: a float binding the
+    // loop body assigns must not leak its pre-loop `let` fact into the
+    // continuation. The must-fail fixture covers `<`/`>` in F64 and F32; the
+    // positive control pins that legitimate float loops (an invariant loop, a
+    // loop whose post-loop value is not loop-carried, and a float branch join)
+    // still verify.
+    const fs::path rel_float_loop_poststate =
+        fs::path("tests/fixtures/check_float_loop_poststate.curlee");
+    const fs::path rel_float_loop_ok =
+        fs::path("tests/fixtures/check_float_loop_ok.curlee");
     const fs::path rel_run_global_state = fs::path("tests/fixtures/run_global_state.curlee");
     const fs::path rel_run_static_array_vm =
         fs::path("tests/fixtures/run_static_array_vm.curlee");
@@ -1849,6 +1992,16 @@ int main(int argc, char** argv)
         {
             return 1;
         }
+        // Issue #313: returning an indexed element directly, without an
+        // `ensures` clause, must not bypass the same bounds obligation.
+        if (!run_stderr_case("check-array-oob-return-unproven",
+                             {"curlee", "check",
+                              rel_array_oob_return_unproven.string()},
+                             dir / "check_array_oob_return_unproven.golden",
+                             false))
+        {
+            return 1;
+        }
         // MVP rejection diagnostics: length mismatch, element-type mismatch on
         // write, multi-dimensional indexing, bare-array-as-value, arrays in
         // struct fields / params / return types / ghost snapshots, and
@@ -2048,6 +2201,620 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-static-oob",
                              {"curlee", "check", rel_static_oob.string()},
                              dir / "check_static_oob.golden", false))
+        {
+            return 1;
+        }
+
+        // ------------------------------------------------------------------
+        // Build-time constant-array ingestion (issue #306 track 1, implemented
+        // as issue #311, phase I-A — integer element kinds only).
+        //
+        // Every rejection below is a span-precise HARD error with no partial
+        // ingest: the reader validates the `.npy` v1.0 accepted subset, then the
+        // resolver-level pass compares the declared `[T; N]` against the blob
+        // (element kind, then shape), enforces the element/byte ceilings and the
+        // `[U64; N]` value domain, and the VM path enforces its u16
+        // constant-index ceiling.
+        //
+        // The value round trip is asserted here (`run_ingest_u8_16` prints a
+        // value derived from several elements), because the `tests/run` harness
+        // only asserts success.
+        //
+        // Golden files: ingest_wrong_position.golden, ingest_non_literal.golden,
+        // ingest_missing_file.golden, ingest_unsafe_path.golden,
+        // ingest_absolute_path.golden, ingest_bad_magic.golden,
+        // ingest_bad_version.golden, ingest_bad_dtype.golden,
+        // ingest_fortran.golden, ingest_rank3.golden, ingest_truncated.golden,
+        // ingest_trailing.golden, ingest_shape_mismatch.golden,
+        // ingest_kind_mismatch.golden, ingest_too_many_elements.golden,
+        // ingest_too_many_bytes.golden, ingest_u64_over_2_32.golden,
+        // ingest_u64_over_2_63.golden, ingest_u64_ok.golden,
+        // ingest_define_len_ok.golden, ingest_define_len_mismatch.golden,
+        // run_ingest_u8_16.stdout.golden, run_ingest_u8_16.stderr.golden,
+        // run_ingest_kinds.stdout.golden, run_ingest_kinds.stderr.golden,
+        // run_ingest_u8_5000.stdout.golden, run_ingest_u8_5000.stderr.golden,
+        // run_vm_ceiling.stderr.golden.
+        // ------------------------------------------------------------------
+        auto ingest_check = [&](const std::string& case_name, const std::string& fixture,
+                                const fs::path& golden) -> bool
+        {
+            return run_stderr_case("ingest-" + case_name,
+                                   {"curlee", "check", (ingest_dir / fixture).string()}, golden,
+                                   false);
+        };
+
+        // Positional and argument-shape errors.
+        if (!ingest_check("wrong-position", "check_ingest_wrong_position.curlee",
+                          dir / "ingest_wrong_position.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("non-literal", "check_ingest_non_literal.curlee",
+                          dir / "ingest_non_literal.golden"))
+        {
+            return 1;
+        }
+        // Path resolution: missing file, `..` escape, absolute path.
+        if (!ingest_check("missing-file", "check_ingest_missing_file.curlee",
+                          dir / "ingest_missing_file.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("unsafe-path", "check_ingest_unsafe_path.curlee",
+                          dir / "ingest_unsafe_path.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("absolute-path", "check_ingest_absolute_path.curlee",
+                          dir / "ingest_absolute_path.golden"))
+        {
+            return 1;
+        }
+        // Robustness (issue #311 I-A): a path resolving to a directory must be a
+        // span-precise hard error, never a process abort.
+        if (!ingest_check("directory", "check_ingest_directory.curlee",
+                          dir / "ingest_directory.golden"))
+        {
+            return 1;
+        }
+        // Leniency: the trailing comma NumPy emits is tolerated (empty stderr).
+        if (!run_stderr_case("ingest-trailing-comma",
+                             {"curlee", "check",
+                              (ingest_dir / "check_ingest_trailing_comma.curlee").string()},
+                             dir / "ingest_trailing_comma.golden", true))
+        {
+            return 1;
+        }
+        // Strictness: a CRLF-terminated header is outside the accepted subset.
+        if (!ingest_check("crlf-header", "check_ingest_crlf_header.curlee",
+                          dir / "ingest_crlf_header.golden"))
+        {
+            return 1;
+        }
+        // Diagnostics: a raw non-printable descriptor byte is escaped.
+        if (!ingest_check("bad-descriptor-bytes", "check_ingest_bad_descriptor_bytes.curlee",
+                          dir / "ingest_bad_descriptor_bytes.golden"))
+        {
+            return 1;
+        }
+        // Format subset: magic, version, descriptor, order, rank.
+        if (!ingest_check("bad-magic", "check_ingest_bad_magic.curlee",
+                          dir / "ingest_bad_magic.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("bad-version", "check_ingest_bad_version.curlee",
+                          dir / "ingest_bad_version.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("bad-dtype", "check_ingest_bad_dtype.curlee",
+                          dir / "ingest_bad_dtype.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("fortran", "check_ingest_fortran.curlee",
+                          dir / "ingest_fortran.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("rank3", "check_ingest_rank3.curlee", dir / "ingest_rank3.golden"))
+        {
+            return 1;
+        }
+        // Payload length: truncated / over-long.
+        if (!ingest_check("truncated", "check_ingest_truncated.curlee",
+                          dir / "ingest_truncated.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("trailing", "check_ingest_trailing.curlee",
+                          dir / "ingest_trailing.golden"))
+        {
+            return 1;
+        }
+        // Declared-vs-blob agreement: shape and element kind.
+        if (!ingest_check("shape-mismatch", "check_ingest_shape_mismatch.curlee",
+                          dir / "ingest_shape_mismatch.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("kind-mismatch", "check_ingest_kind_mismatch.curlee",
+                          dir / "ingest_kind_mismatch.golden"))
+        {
+            return 1;
+        }
+        // Ceilings, stated in elements AND bytes.
+        if (!ingest_check("too-many-elements", "check_ingest_too_many_elements.curlee",
+                          dir / "ingest_too_many_elements.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("too-many-bytes", "check_ingest_too_many_bytes.curlee",
+                          dir / "ingest_too_many_bytes.golden"))
+        {
+            return 1;
+        }
+        // The `[U64; N]` value domain.
+        if (!ingest_check("u64-over-2-32", "check_ingest_u64_over_2_32.curlee",
+                          dir / "ingest_u64_over_2_32.golden"))
+        {
+            return 1;
+        }
+        if (!ingest_check("u64-over-2-63", "check_ingest_u64_over_2_63.curlee",
+                          dir / "ingest_u64_over_2_63.golden"))
+        {
+            return 1;
+        }
+        // The accepted top of the `[U64; N]` domain checks cleanly (empty stderr).
+        if (!run_stderr_case("ingest-u64-ok",
+                             {"curlee", "check", (ingest_dir / "check_ingest_u64.curlee").string()},
+                             dir / "ingest_u64_ok.golden", true))
+        {
+            return 1;
+        }
+        // A `--define`-folded `N` (issue #296 rules): the blob must match the
+        // FOLDED value. The goldens are ingest_define_len_ok.golden (empty) and
+        // ingest_define_len_mismatch.golden.
+        if (!run_stderr_case(
+                "ingest-define-len-ok",
+                {"curlee", "check", "--define", "W_LEN=16",
+                 (ingest_dir / "check_ingest_define_len.curlee").string()},
+                dir / "ingest_define_len_ok.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case(
+                "ingest-define-len-mismatch",
+                {"curlee", "check", "--define", "W_LEN=15",
+                 (ingest_dir / "check_ingest_define_len.curlee").string()},
+                dir / "ingest_define_len_mismatch.golden", false))
+        {
+            return 1;
+        }
+        // The round trip: the printed line IS the value assertion.
+        if (!run_stdio_case("run-ingest-u8-16",
+                            {"curlee", "run", (ingest_dir / "run_ingest_u8_16.curlee").string()},
+                            dir / "run_ingest_u8_16.stdout.golden",
+                            dir / "run_ingest_u8_16.stderr.golden", true))
+        {
+            return 1;
+        }
+        // Every accepted integer element kind, plus a rank-2 blob (row-major
+        // flattening) and a negative `<i8` element.
+        if (!run_stdio_case("run-ingest-kinds",
+                            {"curlee", "run", (ingest_dir / "run_ingest_kinds.curlee").string()},
+                            dir / "run_ingest_kinds.stdout.golden",
+                            dir / "run_ingest_kinds.stderr.golden", true))
+        {
+            return 1;
+        }
+        // 5000 elements: ingestion is NOT subject to the 4096-element
+        // repeat-list cap. `--fuel` is raised because the VM's array lowering is
+        // per-element (the same per-element cost that produces the ceiling).
+        if (!run_stdio_case("run-ingest-u8-5000",
+                            {"curlee", "run", "--fuel", "400000",
+                             (ingest_dir / "run_ingest_u8_5000.curlee").string()},
+                            dir / "run_ingest_u8_5000.stdout.golden",
+                            dir / "run_ingest_u8_5000.stderr.golden", true))
+        {
+            return 1;
+        }
+        // 40000 elements: above the u16 constant-index ceiling (32766), so the
+        // VM path must REPORT it rather than wrap the constant index silently.
+        if (!run_stderr_case("run-vm-ceiling",
+                             {"curlee", "run", (ingest_dir / "run_vm_ceiling.curlee").string()},
+                             dir / "run_vm_ceiling.stderr.golden", false))
+        {
+            return 1;
+        }
+
+        // Floating-point support (issue #305). The positive fixture checks
+        // cleanly (the verifier models no float value, and nothing asks it to);
+        // F2 made it RUN and EMIT; every out-of-scope float construct is still a
+        // hard error (the `reject` cases below).
+        if (!run_stderr_case("check-float-ok", {"curlee", "check", rel_float_ok.string()},
+                             dir / "check_float_ok.golden", true))
+        {
+            return 1;
+        }
+        // F2: a float program runs. `check_float_ok` exercises float parameters,
+        // returns, locals, conversions and arithmetic; its `main` returns Int.
+        if (!run_stdio_case("run-float-ok", {"curlee", "run", rel_float_ok.string()},
+                            dir / "run_float_ok.stdout.golden",
+                            dir / "run_float_ok.stderr.golden", true))
+        {
+            return 1;
+        }
+        // F2: the computed value is observable — `main` returns an F64
+        // expression, so `curlee run` prints `result 4.249`.
+        if (!run_stdio_case("run-float-value",
+                            {"curlee", "run", rel_run_float_value.string()},
+                            dir / "run_float_value.stdout.golden",
+                            dir / "run_float_value.stderr.golden", true))
+        {
+            return 1;
+        }
+        // F2: a float program emits freestanding C on x86_64 (the golden pins
+        // `float`/`double`, the `f`-suffixed F32 literal and the C casts).
+        if (!run_stdio_case("build-float-value",
+                            {"curlee", "build", "--target", "freestanding-c", "-o", "-",
+                             rel_run_float_value.string()},
+                            dir / "build_float_value.stdout.golden",
+                            dir / "build_float_value.stderr.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stdio_case("build-float-local",
+                            {"curlee", "build", "--target", "freestanding-c", "-o", "-",
+                             rel_build_float_local.string()},
+                            dir / "build_float_local.stdout.golden",
+                            dir / "build_float_local.stderr.golden", true))
+        {
+            return 1;
+        }
+        // F2: the i386 freestanding target rejects F32/F64 with the reasoned,
+        // span-precise §5.5 diagnostic (SSE disabled + x87 excess precision;
+        // no soft-float helpers in runtime/libgcc32_helpers.c).
+        if (!run_stderr_case("build-float-i386-not-supported",
+                             {"curlee", "build", "--target", "freestanding-c", "--arch", "i386",
+                              "-o", "/dev/null", rel_build_float_local.string()},
+                             dir / "build_float_i386_not_supported.stderr.golden", false))
+        {
+            return 1;
+        }
+        // F2 follow-up: the x86_64 `--link` kernel target also compiles without
+        // SSE (the boot stub never sets CR4.OSFXSR), so x87/80-bit excess
+        // precision would make a float kernel disagree with the verified VM.
+        // `--link` now fails closed with a span-precise diagnostic and never
+        // invokes cc or writes an artifact (issue #314 lifts this once SSE is
+        // enabled on the boot path).
+        if (!run_stderr_case("build-float-link-not-supported",
+                             {"curlee", "build", "--link", "-o", "curlee_link_float_reject.elf",
+                              rel_build_float_link_not_supported.string()},
+                             dir / "build_float_link_not_supported.stderr.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-ops",
+                             {"curlee", "check", rel_float_reject_ops.string()},
+                             dir / "check_float_reject_ops.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-contract",
+                             {"curlee", "check", rel_float_reject_contract.string()},
+                             dir / "check_float_reject_contract.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-function-contract",
+                             {"curlee", "check", rel_float_reject_function_contract.string()},
+                             dir / "check_float_reject_function_contract.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-bool-position",
+                             {"curlee", "check", rel_float_reject_bool_position.string()},
+                             dir / "check_float_reject_bool_position.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-refinement",
+                             {"curlee", "check", rel_float_reject_refinement.string()},
+                             dir / "check_float_reject_refinement.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-reject-ghost",
+                             {"curlee", "check", rel_float_reject_ghost.string()},
+                             dir / "check_float_reject_ghost.golden", false))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 review): a float-bearing signature is still
+        // REGISTERED with the verifier (only its clauses are rejected), so the
+        // body is lowered and obligations that do not depend on a float value
+        // are still checked. All three cases below were silently accepted (rc 0,
+        // no output) before the fix.
+        if (!run_stderr_case("check-float-body-bounds",
+                             {"curlee", "check", rel_float_body_bounds.string()},
+                             dir / "check_float_body_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-body-call-requires",
+                             {"curlee", "check", rel_float_body_call_requires.string()},
+                             dir / "check_float_body_call_requires.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-main-bounds",
+                             {"curlee", "check", rel_float_main_bounds.string()},
+                             dir / "check_float_main_bounds.golden", false))
+        {
+            return 1;
+        }
+        // No implicit numeric conversion between the float widths: an F64 value
+        // cannot initialize an F32 binding (or vice versa) — f32()/f64() are
+        // required. This replaces the former renderer-only
+        // tests/diagnostics/float_implicit_conversion case, which only exercised
+        // the diagnostic renderer on a synthetic message and never lexed,
+        // parsed or type-checked a float.
+        if (!run_stderr_case("check-float-implicit-conversion",
+                             {"curlee", "check", rel_float_implicit_conversion.string()},
+                             dir / "check_float_implicit_conversion.golden", false))
+        {
+            return 1;
+        }
+        // A float value referenced from a predicate (or refined) in a
+        // float-bearing function fails closed with an explicit float diagnostic,
+        // not an incidental "unknown predicate name". This program was silently
+        // accepted before the fix.
+        if (!run_stderr_case("check-float-predicate",
+                             {"curlee", "check", rel_float_predicate.string()},
+                             dir / "check_float_predicate.golden", false))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 F1 review, blockers 1 and 2). Blocker 1: the
+        // float-typed `let`/assignment paths used to return without lowering
+        // (or even walking) the initializer/RHS, dropping array-bounds
+        // obligations. Blocker 2: check_call used to return on a
+        // float-signature (and non-Int/Bool-parameter) callee before lowering
+        // arguments. All of these programs were accepted silently (rc 0) before
+        // the fix.
+        if (!run_stderr_case("check-float-let-index-bounds",
+                             {"curlee", "check", rel_float_let_index_bounds.string()},
+                             dir / "check_float_let_index_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-let-index-bounds-float-fn",
+                             {"curlee", "check", rel_float_let_index_bounds_float_fn.string()},
+                             dir / "check_float_let_index_bounds_float_fn.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-assign-index-bounds",
+                             {"curlee", "check", rel_float_assign_index_bounds.string()},
+                             dir / "check_float_assign_index_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-callee-arg-bounds",
+                             {"curlee", "check", rel_float_callee_arg_bounds.string()},
+                             dir / "check_float_callee_arg_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-callee-arg-assign-bounds",
+                             {"curlee", "check", rel_float_callee_arg_assign_bounds.string()},
+                             dir / "check_float_callee_arg_assign_bounds.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-callee-int-let-arg-bounds",
+                             {"curlee", "check", rel_float_callee_int_let_arg_bounds.string()},
+                             dir / "check_float_callee_int_let_arg_bounds.golden", false))
+        {
+            return 1;
+        }
+        // -------------------------------------------------------------------
+        // Issue #305 phase F3 — floating-point contract verification.
+        // -------------------------------------------------------------------
+        // The §6 linear contract verifies end to end (rc 0, no output): the
+        // acceptance criterion 2 fixture.
+        if (!run_stderr_case("check-float-contract-linear",
+                             {"curlee", "check", rel_float_contract_linear.string()},
+                             dir / "check_float_contract_linear.golden", true))
+        {
+            return 1;
+        }
+        // A symbolic float product (the weight x state shape) is out of
+        // fragment: a span-precise hard error, never an approximation.
+        if (!run_stderr_case("check-float-reject-nonlinear-product",
+                             {"curlee", "check", rel_float_reject_nonlinear_product.string()},
+                             dir / "check_float_reject_nonlinear_product.golden", false))
+        {
+            return 1;
+        }
+        // Equality on a computed float has no margin argument.
+        if (!run_stderr_case("check-float-reject-computed-equality",
+                             {"curlee", "check", rel_float_reject_computed_equality.string()},
+                             dir / "check_float_reject_computed_equality.golden", false))
+        {
+            return 1;
+        }
+        // A divisor with no positive floor: a verification failure carrying the
+        // floor, magnitude and ensures diagnostics for the same call.
+        if (!run_stderr_case("check-float-div-no-floor",
+                             {"curlee", "check", rel_float_div_no_floor.string()},
+                             dir / "check_float_div_no_floor.golden", false))
+        {
+            return 1;
+        }
+        // The B2 branch-fact counterexample: must NOT discharge (a float
+        // condition assumes the margin-carrying fact, never the exact relation).
+        if (!run_stderr_case("check-float-cond-branch-fact",
+                             {"curlee", "check", rel_float_cond_branch_fact.string()},
+                             dir / "check_float_cond_branch_fact.golden", false))
+        {
+            return 1;
+        }
+        // The two executed false proofs: a strict `>`/`<` clause must FAIL for
+        // equal operands, and the else branch of `if (a > b)` must not prove an
+        // impossible clause.
+        if (!run_stderr_case("check-float-strict-prove-gt",
+                             {"curlee", "check", rel_float_strict_prove_gt.string()},
+                             dir / "check_float_strict_prove_gt.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-strict-prove-lt",
+                             {"curlee", "check", rel_float_strict_prove_lt.string()},
+                             dir / "check_float_strict_prove_lt.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-else-leak",
+                             {"curlee", "check", rel_float_else_leak.string()},
+                             dir / "check_float_else_leak.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-while-deny",
+                             {"curlee", "check", rel_float_while_deny.string()},
+                             dir / "check_float_while_deny.golden", false))
+        {
+            return 1;
+        }
+        // Positive controls: the strictness correction must not reject a
+        // legitimately provable strict clause, and must not weaken (or change
+        // the acceptance of) the non-strict `>=`/`<=` fragment.
+        if (!run_stderr_case("check-float-strict-margin-ok",
+                             {"curlee", "check", rel_float_strict_margin_ok.string()},
+                             dir / "check_float_strict_margin_ok.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-nonstrict-margin-ok",
+                             {"curlee", "check", rel_float_nonstrict_margin_ok.string()},
+                             dir / "check_float_nonstrict_margin_ok.golden", true))
+        {
+            return 1;
+        }
+        // Buffered divisor floor in an Int-returning function: must now FAIL.
+        if (!run_stderr_case("check-float-div-floor-buffered",
+                             {"curlee", "check", rel_float_div_floor_buffered.string()},
+                             dir / "check_float_div_floor_buffered.golden", false))
+        {
+            return 1;
+        }
+        // Issue #305 phase F3 negation-role fix: `prove(!A)` must be
+        // `!assume(A)`, not `deny(A)`. The reproducer and the four-operator x
+        // both-orientation boundary families were all accepted (rc 0, no output)
+        // before the fix; they must now FAIL. Each `boundary_*` fixture holds
+        // four functions covering `>`, `>=`, `<`, `<=` with the boundary pair in
+        // both operand orientations.
+        if (!run_stderr_case("check-float-neg-clause-repro",
+                             {"curlee", "check", rel_float_neg_clause_repro.string()},
+                             dir / "check_float_neg_clause_repro.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-neg-clause-boundary-mid1",
+                             {"curlee", "check", rel_float_neg_clause_boundary_mid1.string()},
+                             dir / "check_float_neg_clause_boundary_mid1.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-neg-clause-boundary-mid100",
+                             {"curlee", "check", rel_float_neg_clause_boundary_mid100.string()},
+                             dir / "check_float_neg_clause_boundary_mid100.golden", false))
+        {
+            return 1;
+        }
+        // Positive control: a true negated clause, negations over `>=`/`<=`,
+        // and the unchanged non-negated `&&`/`||` fragment all still verify.
+        if (!run_stderr_case("check-float-neg-clause-ok",
+                             {"curlee", "check", rel_float_neg_clause_ok.string()},
+                             dir / "check_float_neg_clause_ok.golden", true))
+        {
+            return 1;
+        }
+        // Issue #305 phase F3 loop-carried soundness blocker: the false
+        // postcondition must be rejected, and the positive controls must still
+        // verify (no blanket rejection of float loops / branch joins).
+        if (!run_stderr_case("check-float-loop-poststate",
+                             {"curlee", "check", rel_float_loop_poststate.string()},
+                             dir / "check_float_loop_poststate.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-loop-ok",
+                             {"curlee", "check", rel_float_loop_ok.string()},
+                             dir / "check_float_loop_ok.golden", true))
+        {
+            return 1;
+        }
+
+        // No floats involved: a non-Int/Bool (U8) parameter callee used to skip
+        // argument lowering entirely, dropping the same bounds obligation. The
+        // blocker-2 restructure (lower arguments before every early return)
+        // covers this case too.
+        if (!run_stderr_case("check-unsigned-callee-arg-bounds",
+                             {"curlee", "check", rel_unsigned_callee_arg_bounds.string()},
+                             dir / "check_unsigned_callee_arg_bounds.golden", false))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 F1 follow-up FU-1): the `unsafe` body is walked
+        // for expression ids, so a float binding plus Phys read/write inside
+        // `unsafe` type-checks and verifies cleanly (the twin outside `unsafe`
+        // behaves identically).
+        if (!run_stderr_case("check-float-unsafe-phys",
+                             {"curlee", "check", rel_float_unsafe_phys.string()},
+                             dir / "check_float_unsafe_phys.golden", true))
+        {
+            return 1;
+        }
+
+        // Regression (issue #305 F1 follow-up FU-2). Accepted: a direct,
+        // clause-free float-signature call initializer/RHS (unconstrained
+        // binding is sound). Rejected: the same call nested in a larger
+        // expression, or a callee that mixes a modelled (Int) parameter with its
+        // float one.
+        if (!run_stderr_case("check-float-signature-call-direct",
+                             {"curlee", "check", rel_float_signature_call_direct.string()},
+                             dir / "check_float_signature_call_direct.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-assign-direct",
+                             {"curlee", "check", rel_float_signature_call_assign_direct.string()},
+                             dir / "check_float_signature_call_assign_direct.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-compound",
+                             {"curlee", "check", rel_float_signature_call_compound.string()},
+                             dir / "check_float_signature_call_compound.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-mixed",
+                             {"curlee", "check", rel_float_signature_call_mixed.string()},
+                             dir / "check_float_signature_call_mixed.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-float-signature-call-assign",
+                             {"curlee", "check", rel_float_signature_call_assign.string()},
+                             dir / "check_float_signature_call_assign.golden", false))
         {
             return 1;
         }
