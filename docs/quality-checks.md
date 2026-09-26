@@ -57,7 +57,7 @@ defaults spelled out:
 [scan]
 dirs = ["stdlib", "examples", "tests"]   # default: ["."]
 suffixes = [".curlee"]                    # size and line-width checks
-exclude = ["fuzz_regressions"]            # see below
+exclude = ["tests/fixtures", "tests/codegen"]  # and others, see below
 [limits]
 function_lines = 20
 file_lines = 150
@@ -91,10 +91,11 @@ magic = "tools/magic_numbers_debt.txt"
 sizes = "tools/size_debt.txt"
 ```
 
-In this repository, `tests/fixtures/` and `tests/codegen/` hold programs the
-compiler tests read, three of which have deliberately empty contracts
-(`requires true`) and one parser fuzz case that does not parse; those are the
-`exclude` entries.
+In this repository the `exclude` entries are `tests/fixtures`, `tests/codegen`,
+`tests/fuzz_regressions`, `tests/contracts` and `tests/correct_samples`. They
+hold inputs for the compiler tests, including programs that do not parse,
+`requires true` contracts that the tests read as written, and generated
+samples; the other `tests/` directories, `stdlib/` and `examples/` are checked.
 
 ## Commit hooks
 
