@@ -1,0 +1,16 @@
+[scan]
+dirs = ["stdlib", "examples", "tests"]
+suffixes = [".curlee"]
+# Inputs that exist to test the compiler: a parser fuzz case that does not
+# parse, and fixtures whose vacuous contracts the compiler tests read.
+exclude = [
+    "fuzz_regressions",
+    "tests/codegen/extern_fn.curlee",
+    "tests/fixtures/check_extern_assumed.curlee",
+    "tests/fixtures/lsp_hover_ops.curlee",
+]
+
+[ledgers]
+contracts = "scripts/quality/contracts_debt.txt"
+magic = "scripts/quality/magic_numbers_debt.txt"
+sizes = "scripts/quality/size_debt.txt"

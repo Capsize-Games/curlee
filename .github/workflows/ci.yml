@@ -311,3 +311,20 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/check_orphan_goldens.py --format text
+
+  quality-checks:
+    name: Curlee quality checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install pytest
+        run: python3 -m pip install pytest
+
+      - name: Test the quality checks
+        run: python3 -m pytest scripts/curlee_quality/tests -q
+
+      - name: Check the Curlee sources
+        run: python3 scripts/curlee_quality/check.py all
