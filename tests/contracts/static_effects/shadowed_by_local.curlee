@@ -1,0 +1,22 @@
+// A local of the same name hides the static inside the block; the call in
+// the block still changes the static that is visible after it.
+// expect: fail
+// error: ensures clause not satisfied
+
+static level: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  level[0] = 9;
+  return 0;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  level[0] = 0;
+  {
+    let level: [Int; 2] = [1; 2];
+    let z: Int = set();
+  }
+  return level[0];
+}

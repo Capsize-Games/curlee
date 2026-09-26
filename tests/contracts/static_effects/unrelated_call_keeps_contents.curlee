@@ -1,0 +1,26 @@
+// A callee that writes another static, or none, leaves this one alone.
+// expect: pass
+// run: result 4
+
+static buf: [Int; 4] = [0; 4];
+static other: [Int; 4] = [0; 4];
+static hits: Int = 0;
+
+fn touch() -> Int {
+  other[1] = 3;
+  hits = hits + 1;
+  return 0;
+}
+
+fn peek() -> Int { return buf[2]; }
+
+fn f() -> Int
+  [ ensures result == 4; ]
+{
+  buf[0] = 4;
+  let a: Int = touch();
+  let b: Int = peek();
+  return buf[0];
+}
+
+fn main() -> Int { return f(); }

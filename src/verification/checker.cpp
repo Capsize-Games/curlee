@@ -11,6 +11,7 @@
 #include <curlee/verification/ghost_unfold.h>
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>
+#include <curlee/verification/static_effects.h>
 #include <functional>
 #include <limits>
 #include <optional>
@@ -683,9 +684,11 @@ struct ArrayMeta
     // struct-element array's field reads/writes find the field's own
     // declared type (struct_decls_.find(struct_name)).
     std::string_view struct_name{};
-    // True for a module-level `static` struct array. A call may write it
-    // and no per-function state can follow that, so its contents are opaque
-    // (see struct_array_read_term); a local struct array is tracked exactly.
+    // True while the name denotes a module-level `static` array (a local
+    // that shadows it, or a parameter of the same name, is not global). A
+    // call that may write the static rebinds it to a fresh array symbol; a
+    // struct array's contents are additionally opaque on every read (see
+    // struct_array_read_term), a local struct array is tracked exactly.
     bool global = false;
 };
 
@@ -791,6 +794,7 @@ class Verifier
         collect_structs(program);
         collect_globals(program);
         collect_signatures(program);
+        static_effects_ = compute_static_effects(program);
 
         for (const auto& f : program.functions)
         {
@@ -910,6 +914,9 @@ class Verifier
     // Module-level mutable state (issue #287): name -> kind/meta, populated in
     // run() before function checking.
     std::unordered_map<std::string_view, GlobalMeta> globals_;
+    // The statics each function may write, directly or through calls
+    // (compute_static_effects). A call rebinds them to unknown values.
+    StaticEffects static_effects_;
     // Names that are module-level mutable state in the current function.
     // Reads are opaque (uninterpreted) like Phys/port reads and contracts
     // mentioning them get the module-state diagnostic.
@@ -1747,17 +1754,19 @@ class Verifier
     void declare_array_var(std::string_view name, TypeKind elem_kind,
                            std::uint64_t len,
                            IngestBounds ingest_bounds = std::nullopt,
-                           ConstValues const_values = std::nullopt)
+                           ConstValues const_values = std::nullopt,
+                           bool global = false)
     {
         const std::uint64_t binding_id = fresh_counter_++;
         lower_ctx_.array_vars.insert_or_assign(
             name, fresh_array_symbol_with_id(name, binding_id));
-        array_meta_.insert_or_assign(
-            name, ArrayMeta{.elem_kind = elem_kind,
-                            .len = len,
-                            .binding_id = binding_id,
-                            .ingest_bounds = ingest_bounds,
-                            .const_values = const_values});
+        array_meta_.insert_or_assign(name,
+                                     ArrayMeta{.elem_kind = elem_kind,
+                                               .len = len,
+                                               .binding_id = binding_id,
+                                               .ingest_bounds = ingest_bounds,
+                                               .const_values = const_values,
+                                               .global = global});
     }
 
     // Struct-array counterpart of declare_array_var: one fresh array-sort Z3
@@ -4773,6 +4782,77 @@ class Verifier
         return true;
     }
 
+    // Rebinds the module-level static `name` to an unknown value, as a call
+    // that may write it leaves it. Does nothing when the name currently
+    // denotes something else: a local or parameter that shadows the static.
+    void havoc_static(std::string_view name)
+    {
+        const auto global = globals_.find(name);
+        if (global == globals_.end())
+        {
+            return;
+        }
+        if (global->second.kind != TypeKind::Array)
+        {
+            if (opaque_global_vars_.contains(name))
+            {
+                declare_var(name, global->second.kind);
+            }
+            return;
+        }
+        const auto meta = array_meta_.find(name);
+        if (meta == array_meta_.end() || !meta->second.global)
+        {
+            return;
+        }
+        if (meta->second.elem_kind == TypeKind::Struct)
+        {
+            havoc_struct_array(name);
+            return;
+        }
+        lower_ctx_.array_vars.insert_or_assign(name, fresh_array_symbol(name));
+    }
+
+    // A call to `callee` may write any static in its effect set. A callee
+    // that is not a plain function name (a module-qualified call) is
+    // assumed to write every static.
+    void havoc_written_statics(const CallExpr& call)
+    {
+        const auto* name =
+            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+        if (name != nullptr)
+        {
+            for (const auto written : static_effects_.writes_of(name->name))
+            {
+                havoc_static(written);
+            }
+            return;
+        }
+        for (const auto& entry : globals_)
+        {
+            havoc_static(entry.first);
+        }
+    }
+
+    // What a branch, block, match arm or loop leaves unknown once it ends:
+    // struct state (see havoc_struct_state), and any static the construct
+    // may have written through a call while a local of the same name hid
+    // it — the join skips shadowed names, so the static's pre-construct
+    // symbol would otherwise survive.
+    void havoc_construct_state(
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names)
+    {
+        havoc_struct_state(assigned_names, shadowed_names);
+        for (const auto& name : assigned_names)
+        {
+            if (shadowed_names.count(name) != 0)
+            {
+                havoc_static(name);
+            }
+        }
+    }
+
     // Returns (via out param) the fresh call-result symbol when the callee has
     // a scalar result, so a `let y = f(x);` binding can alias the result and
     // inherit the callee's ensures facts.
@@ -4815,12 +4895,17 @@ class Verifier
                 continue;
             }
             declare_array_var(ref_arg->name, meta_it->second.elem_kind,
-                              meta_it->second.len);
+                              meta_it->second.len, std::nullopt, std::nullopt,
+                              meta_it->second.global);
         }
     }
 
     void check_call(const CallExpr& call, std::optional<z3::expr>* out_result = nullptr)
     {
+        // Whichever path below is taken, the statics the callee may write
+        // are unknown once the call returns.
+        const ScopeExit forget_statics{[&] { havoc_written_statics(call); }};
+
         const auto* callee_name = std::get_if<NameExpr>(&call.callee->node);
         if (callee_name == nullptr)
         {
@@ -6394,7 +6479,7 @@ class Verifier
                            {post_array}, pre_float, {post_float},
                            std::vector<std::vector<z3::expr>>(1),
                            assigned_names, shadowed_names);
-        havoc_struct_state(assigned_names, shadowed_names);
+        havoc_construct_state(assigned_names, shadowed_names);
     }
 
     void check_stmt_node(const BlockStmt& s, Span, TypeKind expected_return)
@@ -6573,7 +6658,7 @@ class Verifier
             build_branch_candidates(then_diverged, then_facts,
                                     else_side_diverged, else_facts),
             assigned_names, shadowed_names);
-        havoc_struct_state(assigned_names, shadowed_names);
+        havoc_construct_state(assigned_names, shadowed_names);
 
         // The if statement as a whole diverges only when EVERY path does:
         // the then-branch, and (if present) the else-branch too. With no
@@ -6602,12 +6687,13 @@ class Verifier
         return candidates;
     }
 
-    // Arrays an expression passes by `&mut`. The callee may write them, so —
-    // like an element assignment — they are changed by the statement that
-    // holds the call, and a branch or loop body containing it carries a
-    // changed array out to the join.
-    static void collect_mut_ref_arrays(const curlee::parser::Expr& e,
-                                       std::unordered_set<std::string_view>& out)
+    // What an expression changes: the arrays it passes by `&mut`, and the
+    // statics any function it calls may write. Like an element assignment,
+    // both are changed by the statement that holds the call, so a branch or
+    // loop body containing it carries the changed name out to the join.
+    void
+    collect_mut_ref_arrays(const curlee::parser::Expr& e,
+                           std::unordered_set<std::string_view>& out) const
     {
         const auto note = [&](const curlee::parser::Expr& sub)
         {
@@ -6616,14 +6702,38 @@ class Verifier
             {
                 out.insert(ref->name);
             }
+            if (const auto* call = std::get_if<CallExpr>(&sub.node))
+            {
+                collect_call_writes(*call, out);
+            }
         };
         curlee::parser::for_each_subexpr(e, note);
     }
 
+    // The statics a call may write (havoc_written_statics' set).
+    void collect_call_writes(const CallExpr& call,
+                             std::unordered_set<std::string_view>& out) const
+    {
+        const auto* name =
+            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+        if (name == nullptr)
+        {
+            for (const auto& entry : globals_)
+            {
+                out.insert(entry.first);
+            }
+            return;
+        }
+        for (const auto written : static_effects_.writes_of(name->name))
+        {
+            out.insert(written);
+        }
+    }
+
     // collect_mut_ref_arrays over a statement's own expressions (nested
     // blocks are collect_assigned_names' recursion, not this function's).
-    static void collect_stmt_mut_refs(const curlee::parser::Stmt& stmt,
-                                      std::unordered_set<std::string_view>& out)
+    void collect_stmt_mut_refs(const curlee::parser::Stmt& stmt,
+                               std::unordered_set<std::string_view>& out) const
     {
         std::visit(
             [&](const auto& node)
@@ -6666,8 +6776,9 @@ class Verifier
     // blocks. These are exactly the loop-carried variables: names the body
     // mutates, whose pre-body value the preservation pass must abstract (the
     // standard induction hypothesis) rather than pin to the entry `let` facts.
-    static void collect_assigned_names(const curlee::parser::Block& block,
-                                       std::unordered_set<std::string_view>& out)
+    void
+    collect_assigned_names(const curlee::parser::Block& block,
+                           std::unordered_set<std::string_view>& out) const
     {
         for (const auto& stmt : block.stmts)
         {
@@ -7291,7 +7402,7 @@ class Verifier
                     }
                 }
             }
-            havoc_struct_state(assigned_names, shadowed_names);
+            havoc_construct_state(assigned_names, shadowed_names);
             return;
         }
 
@@ -7416,7 +7527,7 @@ class Verifier
                     itf->second = fresh_float_term(name, itf->second.kind);
                 }
             }
-            havoc_struct_state(assigned_names, shadowed_names);
+            havoc_construct_state(assigned_names, shadowed_names);
 
             // Assume the invariants (facts) for the body, lowered against the
             // abstracted loop-carried symbols.
@@ -7547,7 +7658,7 @@ class Verifier
             // For a float condition this is the §4.3 step-6 not-taken side,
             // never `!` of the bare relation.
             assume_condition_fact(s.cond, /*negated=*/true);
-            havoc_struct_state(assigned_names, shadowed_names);
+            havoc_construct_state(assigned_names, shadowed_names);
             return;
         }
 
@@ -7566,7 +7677,7 @@ class Verifier
                                                   shadowed_names)
                           : post_body,
             assigned_names, shadowed_names);
-        havoc_struct_state(assigned_names, shadowed_names);
+        havoc_construct_state(assigned_names, shadowed_names);
     }
 
     // Rebinds each loop-carried name to its symbol in `state`, so
@@ -7847,7 +7958,7 @@ class Verifier
             filter_diverged_arms(arm_diverged, post_float),
             filter_diverged_arms(arm_diverged, arm_facts), assigned_names,
             shadowed_names);
-        havoc_struct_state(assigned_names, shadowed_names);
+        havoc_construct_state(assigned_names, shadowed_names);
 
         // The match as a whole diverges only when every arm does — sound
         // because Curlee's match is exhaustive (type_check.cpp rejects a
@@ -7963,7 +8074,8 @@ class Verifier
             if (meta.kind == TypeKind::Array)
             {
                 declare_array_var(name, *meta.elem_kind, meta.array_len,
-                                  meta.ingest_bounds, meta.const_values);
+                                  meta.ingest_bounds, meta.const_values,
+                                  /*global=*/true);
                 continue;
             }
             opaque_read_vars_.insert(name);

@@ -1,0 +1,22 @@
+// A static struct array is still opaque after a call.
+// expect: fail
+// error: ensures clause not satisfied
+
+struct P {
+  x: Int;
+}
+
+static ps: [P; 2] = [P { x: 0 }; 2];
+
+fn set() -> Int {
+  ps[0].x = 9;
+  return 0;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  ps[0].x = 0;
+  let z: Int = set();
+  return ps[0].x;
+}
