@@ -1,5 +1,6 @@
 // A body that writes only what it lists is accepted.
 // expect: pass
+// parse: modifies a;
 // run: result 3
 
 static a: [Int; 4] = [0; 4];

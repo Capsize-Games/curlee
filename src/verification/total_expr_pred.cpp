@@ -14,7 +14,6 @@ namespace
 {
 
 using curlee::lexer::TokenKind;
-using curlee::parser::BinaryExpr;
 using curlee::parser::Expr;
 using curlee::parser::Pred;
 
@@ -24,17 +23,7 @@ struct Scope
     const NameSet& ghosts;
 };
 
-std::optional<Pred> to_pred(const Expr& e, const Scope& scope);
-
-Pred make_pred(curlee::source::Span span, auto node)
-{
-    Pred pred;
-    pred.span = span;
-    pred.node = std::move(node);
-    return pred;
-}
-
-std::optional<std::string> decimal_of(std::string_view lexeme)
+std::string without_underscores(std::string_view lexeme)
 {
     std::string digits;
     for (const char c : lexeme)
@@ -44,16 +33,21 @@ std::optional<std::string> decimal_of(std::string_view lexeme)
             digits.push_back(c);
         }
     }
-    int base = 10;
-    if (digits.size() > 2 && digits[0] == '0' &&
-        (digits[1] == 'x' || digits[1] == 'X'))
+    return digits;
+}
+
+std::optional<std::string> decimal_of(std::string_view lexeme)
+{
+    std::string digits = without_underscores(lexeme);
+    const bool hex = digits.size() > 2 && digits[0] == '0' &&
+                     (digits[1] == 'x' || digits[1] == 'X');
+    if (hex)
     {
-        base = 16;
         digits.erase(0, 2);
     }
     std::uint64_t value = 0;
     const char* end = digits.data() + digits.size();
-    const auto res = std::from_chars(digits.data(), end, value, base);
+    const auto res = std::from_chars(digits.data(), end, value, hex ? 16 : 10);
     if (digits.empty() || res.ec != std::errc{} || res.ptr != end)
     {
         return std::nullopt;
@@ -61,6 +55,20 @@ std::optional<std::string> decimal_of(std::string_view lexeme)
     return std::to_string(value);
 }
 
+Pred make_pred(curlee::source::Span span, auto node)
+{
+    Pred pred;
+    pred.span = span;
+    pred.node = std::move(node);
+    return pred;
+}
+
+std::unique_ptr<Pred> boxed(Pred pred)
+{
+    return std::make_unique<Pred>(std::move(pred));
+}
+
+/// True for an expression built from literals alone.
 bool is_free_of_params(const Expr& e)
 {
     if (std::holds_alternative<curlee::parser::IntExpr>(e.node))
@@ -71,11 +79,9 @@ bool is_free_of_params(const Expr& e)
     {
         return is_free_of_params(*g->inner);
     }
-    if (const auto* u = std::get_if<curlee::parser::UnaryExpr>(&e.node))
-    {
-        return u->op == TokenKind::Minus && is_free_of_params(*u->rhs);
-    }
-    return false;
+    const auto* u = std::get_if<curlee::parser::UnaryExpr>(&e.node);
+    return u != nullptr && u->op == TokenKind::Minus &&
+           is_free_of_params(*u->rhs);
 }
 
 bool is_nonzero_literal(const Expr& e)
@@ -89,15 +95,11 @@ bool is_nonzero_literal(const Expr& e)
     return value.has_value() && *value != "0";
 }
 
-bool operator_is_total(const BinaryExpr& b)
+/// Operators that have a value for every operand.
+bool is_always_defined(TokenKind op)
 {
-    switch (b.op)
+    switch (op)
     {
-    case TokenKind::Star:
-        return is_free_of_params(*b.lhs) || is_free_of_params(*b.rhs);
-    case TokenKind::Slash:
-    case TokenKind::Percent:
-        return is_nonzero_literal(*b.rhs);
     case TokenKind::Plus:
     case TokenKind::Minus:
     case TokenKind::EqualEqual:
@@ -114,106 +116,131 @@ bool operator_is_total(const BinaryExpr& b)
     }
 }
 
-std::optional<Pred> binary_to_pred(const Expr& e, const BinaryExpr& b,
-                                   const Scope& scope)
+bool operator_is_total(const curlee::parser::BinaryExpr& b)
 {
-    auto lhs = to_pred(*b.lhs, scope);
-    auto rhs = to_pred(*b.rhs, scope);
-    if (!operator_is_total(b) || !lhs.has_value() || !rhs.has_value())
+    if (b.op == TokenKind::Star)
     {
-        return std::nullopt;
+        return is_free_of_params(*b.lhs) || is_free_of_params(*b.rhs);
     }
-    return make_pred(e.span,
-                     curlee::parser::PredBinary{
-                         .op = b.op,
-                         .lhs = std::make_unique<Pred>(std::move(*lhs)),
-                         .rhs = std::make_unique<Pred>(std::move(*rhs))});
+    if (b.op == TokenKind::Slash || b.op == TokenKind::Percent)
+    {
+        return is_nonzero_literal(*b.rhs);
+    }
+    return is_always_defined(b.op);
 }
 
-std::optional<Pred> unary_to_pred(const Expr& e,
-                                  const curlee::parser::UnaryExpr& u,
-                                  const Scope& scope)
+/// Rewrites each node of an expression as the predicate node it stands for.
+class Converter
 {
-    auto rhs = to_pred(*u.rhs, scope);
-    if ((u.op != TokenKind::Bang && u.op != TokenKind::Minus) ||
-        !rhs.has_value())
-    {
-        return std::nullopt;
-    }
-    return make_pred(
-        e.span,
-        curlee::parser::PredUnary{
-            .op = u.op, .rhs = std::make_unique<Pred>(std::move(*rhs))});
-}
+  public:
+    Converter(const Expr& e, const Scope& scope) : e_(e), scope_(scope) {}
 
-std::optional<Pred> call_to_pred(const Expr& e,
-                                 const curlee::parser::CallExpr& call,
-                                 const Scope& scope)
-{
-    const auto* callee =
-        std::get_if<curlee::parser::NameExpr>(&call.callee->node);
-    if (callee == nullptr || !scope.ghosts.contains(callee->name))
+    using Result = std::optional<Pred>;
+
+    Result operator()(const curlee::parser::IntExpr& i) const
     {
-        return std::nullopt;
+        auto value = decimal_of(i.lexeme);
+        return value ? Result(
+                           make_pred(e_.span, curlee::parser::PredInt{*value}))
+                     : std::nullopt;
     }
-    std::vector<Pred> args;
-    for (const auto& arg : call.args)
+
+    Result operator()(const curlee::parser::BoolExpr& b) const
     {
-        auto lowered = to_pred(arg, scope);
-        if (!lowered.has_value())
+        return make_pred(e_.span, curlee::parser::PredBool{b.value});
+    }
+
+    Result operator()(const curlee::parser::NameExpr& n) const
+    {
+        return scope_.params.contains(n.name)
+                   ? Result(
+                         make_pred(e_.span, curlee::parser::PredName{n.name}))
+                   : std::nullopt;
+    }
+
+    Result operator()(const curlee::parser::GroupExpr& g) const
+    {
+        auto inner = convert(*g.inner);
+        return inner
+                   ? Result(make_pred(e_.span, curlee::parser::PredGroup{boxed(
+                                                   std::move(*inner))}))
+                   : std::nullopt;
+    }
+
+    Result operator()(const curlee::parser::UnaryExpr& u) const
+    {
+        auto rhs = convert(*u.rhs);
+        const bool supported =
+            u.op == TokenKind::Bang || u.op == TokenKind::Minus;
+        return supported && rhs
+                   ? Result(make_pred(
+                         e_.span,
+                         curlee::parser::PredUnary{
+                             .op = u.op, .rhs = boxed(std::move(*rhs))}))
+                   : std::nullopt;
+    }
+
+    Result operator()(const curlee::parser::BinaryExpr& b) const
+    {
+        auto lhs = convert(*b.lhs);
+        auto rhs = convert(*b.rhs);
+        if (!operator_is_total(b) || !lhs || !rhs)
         {
             return std::nullopt;
         }
-        args.push_back(std::move(*lowered));
+        return make_pred(e_.span, curlee::parser::PredBinary{
+                                      .op = b.op,
+                                      .lhs = boxed(std::move(*lhs)),
+                                      .rhs = boxed(std::move(*rhs))});
     }
-    return make_pred(e.span,
-                     curlee::parser::PredCall{.callee = callee->name,
-                                              .args = std::move(args)});
-}
 
-std::optional<Pred> to_pred(const Expr& e, const Scope& scope)
-{
-    if (const auto* i = std::get_if<curlee::parser::IntExpr>(&e.node))
+    Result operator()(const curlee::parser::CallExpr& call) const
     {
-        auto value = decimal_of(i->lexeme);
-        return value ? std::optional(
-                           make_pred(e.span, curlee::parser::PredInt{*value}))
-                     : std::nullopt;
+        const auto* callee =
+            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+        auto args = convert_all(call.args);
+        if (callee == nullptr || !scope_.ghosts.contains(callee->name) ||
+            !args)
+        {
+            return std::nullopt;
+        }
+        return make_pred(e_.span,
+                         curlee::parser::PredCall{.callee = callee->name,
+                                                  .args = std::move(*args)});
     }
-    if (const auto* b = std::get_if<curlee::parser::BoolExpr>(&e.node))
+
+    /// Every other kind of expression has no predicate counterpart.
+    template <class Other> Result operator()(const Other&) const
     {
-        return make_pred(e.span, curlee::parser::PredBool{b->value});
+        return std::nullopt;
     }
-    if (const auto* n = std::get_if<curlee::parser::NameExpr>(&e.node))
+
+  private:
+    const Expr& e_;
+    const Scope& scope_;
+
+    /// Every argument converted, or nothing if any fails.
+    std::optional<std::vector<Pred>>
+    convert_all(const std::vector<Expr>& exprs) const
     {
-        return scope.params.contains(n->name)
-                   ? std::optional(
-                         make_pred(e.span, curlee::parser::PredName{n->name}))
-                   : std::nullopt;
+        std::vector<Pred> out;
+        for (const auto& sub : exprs)
+        {
+            auto converted = convert(sub);
+            if (!converted)
+            {
+                return std::nullopt;
+            }
+            out.push_back(std::move(*converted));
+        }
+        return out;
     }
-    if (const auto* g = std::get_if<curlee::parser::GroupExpr>(&e.node))
+
+    Result convert(const Expr& sub) const
     {
-        auto inner = to_pred(*g->inner, scope);
-        return inner ? std::optional(make_pred(
-                           e.span,
-                           curlee::parser::PredGroup{
-                               std::make_unique<Pred>(std::move(*inner))}))
-                     : std::nullopt;
+        return std::visit(Converter(sub, scope_), sub.node);
     }
-    if (const auto* u = std::get_if<curlee::parser::UnaryExpr>(&e.node))
-    {
-        return unary_to_pred(e, *u, scope);
-    }
-    if (const auto* b = std::get_if<BinaryExpr>(&e.node))
-    {
-        return binary_to_pred(e, *b, scope);
-    }
-    if (const auto* c = std::get_if<curlee::parser::CallExpr>(&e.node))
-    {
-        return call_to_pred(e, *c, scope);
-    }
-    return std::nullopt;
-}
+};
 
 } // namespace
 
@@ -221,7 +248,8 @@ std::optional<curlee::parser::Pred>
 total_expr_to_pred(const curlee::parser::Expr& e, const NameSet& params,
                    const NameSet& ghost_fns)
 {
-    return to_pred(e, Scope{params, ghost_fns});
+    const Scope scope{params, ghost_fns};
+    return std::visit(Converter(e, scope), e.node);
 }
 
 } // namespace curlee::verification

@@ -1,5 +1,6 @@
 // `old(level[i])` is the element at function entry.
 // expect: pass
+// parse: old(level[i])
 // run: result 6
 
 static level: [Int; 4] = [0; 4];

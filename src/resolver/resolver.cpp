@@ -371,34 +371,40 @@ class Resolver
     {
         for (const auto& entry : *f.modifies)
         {
-            const auto found = statics_by_name_.find(entry.name);
-            std::string problem;
-            if (found == statics_by_name_.end())
+            const auto problem = modifies_problem(f, entry.name);
+            if (problem.empty())
             {
-                problem = "'" + std::string(entry.name) +
-                          "' is not a static; 'modifies' lists module-level "
-                          "statics";
+                continue;
             }
-            else if (found->second->is_const)
-            {
-                problem = "'" + std::string(entry.name) +
-                          "' is a constant and cannot be modified";
-            }
-            else if (f.is_extern && !found->second->is_extern)
-            {
-                problem =
-                    "an extern fn can only modify extern statics, and '" +
-                    std::string(entry.name) + "' is not one";
-            }
-            if (!problem.empty())
-            {
-                Diagnostic d;
-                d.severity = Severity::Error;
-                d.message = problem;
-                d.span = entry.span;
-                diagnostics_.push_back(std::move(d));
-            }
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = problem;
+            d.span = entry.span;
+            diagnostics_.push_back(std::move(d));
         }
+    }
+
+    // Why `name` cannot be listed by `f`'s `modifies` clause; empty if it can.
+    [[nodiscard]] std::string modifies_problem(const Function& f,
+                                               std::string_view name) const
+    {
+        const auto found = statics_by_name_.find(name);
+        const std::string quoted = "'" + std::string(name) + "'";
+        if (found == statics_by_name_.end())
+        {
+            return quoted +
+                   " is not a static; 'modifies' lists module-level statics";
+        }
+        if (found->second->is_const)
+        {
+            return quoted + " is a constant and cannot be modified";
+        }
+        if (f.is_extern && !found->second->is_extern)
+        {
+            return "an extern fn can only modify extern statics, and " +
+                   quoted + " is not one";
+        }
+        return {};
     }
 
     // A static's invariant may read the array it belongs to and nothing else

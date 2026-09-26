@@ -67,40 +67,39 @@ bool qualifies(const Function& f)
            single_return_value(f) != nullptr;
 }
 
-void collect_callees(const Pred& pred, Names& out);
-
-void collect_callees_of(const std::vector<Pred>& args, Names& out)
+/// The ghost functions a converted body calls. Only the node kinds
+/// total_expr_to_pred produces can occur.
+struct CalleeCollector
 {
-    for (const auto& arg : args)
-    {
-        collect_callees(arg, out);
-    }
-}
+    Names& out;
 
-void collect_callees(const Pred& pred, Names& out)
-{
-    if (const auto* call = std::get_if<curlee::parser::PredCall>(&pred.node))
+    void operator()(const curlee::parser::PredCall& call) const
     {
-        out.insert(call->callee);
-        collect_callees_of(call->args, out);
+        out.insert(call.callee);
+        for (const auto& arg : call.args)
+        {
+            std::visit(*this, arg.node);
+        }
     }
-    else if (const auto* u =
-                 std::get_if<curlee::parser::PredUnary>(&pred.node))
+
+    void operator()(const curlee::parser::PredUnary& u) const
     {
-        collect_callees(*u->rhs, out);
+        std::visit(*this, u.rhs->node);
     }
-    else if (const auto* b =
-                 std::get_if<curlee::parser::PredBinary>(&pred.node))
+
+    void operator()(const curlee::parser::PredBinary& b) const
     {
-        collect_callees(*b->lhs, out);
-        collect_callees(*b->rhs, out);
+        std::visit(*this, b.lhs->node);
+        std::visit(*this, b.rhs->node);
     }
-    else if (const auto* g =
-                 std::get_if<curlee::parser::PredGroup>(&pred.node))
+
+    void operator()(const curlee::parser::PredGroup& g) const
     {
-        collect_callees(*g->inner, out);
+        std::visit(*this, g.inner->node);
     }
-}
+
+    template <class Leaf> void operator()(const Leaf&) const {}
+};
 
 using Bodies = std::unordered_map<std::string_view, Pred>;
 
@@ -140,13 +139,12 @@ Names ghost_function_names(const Program& program)
     return names;
 }
 
-} // namespace
-
-GhostBodyTable unfoldable_ghost_bodies(const Program& program)
+/// The bodies of the qualifying ghost functions that convert, and the ghost
+/// functions each calls.
+Bodies convertible_bodies(const Program& program, const Names& ghosts,
+                          std::unordered_map<std::string_view, Names>& calls)
 {
-    const Names ghosts = ghost_function_names(program);
     Bodies bodies;
-    std::unordered_map<std::string_view, Names> calls;
     for (const auto& f : program.functions)
     {
         if (!qualifies(f))
@@ -162,10 +160,20 @@ GhostBodyTable unfoldable_ghost_bodies(const Program& program)
             total_expr_to_pred(*single_return_value(f), params, ghosts);
         if (body.has_value())
         {
-            collect_callees(*body, calls[f.name]);
+            std::visit(CalleeCollector{calls[f.name]}, body->node);
             bodies.emplace(f.name, std::move(*body));
         }
     }
+    return bodies;
+}
+
+} // namespace
+
+GhostBodyTable unfoldable_ghost_bodies(const Program& program)
+{
+    std::unordered_map<std::string_view, Names> calls;
+    auto bodies =
+        convertible_bodies(program, ghost_function_names(program), calls);
     GhostBodyTable table;
     for (auto& [name, body] : bodies)
     {

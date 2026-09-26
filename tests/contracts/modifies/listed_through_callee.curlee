@@ -1,5 +1,6 @@
 // ...and a callee that writes only listed statics is fine.
 // expect: pass
+// parse: modifies a, b;
 
 static a: [Int; 4] = [0; 4];
 static b: [Int; 4] = [0; 4];
