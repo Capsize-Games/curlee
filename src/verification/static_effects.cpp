@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
-#include <algorithm>
+#include "static_effects_detail.h"
+
 #include <curlee/verification/body_effects.h>
-#include <curlee/verification/contract_static_mentions.h>
 #include <curlee/verification/static_effects.h>
 #include <optional>
 #include <string_view>
@@ -10,11 +10,8 @@
 
 namespace curlee::verification
 {
-namespace
+namespace detail
 {
-
-using Bodies = std::unordered_map<std::string_view, BodyEffects>;
-using Sets = std::unordered_map<std::string_view, StaticNames>;
 
 StaticNames static_names(const curlee::parser::Program& program,
                          bool only_extern)
@@ -30,25 +27,8 @@ StaticNames static_names(const curlee::parser::Program& program,
     return names;
 }
 
-/// The statics a `modifies` clause lists, for one function; nothing when the
-/// function has no clause.
-std::optional<StaticNames> declared_frame(const curlee::parser::Function& f,
-                                          const StaticNames& statics)
+namespace
 {
-    if (!f.modifies.has_value())
-    {
-        return std::nullopt;
-    }
-    StaticNames names;
-    for (const auto& entry : *f.modifies)
-    {
-        if (statics.contains(entry.name))
-        {
-            names.insert(entry.name);
-        }
-    }
-    return names;
-}
 
 /// Adds what every callee of a function has to that function's own set;
 /// true if anything was new.
@@ -71,8 +51,8 @@ bool absorb_callees(const BodyEffects& body, const Sets& sets,
     return changed;
 }
 
-/// Follows the call graph until no function's set grows. A function in
-/// `fixed` keeps the set it started with.
+} // namespace
+
 void close_over_calls(const Bodies& bodies, Sets& sets,
                       const StaticNames& fixed)
 {
@@ -90,61 +70,19 @@ void close_over_calls(const Bodies& bodies, Sets& sets,
     }
 }
 
-/// The place a function's write of `name` happens: its own write, or the
-/// first call to a function that may write it.
-FrameViolation violation_of(std::string_view function, std::string_view name,
-                            const BodyEffects& body, const Sets& writes)
-{
-    if (const auto site = body.write_sites.find(name);
-        site != body.write_sites.end())
-    {
-        return FrameViolation{function, name, site->second, {}};
-    }
-    for (const auto& [callee, span] : body.call_sites)
-    {
-        const auto it = writes.find(callee);
-        if (it != writes.end() && it->second.contains(name))
-        {
-            return FrameViolation{function, name, span, callee};
-        }
-    }
-    return FrameViolation{function, name, {}, {}};
-}
+} // namespace detail
 
-/// Everything a function with a `modifies` clause writes beyond it.
-void check_frame(std::string_view function, const BodyEffects& body,
-                 const StaticNames& declared, const Sets& writes,
-                 std::vector<FrameViolation>& out)
+namespace
 {
-    StaticNames actual = body.direct;
-    for (const auto callee : body.callees)
-    {
-        const auto it = writes.find(callee);
-        if (it != writes.end())
-        {
-            actual.insert(it->second.begin(), it->second.end());
-        }
-    }
-    std::vector<std::string_view> extra;
-    for (const auto name : actual)
-    {
-        if (!declared.contains(name))
-        {
-            extra.push_back(name);
-        }
-    }
-    std::sort(extra.begin(), extra.end());
-    for (const auto name : extra)
-    {
-        out.push_back(violation_of(function, name, body, writes));
-    }
-}
 
-/// What a caller must assume a call to each function writes.
-Sets effective_writes(
-    const curlee::parser::Program& program, const Bodies& bodies,
-    const StaticNames& externs,
-    const std::unordered_map<std::string_view, StaticNames>& declared)
+using detail::Bodies;
+using detail::Sets;
+
+/// What a caller must assume a call to each function writes: the frame it
+/// declares, else what its body and its callees write.
+Sets effective_writes(const curlee::parser::Program& program,
+                      const Bodies& bodies, const StaticNames& externs,
+                      const Sets& declared)
 {
     Sets writes;
     StaticNames fixed;
@@ -161,65 +99,22 @@ Sets effective_writes(
             writes[f.name] = f.is_extern ? externs : bodies.at(f.name).direct;
         }
     }
-    close_over_calls(bodies, writes, fixed);
+    detail::close_over_calls(bodies, writes, fixed);
     return writes;
 }
 
-/// The statics each function's contract names.
-Sets contract_statics(const curlee::parser::Program& program,
-                      const StaticNames& statics)
+/// The body of every function, and the frame of each that declares one.
+void walk_functions(const curlee::parser::Program& program,
+                    const StaticNames& statics, Bodies& bodies, Sets& declared)
 {
-    Sets contracts;
     for (const auto& f : program.functions)
     {
-        contracts[f.name] = contract_static_mentions(f, statics);
-    }
-    return contracts;
-}
-
-/// The statics each function's own reasoning can involve: what it names, and
-/// what the contracts of the functions it calls name.
-Sets mentioned_statics(const Bodies& bodies, const Sets& contracts)
-{
-    Sets mentions;
-    for (const auto& [name, body] : bodies)
-    {
-        StaticNames& mine = mentions[name];
-        mine = body.mentioned;
-        const auto own = contracts.find(name);
-        if (own != contracts.end())
+        bodies.emplace(f.name, walk_body_effects(statics, f));
+        if (auto frame = detail::declared_frame(f, statics))
         {
-            mine.insert(own->second.begin(), own->second.end());
-        }
-        for (const auto callee : body.callees)
-        {
-            const auto it = contracts.find(callee);
-            if (it != contracts.end())
-            {
-                mine.insert(it->second.begin(), it->second.end());
-            }
+            declared.emplace(f.name, std::move(*frame));
         }
     }
-    return mentions;
-}
-
-/// What each function may rely on: what it mentions and writes, and what the
-/// functions it calls rely on in turn.
-Sets touched_statics(const Bodies& bodies, const Sets& writes,
-                     const Sets& mentions)
-{
-    Sets touches;
-    for (const auto& [name, body] : bodies)
-    {
-        StaticNames& mine = touches[name];
-        if (!body.is_extern)
-        {
-            mine = mentions.at(name);
-            mine.insert(writes.at(name).begin(), writes.at(name).end());
-        }
-    }
-    close_over_calls(bodies, touches, {});
-    return touches;
 }
 
 } // namespace
@@ -229,6 +124,13 @@ const StaticNames& StaticEffects::writes_of(std::string_view callee) const
     static const StaticNames none;
     const auto it = writes.find(callee);
     return it == writes.end() ? none : it->second;
+}
+
+const StaticNames& StaticEffects::touches_of(std::string_view callee) const
+{
+    static const StaticNames none;
+    const auto it = touches.find(callee);
+    return it == touches.end() ? none : it->second;
 }
 
 const StaticNames&
@@ -246,41 +148,20 @@ bool StaticEffects::mentions_static(std::string_view caller,
     return it != mentions.end() && it->second.contains(name);
 }
 
-const StaticNames& StaticEffects::touches_of(std::string_view callee) const
-{
-    static const StaticNames none;
-    const auto it = touches.find(callee);
-    return it == touches.end() ? none : it->second;
-}
-
 StaticEffects compute_static_effects(const curlee::parser::Program& program)
 {
-    const StaticNames statics = static_names(program, false);
+    const StaticNames statics = detail::static_names(program, false);
     Bodies bodies;
-    std::unordered_map<std::string_view, StaticNames> declared;
-    for (const auto& f : program.functions)
-    {
-        bodies.emplace(f.name, walk_body_effects(statics, f));
-        if (auto frame = declared_frame(f, statics))
-        {
-            declared.emplace(f.name, std::move(*frame));
-        }
-    }
+    Sets declared;
+    walk_functions(program, statics, bodies, declared);
     StaticEffects out;
-    out.writes = effective_writes(program, bodies, static_names(program, true),
-                                  declared);
-    for (const auto& f : program.functions)
-    {
-        const auto frame = declared.find(f.name);
-        if (frame != declared.end() && !f.is_extern)
-        {
-            check_frame(f.name, bodies.at(f.name), frame->second, out.writes,
-                        out.frame_violations);
-        }
-    }
-    out.contract_statics = contract_statics(program, statics);
-    out.mentions = mentioned_statics(bodies, out.contract_statics);
-    out.touches = touched_statics(bodies, out.writes, out.mentions);
+    out.writes = effective_writes(
+        program, bodies, detail::static_names(program, true), declared);
+    out.frame_violations =
+        detail::frame_violations(program, bodies, declared, out.writes);
+    out.contract_statics = detail::contract_statics(program, statics);
+    out.mentions = detail::mentioned_statics(bodies, out.contract_statics);
+    out.touches = detail::touched_statics(bodies, out.writes, out.mentions);
     return out;
 }
 

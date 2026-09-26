@@ -11,6 +11,8 @@
 //   // run: <text>             `curlee run` stdout must contain <text>
 //                              (repeatable; the program is run only for
 //                              `expect: pass` fixtures)
+//   // parse: <text>           `curlee parse` stdout must contain <text>
+//                              (repeatable; for `expect: pass` fixtures)
 //
 // A fixture that names no `expect:` directive is an error, so a typo cannot
 // turn a rejection test into a silent pass.
@@ -35,6 +37,7 @@ struct Fixture
     std::vector<std::string> errors;
     std::vector<std::string> flags;
     std::vector<std::string> run_output;
+    std::vector<std::string> parse_output;
 };
 
 struct Captured
@@ -73,28 +76,46 @@ std::string after(const std::string& line, const std::string& key)
     return first == std::string::npos ? std::string{} : value.substr(first);
 }
 
+std::vector<std::string> split_words(const std::string& text)
+{
+    std::vector<std::string> words;
+    std::istringstream stream(text);
+    for (std::string w; stream >> w;)
+    {
+        words.push_back(w);
+    }
+    return words;
+}
+
+void read_setting(const std::string& line, Fixture& fx)
+{
+    if (auto value = after(line, "// expect:"); !value.empty())
+    {
+        fx.expect = value;
+    }
+    if (auto value = after(line, "// flags:"); !value.empty())
+    {
+        fx.flags = split_words(value);
+    }
+}
+
 void read_directive(const std::string& line, Fixture& fx)
 {
-    if (auto v = after(line, "// expect:"); !v.empty())
+    const struct
     {
-        fx.expect = v;
-    }
-    else if (auto e = after(line, "// error:"); !e.empty())
+        const char* key;
+        std::vector<std::string>* into;
+    } lists[] = {{"// error:", &fx.errors},
+                 {"// run:", &fx.run_output},
+                 {"// parse:", &fx.parse_output}};
+    for (const auto& entry : lists)
     {
-        fx.errors.push_back(e);
-    }
-    else if (auto r = after(line, "// run:"); !r.empty())
-    {
-        fx.run_output.push_back(r);
-    }
-    else if (auto f = after(line, "// flags:"); !f.empty())
-    {
-        std::istringstream words(f);
-        for (std::string w; words >> w;)
+        if (auto value = after(line, entry.key); !value.empty())
         {
-            fx.flags.push_back(w);
+            entry.into->push_back(value);
         }
     }
+    read_setting(line, fx);
 }
 
 Fixture read_fixture(const fs::path& path)
@@ -151,6 +172,24 @@ bool check_run(const Fixture& fx)
     return true;
 }
 
+bool check_parse(const Fixture& fx)
+{
+    if (fx.parse_output.empty())
+    {
+        return true;
+    }
+    const auto parsed = run_cli({"curlee", "parse", fx.path.string()});
+    for (const auto& want : fx.parse_output)
+    {
+        if (parsed.rc != 0 || !contains(parsed.out, want))
+        {
+            return fail(fx, "parse output lacks '" + want + "'",
+                        parsed.out + parsed.err);
+        }
+    }
+    return true;
+}
+
 bool run_fixture(const Fixture& fx)
 {
     if (fx.expect != "pass" && fx.expect != "fail")
@@ -165,7 +204,8 @@ bool run_fixture(const Fixture& fx)
     {
         return fail(fx, "expected " + fx.expect, got.err);
     }
-    return check_errors(fx, got) && (fx.expect == "fail" || check_run(fx));
+    return check_errors(fx, got) &&
+           (fx.expect == "fail" || (check_run(fx) && check_parse(fx)));
 }
 
 std::vector<fs::path> fixture_paths()

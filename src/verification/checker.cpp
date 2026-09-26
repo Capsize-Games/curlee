@@ -5113,14 +5113,20 @@ class Verifier
         {
             return;
         }
-        if (global->second.kind != TypeKind::Array)
+        if (global->second.kind == TypeKind::Array)
         {
-            if (opaque_global_vars_.contains(name))
-            {
-                declare_var(name, global->second.kind);
-            }
-            return;
+            havoc_static_array(name);
         }
+        else if (opaque_global_vars_.contains(name))
+        {
+            declare_var(name, global->second.kind);
+        }
+    }
+
+    // The array case of havoc_static: a struct array's fields, or the array
+    // term, unless a local hides the static.
+    void havoc_static_array(std::string_view name)
+    {
         const auto meta = array_meta_.find(name);
         if (meta == array_meta_.end() || !meta->second.global)
         {
@@ -5183,23 +5189,27 @@ class Verifier
     {
         for (const auto& v : static_effects_.frame_violations)
         {
-            const std::string fn(v.function);
-            const std::string name(v.static_name);
-            Diagnostic d = error_at(
-                v.span,
-                v.callee.empty()
-                    ? "'" + fn + "' writes '" + name +
-                          "', which its 'modifies' clause does not list"
-                    : "'" + fn + "' calls '" + std::string(v.callee) +
-                          "', which may write '" + name +
-                          "', and its 'modifies' clause does not list it");
-            d.notes.push_back(
-                Related{.message = "add '" + name +
-                                   "' to the 'modifies' clause, or "
-                                   "stop writing it",
-                        .span = std::nullopt});
-            diags_.push_back(std::move(d));
+            diags_.push_back(frame_violation_diagnostic(v));
         }
+    }
+
+    static Diagnostic frame_violation_diagnostic(const FrameViolation& v)
+    {
+        const std::string fn(v.function);
+        const std::string name(v.static_name);
+        const std::string message =
+            v.callee.empty()
+                ? "'" + fn + "' writes '" + name +
+                      "', which its 'modifies' clause does not list"
+                : "'" + fn + "' calls '" + std::string(v.callee) +
+                      "', which may write '" + name +
+                      "', and its 'modifies' clause does not list it";
+        Diagnostic d = error_at(v.span, message);
+        d.notes.push_back(Related{.message = "add '" + name +
+                                             "' to the 'modifies' clause, or "
+                                             "stop writing it",
+                                  .span = std::nullopt});
+        return d;
     }
 
     // ---- Static array invariants -------------------------------------
@@ -5228,29 +5238,32 @@ class Verifier
         invariant_metas_.clear();
         for (const auto& g : program.statics)
         {
-            if (g.invariants.empty())
+            if (!g.invariants.empty())
             {
-                continue;
+                register_invariant_static(g);
             }
-            const auto meta = globals_.find(g.name);
-            if (meta == globals_.end() ||
-                meta->second.kind != TypeKind::Array ||
-                meta->second.elem_kind == TypeKind::Struct)
-            {
-                diags_.push_back(
-                    error_at(g.invariants.front().span,
-                             "an invariant is supported on arrays of Int or "
-                             "unsigned elements only"));
-                continue;
-            }
-            invariant_statics_.emplace(g.name, &g);
-            invariant_metas_.emplace(
-                g.name, ArrayMeta{.elem_kind = *meta->second.elem_kind,
-                                  .len = meta->second.array_len,
-                                  .ingest_bounds = meta->second.ingest_bounds,
-                                  .const_values = meta->second.const_values,
-                                  .global = true});
         }
+    }
+
+    void register_invariant_static(const curlee::parser::StaticVarDecl& g)
+    {
+        const auto meta = globals_.find(g.name);
+        if (meta == globals_.end() || meta->second.kind != TypeKind::Array ||
+            meta->second.elem_kind == TypeKind::Struct)
+        {
+            diags_.push_back(
+                error_at(g.invariants.front().span,
+                         "an invariant is supported on arrays of Int or "
+                         "unsigned elements only"));
+            return;
+        }
+        invariant_statics_.emplace(g.name, &g);
+        invariant_metas_.emplace(
+            g.name, ArrayMeta{.elem_kind = *meta->second.elem_kind,
+                              .len = meta->second.array_len,
+                              .ingest_bounds = meta->second.ingest_bounds,
+                              .const_values = meta->second.const_values,
+                              .global = true});
     }
 
     // A lowering context in which the only array is `name`, bound to
@@ -5340,14 +5353,7 @@ class Verifier
     std::vector<std::string_view>
     invariant_names_of_call(const CallExpr& call, bool written_only) const
     {
-        const auto* name =
-            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
-        const StaticNames* set = nullptr;
-        if (name != nullptr)
-        {
-            set = written_only ? &static_effects_.writes_of(name->name)
-                               : &static_effects_.touches_of(name->name);
-        }
+        const StaticNames* set = callee_static_set(call, written_only);
         std::vector<std::string_view> out;
         for (const auto& entry : invariant_statics_)
         {
@@ -5359,6 +5365,21 @@ class Verifier
         }
         std::sort(out.begin(), out.end());
         return out;
+    }
+
+    // The statics `call`'s callee writes (or touches); null when the callee
+    // is not a plain function name and so may do anything.
+    const StaticNames* callee_static_set(const CallExpr& call,
+                                         bool written_only) const
+    {
+        const auto* name =
+            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+        if (name == nullptr)
+        {
+            return nullptr;
+        }
+        return written_only ? &static_effects_.writes_of(name->name)
+                            : &static_effects_.touches_of(name->name);
     }
 
     // What `arg` names when it is a `&mut` argument.
@@ -5449,51 +5470,56 @@ class Verifier
     std::optional<z3::expr>
     initial_array_term(const curlee::parser::StaticVarDecl& g)
     {
-        auto& ctx = solver_.context();
         const auto* lit = std::get_if<ArrayLiteralExpr>(&g.value.node);
         if (lit == nullptr)
         {
             return std::nullopt;
         }
+        return lit->is_ingest ? ingested_array_term(g.name)
+                              : literal_array_term(*lit);
+    }
+
+    // An ingested array is opaque except for the range of its values.
+    z3::expr ingested_array_term(std::string_view name)
+    {
+        auto& ctx = solver_.context();
         const z3::sort ints = ctx.int_sort();
-        if (lit->is_ingest)
+        const z3::expr term = ctx.constant(
+            (std::string(name) + "@init").c_str(), ctx.array_sort(ints, ints));
+        const auto& meta = invariant_metas_.at(name);
+        if (meta.ingest_bounds.has_value())
         {
-            const z3::expr term =
-                ctx.constant((std::string(g.name) + "@init").c_str(),
-                             ctx.array_sort(ints, ints));
-            const auto& meta = invariant_metas_.at(g.name);
-            if (meta.ingest_bounds.has_value())
-            {
-                const z3::expr j = ctx.int_const("init_index");
-                const z3::expr in =
-                    j >= 0 &&
-                    j < ctx.int_val(std::to_string(meta.len).c_str());
-                facts_.push_back(bind_quantified(
-                    z3::implies(
-                        in, z3::select(term, j) >=
-                                    ctx.int_val(meta.ingest_bounds->first) &&
-                                z3::select(term, j) <=
-                                    ctx.int_val(meta.ingest_bounds->second)),
-                    {j}));
-            }
-            return term;
+            const z3::expr j = ctx.int_const("init_index");
+            const z3::expr in =
+                j >= 0 && j < ctx.int_val(std::to_string(meta.len).c_str());
+            const z3::expr value = z3::select(term, j);
+            facts_.push_back(bind_quantified(
+                z3::implies(
+                    in, value >= ctx.int_val(meta.ingest_bounds->first) &&
+                            value <= ctx.int_val(meta.ingest_bounds->second)),
+                {j}));
         }
-        return literal_array_term(*lit);
+        return term;
     }
 
     // `[v; N]` is the constant array of `v`; `[e0, ..., eN]` is `e0..eN`
     // stored one by one.
     std::optional<z3::expr> literal_array_term(const ArrayLiteralExpr& lit)
     {
-        auto& ctx = solver_.context();
-        const z3::sort ints = ctx.int_sort();
-        if (!lit.is_list)
+        if (lit.is_list)
         {
-            const auto value = lower_initial_element(*lit.value);
-            return value ? std::optional(z3::const_array(ints, *value))
-                         : std::nullopt;
+            return list_array_term(lit);
         }
-        z3::expr term = z3::const_array(ints, ctx.int_val(0));
+        const auto value = lower_initial_element(*lit.value);
+        return value ? std::optional(z3::const_array(
+                           solver_.context().int_sort(), *value))
+                     : std::nullopt;
+    }
+
+    std::optional<z3::expr> list_array_term(const ArrayLiteralExpr& lit)
+    {
+        auto& ctx = solver_.context();
+        z3::expr term = z3::const_array(ctx.int_sort(), ctx.int_val(0));
         for (std::size_t k = 0; k < lit.list_elements.size(); ++k)
         {
             const auto value = lower_initial_element(lit.list_elements[k]);
@@ -5524,26 +5550,30 @@ class Verifier
     {
         for (const auto& [name, decl] : invariant_statics_)
         {
-            if (decl->is_extern)
+            if (!decl->is_extern)
             {
-                continue;
+                check_initial_value(name, *decl);
             }
-            facts_.clear();
-            const auto initial = initial_array_term(*decl);
-            if (!initial.has_value())
-            {
-                diags_.push_back(
-                    error_at(decl->span, "cannot check the invariant of '" +
-                                             std::string(name) +
-                                             "' against this initializer"));
-                continue;
-            }
-            prove_static_invariant(
-                name, *initial, decl->invariants.front().span,
-                "static invariant of '" + std::string(name) +
-                    "' does not hold for its initial value");
         }
         facts_.clear();
+    }
+
+    void check_initial_value(std::string_view name,
+                             const curlee::parser::StaticVarDecl& decl)
+    {
+        facts_.clear();
+        const auto initial = initial_array_term(decl);
+        if (!initial.has_value())
+        {
+            diags_.push_back(
+                error_at(decl.span, "cannot check the invariant of '" +
+                                        std::string(name) +
+                                        "' against this initializer"));
+            return;
+        }
+        prove_static_invariant(name, *initial, decl.invariants.front().span,
+                               "static invariant of '" + std::string(name) +
+                                   "' does not hold for its initial value");
     }
 
     // Makes the arrays a callee's contract may read visible in `ctx`, as

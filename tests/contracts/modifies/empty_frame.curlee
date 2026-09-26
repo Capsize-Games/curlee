@@ -1,5 +1,6 @@
 // `modifies;` says the function writes no static.
 // expect: pass
+// parse: modifies;
 
 static a: [Int; 4] = [0; 4];
 static b: [Int; 4] = [0; 4];
