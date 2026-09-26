@@ -1,0 +1,19 @@
+// A static passed by `&` is the same array as the static the callee writes
+// by name; the verifier treats them as unrelated, so the call is refused.
+// expect: fail
+// error: 'a' is passed by & to a function that also writes it
+
+static a: [Int; 4] = [0; 4];
+
+fn f(p: &[Int; 4]) -> Int
+  [ requires p[0] == 0;
+    ensures result == 0; ]
+{
+  a[0] = 5;
+  return p[0];
+}
+
+fn main() -> Int {
+  a[0] = 0;
+  return f(&a);
+}
