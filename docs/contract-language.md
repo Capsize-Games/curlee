@@ -143,6 +143,24 @@ cannot be shown in bounds is an error:
 - If a caller has a local with the same name as a static, a callee's clause
   about that static cannot be evaluated there and is reported.
 
+### One array under two names
+
+A static passed to a call by reference is the same array as the static the
+callee names, but the verifier reasons about the two as unrelated. A call is
+therefore rejected when
+
+- the static is passed by `&mut` to a function that names it in its body,
+  its contract or a function it calls; or
+- the static is passed by `&` to a function that writes it, in its body or in
+  a function it calls.
+
+Passing a static by `&` to a function that only reads it is accepted.
+
+A local array that has the name of a static hides it for the rest of its
+scope. If the function's contract names that static, or the static has an
+invariant and the function may write it, the local is rejected: the contract
+and the invariant would otherwise be checked against the local.
+
 ### `ensures` on functions that return `Unit`
 
 A function that returns `Unit` has no `result`, but its `ensures` clauses
