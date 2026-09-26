@@ -5456,26 +5456,36 @@ class Verifier
         {
             const auto* ref =
                 std::get_if<curlee::parser::RefArgExpr>(&arg.node);
-            const auto meta =
-                ref != nullptr ? array_meta_.find(ref->name) : array_meta_.end();
-            if (meta == array_meta_.end() || !meta->second.global)
+            if (ref == nullptr || !names_static_array(ref->name))
             {
                 continue;
             }
             const StaticNames* clash = ref->is_mut ? touched : written;
-            if (clash != nullptr && !clash->contains(ref->name))
+            if (clash == nullptr || clash->contains(ref->name))
             {
-                continue;
+                diags_.push_back(aliasing_diagnostic(arg.span, *ref));
             }
-            diags_.push_back(error_at(
-                arg.span,
-                "'" + std::string(ref->name) + "' is passed by " +
-                    (ref->is_mut ? "&mut" : "&") +
-                    " to a function that also " +
-                    (ref->is_mut ? "names" : "writes") +
-                    " it (in its body, its contract or a function it calls); "
-                    "the parameter and the static are the same array"));
         }
+    }
+
+    // True while `name` denotes a static array (a local of the same name
+    // hides it).
+    bool names_static_array(std::string_view name) const
+    {
+        const auto meta = array_meta_.find(name);
+        return meta != array_meta_.end() && meta->second.global;
+    }
+
+    static Diagnostic
+    aliasing_diagnostic(Span at, const curlee::parser::RefArgExpr& ref)
+    {
+        const std::string name(ref.name);
+        return error_at(
+            at, "'" + name + "' is passed by " + (ref.is_mut ? "&mut" : "&") +
+                    " to a function that also " +
+                    (ref.is_mut ? "names" : "writes") +
+                    " it (in its body, its contract or a function it calls); "
+                    "the parameter and the static are the same array");
     }
 
     // Before a call: every invariant the callee will assume holds now.
@@ -6731,27 +6741,24 @@ class Verifier
     // the hiding is refused where the contract or invariant would read it.
     void reject_hiding_contract_static(const LetStmt& s, Span at)
     {
-        const auto meta = array_meta_.find(s.name);
-        if (meta == array_meta_.end() || !meta->second.global ||
-            !current_function_.has_value() ||
+        if (!names_static_array(s.name) || !current_function_.has_value() ||
             current_function_->decl == nullptr)
         {
             return;
         }
         const std::string_view fn = current_function_->decl->name;
-        const bool named = static_effects_.contract_statics_of(fn).contains(
-            s.name);
+        const bool named =
+            static_effects_.contract_statics_of(fn).contains(s.name);
         const bool invariant_at_exit =
             invariant_statics_.contains(s.name) &&
             static_effects_.writes_of(fn).contains(s.name);
         if (named || invariant_at_exit)
         {
+            const std::string name(s.name);
             diags_.push_back(error_at(
-                at, "local '" + std::string(s.name) +
-                            "' hides the static '" + std::string(s.name) +
-                            "', which this function's contract or the "
-                            "static's invariant refers to; rename the "
-                            "local"));
+                at, "local '" + name + "' hides the static '" + name +
+                        "', which this function's contract or the static's "
+                        "invariant refers to; rename the local"));
         }
     }
 
