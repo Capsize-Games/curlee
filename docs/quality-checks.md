@@ -19,7 +19,9 @@ selected check fails.
 
 **contracts.** Every function under the scanned directories needs a contract:
 a `requires`, `ensures` or `fuel` clause. A clause that says nothing, such as
-`requires true` or `ensures result == result`, fails the check. Functions that
+`requires true` or `ensures result == result`, is not a contract: a function
+whose clauses are all like that is listed in the ledger like one with no
+contract, and such a clause next to a real one fails the check. Functions that
 still have no contract are listed, one `path::function` per line, in the
 contracts ledger. A function missing from that list needs a contract, and a
 listed function that has one must be removed from the list. `--report` shows

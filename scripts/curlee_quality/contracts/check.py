@@ -10,11 +10,14 @@ from .vacuity import vacuity
 
 
 def vacuous_problems(tree: Tree) -> list[str]:
+    """Clauses that say nothing next to clauses that do. A function with
+    only such clauses has no contract and belongs on the debt list."""
     return [
         f"{path}:{func.line}: {func.name}: {clause.kind} "
         f"`{clause.text}`: {reason}"
         for path, funcs in sorted(tree.items())
         for func in funcs
+        if func.has_contract
         for clause in func.clauses
         if (reason := vacuity(clause))
     ]
