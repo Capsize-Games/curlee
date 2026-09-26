@@ -1,0 +1,9 @@
+// Shifts of 63 and more keep the 64-bit model.
+// expect: pass
+
+fn top(x: Int) -> Int
+  [ requires x >= 0 && x < 9223372036854775807;
+    ensures result == 0; ]
+{
+  return x >> 63;
+}

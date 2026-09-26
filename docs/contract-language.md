@@ -296,3 +296,19 @@ extern fn host_tick() -> Unit [ modifies ticks; ];
 ```
 
 Like other contract clauses, `modifies` is erased from the compiled program.
+
+## Right shifts
+
+`x >> k`, where `k` is a constant from 0 to 62, is checked as `floor(x / 2^k)`,
+in bodies and in contracts alike. It rounds towards negative infinity, as an
+arithmetic shift does, and it is exact for every value that fits a 64-bit
+`Int`. Before this rule the shift went through Z3's bit-vector conversion,
+and `check` of a large program with `acc >> 32` in a contract ran for minutes
+(issue curlee-retro#64).
+
+Every other bit operation (`&`, `|`, `^`, `<<`, `~`, a right shift by a
+variable amount or by 63 or more) still uses the 64-bit bit-vector model. That
+model is exact, but it is much slower for the solver than integer
+arithmetic, and how long it takes can depend on the rest of the program. If
+`check` is slow on a function that uses them in a contract, write the same
+thing with `/` and `%` by a constant power of two.

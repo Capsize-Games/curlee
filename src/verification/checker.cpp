@@ -3914,6 +3914,16 @@ class Verifier
                         {
                             return error_at(e.span, "bitwise operators expect Int expressions");
                         }
+                        if (node.op == TokenKind::ShiftRight)
+                        {
+                            if (const auto shifted =
+                                    constant_shift_right(lhs.expr, rhs.expr))
+                            {
+                                return ExprValue{*shifted, TypeKind::Int,
+                                                 lhs.is_literal &&
+                                                     rhs.is_literal};
+                            }
+                        }
                         constexpr unsigned kWidth = 64;
                         const z3::expr lhs_bv = z3::int2bv(kWidth, lhs.expr);
                         const z3::expr rhs_bv = z3::int2bv(kWidth, rhs.expr);
