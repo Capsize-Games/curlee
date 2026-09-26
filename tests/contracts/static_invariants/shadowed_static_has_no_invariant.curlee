@@ -1,0 +1,11 @@
+// A parameter that hides the static is an ordinary array.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn f(level: &mut [Int; 2]) -> Unit
+{
+  level[0] = 500;
+  return;
+}

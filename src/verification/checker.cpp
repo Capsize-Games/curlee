@@ -171,6 +171,14 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             {
                 return "old(" + pred_to_string(*node.inner) + ")";
             }
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredForall>)
+            {
+                return "forall " + std::string(node.var) + " in " +
+                       pred_to_string(*node.lo) + ".." +
+                       pred_to_string(*node.hi) + ": " +
+                       pred_to_string(*node.body);
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
             {
                 return pred_to_string(*node.base) + "." +
@@ -208,6 +216,17 @@ void collect_pred_names(const curlee::parser::Pred& pred,
             {
                 collect_pred_names(*node.lhs, names);
                 collect_pred_names(*node.rhs, names);
+            }
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredForall>)
+            {
+                collect_pred_names(*node.lo, names);
+                collect_pred_names(*node.hi, names);
+                // The bound variable is not a name from the enclosing scope.
+                std::unordered_set<std::string_view> inner;
+                collect_pred_names(*node.body, inner);
+                inner.erase(node.var);
+                names.insert(inner.begin(), inner.end());
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
             {
@@ -765,6 +784,8 @@ class Verifier
         collect_globals(program);
         collect_signatures(program);
         static_effects_ = compute_static_effects(program);
+        collect_invariant_statics(program);
+        check_static_invariant_initializers();
 
         for (const auto& f : program.functions)
         {
@@ -887,6 +908,11 @@ class Verifier
     // The statics each function may write, directly or through calls
     // (compute_static_effects). A call rebinds them to unknown values.
     StaticEffects static_effects_;
+    // Static arrays that declare an invariant, by name, and the length and
+    // element kind of each (an invariant may read only its own array).
+    std::unordered_map<std::string_view, const curlee::parser::StaticVarDecl*>
+        invariant_statics_;
+    std::unordered_map<std::string_view, ArrayMeta> invariant_metas_;
     // Names that are module-level mutable state in the current function.
     // Reads are opaque (uninterpreted) like Phys/port reads and contracts
     // mentioning them get the module-state diagnostic.
@@ -951,6 +977,16 @@ class Verifier
     // loop_stack_ below), used by check_stmt_node(BreakStmt/ContinueStmt)
     // to know which loop a break/continue belongs to and how to handle
     // it.
+    // An invariant a loop keeps: one the loop declares, or the invariant of
+    // a static array the loop may write (`of_static`), which the loop must
+    // re-establish every iteration because the function it sits in only
+    // proves it where it returns.
+    struct LoopInvariant
+    {
+        const curlee::parser::Pred* pred = nullptr;
+        std::string_view of_static{};
+    };
+
     struct LoopFrame
     {
         // False for a contract-less (single-pass) loop: break/continue
@@ -961,7 +997,8 @@ class Verifier
         // invariant/decreases contract, where break/continue need the
         // fuller handling the other fields support.
         bool has_contract = false;
-        const std::vector<curlee::parser::Pred>* invariants = nullptr;
+        const std::vector<LoopInvariant>* invariants = nullptr;
+        Span span{};
         const std::optional<curlee::parser::Pred>* decreases = nullptr;
         const curlee::parser::Block* continue_step = nullptr;
         const std::unordered_set<std::string_view>* assigned_names = nullptr;
@@ -2243,6 +2280,16 @@ class Verifier
                         found = true;
                     }
                 }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredForall>)
+                {
+                    if (pred_mentions_opaque_read(*node.lo) ||
+                        pred_mentions_opaque_read(*node.hi) ||
+                        pred_mentions_opaque_read(*node.body))
+                    {
+                        found = true;
+                    }
+                }
                 else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
                 {
                     if (node.inner != nullptr && pred_mentions_opaque_read(*node.inner))
@@ -2322,6 +2369,16 @@ class Verifier
                         found = true;
                     }
                     if (node.rhs != nullptr && pred_mentions_global(*node.rhs))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredForall>)
+                {
+                    if (pred_mentions_global(*node.lo) ||
+                        pred_mentions_global(*node.hi) ||
+                        pred_mentions_global(*node.body))
                     {
                         found = true;
                     }
@@ -2408,6 +2465,16 @@ class Verifier
                         found = true;
                     }
                 }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredForall>)
+                {
+                    if (pred_mentions_port_opaque_read(*node.lo) ||
+                        pred_mentions_port_opaque_read(*node.hi) ||
+                        pred_mentions_port_opaque_read(*node.body))
+                    {
+                        found = true;
+                    }
+                }
                 else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
                 {
                     if (node.inner != nullptr && pred_mentions_port_opaque_read(*node.inner))
@@ -2485,6 +2552,16 @@ class Verifier
                         found = true;
                     }
                     if (node.rhs != nullptr && pred_mentions_result(*node.rhs))
+                    {
+                        found = true;
+                    }
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredForall>)
+                {
+                    if (pred_mentions_result(*node.lo) ||
+                        pred_mentions_result(*node.hi) ||
+                        pred_mentions_result(*node.body))
                     {
                         found = true;
                     }
@@ -5078,6 +5155,352 @@ class Verifier
     // Returns (via out param) the fresh call-result symbol when the callee has
     // a scalar result, so a `let y = f(x);` binding can alias the result and
     // inherit the callee's ensures facts.
+    // ---- Static array invariants -------------------------------------
+    //
+    // `static a: [T; N] = init invariant P;` says P holds for the initial
+    // value, after every function that writes `a` returns, and therefore
+    // whenever a function that names `a` starts or a call returns. The
+    // verifier proves the first two and assumes the third:
+    //   - the initializer establishes it
+    //   (check_static_invariant_initializers);
+    //   - a function that may write `a` proves it at every return and where
+    //     its body ends (check_exit_invariants);
+    //   - a function assumes it on entry when it touches `a`
+    //     (assume_entry_invariants), so its caller proves it before the call
+    //     (prove_invariants_before_call);
+    //   - after a call that may write `a` it is assumed again, for the
+    //     array the call left behind (apply_call_effects).
+    // A loop that writes `a` re-establishes it every iteration (see
+    // check_stmt_node(WhileStmt)).
+
+    // Registers the statics that declare an invariant and reports the ones
+    // it cannot support.
+    void collect_invariant_statics(const curlee::parser::Program& program)
+    {
+        invariant_statics_.clear();
+        invariant_metas_.clear();
+        for (const auto& g : program.statics)
+        {
+            if (g.invariants.empty())
+            {
+                continue;
+            }
+            const auto meta = globals_.find(g.name);
+            if (meta == globals_.end() ||
+                meta->second.kind != TypeKind::Array ||
+                meta->second.elem_kind == TypeKind::Struct)
+            {
+                diags_.push_back(error_at(
+                    g.invariants.front().span,
+                    "an invariant is supported on arrays of Int, Bool or "
+                    "unsigned elements only"));
+                continue;
+            }
+            invariant_statics_.emplace(g.name, &g);
+            invariant_metas_.emplace(
+                g.name, ArrayMeta{.elem_kind = *meta->second.elem_kind,
+                                  .len = meta->second.array_len,
+                                  .ingest_bounds = meta->second.ingest_bounds,
+                                  .const_values = meta->second.const_values,
+                                  .global = true});
+        }
+    }
+
+    // A lowering context in which the only array is `name`, bound to
+    // `array`: everything a static's invariant may mention.
+    LoweringContext invariant_context(std::string_view name,
+                                      const z3::expr& array)
+    {
+        LoweringContext ctx(solver_.context());
+        ctx.ghost_fns = &ghost_fns_;
+        ctx.array_vars.insert_or_assign(name, array);
+        ctx.array_meta = &invariant_metas_;
+        return ctx;
+    }
+
+    // Adds the invariant of `name` for the array term `array` to the facts.
+    void assume_static_invariant(std::string_view name, const z3::expr& array)
+    {
+        const auto ctx = invariant_context(name, array);
+        for (const auto& inv : invariant_statics_.at(name)->invariants)
+        {
+            auto lowered = lower_clause(inv, ctx, ReadUse::Trust);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                continue;
+            }
+            facts_.push_back(std::get<z3::expr>(lowered));
+        }
+    }
+
+    // Proves the invariant of `name` for the array term `array` under the
+    // facts in force, reporting a failure at `span`.
+    void prove_static_invariant(std::string_view name, const z3::expr& array,
+                                Span span, const std::string& message)
+    {
+        const auto ctx = invariant_context(name, array);
+        for (const auto& inv : invariant_statics_.at(name)->invariants)
+        {
+            auto lowered = lower_clause(inv, ctx, ReadUse::Check);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                continue;
+            }
+            const auto before = diags_.size();
+            check_obligation(inv, ctx, std::get<z3::expr>(lowered), span, {},
+                             message);
+            if (diags_.size() > before)
+            {
+                diags_.back().notes.push_back(Related{
+                    .message = "the invariant of '" + std::string(name) +
+                               "' is declared here",
+                    .span = inv.span});
+            }
+        }
+    }
+
+    // True while `name` denotes a static that declares an invariant (a local
+    // or parameter of the same name hides it).
+    bool invariant_applies(std::string_view name) const
+    {
+        const auto meta = array_meta_.find(name);
+        return invariant_statics_.contains(name) &&
+               meta != array_meta_.end() && meta->second.global;
+    }
+
+    // The names in `names` whose invariant applies, in a fixed order so the
+    // diagnostics do not depend on hashing.
+    std::vector<std::string_view>
+    invariant_names_in(const StaticNames& names) const
+    {
+        std::vector<std::string_view> out;
+        for (const auto name : names)
+        {
+            if (invariant_applies(name))
+            {
+                out.push_back(name);
+            }
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+
+    // The statics a call to `call`'s callee touches; every invariant
+    // static for a callee that is not a plain function name.
+    StaticNames statics_touched_by(const CallExpr& call) const
+    {
+        const auto* name =
+            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+        if (name != nullptr)
+        {
+            return static_effects_.touches_of(name->name);
+        }
+        StaticNames all;
+        for (const auto& entry : invariant_statics_)
+        {
+            all.insert(entry.first);
+        }
+        return all;
+    }
+
+    // What `arg` names when it is a `&mut` argument.
+    static const curlee::parser::RefArgExpr* mut_ref_argument(const Expr& arg)
+    {
+        const auto* ref = std::get_if<curlee::parser::RefArgExpr>(&arg.node);
+        return ref != nullptr && ref->is_mut ? ref : nullptr;
+    }
+
+    // A callee that receives a static with an invariant by `&mut` can
+    // write it without the verifier seeing the invariant kept.
+    void reject_mut_invariant_arguments(const CallExpr& call)
+    {
+        for (const auto& arg : call.args)
+        {
+            const auto* ref = mut_ref_argument(arg);
+            if (ref != nullptr && invariant_applies(ref->name))
+            {
+                diags_.push_back(error_at(
+                    arg.span,
+                    "cannot pass '" + std::string(ref->name) +
+                        "' by &mut: it declares an invariant and the callee "
+                        "could break it; write it through a function that "
+                        "names it, or pass it by &"));
+            }
+        }
+    }
+
+    // Before a call: every invariant the callee will assume holds now.
+    void prove_invariants_before_call(const CallExpr& call)
+    {
+        reject_mut_invariant_arguments(call);
+        for (const auto name : invariant_names_in(statics_touched_by(call)))
+        {
+            const auto* callee =
+                std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+            const std::string callee_name =
+                callee != nullptr ? std::string(callee->name) : "this call";
+            prove_static_invariant(
+                name, lower_ctx_.array_vars.at(name), call.callee->span,
+                "static invariant of '" + std::string(name) +
+                    "' may not hold at this call: '" + callee_name +
+                    "' relies on it");
+        }
+    }
+
+    // After a call: the arrays it may have written satisfy their invariant.
+    void assume_invariants_after_call(const CallExpr& call)
+    {
+        const auto* callee =
+            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+        StaticNames written;
+        if (callee != nullptr)
+        {
+            written = static_effects_.writes_of(callee->name);
+        }
+        else
+        {
+            written = statics_touched_by(call);
+        }
+        for (const auto name : invariant_names_in(written))
+        {
+            assume_static_invariant(name, lower_ctx_.array_vars.at(name));
+        }
+    }
+
+    // On entry: the invariant of every static the function touches holds.
+    void assume_entry_invariants(const Function& f)
+    {
+        for (const auto name :
+             invariant_names_in(static_effects_.touches_of(f.name)))
+        {
+            assume_static_invariant(name, lower_ctx_.array_vars.at(name));
+        }
+    }
+
+    // At an exit: the invariant of every static the function may write
+    // holds, in the state the function leaves.
+    void check_exit_invariants(Span span)
+    {
+        if (!current_function_.has_value() ||
+            current_function_->decl == nullptr)
+        {
+            return;
+        }
+        const std::string fn(current_function_->decl->name);
+        for (const auto name : invariant_names_in(
+                 static_effects_.writes_of(current_function_->decl->name)))
+        {
+            prove_static_invariant(
+                name, lower_ctx_.array_vars.at(name), span,
+                "static invariant of '" + std::string(name) +
+                    "' may not hold when '" + fn + "' returns");
+        }
+    }
+
+    // The value a static array is initialised with, as an array term, when
+    // its invariant can be checked against it.
+    std::optional<z3::expr>
+    initial_array_term(const curlee::parser::StaticVarDecl& g)
+    {
+        auto& ctx = solver_.context();
+        const auto* lit = std::get_if<ArrayLiteralExpr>(&g.value.node);
+        if (lit == nullptr)
+        {
+            return std::nullopt;
+        }
+        const z3::sort ints = ctx.int_sort();
+        if (lit->is_ingest)
+        {
+            const z3::expr term =
+                ctx.constant((std::string(g.name) + "@init").c_str(),
+                             ctx.array_sort(ints, ints));
+            const auto& meta = invariant_metas_.at(g.name);
+            if (meta.ingest_bounds.has_value())
+            {
+                const z3::expr j = ctx.int_const("init_index");
+                const z3::expr in =
+                    j >= 0 &&
+                    j < ctx.int_val(std::to_string(meta.len).c_str());
+                facts_.push_back(bind_quantified(
+                    z3::implies(
+                        in, z3::select(term, j) >=
+                                    ctx.int_val(meta.ingest_bounds->first) &&
+                                z3::select(term, j) <=
+                                    ctx.int_val(meta.ingest_bounds->second)),
+                    {j}));
+            }
+            return term;
+        }
+        return literal_array_term(*lit);
+    }
+
+    // `[v; N]` is the constant array of `v`; `[e0, ..., eN]` is `e0..eN`
+    // stored one by one.
+    std::optional<z3::expr> literal_array_term(const ArrayLiteralExpr& lit)
+    {
+        auto& ctx = solver_.context();
+        const z3::sort ints = ctx.int_sort();
+        if (!lit.is_list)
+        {
+            const auto value = lower_initial_element(*lit.value);
+            return value ? std::optional(z3::const_array(ints, *value))
+                         : std::nullopt;
+        }
+        z3::expr term = z3::const_array(ints, ctx.int_val(0));
+        for (std::size_t k = 0; k < lit.list_elements.size(); ++k)
+        {
+            const auto value = lower_initial_element(lit.list_elements[k]);
+            if (!value.has_value())
+            {
+                return std::nullopt;
+            }
+            term = z3::store(term, ctx.int_val(static_cast<int>(k)), *value);
+        }
+        return term;
+    }
+
+    std::optional<z3::expr> lower_initial_element(const Expr& e)
+    {
+        auto lowered = lower_expr(e);
+        if (std::holds_alternative<ExprValue>(lowered) &&
+            std::get<ExprValue>(lowered).kind == TypeKind::Int)
+        {
+            return std::get<ExprValue>(lowered).expr;
+        }
+        return std::nullopt;
+    }
+
+    // The initial contents of every static with an invariant satisfy it. An
+    // `extern static` is filled in by the host before Curlee runs, so its
+    // invariant is a trusted annotation and is not checked here.
+    void check_static_invariant_initializers()
+    {
+        for (const auto& [name, decl] : invariant_statics_)
+        {
+            if (decl->is_extern)
+            {
+                continue;
+            }
+            facts_.clear();
+            const auto initial = initial_array_term(*decl);
+            if (!initial.has_value())
+            {
+                diags_.push_back(
+                    error_at(decl->span, "cannot check the invariant of '" +
+                                             std::string(name) +
+                                             "' against this initializer"));
+                continue;
+            }
+            prove_static_invariant(
+                name, *initial, decl->invariants.front().span,
+                "static invariant of '" + std::string(name) +
+                    "' does not hold for its initial value");
+        }
+        facts_.clear();
+    }
+
     // Makes the arrays a callee's contract may read visible in `ctx`, as
     // they are in the caller right now: the statics it can see, and each
     // `&`/`&mut` parameter bound to the array the call passes for it. A
@@ -5187,8 +5610,12 @@ class Verifier
                 forget_mut_ref_array_facts(call, *callee_sig);
             }
             havoc_written_statics(call);
+            assume_invariants_after_call(call);
         };
         const ScopeExit forget_written_state{apply_call_effects};
+
+        // The callee starts by assuming the invariants of what it touches.
+        prove_invariants_before_call(call);
 
         const auto* callee_name = std::get_if<NameExpr>(&call.callee->node);
         if (callee_name == nullptr)
@@ -6465,6 +6892,7 @@ class Verifier
             check_expr_for_calls(*s.value);
         }
         check_return(s, span, expected_return);
+        check_exit_invariants(span);
     }
 
     void check_stmt_node(const ExprStmt& s, Span, TypeKind) { check_expr_for_calls(s.expr); }
@@ -7437,27 +7865,89 @@ class Verifier
     // check_stmt_node(ContinueStmt) can run the SAME two obligations at
     // ITS point in the body too — a `continue` re-enters the loop just
     // like reaching the end of body does, so it owes the same proof.
-    void check_invariants_preserved(
-        const std::vector<curlee::parser::Pred>& invariants)
+    void
+    check_invariants_preserved(const std::vector<LoopInvariant>& invariants,
+                               Span loop_span)
     {
         for (const auto& inv : invariants)
         {
-            auto lowered_inv = lower_loop_clause(inv, false, ReadUse::Check);
-            if (lowered_inv.has_value())
-            {
-                check_obligation(
-                    inv, lower_ctx_, *lowered_inv, inv.span, {},
-                    "loop invariant is not preserved by an iteration");
-            }
+            check_loop_invariant(inv, loop_span, /*at_entry=*/false);
         }
     }
 
-    void check_loop_continuation_obligations(
-        const std::vector<curlee::parser::Pred>& invariants,
-        const std::optional<curlee::parser::Pred>& decreases,
-        const std::optional<z3::expr>& variant_before)
+    // Proves one loop invariant against the current bindings, at loop entry
+    // or after an iteration. The invariant of a static is reported at the
+    // loop, since it is not written there.
+    void check_loop_invariant(const LoopInvariant& inv, Span loop_span,
+                              bool at_entry)
     {
-        check_invariants_preserved(invariants);
+        auto lowered = lower_loop_clause(*inv.pred, false, ReadUse::Check);
+        if (!lowered.has_value())
+        {
+            return;
+        }
+        const bool from_static = !inv.of_static.empty();
+        std::string message =
+            at_entry ? "loop invariant does not hold at loop entry"
+                     : "loop invariant is not preserved by an iteration";
+        if (from_static)
+        {
+            message = "static invariant of '" + std::string(inv.of_static) +
+                      (at_entry ? "' may not hold when this loop is entered"
+                                : "' may not be kept by an iteration of this "
+                                  "loop");
+        }
+        const auto before = diags_.size();
+        check_obligation(*inv.pred, lower_ctx_, *lowered,
+                         from_static ? loop_span : inv.pred->span, {},
+                         message);
+        if (from_static && diags_.size() > before)
+        {
+            diags_.back().notes.push_back(Related{
+                .message = "the invariant of '" + std::string(inv.of_static) +
+                           "' is declared here",
+                .span = inv.pred->span});
+        }
+    }
+
+    // The invariants a loop keeps: its own, then those of the static arrays
+    // its body may write (by name, so the diagnostics have a fixed order).
+    // A static that a local of the same name hides inside the body is not
+    // included.
+    std::vector<LoopInvariant> loop_invariants(
+        const WhileStmt& s,
+        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& shadowed_names) const
+    {
+        std::vector<LoopInvariant> out;
+        for (const auto& inv : s.invariants)
+        {
+            out.push_back(LoopInvariant{&inv, {}});
+        }
+        StaticNames written;
+        for (const auto name : assigned_names)
+        {
+            if (shadowed_names.count(name) == 0)
+            {
+                written.insert(name);
+            }
+        }
+        for (const auto name : invariant_names_in(written))
+        {
+            for (const auto& inv : invariant_statics_.at(name)->invariants)
+            {
+                out.push_back(LoopInvariant{&inv, name});
+            }
+        }
+        return out;
+    }
+
+    void check_loop_continuation_obligations(
+        const std::vector<LoopInvariant>& invariants,
+        const std::optional<curlee::parser::Pred>& decreases,
+        const std::optional<z3::expr>& variant_before, Span loop_span)
+    {
+        check_invariants_preserved(invariants, loop_span);
         if (decreases.has_value() && variant_before.has_value())
         {
             auto lowered_v = lower_loop_clause(*decreases, /*int_clause=*/true,
@@ -7492,6 +7982,30 @@ class Verifier
         return exit;
     }
 
+    // A `break` leaves the loop in whatever state it is in, so the invariant
+    // of each static the loop writes must hold there; it is then a fact of
+    // the exit state this break contributes.
+    void keep_static_invariants_at_break(const LoopFrame& frame, Span span)
+    {
+        for (const auto& inv : *frame.invariants)
+        {
+            if (inv.of_static.empty())
+            {
+                continue;
+            }
+            auto lowered = lower_loop_clause(*inv.pred, false, ReadUse::Check);
+            if (!lowered.has_value())
+            {
+                continue;
+            }
+            check_obligation(*inv.pred, lower_ctx_, *lowered, span, {},
+                             "static invariant of '" +
+                                 std::string(inv.of_static) +
+                                 "' may not hold at this break");
+            facts_.push_back(*lowered);
+        }
+    }
+
     // `break`: for a contract loop, captures this path's bindings and
     // retained facts as one more candidate post-loop state (joined with
     // the normal-exit state and every other break, in
@@ -7510,6 +8024,7 @@ class Verifier
         {
             return;
         }
+        keep_static_invariants_at_break(frame, span);
         frame.break_exits.push_back(capture_loop_exit_state(frame));
     }
 
@@ -7551,13 +8066,36 @@ class Verifier
             return;
         }
         run_continue_step(frame, expected_return);
-        check_loop_continuation_obligations(*frame.invariants, *frame.decreases,
-                                            frame.variant_before);
+        check_loop_continuation_obligations(*frame.invariants,
+                                            *frame.decreases,
+                                            frame.variant_before, frame.span);
     }
 
-    void check_stmt_node(const WhileStmt& s, Span, TypeKind expected_return)
+    void check_stmt_node(const WhileStmt& s, Span loop_span,
+                         TypeKind expected_return)
     {
-        const bool has_contract = !s.invariants.empty() || s.decreases.has_value();
+        // Loop-carried names: names the body ASSIGNS (reassignment targets,
+        // transitively through nested blocks/ifs/whiles/matches/unsafe) and
+        // names SHADOWED by a `let` in the body. The post-loop continuation
+        // carries the POST-body bindings of the former forward; the latter's
+        // assignments target the loop-local shadow, so the outer binding is
+        // restored by pop_scope and must not be conflated with the shadow.
+        std::unordered_set<std::string_view> assigned_names;
+        std::unordered_set<std::string_view> shadowed_names;
+        collect_assigned_names(*s.body, assigned_names);
+        collect_mut_ref_arrays(s.cond, assigned_names);
+        collect_declared_names(*s.body, shadowed_names);
+        if (s.continue_step != nullptr)
+        {
+            collect_assigned_names(*s.continue_step, assigned_names);
+            collect_declared_names(*s.continue_step, shadowed_names);
+        }
+
+        // A loop that may write a static array with an invariant is checked
+        // like a loop with a contract, keeping that invariant.
+        const std::vector<LoopInvariant> invs =
+            loop_invariants(s, assigned_names, shadowed_names);
+        const bool has_contract = !invs.empty() || s.decreases.has_value();
 
         // A contract-less loop's condition is re-evaluated every iteration,
         // exactly like its body, so any array access reachable from it
@@ -7590,23 +8128,6 @@ class Verifier
         // member, so it is not copy-assignable; each WhileStmt is recorded
         // exactly once per function check.
         loop_entry_ctxs_.emplace(&s, lower_ctx_);
-
-        // Loop-carried names: names the body ASSIGNS (reassignment targets,
-        // transitively through nested blocks/ifs/whiles/matches/unsafe) and
-        // names SHADOWED by a `let` in the body. The post-loop continuation
-        // carries the POST-body bindings of the former forward; the latter's
-        // assignments target the loop-local shadow, so the outer binding is
-        // restored by pop_scope and must not be conflated with the shadow.
-        std::unordered_set<std::string_view> assigned_names;
-        std::unordered_set<std::string_view> shadowed_names;
-        collect_assigned_names(*s.body, assigned_names);
-        collect_mut_ref_arrays(s.cond, assigned_names);
-        collect_declared_names(*s.body, shadowed_names);
-        if (s.continue_step != nullptr)
-        {
-            collect_assigned_names(*s.continue_step, assigned_names);
-            collect_declared_names(*s.continue_step, shadowed_names);
-        }
 
         std::optional<z3::expr> cond_fact;
         std::optional<z3::expr> cond_deny;
@@ -7743,14 +8264,9 @@ class Verifier
         //     correctness is established by the variant obligation).
 
         // Entry invariants: prove against pre-loop facts (checked, not assumed).
-        for (const auto& inv : s.invariants)
+        for (const auto& inv : invs)
         {
-            auto lowered_inv = lower_loop_clause(inv, false, ReadUse::Check);
-            if (lowered_inv.has_value())
-            {
-                check_obligation(inv, lower_ctx_, *lowered_inv, inv.span, {},
-                                 "loop invariant does not hold at loop entry");
-            }
+            check_loop_invariant(inv, loop_span, /*at_entry=*/true);
         }
 
         // Variant well-foundedness at entry: D >= 0 (real entry state).
@@ -7789,7 +8305,8 @@ class Verifier
         {
             push_scope();
             frame.has_contract = true;
-            frame.invariants = &s.invariants;
+            frame.invariants = &invs;
+            frame.span = loop_span;
             frame.decreases = &s.decreases;
             frame.continue_step = s.continue_step.get();
             frame.assigned_names = &assigned_names;
@@ -7843,9 +8360,9 @@ class Verifier
 
             // Assume the invariants (facts) for the body, lowered against the
             // abstracted loop-carried symbols.
-            for (const auto& inv : s.invariants)
+            for (const auto& inv : invs)
             {
-                auto lowered_inv = lower_loop_clause(inv);
+                auto lowered_inv = lower_loop_clause(*inv.pred);
                 if (lowered_inv.has_value())
                 {
                     facts_.push_back(*lowered_inv);
@@ -7891,8 +8408,8 @@ class Verifier
                 {
                     check_stmts(s.continue_step->stmts, expected_return);
                 }
-                check_loop_continuation_obligations(
-                    s.invariants, s.decreases, variant_before);
+                check_loop_continuation_obligations(invs, s.decreases,
+                                                    variant_before, loop_span);
             }
 
             // Capture the POST-body bindings of the loop-carried names so the
@@ -7955,9 +8472,9 @@ class Verifier
         {
             carry_post_body_bindings(post_body, assigned_names,
                                      shadowed_names);
-            for (const auto& inv : s.invariants)
+            for (const auto& inv : invs)
             {
-                auto lowered_inv = lower_loop_clause(inv);
+                auto lowered_inv = lower_loop_clause(*inv.pred);
                 if (lowered_inv.has_value())
                 {
                     facts_.push_back(*lowered_inv);
@@ -8098,16 +8615,16 @@ class Verifier
     // that leaves the loop through its condition, so they travel with
     // that candidate instead of joining facts_.
     LoopExitState assert_normal_exit_candidate(
-        const WhileStmt& s, const LoopExitState& exit,
+        const WhileStmt& s, const LoopFrame& frame, const LoopExitState& exit,
         const std::unordered_set<std::string_view>& assigned_names,
         const std::unordered_set<std::string_view>& shadowed_names)
     {
         push_scope();
         const auto facts_start = static_cast<std::ptrdiff_t>(facts_.size());
         carry_post_body_bindings(exit, assigned_names, shadowed_names);
-        for (const auto& inv : s.invariants)
+        for (const auto& inv : *frame.invariants)
         {
-            auto lowered_inv = lower_loop_clause(inv);
+            auto lowered_inv = lower_loop_clause(*inv.pred);
             if (lowered_inv.has_value())
             {
                 facts_.push_back(*lowered_inv);
@@ -8193,7 +8710,7 @@ class Verifier
     {
         std::vector<LoopExitState> candidates;
         candidates.push_back(assert_normal_exit_candidate(
-            s, cond_exit, assigned_names, shadowed_names));
+            s, frame, cond_exit, assigned_names, shadowed_names));
         collect_break_exit_candidates(frame, candidates);
         join_while_break_candidates(candidates, assigned_names,
                                     shadowed_names);
@@ -8514,6 +9031,7 @@ class Verifier
         // What `old(...)` in an `ensures` clause refers to: every array as it
         // is when the function is entered.
         lower_ctx_.old_array_vars = lower_ctx_.array_vars;
+        assume_entry_invariants(f);
 
         // Contract-block ghost snapshots are lowered into the function's solver
         // context BEFORE requires/ensures are added, so the function's own
@@ -8551,6 +9069,7 @@ class Verifier
         if (!ends_with_return(f.body))
         {
             check_unit_exit(&f);
+            check_exit_invariants(f.body.span);
         }
 
         // Static fuel (WCET) obligation: if the function declares a `fuel`

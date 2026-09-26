@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 #include <curlee/parser/ast_walk.h>
+#include <curlee/verification/contract_static_mentions.h>
 #include <curlee/verification/static_effects.h>
+#include <memory>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -20,6 +22,8 @@ struct BodyEffects
 {
     StaticNames direct;
     StaticNames callees;
+    StaticNames mentioned;
+    bool is_extern = false;
 };
 
 class BodyWalker
@@ -58,11 +62,20 @@ class BodyWalker
         return false;
     }
 
+    void mention(std::string_view name)
+    {
+        if (statics_.contains(name) && !is_local(name))
+        {
+            effects_.mentioned.insert(name);
+        }
+    }
+
     void write(std::string_view name)
     {
         if (statics_.contains(name) && !is_local(name))
         {
             effects_.direct.insert(name);
+            effects_.mentioned.insert(name);
         }
     }
 
@@ -82,10 +95,14 @@ class BodyWalker
                 }
             }
             if (const auto* ref =
-                    std::get_if<curlee::parser::RefArgExpr>(&sub.node);
-                ref != nullptr && ref->is_mut)
+                    std::get_if<curlee::parser::RefArgExpr>(&sub.node))
             {
-                write(ref->name);
+                ref->is_mut ? write(ref->name) : mention(ref->name);
+            }
+            if (const auto* name =
+                    std::get_if<curlee::parser::NameExpr>(&sub.node))
+            {
+                mention(name->name);
             }
         };
         curlee::parser::for_each_subexpr(e, visit);
@@ -206,15 +223,17 @@ StaticNames static_names(const curlee::parser::Program& program,
     return names;
 }
 
-/// Adds the writes of every callee of `f` to `f`; true if anything was new.
-bool absorb_callees(const BodyEffects& body, StaticEffects& out,
+/// Adds what every callee of a function has to that function's own set;
+/// true if anything was new.
+bool absorb_callees(const BodyEffects& body,
+                    std::unordered_map<std::string_view, StaticNames>& sets,
                     StaticNames& mine)
 {
     bool changed = false;
     for (const auto callee : body.callees)
     {
-        const auto it = out.writes.find(callee);
-        if (it == out.writes.end() || &it->second == &mine)
+        const auto it = sets.find(callee);
+        if (it == sets.end() || &it->second == &mine)
         {
             continue;
         }
@@ -226,6 +245,22 @@ bool absorb_callees(const BodyEffects& body, StaticEffects& out,
     return changed;
 }
 
+/// Follows the call graph until no function's set grows.
+void close_over_calls(
+    const std::unordered_map<std::string_view, BodyEffects>& bodies,
+    std::unordered_map<std::string_view, StaticNames>& sets)
+{
+    bool changed = true;
+    while (changed)
+    {
+        changed = false;
+        for (const auto& [name, body] : bodies)
+        {
+            changed = absorb_callees(body, sets, sets[name]) || changed;
+        }
+    }
+}
+
 } // namespace
 
 const StaticNames& StaticEffects::writes_of(std::string_view callee) const
@@ -235,27 +270,49 @@ const StaticNames& StaticEffects::writes_of(std::string_view callee) const
     return it == writes.end() ? none : it->second;
 }
 
+const StaticNames& StaticEffects::touches_of(std::string_view callee) const
+{
+    static const StaticNames none;
+    const auto it = touches.find(callee);
+    return it == touches.end() ? none : it->second;
+}
+
 StaticEffects compute_static_effects(const curlee::parser::Program& program)
 {
     const StaticNames statics = static_names(program, false);
     const StaticNames externs = static_names(program, true);
     StaticEffects out;
     std::unordered_map<std::string_view, BodyEffects> bodies;
+    std::unordered_map<std::string_view, StaticNames> contracts;
     for (const auto& f : program.functions)
     {
         auto body = BodyWalker(statics, f).walk(f);
+        body.is_extern = f.is_extern;
         out.writes[f.name] = f.is_extern ? externs : body.direct;
+        contracts[f.name] = contract_static_mentions(f, statics);
         bodies.emplace(f.name, std::move(body));
     }
-    bool changed = true;
-    while (changed)
+    close_over_calls(bodies, out.writes);
+    for (const auto& [name, body] : bodies)
     {
-        changed = false;
-        for (const auto& [name, body] : bodies)
+        StaticNames& mine = out.touches[name];
+        if (body.is_extern)
         {
-            changed = absorb_callees(body, out, out.writes[name]) || changed;
+            continue;
+        }
+        mine = body.mentioned;
+        mine.insert(contracts[name].begin(), contracts[name].end());
+        mine.insert(out.writes[name].begin(), out.writes[name].end());
+        for (const auto callee : body.callees)
+        {
+            const auto it = contracts.find(callee);
+            if (it != contracts.end())
+            {
+                mine.insert(it->second.begin(), it->second.end());
+            }
         }
     }
+    close_over_calls(bodies, out.touches);
     return out;
 }
 

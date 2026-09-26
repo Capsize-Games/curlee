@@ -1,0 +1,14 @@
+// A `for` loop that can break it is rejected.
+// expect: fail
+// error: static invariant of 'level' may not be kept by an iteration of this loop
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn reset() -> Unit
+{
+  for (i in 0..4) {
+    level[i] = 101;
+  }
+  return;
+}

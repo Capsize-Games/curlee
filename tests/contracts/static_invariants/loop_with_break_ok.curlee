@@ -1,0 +1,24 @@
+// A `break` after a write that keeps the invariant is fine, and the
+// invariant holds after the loop.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn stop(n: Int) -> Int
+  [ requires 0 <= n && n < 4;
+    ensures 0 <= result && result <= 100; ]
+{
+  let i: Int = 0;
+  while (i < 4)
+    [ invariant 0 <= i && i <= 4;
+      decreases 4 - i; ]
+  {
+    if (i == n) {
+      level[i] = 7;
+      break;
+    }
+    i = i + 1;
+  }
+  return level[n];
+}

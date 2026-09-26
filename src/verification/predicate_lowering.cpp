@@ -671,6 +671,10 @@ TypedResult lower_index(const curlee::parser::Pred& pred,
 TypedResult lower_old(const curlee::parser::Pred& inner,
                       const LoweringContext& ctx);
 
+TypedResult lower_forall(const curlee::parser::Pred& pred,
+                         const curlee::parser::PredForall& node,
+                         const LoweringContext& ctx);
+
 /// The lowering context for the right operand of `&&`/`||` once the left one
 /// is lowered: reads in it happen only where the left operand allows.
 LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left,
@@ -812,6 +816,11 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
             else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
             {
                 return lower_old(*node.inner, ctx);
+            }
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredForall>)
+            {
+                return lower_forall(pred, node, ctx);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
             {
@@ -1386,6 +1395,91 @@ TypedResult lower_old(const curlee::parser::Pred& inner,
     return lower_node(inner, entry);
 }
 
+/// One bound of a `forall` range, which must be an Int.
+std::variant<z3::expr, curlee::diag::Diagnostic>
+lower_range_bound(const curlee::parser::Pred& bound,
+                  const LoweringContext& ctx)
+{
+    auto lowered = lower_node(bound, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+    {
+        return std::get<curlee::diag::Diagnostic>(lowered);
+    }
+    const auto& typed = std::get<TypedExpr>(lowered);
+    if (typed.type != PredType::Int)
+    {
+        return error_at(bound.span,
+                        "the bounds of a forall range must be Int");
+    }
+    return typed.expr;
+}
+
+/// Hands the array reads made under a quantifier to the enclosing clause,
+/// each now conditional on the quantified variable being in range.
+void hand_over_quantified_reads(std::vector<ArrayRead>& inner,
+                                const z3::expr& range, const z3::expr& var,
+                                std::vector<ArrayRead>* outer)
+{
+    for (auto& read : inner)
+    {
+        read.guard = range && read.guard;
+        read.bound_vars.push_back(var);
+        outer->push_back(std::move(read));
+    }
+}
+
+TypedResult lower_forall(const curlee::parser::Pred& pred,
+                         const curlee::parser::PredForall& node,
+                         const LoweringContext& ctx)
+{
+    auto lo = lower_range_bound(*node.lo, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lo))
+    {
+        return std::get<curlee::diag::Diagnostic>(lo);
+    }
+    auto hi = lower_range_bound(*node.hi, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(hi))
+    {
+        return std::get<curlee::diag::Diagnostic>(hi);
+    }
+    const std::string symbol =
+        std::string(node.var) + "@q" + std::to_string(pred.span.start);
+    const z3::expr var = ctx.ctx.int_const(symbol.c_str());
+    const z3::expr range =
+        std::get<z3::expr>(lo) <= var && var < std::get<z3::expr>(hi);
+
+    LoweringContext body_ctx = ctx;
+    body_ctx.bool_vars.erase(node.var);
+    body_ctx.int_vars.insert_or_assign(node.var, var);
+    std::vector<ArrayRead> inner;
+    if (ctx.array_reads != nullptr)
+    {
+        body_ctx.array_reads = &inner;
+    }
+    auto body = lower_node(*node.body, body_ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(body))
+    {
+        return std::get<curlee::diag::Diagnostic>(body);
+    }
+    const auto& typed = std::get<TypedExpr>(body);
+    if (typed.type != PredType::Bool || !typed.facts.has_value())
+    {
+        return error_at(node.body->span,
+                        "the body of a forall must be a Bool predicate");
+    }
+    if (ctx.array_reads != nullptr)
+    {
+        hand_over_quantified_reads(inner, range, var, ctx.array_reads);
+    }
+    z3::expr_vector bound(ctx.ctx);
+    bound.push_back(var);
+    const BranchFacts facts{
+        z3::forall(bound, z3::implies(range, typed.facts->assume)),
+        z3::forall(bound, z3::implies(range, typed.facts->prove)),
+        z3::exists(bound, range && typed.facts->deny)};
+    return TypedExpr{facts.assume, PredType::Bool, false, std::nullopt, facts};
+}
+
 bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
     return std::visit(
@@ -1435,6 +1529,13 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
             else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
             {
                 return pred_mentions_float_inner(*node.inner, ctx);
+            }
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredForall>)
+            {
+                return pred_mentions_float_inner(*node.lo, ctx) ||
+                       pred_mentions_float_inner(*node.hi, ctx) ||
+                       pred_mentions_float_inner(*node.body, ctx);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
             {

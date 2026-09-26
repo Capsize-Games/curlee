@@ -1,0 +1,18 @@
+// ...and is fine when it has.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn get(i: Int) -> Int
+  [ requires 0 <= i && i < 4; ]
+{
+  return level[i];
+}
+
+fn caller() -> Int {
+  level[0] = 500;
+  level[0] = 5;
+  let v: Int = get(0);
+  return v;
+}

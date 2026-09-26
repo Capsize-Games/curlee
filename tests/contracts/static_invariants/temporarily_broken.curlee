@@ -1,0 +1,12 @@
+// The invariant may be false in the middle of a function.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn set() -> Unit
+{
+  level[0] = 500;
+  level[0] = 50;
+  return;
+}

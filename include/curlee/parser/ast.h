@@ -167,13 +167,26 @@ struct PredOld
 };
 
 /**
+ * @brief `forall v in lo..hi: body`: `body` holds for every integer `v` with
+ * `lo <= v < hi`. `v` is visible only in `body`.
+ */
+struct PredForall
+{
+    std::string_view var;
+    std::unique_ptr<Pred> lo;
+    std::unique_ptr<Pred> hi;
+    std::unique_ptr<Pred> body;
+};
+
+/**
  * @brief A predicate node with source span and concrete variant.
  */
 struct Pred
 {
     curlee::source::Span span;
     std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary,
-                 PredBinary, PredGroup, PredMember, PredIndex, PredOld>
+                 PredBinary, PredGroup, PredMember, PredIndex, PredOld,
+                 PredForall>
         node;
 };
 
@@ -885,6 +898,14 @@ struct StaticVarDecl
     // is evaluated by the parser and folds at every reference site, so
     // it never reaches the Program (see parser.cpp's `consts_`).
     bool is_const = false;
+
+    // `static a: [T; N] = init invariant <pred> ...;`: predicates that
+    // hold for the initial value, are preserved by every function that
+    // writes `a`, and may be assumed by every function that reads it. Each is
+    // usually `forall i in 0..N: ...`, and may read only `a` itself. Empty
+    // when the static declares none. For an `extern static` they are a
+    // trusted annotation of what the host code leaves in it.
+    std::vector<Pred> invariants{};
 };
 
 /** @brief Full parsed program (imports, types, module state and functions). */
