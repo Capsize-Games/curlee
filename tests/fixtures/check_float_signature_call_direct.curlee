@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 follow-up FU-2, direction "accepted"): a direct
+// initializer that is exactly a clause-free float-signature call leaves the Int
+// binding unconstrained. That is sound — goals over an unconstrained Int simply
+// fail to prove — and must NOT be rejected merely because the syntactic root is
+// a float-signature call. Before the fix this was rejected (rc 1) with
+// "verification cannot model the result of 'h'". A float-bearing signature can
+// never carry a live clause (collect_signatures hard-errors every clause of a
+// float-bearing signature), so nothing is lost.
+fn h(a : F64) -> Int { return 0; }
+
+fn main() -> Int
+{
+    let x : Int = h(1.5);
+    return x;
+}

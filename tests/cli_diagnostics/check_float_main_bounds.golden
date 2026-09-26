@@ -1,0 +1,7 @@
+tests/fixtures/check_float_main_bounds.curlee:8:19: error: array index out of bounds for 'q' (array length 8)
+  |
+  |     let v : Int = q[i];
+  |                   ^^^^
+note: model:
+i@0 = (- 1)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

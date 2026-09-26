@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_truncated.curlee:8:25: error: ingest: truncated payload (expected 32768 bytes, found 32760)
+  |
+  | static w: [U64; 4096] = ingest("truncated.npy");
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^

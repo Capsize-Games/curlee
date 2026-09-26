@@ -1,0 +1,13 @@
+// ...and is checked.
+// expect: fail
+// error: 'poke' writes 'a', which its 'modifies' clause does not list
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn poke() -> Unit
+  [ modifies; ]
+{
+  a[0] = 1;
+  return;
+}

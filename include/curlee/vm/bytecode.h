@@ -73,6 +73,15 @@ enum class OpCode : std::uint8_t
     EnumUnwrap,
     MakeStruct,
     GetField,
+    // Functional field update: pops the new value then the base struct, and
+    // pushes a NEW struct Value with just that field's shared_ptr replaced
+    // (every other field's shared_ptr is reused as-is — sound because they
+    // are never mutated in place, only replaced by a later SetField of
+    // their own). The u16 operand names the field the same way GetField's
+    // does. Used by `arr[i].field = v;` on an array of structs: ArrayGet
+    // reads the current element, SetField updates one field, ArraySet
+    // writes the updated struct back.
+    SetField,
     // Fixed-size arrays (issue #300, VM half of #278). ArrayNew pops the
     // repeat value then the count (both Int) and reads a u16 string-constant
     // index naming the element type ("Int"/"U8"/"U16"/"U32"/"U64"); it pushes
@@ -83,6 +92,28 @@ enum class OpCode : std::uint8_t
     ArrayNew,
     ArrayGet,
     ArraySet,
+
+    // Floating point (issue #305 phase F2). Each float value carries its width
+    // in its ValueKind (F32/F64) and the type checker forbids mixing widths, so
+    // one opcode per operator is enough: the VM dispatches on the operand kind.
+    // Arithmetic is performed at the operand's width (a `float` operation for
+    // F32, a `double` operation for F64), so each result is single-rounded.
+    // Comparisons push Bool. ToF32/ToF64 are the explicit `f32(e)`/`f64(e)`
+    // conversions (Int -> float, or the lossless F32 -> F64 widening and the
+    // deliberately lossy F64 -> F32 narrowing).
+    AddFloat,
+    SubFloat,
+    MulFloat,
+    DivFloat,
+    NegFloat,
+    EqualFloat,
+    NotEqualFloat,
+    LessFloat,
+    LessEqualFloat,
+    GreaterFloat,
+    GreaterEqualFloat,
+    ToF32,
+    ToF64,
 };
 
 /** @brief A compiled chunk of bytecode, constants and span map. */

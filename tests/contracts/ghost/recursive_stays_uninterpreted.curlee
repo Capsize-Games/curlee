@@ -1,0 +1,13 @@
+// A recursive ghost function is not expanded, so it proves nothing.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn ok(i: Int) -> Bool { return ok(i) || i >= 0 && i < 4; }
+
+static g: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires ok(i); ]
+{
+  return g[i];
+}

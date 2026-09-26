@@ -1,0 +1,16 @@
+// reject: ensures clause not satisfied
+// The body only breaks, so `i < n` holds after the loop on the break
+// path, but the loop may not run at all (n = 0), leaving i = 0.
+fn f(n: Int) -> Int
+[ requires 0 <= n && n <= 10; ensures result < n; ]
+{
+    let i: Int = 0;
+    while (i < n)
+        [ invariant 0 <= i && i <= n; decreases n - i; ]
+    {
+        break;
+    }
+    return i;
+}
+
+fn main() -> Int { return f(0); }

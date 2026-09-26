@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_missing_file.curlee:6:22: error: ingest: cannot open 'does_not_exist.npy'
+  |
+  | static w: [U8; 16] = ingest("does_not_exist.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

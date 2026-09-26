@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: MIT
+// Floating-point front end (issue #305): there are no implicit numeric
+// conversions, including between the two float widths. An F64 value cannot
+// initialize an F32 binding (or vice versa) — f32()/f64() must be written
+// explicitly, so each mismatch is a span-precise type error.
+fn main() -> Int
+{
+    let a : F64 = 1.5;
+    let b : F32 = a;
+    let c : F64 = b;
+    return 0;
+}

@@ -34,6 +34,16 @@ enum class TypeKind
     U32,
     U64,
 
+    // Floating-point types (issue #305). Width-explicit by design: there is no
+    // bare `Float` type name (see plans/issues/10-float-type-verification.md
+    // §5.1). F32/F64 are scalars only — neither is_array_element_kind nor
+    // is_phys_element_kind (both below) accepts them. Float *contracts* are
+    // supported, however: the issue #305 phase F3 fragment lowers them to a
+    // linear real model with a rounding-error budget (see
+    // src/verification/predicate_lowering.cpp).
+    F32,
+    F64,
+
     // Physical memory pointer type (element kind stored in element_kind/element_name).
     Phys,
 
@@ -59,6 +69,13 @@ struct Type
     // For the fixed-size array type `[T; N]`, the compile-time length.
     // Unset for all other kinds.
     std::optional<std::uint64_t> array_len = std::nullopt;
+    // `&[T; N]` / `&mut [T; N]` parameter types (this ticket): `is_ref` marks
+    // an Array-kind type as a by-reference parameter rather than an
+    // ordinary local/static array value, and `is_mut` distinguishes
+    // `&mut` (writable) from `&` (read-only). Both are always false
+    // outside a parameter type — mirrors `TypeName::is_ref`/`is_mut`.
+    bool is_ref = false;
+    bool is_mut = false;
 };
 
 [[nodiscard]] constexpr bool operator==(Type a, Type b)
@@ -86,7 +103,8 @@ struct Type
     if (a.kind == TypeKind::Array)
     {
         return a.element_kind == b.element_kind && a.element_name == b.element_name &&
-               a.array_len == b.array_len;
+               a.array_len == b.array_len && a.is_ref == b.is_ref &&
+               a.is_mut == b.is_mut;
     }
     return true;
 }
@@ -146,6 +164,10 @@ struct CapabilityType
         return "U32";
     case TypeKind::U64:
         return "U64";
+    case TypeKind::F32:
+        return "F32";
+    case TypeKind::F64:
+        return "F64";
     case TypeKind::Phys:
         return "Phys";
     case TypeKind::Array:
@@ -241,6 +263,14 @@ struct CapabilityType
     {
         return Type{.kind = TypeKind::U64};
     }
+    if (name == "F32")
+    {
+        return Type{.kind = TypeKind::F32};
+    }
+    if (name == "F64")
+    {
+        return Type{.kind = TypeKind::F64};
+    }
     return std::nullopt;
 }
 
@@ -269,6 +299,16 @@ struct CapabilityType
         return TypeKind::U64;
     }
     return std::nullopt;
+}
+
+/**
+ * @brief True for the floating-point scalar kinds (F32/F64, issue #305).
+ *
+ * There is deliberately no bare `Float` kind: the width is always explicit.
+ */
+[[nodiscard]] constexpr bool is_float_kind(TypeKind kind)
+{
+    return kind == TypeKind::F32 || kind == TypeKind::F64;
 }
 
 /** @brief True if the kind is one of the supported Phys element kinds (U8/U16/U32/U64). */

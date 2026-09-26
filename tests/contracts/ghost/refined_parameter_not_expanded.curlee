@@ -1,0 +1,14 @@
+// A refined parameter is not expanded: the refinement is part of the body's
+// meaning.
+// expect: fail
+// error: array index out of bounds
+
+static g: [Int; 4] = [0; 4];
+
+ghost fn ok(i: Int where i >= 0) -> Bool { return i < 4; }
+
+fn get(i: Int) -> Int
+  [ requires ok(i); ]
+{
+  return g[i];
+}

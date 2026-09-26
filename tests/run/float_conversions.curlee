@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// F2 (issue #305): `f32(...)`/`f64(...)` execute in the VM — Int -> F32/F64
+// (round-to-nearest-even), F32 -> F64 widening and the deliberately lossy
+// F64 -> F32 narrowing. `main` returns the computed F32 value.
+fn main() -> F32
+{
+    let i : Int = 7;
+    let from_int : F64 = f64(i);
+    let narrow : F32 = f32(from_int);
+    let widen : F64 = f64(narrow);
+    let neg : F64 = -f64(3);
+    return narrow + f32(widen) + f32(neg);
+}

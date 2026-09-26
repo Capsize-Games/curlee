@@ -1,0 +1,11 @@
+// The call must give every parameter an argument.
+// expect: fail
+// error: ghost function 'ok' expects 1 argument(s), got 2
+
+ghost fn ok(i: Int) -> Bool { return i >= 0; }
+
+fn f(i: Int) -> Int
+  [ requires ok(i, i); ]
+{
+  return i;
+}

@@ -1,0 +1,14 @@
+// reject: ensures clause not satisfied
+// An assignment inside a plain `{ }` block to a name declared outside it
+// is still visible after the block.
+fn f() -> Int
+[ ensures result == 0; ]
+{
+    let m: Int = 0;
+    {
+        m = 5;
+    }
+    return m;
+}
+
+fn main() -> Int { return f(); }

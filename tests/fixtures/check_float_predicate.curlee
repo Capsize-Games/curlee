@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 review): a float-typed binding or parameter referenced
+// from a predicate must fail closed with an explicit, span-precise diagnostic —
+// never the incidental "unknown predicate name" that an unregistered name would
+// produce. A `where` refinement on a float parameter is itself a contract over
+// floats and is rejected outright. Both functions were silently skipped (and so
+// silently accepted) before the float-bearing function stayed registered.
+fn refined(a : F64 where a == a) -> Int
+{
+    return 0;
+}
+
+fn invariant_user(a : F64, n : Int) -> Int
+{
+    let i : Int = 0;
+    while (i < n)
+      [ invariant a == a;
+        decreases 10 - i; ]
+    {
+        i = i + 1;
+    }
+    return i;
+}
+
+// A `fuel` bound is a contract predicate too: referencing a float parameter
+// there must also fail closed with the float diagnostic.
+fn fuel_user(a : F64) -> Int
+  [ fuel a; ]
+{
+    return 0;
+}
+
+fn main() -> Int
+{
+    return refined(1.5) + invariant_user(1.5, 3) + fuel_user(1.5);
+}

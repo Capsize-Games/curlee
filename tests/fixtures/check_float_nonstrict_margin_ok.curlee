@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: MIT
+// Positive control for the strict-margin fix (issue #305 phase F3): the
+// NON-strict `>=` / `<=` margins are unchanged by the correction, so a contract
+// that verified before still verifies. Any change here would mean the
+// non-strict fragment was silently weakened.
+fn ge(v : F64) -> F64
+  [ requires v >= 5.0 && v <= 6.0;
+    ensures result >= 0.0; ]
+{
+    return v;
+}
+
+fn le(v : F64) -> F64
+  [ requires v >= 5.0 && v <= 6.0;
+    ensures result <= 10.0; ]
+{
+    return v;
+}
+
+fn main() -> Int
+{
+    let a : F64 = ge(5.0);
+    let b : F64 = le(6.0);
+    return 0;
+}

@@ -1,0 +1,11 @@
+// A function with an unsupported signature that does not write the static is
+// fine.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn show(name: String) -> Unit
+{
+  return;
+}

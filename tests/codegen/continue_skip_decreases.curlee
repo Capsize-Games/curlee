@@ -1,0 +1,14 @@
+fn main() -> Int {
+  let i: Int = 0;
+  let n: Int = 10;
+  while (i < n)
+    [ invariant 0 <= i && i <= n;
+      decreases n - i; ]
+  {
+    if (i == 3) {
+      continue;
+    }
+    i = i + 1;
+  }
+  return i;
+}

@@ -38,12 +38,8 @@ static std::unique_ptr<curlee::parser::Expr> make_expr_ptr(curlee::parser::Expr&
     return std::make_unique<curlee::parser::Expr>(std::move(e));
 }
 
-static curlee::parser::Pred make_pred(
-    curlee::source::Span span,
-    std::variant<curlee::parser::PredInt, curlee::parser::PredBool, curlee::parser::PredName,
-                 curlee::parser::PredCall, curlee::parser::PredUnary,
-                 curlee::parser::PredBinary, curlee::parser::PredGroup>
-        node)
+static curlee::parser::Pred make_pred(curlee::source::Span span,
+                                      decltype(curlee::parser::Pred::node) node)
 {
     curlee::parser::Pred p;
     p.span = span;
@@ -871,7 +867,7 @@ int main()
             fail("expected lower_expr(int * bool) to error");
         }
 
-        // Division (issue #270): '/' now lowers to Z3 Euclidean division.
+        // Division (issue #270): '/' lowers to truncating division.
         auto e_div = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Slash,
@@ -892,7 +888,7 @@ int main()
             fail("expected lower_expr(bool / int) to error");
         }
 
-        // Modulo (issue #270): '%' lowers to Z3 Euclidean modulo.
+        // Modulo (issue #270): '%' lowers to truncating modulo.
         auto e_mod = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Percent,
@@ -1158,6 +1154,66 @@ int main()
             make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "non_scalar_param"}));
         call.args.push_back(make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
         v.check_call(call);
+    }
+
+    {
+        // check_call forgets a &mut ref-array argument's facts
+        // (forget_mut_ref_array_facts), rebinding it to a fresh,
+        // unconstrained array term exactly as if freshly declared. White-
+        // box: inspects array_meta_/lower_ctx_.array_vars directly, since
+        // the public API has no way to observe a fact about array
+        // elements at all today).
+        const curlee::source::Span s{.start = 0, .end = 1};
+
+        v.declare_array_var("a", curlee::types::TypeKind::U8, 4,
+                            std::make_pair<std::int64_t, std::int64_t>(0, 9));
+        const auto before_id = v.lower_ctx_.array_vars.at("a").id();
+        if (!v.array_meta_.at("a").ingest_bounds.has_value())
+        {
+            fail("expected the test's own ingest_bounds fact to be set "
+                "before the call");
+        }
+
+        curlee::parser::Function decl;
+        decl.name = "forget_facts";
+        decl.return_type = curlee::parser::TypeName{.span = s, .name = "Unit"};
+        decl.params.push_back(curlee::parser::Function::Param{
+            .span = s,
+            .name = "buf",
+            .type = curlee::parser::TypeName{.span = s,
+                                             .name = "U8",
+                                             .array_len = "4",
+                                             .is_ref = true,
+                                             .is_mut = true},
+            .refinement = std::nullopt});
+
+        curlee::verification::FunctionSig sig;
+        sig.decl = &decl;
+        sig.params = {curlee::types::TypeKind::Array};
+        sig.param_array_info = {curlee::verification::ArrayRefInfo{
+            .elem_kind = curlee::types::TypeKind::U8,
+            .len = 4,
+            .is_mut = true}};
+        sig.result = curlee::types::TypeKind::Unit;
+        v.functions_.insert_or_assign("forget_facts", sig);
+
+        curlee::parser::CallExpr call;
+        call.callee = make_expr_ptr(
+            make_expr(s, curlee::parser::NameExpr{.name = "forget_facts"}));
+        call.args.push_back(make_expr(
+            s, curlee::parser::RefArgExpr{.name = "a", .is_mut = true}));
+        v.check_call(call);
+
+        if (v.array_meta_.at("a").ingest_bounds.has_value())
+        {
+            fail("expected &mut call to forget the array's ingest_bounds "
+                "fact");
+        }
+        const auto after_id = v.lower_ctx_.array_vars.at("a").id();
+        if (after_id == before_id)
+        {
+            fail("expected &mut call to rebind the array to a fresh Z3 term");
+        }
     }
 
     {
@@ -1852,6 +1908,58 @@ int main()
         {
             fail("expected PredGroup inner to be port-opaque");
         }
+
+        // Array reads, old(...) and forall: every walker looks through them.
+        v.opaque_global_vars_.insert("lsr");
+        const auto wrapped = [&](std::string_view name)
+        {
+            std::vector<curlee::parser::Pred> shapes;
+            shapes.push_back(make_pred(
+                s, curlee::parser::PredIndex{.array = "a",
+                                             .index = make_pred_ptr(pred_name(name))}));
+            shapes.push_back(make_pred(
+                s, curlee::parser::PredOld{.inner = make_pred_ptr(pred_name(name))}));
+            for (int position = 0; position < 3; ++position)
+            {
+                const auto part = [&](int at)
+                {
+                    return at == position
+                               ? make_pred_ptr(pred_name(name))
+                               : make_pred_ptr(make_pred(
+                                     s, curlee::parser::PredInt{.lexeme = "0"}));
+                };
+                shapes.push_back(make_pred(
+                    s, curlee::parser::PredForall{.var = "i",
+                                                  .lo = part(0),
+                                                  .hi = part(1),
+                                                  .body = part(2)}));
+            }
+            return shapes;
+        };
+        for (const auto& shape : wrapped("lsr"))
+        {
+            if (!v.pred_mentions_opaque_read(shape) || !v.pred_mentions_global(shape) ||
+                !v.pred_mentions_port_opaque_read(shape))
+            {
+                fail("expected a name inside an index, old or forall to be found");
+            }
+        }
+        for (const auto& shape : wrapped("lsr"))
+        {
+            const std::unordered_set<std::string_view> names{"lsr"};
+            if (!curlee::verification::CostModel::pred_mentions_name(shape, names))
+            {
+                fail("expected the cost model to find a name inside an index, old or forall");
+            }
+        }
+        for (const auto& shape : wrapped("result"))
+        {
+            if (!v.pred_mentions_result(shape))
+            {
+                fail("expected result inside an index, old or forall to be found");
+            }
+        }
+        v.opaque_global_vars_.clear();
 
         v.opaque_read_vars_.clear();
         v.opaque_port_read_vars_.clear();
@@ -3314,7 +3422,7 @@ int main()
             }
         }
 
-        // '%': Int operands lower to Z3 Euclidean modulo.
+        // '%': Int operands lower to truncating modulo.
         auto p_mod = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Percent,

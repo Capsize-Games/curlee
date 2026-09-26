@@ -1,0 +1,17 @@
+// A ghost body that is not a single `return` is not expanded.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn ok(i: Int) -> Bool
+{
+  let lo: Int = 0;
+  return i >= lo && i < 4;
+}
+
+static g: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires ok(i); ]
+{
+  return g[i];
+}

@@ -1,0 +1,11 @@
+// The shape of the timer code that made `check` run for minutes: a wide
+// value shifted right by 32, with bounds on the result.
+// expect: pass
+
+fn us_after(us: Int, acc: Int) -> Int
+  [ requires acc >= 0 && acc <= 235903497050445;
+    ensures result >= us;
+    ensures result - us <= 54925; ]
+{
+  return us + (acc >> 32);
+}

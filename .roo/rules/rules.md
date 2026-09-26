@@ -106,6 +106,8 @@ fn take_nonzero(x: Int) -> Int [
 ```curlee
 if (cond) {
   ...
+} else if (other_cond) {
+  ...
 } else {
   ...
 }
@@ -113,17 +115,47 @@ if (cond) {
 while (cond) {
   ...
 }
+
+for (i in a..b) {
+  ...
+}
+
+while (cond) {
+  if (skip) { continue; }
+  if (done) { break; }
+  ...
+}
 ```
 
-- **NO `else if` chains** — there is no such construct in the grammar.
-  Chain conditions by nesting a full `if` inside the `else` block.
-- No `for` loops, no `switch`, no ternary.
+- `else if` chains any number of arms, with an optional final `else`.
+  Each arm desugars to a full `if` nested in the previous arm's `else`
+  block, so the type checker, verifier, VM and codegen see the same AST
+  either way. A missing block after `else if` is a parse error, same as
+  after a plain `else`.
+- `for (i in a..b) { ... }` is a bounded, half-open counted loop (`i` =
+  `a, a+1, ..., b-1`; zero iterations if `a >= b`). `a`/`b` are evaluated
+  once. `i` is read-only — assigning it is a parse error. It desugars to
+  a `while` with a generated `invariant`/`decreases`, so it needs no
+  hand-written contract to pass `check --strict-loops`. An optional
+  `[ invariant ...; ]` block adds extra invariants (no `decreases`: one
+  is always generated). See `docs/loop-contracts.md`.
+- `break`/`continue` are only valid inside a `while`/`for` loop (a
+  resolve-time error otherwise). `continue` re-enters the loop, so a
+  contract loop's invariant/decreases obligations still apply at that
+  point; inside `for`, it still advances `i` first. After a loop that
+  can `break`, only the disjunction of every exit path is known — don't
+  assume a `for` loop's `i` reached `b`, and never reference `i` after
+  the loop at all. See `docs/loop-contracts.md`.
+- No `switch`, no ternary.
 
 ### Operators (supported fragment)
 
-- Arithmetic: `+` `-` `*` `/` `%` (Euclidean modulo — verified directly
-  2026-08-27: `7 % 3` runs and `%` is provable inside `ensures`/contracts
-  via Z3's `Z3_OP_MOD`, so it is NOT freestanding-only or unsupported)
+- Arithmetic: `+` `-` `*` `/` `%` (`/` truncates toward zero, `%` takes
+  the sign of the dividend — C11 6.5.5, matching the VM and codegen;
+  fixed 2026-09-23, previously the verifier modelled both as Z3's
+  Euclidean `div`/`mod`, provable but wrong for a negative operand.
+  Provable inside `ensures`/contracts; NOT freestanding-only or
+  unsupported)
 - Comparison: `==` `!=` `<` `>` `<=` `>=`
 - Logic: `&&` `||` `!`
 - Bitwise: `&` `|` `^` `~` and shifts `<<` `>>` (issue #270) — verified
@@ -213,6 +245,9 @@ fn main() -> Int {
   — landed via issue #300 / curlee#301, merged 2026-08-27. If a stale
   doc or your own memory says otherwise, verify against
   `tests/run/*.curlee` rather than trust the stale claim.
+- The element type can also be a struct with only `Int`/`Bool`/unsigned
+  fields (`[Point; 4]`): `a[i].field` reads, `a[i].field = v;` writes
+  one field — a whole-element write is not supported.
 
 ### Imports / modules
 
@@ -261,6 +296,39 @@ fn main() -> Int {
   return 0;
 }
 ```
+
+- Also valid as a parameter/return type, by value; opaque to contracts
+  (no `variant_is`/`variant_unwrap` in the `requires`/`ensures` grammar).
+
+### Structs as parameters, returns and array elements
+
+```curlee
+struct Point { x: Int; y: Int; }
+
+fn make(a: Int) -> Point [ ensures result.x == a; ] {
+  return Point{ x: a, y: 0 };
+}
+
+static points: [Point; 4] = [Point{ x: 0, y: 0 }; 4];
+```
+
+- Struct parameters/returns are by value. `requires`/`ensures` may
+  reference a field (`p.x`, or `result.x` in `ensures`) only when the
+  value's shape is traceable — a struct literal, or a name already
+  carrying one; a call's return value is not traced, so a field clause
+  about it is rejected rather than assumed.
+- Fields: `Int`, `Bool`, or an unsigned width. Only `Int`/`Bool` fields
+  are usable inside a contract; an unsigned field is stored/read/written
+  normally but not yet provable. No array or struct fields.
+- A callee's `requires` on a struct parameter's field is checked at each
+  call against the argument (a struct literal, or a traceable name); its
+  `ensures` over an `Int`/`Bool` result is inherited the same way.
+- A struct value, or struct array, assigned inside an `if`, `match` arm
+  or loop is unknown afterwards: the value can no longer appear in a
+  contract, and array elements read as unconstrained. A module-level
+  `static` struct array's element values are never provable (any call may
+  write them); bounds are still checked.
+- Arrays of structs: see "Fixed-size arrays" above.
 
 ### Freestanding target constraints
 

@@ -41,14 +41,42 @@ struct TypeName
     // -Wmissing-field-initializers.
     std::optional<std::string> array_len = std::nullopt;
 
+    // `&[T; N]` / `&mut [T; N]` parameter types (this ticket): `is_ref`
+    // marks a reference to a fixed-size array (only meaningful together
+    // with `is_array()`; a reference to a scalar is out of scope), and
+    // `is_mut` distinguishes `&mut` (writable) from `&` (read-only).
+    // Never set outside a parameter type — a `let`/`static`/`const`
+    // array's own `TypeName` is never a reference.
+    bool is_ref = false;
+    bool is_mut = false;
+
     [[nodiscard]] bool is_array() const { return array_len.has_value(); }
 };
 
 /** Forward declaration for predicate nodes. */
 struct Pred;
 
-/** @brief Integer literal predicate (lexeme preserved). */
+/**
+ * @brief Integer literal predicate (lexeme preserved). Owning, like
+ * IntExpr::lexeme, because a `--define`/`const` reference (this ticket)
+ * folds to this node with a SYNTHESIZED decimal string that does not
+ * alias the source buffer — a `std::string_view` here would dangle the
+ * moment the temporary that built it is destroyed.
+ */
 struct PredInt
+{
+    std::string lexeme;
+};
+
+/**
+ * @brief Decimal float literal predicate (lexeme preserved, issue #305 F3).
+ *
+ * The verifier lowers it to the `(r, e)` carrier of
+ * `verification/predicate_lowering.h`: `r` the exact decimal value, `e` the
+ * exact rounding residual in the target format. It is contextually typed — the
+ * sibling operand's format decides F32 vs F64, defaulting to F64.
+ */
+struct PredFloat
 {
     std::string_view lexeme;
 };
@@ -100,12 +128,66 @@ struct PredGroup
 };
 
 /**
+ * @brief Struct field access inside a predicate (e.g. `p.x`, `result.x`).
+ *
+ * `base` must lower to a struct-typed value: a parameter, or `result` when
+ * the enclosing function's return type is a struct. The verifier tracks a
+ * struct value as one Z3 symbol per scalar field (see
+ * LoweringContext::struct_field_vars), so this looks up the field's own
+ * symbol rather than modeling the struct as a single opaque term.
+ */
+struct PredMember
+{
+    std::unique_ptr<Pred> base;
+    std::string_view field;
+};
+
+/**
+ * @brief Array element read inside a predicate (e.g. `level[i]`).
+ *
+ * `array` names a static array or a `&[T; N]` parameter. The verifier proves
+ * `0 <= index < N` wherever the read is evaluated, under the conditions of
+ * the `&&`/`||` operands that guard it.
+ */
+struct PredIndex
+{
+    std::string_view array;
+    std::unique_ptr<Pred> index;
+};
+
+/**
+ * @brief `old(e)` inside an `ensures` clause: `e` evaluated in the state the
+ * function was entered in. Only array elements can differ between entry and
+ * exit (parameters cannot be assigned), so this is how a postcondition
+ * compares a static array with its earlier contents.
+ */
+struct PredOld
+{
+    std::unique_ptr<Pred> inner;
+};
+
+/**
+ * @brief `forall v in lo..hi: body`: `body` holds for every integer `v` with
+ * `lo <= v < hi`. `v` is visible only in `body`.
+ */
+struct PredForall
+{
+    std::string_view var;
+    std::unique_ptr<Pred> lo;
+    std::unique_ptr<Pred> hi;
+    std::unique_ptr<Pred> body;
+};
+
+/**
  * @brief A predicate node with source span and concrete variant.
  */
 struct Pred
 {
     curlee::source::Span span;
-    std::variant<PredInt, PredBool, PredName, PredCall, PredUnary, PredBinary, PredGroup> node;
+    std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary,
+                 PredBinary, PredGroup, PredMember, PredIndex, PredOld,
+                 PredForall>
+        node;
 };
 
 /** Forward declaration for expression nodes. */
@@ -119,6 +201,16 @@ struct IntExpr
     // value of a build-constant reference (a define name substituted in
     // primary-expression position resolves to this). Owning so synthesized
     // values (which do not alias the source buffer) have stable storage.
+    std::string lexeme;
+};
+
+/**
+ * @brief Floating-point literal expression (issue #305). The lexeme is
+ * preserved verbatim, like IntExpr's; `FloatExpr` is contextually typed (F32/F64
+ * from the position it appears in, else F64). F1 has no float codegen.
+ */
+struct FloatExpr
+{
     std::string lexeme;
 };
 
@@ -169,12 +261,30 @@ struct IndexExpr
 };
 
 /**
- * @brief Fixed-size array repeat literal: `[v; N]`.
+ * @brief Fixed-size array literal: the repeat form `[v; N]`, the ingested
+ * form, or the element-wise list form `[e0, e1, ..., eN]`.
  *
- * Builds an array of length `N` (a compile-time literal) whose every element
- * is `v`. This is the only array literal form in the MVP (element-wise
- * `[1, 2, 3]` is out of scope). It is only valid as a `let` initializer for a
- * `[T; N]` binding.
+ * The repeat form builds an array of length `N` (a compile-time literal)
+ * whose every element is `v`. It is only valid as a `let` initializer for a
+ * `[T; N]` binding or as a module-level `static`/`const` array initializer.
+ *
+ * **Ingested form (issue #306 track 1 / #311, phase I-A).** `ingest("p.npy")`
+ * is legal only as a module-level `static` array initializer. The parser
+ * produces this node with `is_ingest == true`, `ingest_path` holding the
+ * literal path and a placeholder `"0"` repeat value, so the existing
+ * type-checker adaptation (`[v; N]` with an Int literal `v` adapts to any
+ * unsigned array element kind) accepts the declared element type as
+ * authoritative. The resolver-level ingestion pass then reads and validates
+ * the blob and fills `ingest_elements` and `count_lexeme` — replacing the
+ * placeholder. No partial ingest: the pass either fills the node completely
+ * or the compilation fails.
+ *
+ * **List form.** `[e0, e1, ..., eN]` (`is_list == true`, elements in
+ * `list_elements`, one per slot): legal as a `let` initializer or a
+ * module-level `static`/`const` array initializer. A `let` element may be
+ * any expression; a `static`/`const` element must be a compile-time
+ * constant (enforced downstream, not by the parser). The literal's length
+ * must equal the declared array length exactly — no repeat/fill semantics.
  */
 struct ArrayLiteralExpr
 {
@@ -183,8 +293,30 @@ struct ArrayLiteralExpr
     // `--define` build constants (issue #296) — the constant-folded value of
     // an expression over build constants and literals (e.g. `[0; W * H]`
     // folds to `"16384"`). Owning, like IntExpr::lexeme, because synthesized
-    // folded values do not alias the source buffer.
+    // folded values do not alias the source buffer. Unused (empty) for the
+    // list form, whose length is `list_elements.size()`.
     std::string count_lexeme;
+
+    // True for the `ingest("…")` form (issue #311). The parser sets this and
+    // `ingest_path`; the ingestion pass fills `ingest_elements` (and rewrites
+    // `count_lexeme` to the declared length) or fails the compilation.
+    bool is_ingest = false;
+    // The literal path as written in the source (surrounding quotes removed),
+    // resolved relative to the declaring source file's directory.
+    std::string ingest_path;
+    // The ingested payload, one entry per element, in row-major order. Each
+    // entry is a raw little-endian bit pattern in the low bits of the value:
+    // an unsigned magnitude for `|u1`/`<u2`/`<u4`/`<u8`, and a two's
+    // complement `int64_t` bit pattern for `<i8` (which is why the emitters
+    // reinterpret rather than reformat). Empty when `is_ingest` is false.
+    std::vector<std::uint64_t> ingest_elements;
+
+    // True for the element-wise list form `[e0, e1, ..., eN]`. Mutually
+    // exclusive with `is_ingest` and with the repeat form (`value` is null
+    // and `count_lexeme` is empty when this is set).
+    bool is_list = false;
+    // One expression per element, in source order. Empty unless `is_list`.
+    std::vector<Expr> list_elements;
 };
 
 /** @brief Unary expression (e.g. `-x`). */
@@ -394,6 +526,20 @@ struct AddrOfExpr
 };
 
 /**
+ * @brief `&a` / `&mut a` (this ticket): a by-reference argument to a
+ * `&[T; N]` / `&mut [T; N]` parameter. `name` is a bare array binding
+ * (local, static, `const`, or ingested) — never an indexed element, and
+ * never a general expression, matching the ticket's exact grammar. Valid
+ * only in call-argument position; the parser accepts `&`/`&mut` nowhere
+ * else (there is no general reference-expression grammar in the MVP).
+ */
+struct RefArgExpr
+{
+    std::string_view name;
+    bool is_mut = false;
+};
+
+/**
  * @brief True if `name` is the address-of builtin (`addr_of`).
  *
  * Single source of truth for the address-of builtin surface, shared by the
@@ -411,10 +557,11 @@ struct Expr
 {
     std::size_t id = 0;
     curlee::source::Span span;
-    std::variant<IntExpr, BoolExpr, StringExpr, NameExpr, UnaryExpr, BinaryExpr, CallExpr,
-                 MemberExpr, GroupExpr, ScopedNameExpr, StructLiteralExpr, PhysExpr, PhysReadExpr,
-                 PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr, RuntimePhysWriteExpr, AddrOfExpr,
-                 IndexExpr, ArrayLiteralExpr>
+    std::variant<IntExpr, FloatExpr, BoolExpr, StringExpr, NameExpr, UnaryExpr, BinaryExpr,
+                 CallExpr, MemberExpr, GroupExpr, ScopedNameExpr, StructLiteralExpr, PhysExpr,
+                 PhysReadExpr, PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr,
+                 RuntimePhysWriteExpr, AddrOfExpr, IndexExpr, ArrayLiteralExpr,
+                 RefArgExpr>
         node;
 };
 
@@ -461,19 +608,23 @@ struct AssignStmt
 };
 
 /**
- * @brief Indexed element assignment: `arr[i] = expr;`.
+ * @brief Indexed element assignment: `arr[i] = expr;`, or, when `field` is
+ * set, a struct array element's field: `arr[i].x = expr;`.
  *
- * Mutates one element of a fixed-size array binding. The target name must be
- * an in-scope array `let` binding; the index is an Int expression with the
+ * Mutates one element of a fixed-size array binding (or one scalar field of
+ * one element, for an array of structs). The target name must be an
+ * in-scope array `let` binding; the index is an Int expression with the
  * same bounds obligation as `IndexExpr`; the value must match the element
- * type (Int literals adapt to unsigned element widths, mirroring
- * `port_outb(0x3F8, 0x48)`).
+ * (or field) type (Int literals adapt to unsigned element widths, mirroring
+ * `port_outb(0x3F8, 0x48)`). `field` is empty for a plain `arr[i] = expr;`
+ * on a scalar-element array.
  */
 struct IndexAssignStmt
 {
     std::string_view name;
     Expr index;
     Expr value;
+    std::string_view field{};
 };
 
 /** @brief Return statement (optional return value). */
@@ -526,6 +677,30 @@ struct WhileStmt
     std::unique_ptr<Block> body;
     std::vector<Pred> invariants;
     std::optional<Pred> decreases;
+
+    // Non-null only for a `for (i in a..b)` loop's desugared `while`
+    // (see the parser's build_for_while): the induction variable's
+    // generated `i = i + 1;` step, which a `continue` inside `body` must
+    // still run before the condition is re-checked — unlike a
+    // hand-written `while`'s `continue`, which re-checks `cond`
+    // directly. Null for a hand-written `while`. Codegen emits a
+    // `for (; cond; step)` in C (native `continue` already runs the
+    // step) when this is set, instead of a plain `while (cond) { ... }`;
+    // the bytecode emitter and the verifier's `continue` handling
+    // likewise treat it as running after `body`. See
+    // docs/loop-contracts.md's "`for` loops" section.
+    std::unique_ptr<Block> continue_step;
+};
+
+/** @brief `break;` — exits the innermost enclosing loop. */
+struct BreakStmt
+{
+};
+
+/** @brief `continue;` — skips to the next iteration of the innermost
+ *  enclosing loop (running its `continue_step`, if any, first). */
+struct ContinueStmt
+{
 };
 
 /** @brief Match arm pattern: `Enum::Variant` or `Enum::Variant(payload)`. */
@@ -570,8 +745,9 @@ struct BlockStmt
 struct Stmt
 {
     curlee::source::Span span;
-    std::variant<LetStmt, GhostLetStmt, AssignStmt, ReturnStmt, ExprStmt, BlockStmt, IfStmt,
-                 WhileStmt, MatchStmt, UnsafeStmt, IndexAssignStmt>
+    std::variant<LetStmt, GhostLetStmt, AssignStmt, ReturnStmt, ExprStmt,
+                 BlockStmt, IfStmt, WhileStmt, MatchStmt, UnsafeStmt,
+                 IndexAssignStmt, BreakStmt, ContinueStmt>
         node;
 };
 
@@ -580,6 +756,13 @@ struct Block
 {
     curlee::source::Span span;
     std::vector<Stmt> stmts;
+};
+
+/** @brief One name in a `modifies` clause. */
+struct ModifiesName
+{
+    curlee::source::Span span;
+    std::string_view name;
 };
 
 /**
@@ -630,6 +813,14 @@ struct Function
     // the opaque body's cost. When absent, a function is not subject to a
     // static fuel obligation (backward-compatible).
     std::optional<Pred> fuel_bound;
+
+    // Optional frame clause `modifies a, b;`: the module-level statics this
+    // function may write, directly or through the functions it calls. Present
+    // (possibly empty) when the clause appears. The verifier rejects a body
+    // that writes anything else, and callers treat every other static as
+    // unchanged by a call. For an `extern fn` the list is a *trusted*
+    // annotation of the opaque body's effect.
+    std::optional<std::vector<ModifiesName>> modifies;
 
     // Optional return type (MVP: identifier only). Present when `->` appears.
     std::optional<TypeName> return_type;
@@ -712,6 +903,24 @@ struct StaticVarDecl
     // external linkage in the emitted C (no `static`, verbatim symbol name).
     // False for the module-private `static` form.
     bool is_extern = false;
+
+    // True for a module-level `const name: Type = expr;` array (this
+    // ticket) — the same binding shape as `static`, but immutable: a
+    // store into it is a hard error, and the verifier may assume its
+    // element values (or at least their minimum and maximum) exactly as
+    // it does for an ingested array. Never true together with
+    // `is_extern`. A SCALAR const does not use this struct at all — it
+    // is evaluated by the parser and folds at every reference site, so
+    // it never reaches the Program (see parser.cpp's `consts_`).
+    bool is_const = false;
+
+    // `static a: [T; N] = init invariant <pred> ...;`: predicates that
+    // hold for the initial value, are preserved by every function that
+    // writes `a`, and may be assumed by every function that reads it. Each is
+    // usually `forall i in 0..N: ...`, and may read only `a` itself. Empty
+    // when the static declares none. For an `extern static` they are a
+    // trusted annotation of what the host code leaves in it.
+    std::vector<Pred> invariants{};
 };
 
 /** @brief Full parsed program (imports, types, module state and functions). */

@@ -1,0 +1,11 @@
+// A trailing comma leaves a name missing.
+// expect: fail
+// error: expected a static name in 'modifies'
+
+static a: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ modifies a, ; ]
+{
+  return;
+}

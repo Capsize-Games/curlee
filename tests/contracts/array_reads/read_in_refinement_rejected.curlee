@@ -1,0 +1,10 @@
+// A `where` refinement cannot read elements.
+// expect: fail
+// error: array element reads are not supported in this clause
+
+static level: [Int; 4] = [0; 4];
+
+fn f(x: Int where level[0] > x) -> Int
+{
+  return x;
+}

@@ -1,0 +1,27 @@
+// A call in a loop body makes the static unknown at the loop head and
+// after the loop.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 0;
+}
+
+fn f(n: Int) -> Int
+  [ requires n >= 0;
+    ensures result == 0; ]
+{
+  buf[0] = 0;
+  let i: Int = 0;
+  while (i < n)
+    [ invariant 0 <= i && i <= n;
+      decreases n - i; ]
+  {
+    let z: Int = set();
+    i = i + 1;
+  }
+  return buf[0];
+}

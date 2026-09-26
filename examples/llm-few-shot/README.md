@@ -36,7 +36,7 @@ real diagnostic output.
 | `01_array_fill_assign.curlee` | Fixed-size array, fill-then-assign (array literals are repeat-fill only) |
 | `02_loop_contract.curlee` | `while` loop with `invariant`/`decreases` |
 | `03_fn_contract.curlee` | `requires`/`ensures`, nested if/else over early returns |
-| `04_nested_if_else.curlee` | Control flow (no `else if` in the grammar) |
+| `04_nested_if_else.curlee` | Control flow: `if`/`else` nested by hand (see `17_` for `else if`) |
 | `05_modulo.curlee` | `%` operator |
 | `06_u8_array.curlee` | `U8` array element type |
 | `07_refinement_where.curlee` | Binding refinement (`let x: Int where ... = ...`) |
@@ -49,6 +49,13 @@ real diagnostic output.
 | `14_packed_value.curlee` | A realistic packed-value function with a range contract |
 | `15_rejected_array_oob.curlee` | **Rejected**: constant out-of-bounds array access |
 | `16_rejected_ensures.curlee` | **Rejected**: an unsatisfiable `ensures` clause (Z3 counterexample) |
+| `17_u8_widening_to_int.curlee` | `U8`/`U16`/`U32` widen to `Int` in `let`/return/argument/array-index position |
+| `18_const_grid.curlee` | `const` scalars in array lengths/contracts; a `const` array list literal |
+| `19_else_if_chain.curlee` | `else if` chain, any number of arms plus a final `else` |
+| `20_for_loop.curlee` | Bounded `for (i in a..b)` loop, no hand-written contract needed |
+| `21_break_continue.curlee` | `break`/`continue` inside a `for` loop, `ensures` weakened for early exit |
+| `22_struct_signatures.curlee` | Struct parameter/return by value, field-level `ensures` on the result |
+| `23_struct_array.curlee` | Array of structs, per-field `for`-loop fill, no `--strict-loops` guard needed |
 
 ## Verification
 

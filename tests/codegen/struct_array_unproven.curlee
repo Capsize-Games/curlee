@@ -1,0 +1,10 @@
+struct P { x: Int; }
+fn main() -> Int {
+  let q: [P; 8] = [P{ x: 0 }; 8];
+  let i: Int = 0;
+  while (i < 100) {
+    q[i].x = 1;
+    i = i + 1;
+  }
+  return q[7].x;
+}

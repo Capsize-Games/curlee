@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 soundness regression (the `while` exit path): a loop
+// condition's `deny` side is installed at loop exit, so a strict `>` condition
+// must install the NON-strict deny `r_a - e_a <= r_b + e_b`. With `a == b == 1.0`
+// the condition is false, the body never runs, and the loop exit must stay
+// consistent. The strict deny `<` (here `1 < 1`) is a contradiction that made
+// the post-loop state unsatisfiable and let `return 5.0` prove `result <= 0.0`
+// (rc 0 before the fix; the reviewer could not construct this counterexample).
+fn w(a : F64, b : F64) -> F64
+  [ requires a >= 1.0 && a <= 1.0;
+    requires b >= 1.0 && b <= 1.0;
+    ensures result <= 0.0; ]
+{
+    let x : F64 = a;
+    while (x > b)
+      [ invariant x >= 1.0 && x <= 1.0; ]
+    {
+        x = b;
+    }
+    return 5.0;
+}
+
+fn main() -> Int
+{
+    let r : F64 = w(1.0, 1.0);
+    return 0;
+}

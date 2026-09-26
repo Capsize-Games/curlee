@@ -1,0 +1,12 @@
+// run: 4244636713
+// Hex literals and `_` separators mean the same in the verifier, the VM and
+// the compiled C, including as the value of an array repeat literal.
+fn main() -> Int
+[ ensures result == 65 + 4244635648 + 1000; ]
+{
+    let x: Int = 0x41;
+    let y: Int = 0xFD00_0000;
+    let z: Int = 1_000;
+    let b: [U16; 2] = [0x41; 2];
+    return x + y + z + b[1] - 65;
+}

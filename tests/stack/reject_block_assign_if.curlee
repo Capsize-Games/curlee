@@ -1,0 +1,16 @@
+// reject: ensures clause not satisfied
+// The same through an `if` nested in a plain block.
+fn f() -> Int
+[ ensures result == 0; ]
+{
+    let m: Int = 0;
+    {
+        let t: Int = 1;
+        if (t > 0) {
+            m = 5;
+        }
+    }
+    return m;
+}
+
+fn main() -> Int { return f(); }

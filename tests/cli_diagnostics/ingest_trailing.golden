@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_trailing.curlee:7:22: error: ingest: unexpected trailing bytes (128 extra)
+  |
+  | static w: [U8; 16] = ingest("trailing.npy");
+  |                      ^^^^^^^^^^^^^^^^^^^^^^

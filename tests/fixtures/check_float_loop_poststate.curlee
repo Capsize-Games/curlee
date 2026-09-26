@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #305 phase F3 soundness blocker: a loop-carried F32/F64 binding must
+// not leak its pre-loop `let` fact past the loop. A loop WITHOUT a contract
+// block carries no post-loop information about a name it assigns, exactly as
+// for `Int`/`Bool`; the continuation must therefore see a fresh, unconstrained
+// `(r, e)` carrier, not the pre-loop value.
+//
+// Before the fix every function below verified (rc 0) while the runtime value
+// contradicted the proved `ensures` — a false proof. The Int control with the
+// same shape was already rejected, so this was a float-only gap.
+//
+// The `<` reproducer (the counterexample in the review): `t` starts at 0.0,
+// `a` is pinned to 1.0, the body sets `t = 5.0`, and the runtime result is 5.0
+// — violating `ensures result <= 0.0`.
+fn lt_f64(a : F64) -> F64
+  [ requires a >= 1.0 && a <= 1.0;
+    ensures result <= 0.0; ]
+{
+    let t : F64 = 0.0;
+    while (t < a)
+    {
+        t = 5.0;
+    }
+    return t;
+}
+
+// The `>` orientation: `t` starts at 5.0, the body collapses it to `a` (pinned
+// to 1.0), and the runtime result is 1.0 — violating `ensures result >= 4.0`.
+// The pre-loop `t == 5.0` is what made the claim provable before the fix.
+fn gt_f64(a : F64) -> F64
+  [ requires a >= 1.0 && a <= 1.0;
+    ensures result >= 4.0; ]
+{
+    let t : F64 = 5.0;
+    while (t > a)
+    {
+        t = a;
+    }
+    return t;
+}
+
+// The same `<` shape in F32: the fix must be format-agnostic (`kind` only
+// fixes the unit roundoff / finite range).
+fn lt_f32(a : F32) -> F32
+  [ requires a >= 1.0 && a <= 1.0;
+    ensures result <= 0.0; ]
+{
+    let t : F32 = 0.0;
+    while (t < a)
+    {
+        t = 5.0;
+    }
+    return t;
+}
+
+// The `>` shape in F32.
+fn gt_f32(a : F32) -> F32
+  [ requires a >= 1.0 && a <= 1.0;
+    ensures result >= 4.0; ]
+{
+    let t : F32 = 5.0;
+    while (t > a)
+    {
+        t = a;
+    }
+    return t;
+}
+
+fn main() -> Int
+{
+    return 0;
+}

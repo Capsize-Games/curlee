@@ -1,0 +1,28 @@
+struct Flag {
+  on: Bool;
+  n: Int;
+}
+
+fn toggle(f: Flag) -> Flag
+  [ ensures result.on == !f.on;
+    ensures result.n == f.n + 1; ]
+{
+  return Flag{ on: !f.on, n: f.n + 1 };
+}
+
+static flags: [Flag; 4] = [Flag{ on: false, n: 0 }; 4];
+
+fn main() -> Int {
+  for (i in 0..4) {
+    flags[i].on = true;
+    flags[i].n = i;
+  }
+  let t: Flag = toggle(Flag{ on: flags[2].on, n: flags[2].n });
+  if (t.on) {
+    return 100;
+  }
+  if (flags[3].on) {
+    return t.n;
+  }
+  return 0;
+}

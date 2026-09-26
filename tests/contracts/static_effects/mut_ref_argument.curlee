@@ -1,0 +1,23 @@
+// A static passed by `&mut` is written by the callee.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn fill(a: &mut [Int; 4]) -> Int {
+  a[0] = 9;
+  return 0;
+}
+
+fn wrapper() -> Int {
+  let z: Int = fill(&mut buf);
+  return z;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  let z: Int = wrapper();
+  return buf[0];
+}

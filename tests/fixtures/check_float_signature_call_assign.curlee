@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 F1 follow-up FU-2, assignment RHS path): the same rule
+// applies to an assignment RHS. A float-signature call embedded in a larger
+// expression must fail closed; before the fix the lowering diagnostic was
+// dropped and the assignment left `x` unconstrained (rc 0).
+fn h(a : F64) -> Int { return 0; }
+
+fn main() -> Int
+{
+    let x : Int = 0;
+    x = h(1.5) + 2;
+    return x;
+}

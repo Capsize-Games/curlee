@@ -1,0 +1,10 @@
+// An empty range is vacuously true.
+// expect: pass
+
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ ensures forall i in 3..3: level[i] == 12345; ]
+{
+  return;
+}

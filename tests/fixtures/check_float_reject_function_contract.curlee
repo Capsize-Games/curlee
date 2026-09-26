@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT
+// F1 (issue #305): a float-bearing function signature is accepted (so a
+// program that merely computes with floats passes `check`), but a contract on
+// it cannot be modelled yet — the verifier has no float carrier, so every
+// requires/ensures clause is a hard error rather than a skipped obligation.
+fn neuron(v : F64, bias : F64) -> F64
+  [ requires v >= 0;
+    ensures result >= 0; ]
+{
+    return v + bias;
+}

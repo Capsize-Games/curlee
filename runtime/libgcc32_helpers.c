@@ -24,9 +24,12 @@
 //
 // Defined behavior for this runtime: 64-bit divide-by-zero returns 0 (and
 // modulo returns the dividend), matching the reference semantics the Curlee
-// freestanding kernels have shipped with. The verifier already rejects
-// division by zero at the Curlee level; this is belt-and-braces for the
-// freestanding C.
+// freestanding kernels have shipped with. Neither the verifier nor codegen
+// guards a runtime-zero divisor on this path today (the verifier has no
+// static division-by-zero obligation for Int, and codegen emits the plain
+// C `/`/`%` with no inserted check) — this fallback is the only defined
+// behavior a zero divisor gets here, not a belt-and-braces backstop for one
+// enforced elsewhere.
 
 typedef unsigned int        u32;
 typedef int                 s32;

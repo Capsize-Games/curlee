@@ -1,0 +1,13 @@
+// A body with a bitwise operator is not expanded.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn ok(i: Int) -> Bool { return (i & 3) == i; }
+
+static g: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires ok(i); ]
+{
+  return g[i];
+}

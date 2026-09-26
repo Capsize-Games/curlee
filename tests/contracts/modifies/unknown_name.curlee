@@ -1,0 +1,9 @@
+// A name that does not exist is not a static either.
+// expect: fail
+// error: 'missing' is not a static
+
+fn f() -> Unit
+  [ modifies missing; ]
+{
+  return;
+}

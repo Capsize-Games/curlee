@@ -1,0 +1,12 @@
+// ...and so is the upper one.
+// expect: fail
+// error: unknown ghost function 'helper'
+
+static level: [Int; 4] = [0; 4];
+fn helper(x: Int) -> Bool { return true; }
+
+fn f() -> Int
+  [ requires forall i in 0..helper(1): level[0] >= 0; ]
+{
+  return 0;
+}

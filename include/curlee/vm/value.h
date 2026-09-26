@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <curlee/base/float_format.h>
 #include <memory>
 #include <optional>
 #include <string>
@@ -40,6 +41,11 @@ enum class ValueKind
     Vec,
     Set,
     Array,
+    // Floating-point carriers (issue #305 phase F2). F32 stores the value
+    // already rounded to binary32 and widened to double, so a Value is never
+    // "a double that happens to hold an F32" — the kind is the width tag.
+    F32,
+    F64,
 };
 
 /**
@@ -52,6 +58,10 @@ struct Value
     ValueKind kind = ValueKind::Unit;
     std::int64_t int_value = 0;
     bool bool_value = false;
+    // F32/F64 payload (issue #305 phase F2). An F32 value holds the value
+    // rounded to binary32 first, so `float_value` is always exactly
+    // representable as a `float`; the kind distinguishes the widths.
+    double float_value = 0.0;
     std::string string_value;
     std::string struct_name;
     std::vector<std::pair<std::string, std::shared_ptr<Value>>> struct_fields;
@@ -96,6 +106,27 @@ struct Value
             .set_value = nullptr,
             .array_value = nullptr,
         };
+    } // GCOVR_EXCL_LINE
+
+    /**
+     * @brief An F32 value: @p v is rounded to binary32 first (round-to-nearest,
+     * ties-to-even), then stored widened so the VM has one payload field.
+     */
+    static Value f32_v(float v)
+    {
+        Value out;
+        out.kind = ValueKind::F32;
+        out.float_value = static_cast<double>(v);
+        return out;
+    } // GCOVR_EXCL_LINE
+
+    /** @brief An F64 value (IEEE-754 binary64). */
+    static Value f64_v(double v)
+    {
+        Value out;
+        out.kind = ValueKind::F64;
+        out.float_value = v;
+        return out;
     } // GCOVR_EXCL_LINE
 
     static Value string_v(std::string v)
@@ -273,6 +304,12 @@ inline bool operator==(const Value& a, const Value& b)
         }
         return a.array_value->element_name == b.array_value->element_name &&
                a.array_value->items == b.array_value->items;
+    case ValueKind::F32:
+    case ValueKind::F64:
+        // IEEE: -0.0 == 0.0 is true; NaN != NaN is true (C's == is the
+        // semantics; both operands share a width because the type checker
+        // forbids mixing F32/F64).
+        return a.float_value == b.float_value;
     }
     return false;
 }
@@ -340,6 +377,10 @@ inline std::string to_string(const Value& v)
         }
         return "[" + v.array_value->element_name + "; " +
                std::to_string(v.array_value->items.size()) + "]";
+    case ValueKind::F32:
+        return curlee::base::f32_text(v.float_value);
+    case ValueKind::F64:
+        return curlee::base::f64_text(v.float_value);
     }
     return "<unknown>";
 }

@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+// Regression (issue #305 review): a float-bearing signature must not remove the
+// function from the verifier's signature table. The body still has to be
+// lowered, so an array-index obligation that does not depend on any float value
+// is still checked — the F32 parameter only means the verifier cannot model
+// *float* values, not that it may skip the whole body.
+fn pick(a : F32, i : Int) -> Int
+{
+    let z : F64 = 1.5;
+    let q : [Int; 8] = [0; 8];
+    let v : Int = q[i];
+    return v;
+}
+
+fn main() -> Int
+{
+    return pick(1.5, 0);
+}

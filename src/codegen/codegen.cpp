@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
+#include <curlee/base/float_format.h>
 #include <curlee/codegen/codegen.h>
 #include <curlee/lexer/token.h>
 #include <curlee/resolver/resolver.h>
+#include <curlee/types/type.h>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <map>
+#include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -22,8 +29,11 @@ using curlee::parser::AddrOfExpr;
 using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
+using curlee::parser::Block;
 using curlee::parser::BlockStmt;
 using curlee::parser::BoolExpr;
+using curlee::parser::BreakStmt;
+using curlee::parser::ContinueStmt;
 using curlee::parser::CallExpr;
 using curlee::parser::EnumDecl;
 using curlee::parser::Expr;
@@ -34,6 +44,7 @@ using curlee::parser::GhostLetStmt;
 using curlee::parser::IfStmt;
 using curlee::parser::IndexAssignStmt;
 using curlee::parser::IndexExpr;
+using curlee::parser::FloatExpr;
 using curlee::parser::IntExpr;
 using curlee::parser::LetStmt;
 using curlee::parser::MatchStmt;
@@ -44,11 +55,13 @@ using curlee::parser::PhysReadExpr;
 using curlee::parser::PhysWriteExpr;
 using curlee::parser::PortIOExpr;
 using curlee::parser::Program;
+using curlee::parser::RefArgExpr;
 using curlee::parser::RuntimePhysReadExpr;
 using curlee::parser::RuntimePhysWriteExpr;
 using curlee::parser::ReturnStmt;
 using curlee::parser::ScopedNameExpr;
 using curlee::parser::Stmt;
+using curlee::parser::StaticVarDecl;
 using curlee::parser::StringExpr;
 using curlee::parser::StructDecl;
 using curlee::parser::StructLiteralExpr;
@@ -260,7 +273,13 @@ bool expr_uses_port_io(const Expr& e)
             }
             else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
             {
-                return node.value != nullptr && expr_uses_port_io(*node.value);
+                if (node.value != nullptr && expr_uses_port_io(*node.value))
+                {
+                    return true;
+                }
+                return std::any_of(
+                    node.list_elements.begin(), node.list_elements.end(),
+                    [&](const Expr& el) { return expr_uses_port_io(el); });
             }
             else if constexpr (std::is_same_v<Node, AddrOfExpr>)
             {
@@ -347,6 +366,18 @@ std::optional<std::string_view> c_type_for_core(std::string_view name)
     if (name == "Bool")
     {
         return std::string_view("_Bool");
+    }
+    // Floating point (issue #305 phase F2). The x86_64 target (SSE2, default
+    // round-to-nearest-even) maps F32/F64 onto the matching C type so the
+    // emitted C performs the same single-rounded IEEE arithmetic the VM does.
+    // The i386 target rejects these types before this mapping is reached.
+    if (name == "F32")
+    {
+        return std::string_view("float");
+    }
+    if (name == "F64")
+    {
+        return std::string_view("double");
     }
     if (name == "U8")
     {
@@ -445,6 +476,44 @@ class CWriter
 class CEmitter
 {
   public:
+    void set_type_info(const curlee::types::TypeInfo* type_info) { type_info_ = type_info; }
+    void set_freestanding_i386(bool i386) { i386_target_ = i386; }
+    void set_freestanding_link(bool link) { link_target_ = link; }
+
+    // Records which array accesses need a runtime bounds guard (see
+    // codegen.h). Keyed by raw (start, end) pairs rather than `Span` itself:
+    // `Span` has no ordering operator, and adding one would be a shared-header
+    // change well outside this parameter's own scope.
+    void set_unproven_array_accesses(const std::vector<Span>* spans)
+    {
+        if (spans == nullptr)
+        {
+            return;
+        }
+        for (const auto& s : *spans)
+        {
+            unproven_spans_.insert({s.start, s.end});
+        }
+    }
+
+    // Same idea as set_unproven_array_accesses, for a narrowing store's
+    // range guard (see codegen.h). The element kind travels with the span
+    // because the guard's bound depends on it.
+    void set_unproven_narrowing_stores(
+        const std::vector<UnprovenNarrowingStore>* stores)
+    {
+        if (stores == nullptr)
+        {
+            return;
+        }
+        for (const auto& s : *stores)
+        {
+            const std::pair<std::size_t, std::size_t> key{s.span.start,
+                                                           s.span.end};
+            unproven_narrowing_spans_.insert_or_assign(key, s.elem_kind);
+        }
+    }
+
     CodegenResult run(const Program& program)
     {
         program_ = &program;
@@ -495,9 +564,15 @@ class CEmitter
         }
 
         // The port I/O helpers are emitted only when the program uses them,
-        // keeping unrelated golden output byte-identical.
+        // keeping unrelated golden output byte-identical. Likewise the two
+        // runtime guard helpers: only when there is a span to guard with
+        // each (a narrowing store into U8/U16/U32 reuses the bounds guard —
+        // see guard_narrowing_value's comment — so only U64 needs its own).
         const bool uses_port_io = program_uses_port_io(program);
-        emit_prologue(uses_port_io);
+        const bool uses_bounds_guard =
+            !unproven_spans_.empty() || has_narrowing_bound_guard();
+        const bool uses_nonneg_guard = has_narrowing_nonneg_guard();
+        emit_prologue(uses_port_io, uses_bounds_guard, uses_nonneg_guard);
 
         // Forward declarations for all nominal types so that struct and enum
         // definitions can reference each other in any order (the type checker
@@ -568,6 +643,88 @@ class CEmitter
     CWriter writer_;
     std::vector<Diagnostic> diags_;
 
+    // Expression types recorded by the type checker; used to type a float
+    // literal as F32 or F64 (issue #305 phase F2). Null when the caller had no
+    // type information, in which case an untyped float literal is F64 (the
+    // type checker's defaulting rule).
+    const curlee::types::TypeInfo* type_info_ = nullptr;
+
+    // Id of the Expr currently being emitted; its node types do not carry the
+    // id themselves, but TypeInfo is keyed by it.
+    std::size_t current_expr_id_ = 0;
+
+    // True for `--arch i386`: F32/F64 are rejected before emission (§5.5).
+    bool i386_target_ = false;
+    // True for the x86_64 `curlee build --link` kernel target. cmd_build
+    // compiles the emitted C with the boot flag set -mno-sse -mno-sse2 (the
+    // boot stub never sets CR4.OSFXSR), which forces x87/80-bit excess precision
+    // and would make the kernel disagree with the verified VM, so F32/F64 are
+    // rejected exactly as i386's are (issue #314).
+    bool link_target_ = false;
+    // Latch so the no-SSE float rejection is reported exactly once, at the first
+    // float use (a precise span), rather than once per lowering site.
+    bool float_reject_reported_ = false;
+
+    // (start, end) byte-span keys of array accesses that need a runtime
+    // bounds guard (set_unproven_array_accesses); empty unless the caller
+    // supplied them, so pre-existing callers (and their golden output) are
+    // unaffected.
+    std::set<std::pair<std::size_t, std::size_t>> unproven_spans_;
+
+    [[nodiscard]] bool is_unproven_access(Span span) const
+    {
+        return unproven_spans_.count({span.start, span.end}) > 0;
+    }
+
+    // Same idea as unproven_spans_, for a narrowing store's range guard
+    // (set_unproven_narrowing_stores); the element kind is the value, since
+    // the guard's bound depends on it.
+    std::map<std::pair<std::size_t, std::size_t>, curlee::types::TypeKind>
+        unproven_narrowing_spans_;
+
+    [[nodiscard]] std::optional<curlee::types::TypeKind>
+    unproven_narrowing_kind(Span span) const
+    {
+        const auto it = unproven_narrowing_spans_.find({span.start, span.end});
+        if (it == unproven_narrowing_spans_.end())
+        {
+            return std::nullopt;
+        }
+        return it->second;
+    }
+
+    // True when any unproven narrowing store targets U8/U16/U32: those
+    // reuse curlee_bounds_guard (its bound fits int64_t for all three).
+    [[nodiscard]] bool has_narrowing_bound_guard() const
+    {
+        for (const auto& [key, kind] : unproven_narrowing_spans_)
+        {
+            if (kind != curlee::types::TypeKind::U64)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // True when any unproven narrowing store targets U64: its bound
+    // (2^64 - 1) does not fit int64_t, so it needs its own nonneg-only
+    // guard (curlee_nonneg_guard) instead of curlee_bounds_guard.
+    [[nodiscard]] bool has_narrowing_nonneg_guard() const
+    {
+        for (const auto& [key, kind] : unproven_narrowing_spans_)
+        {
+            if (kind == curlee::types::TypeKind::U64)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** @brief True when this target compiles the emitted C without SSE. */
+    [[nodiscard]] bool float_rejected() const { return i386_target_ || link_target_; }
+
     std::unordered_map<std::string_view, const StructDecl*> structs_;
     std::unordered_map<std::string_view, const EnumDecl*> enums_;
     std::unordered_set<std::string_view> function_names_;
@@ -585,6 +742,14 @@ class CEmitter
     };
 
     std::unordered_map<std::string_view, PhysVar> phys_vars_;
+
+    // `&[T; N]` / `&mut [T; N]` (this ticket): the current function's own
+    // ref-array parameters' declared lengths, keyed by parameter name.
+    // guard_index's usual `sizeof(base)/sizeof(base[0])` trick only works
+    // for a genuine C array — a ref parameter lowers to a POINTER
+    // (params_c_list), so `sizeof` would give the pointer's own size, not
+    // the array's length. Consulted there instead for any name in this map.
+    std::unordered_map<std::string_view, std::uint64_t> ref_array_param_lens_;
 
     // C return type of the function currently being emitted ("" outside a
     // function). Used to guard against emitting `return <expr>;` from a
@@ -677,6 +842,54 @@ class CEmitter
             error_at_function(current_function_name_, span, std::move(message)));
     }
 
+    /**
+     * @brief Reject F32/F64 on a freestanding target that compiles without SSE.
+     *
+     * Reported once, at the first float use, with that use's span.
+     *
+     * i386 (issue #305 §5.5) has two independently sufficient reasons: (1) the
+     * boot path disables SSE (scripts/freestanding_ci.sh) and x87 evaluates
+     * float/double at 80-bit excess precision, which invalidates the
+     * single-rounding error model; (2) int64_t <-> double conversions need
+     * libgcc soft-float helpers that runtime/libgcc32_helpers.c does not ship.
+     * Lifting this is phase F5.
+     *
+     * The x86_64 `build --link` target has the same single-rounding problem one
+     * level up: `cmd_build` compiles the kernel with the boot flag set
+     * `-mno-sse -mno-sse2` (the boot stub never sets CR4.OSFXSR), so a float
+     * program falls back to x87 and computes different bits from the verified VM
+     * (measured on an F32 chain: 0x…e254d851 under x87 vs 0x…e254d850 for the VM
+     * and an SSE compile). Lifting this requires enabling SSE on the boot path:
+     * issue #314.
+     */
+    void reject_float_for_no_sse(Span span)
+    {
+        if (!float_rejected() || float_reject_reported_)
+        {
+            return;
+        }
+        float_reject_reported_ = true;
+        if (link_target_ && !i386_target_)
+        {
+            push_error(span,
+                       "F32/F64 are not supported by curlee build --link on x86_64: the "
+                       "kernel is compiled with the boot flag set -mno-sse -mno-sse2 (the "
+                       "boot stub never sets CR4.OSFXSR), which forces x87 and evaluates "
+                       "float/double at 80-bit excess precision, so the single-rounding "
+                       "model does not hold and the kernel would not agree with the "
+                       "verified VM; supported path: --target freestanding-c compiled by "
+                       "the consumer with SSE2 and -ffp-contract=off");
+            return;
+        }
+        push_error(span,
+                   "F32/F64 are not supported on the i386 freestanding target: the boot "
+                   "path disables SSE and x87 computes float/double at 80-bit excess "
+                   "precision, so the single-rounding model does not hold, and "
+                   "int64_t <-> double conversions would need libgcc soft-float helpers "
+                   "this runtime does not ship; supported freestanding float targets: "
+                   "x86_64");
+    }
+
     void collect_decls()
     {
         for (const auto& s : program_->structs)
@@ -719,10 +932,13 @@ class CEmitter
                 continue;
             }
             // Parameters: Phys<T> is fine (uintN_t*); capabilities are dropped;
-            // Unit/String/Vec/Set are rejected.
+            // Unit/String/Vec/Set are rejected. `&[T; N]` / `&mut [T; N]`
+            // (this ticket) is also fine, mirroring Phys<T> — both lower to a
+            // pointer (params_c_list), which type_is_storable does not model.
             for (const auto& p : f.params)
             {
-                if (p.type.is_capability || p.type.name == "Phys")
+                if (p.type.is_capability || p.type.name == "Phys" ||
+                    p.type.is_ref)
                 {
                     continue;
                 }
@@ -769,7 +985,8 @@ class CEmitter
         }
     }
 
-    void emit_prologue(bool uses_port_io)
+    void emit_prologue(bool uses_port_io, bool uses_bounds_guard,
+                       bool uses_nonneg_guard)
     {
         writer_.line("/* Generated by curlee build --target freestanding-c. */");
         writer_.line("/* Verified Curlee program compiled to freestanding C. */");
@@ -780,6 +997,62 @@ class CEmitter
         {
             emit_port_io_helpers();
         }
+        if (uses_bounds_guard || uses_nonneg_guard)
+        {
+            // `curlee_panic` is declared, not included: codegen.h documents
+            // the emitted C's only dependency as <stdint.h>, and the
+            // declaration is enough to match runtime/rt.h's ABI at link
+            // time. Declared once here rather than in each guard helper
+            // below, so both can be emitted together without a duplicate.
+            writer_.line("extern _Noreturn void curlee_panic("
+                         "const char* msg);");
+        }
+        if (uses_bounds_guard)
+        {
+            emit_bounds_guard_helper();
+        }
+        if (uses_nonneg_guard)
+        {
+            emit_nonneg_guard_helper();
+        }
+    }
+
+    // A `while` loop with no invariant/decreases contract is checked against
+    // its entry state only (docs/loop-contracts.md), so an index — or,
+    // reused for a narrowing store into U8/U16/U32 (whose upper bound fits
+    // int64_t: 256/65536/4294967296), a value — the verifier could not
+    // prove sound for every iteration gets a runtime guard here instead of
+    // a compile-time-only proof.
+    void emit_bounds_guard_helper()
+    {
+        writer_.line("static inline int64_t curlee_bounds_guard(");
+        writer_.line("    int64_t idx, int64_t len, const char* msg)");
+        writer_.open_brace();
+        writer_.line("if (!(idx >= 0 && idx < len))");
+        writer_.open_brace();
+        writer_.line("curlee_panic(msg);");
+        writer_.close_brace();
+        writer_.line("return idx;");
+        writer_.close_brace();
+        writer_.newline();
+    }
+
+    // A narrowing store into a U64 array element needs only `v >= 0`: its
+    // upper bound (2^64 - 1) exceeds int64_t, so curlee_bounds_guard's
+    // `len` parameter cannot express it (int64_t's own max already fits
+    // U64's range, hence no upper check is needed at all).
+    void emit_nonneg_guard_helper()
+    {
+        writer_.line("static inline int64_t curlee_nonneg_guard(");
+        writer_.line("    int64_t v, const char* msg)");
+        writer_.open_brace();
+        writer_.line("if (!(v >= 0))");
+        writer_.open_brace();
+        writer_.line("curlee_panic(msg);");
+        writer_.close_brace();
+        writer_.line("return v;");
+        writer_.close_brace();
+        writer_.newline();
     }
 
     // Emit the x86 port I/O builtins as `static inline` helpers wrapping the
@@ -891,6 +1164,19 @@ class CEmitter
                                          .name = type_name.name,
                                          .type_arg = std::nullopt,
                                          .array_len = std::nullopt});
+        }
+
+        if (type_name.name == "F32" || type_name.name == "F64")
+        {
+            // A target that compiles without SSE (i386, or the x86_64 `--link`
+            // boot flag set) rejects the type here, at the annotation's own span
+            // (§5.5 / issue #314); an SSE-capable x86_64 target emits the
+            // matching C type.
+            reject_float_for_no_sse(type_name.span);
+            if (float_rejected())
+            {
+                return "int64_t";
+            }
         }
 
         if (const auto core = c_type_for_core(type_name.name); core.has_value())
@@ -1183,6 +1469,75 @@ class CEmitter
     // write the symbol before `curlee_main` runs and Curlee reads it back via
     // a normal name reference. The initializer is the default value (e.g. 0
     // for the PVH build that has no boot.S).
+    // Issue #311: an ingested module-level static array emits a REAL braced
+    // initializer list (`static uint8_t w[16] = {1, 2, 3};`) instead of the
+    // `[v; N]` repeat form. Ingestion is deliberately NOT subject to the
+    // 4096-element repeat-list cap above: its own documented ceilings (65536
+    // elements / 512 KiB payload, enforced by the reader) are the limit. Note
+    // the PVH load-size risk: a literal list lands in `.data`/`.rodata`, unlike
+    // the `{0}` zero-fill the freestanding CI exercises (spec §4.5, §10).
+    [[nodiscard]] std::string
+    braced_initializer_from_ingest(const ArrayLiteralExpr& arr,
+                                  const curlee::parser::TypeName& type) const
+    {
+        // `Int` elements are signed: a `<i8` payload is a two's complement bit
+        // pattern, so it is reinterpreted (not reformatted) to a signed decimal.
+        const bool is_signed = type.name == "Int";
+        std::string list = "{";
+        for (std::size_t i = 0; i < arr.ingest_elements.size(); ++i)
+        {
+            if (i != 0)
+            {
+                list += ", ";
+            }
+            if (is_signed)
+            {
+                list += std::to_string(static_cast<std::int64_t>(arr.ingest_elements[i]));
+            }
+            else
+            {
+                list += std::to_string(arr.ingest_elements[i]);
+            }
+        }
+        list += "}";
+        return list;
+    }
+
+    // List-literal counterpart of braced_initializer_from_ingest: each
+    // element is a compiled expression, not a decoded constant (this
+    // ticket). Not `const`: emit_expr_as_text can push a diagnostic.
+    [[nodiscard]] std::string
+    braced_initializer_from_list(const ArrayLiteralExpr& arr)
+    {
+        std::string list = "{";
+        for (std::size_t i = 0; i < arr.list_elements.size(); ++i)
+        {
+            if (i != 0)
+            {
+                list += ", ";
+            }
+            list += emit_expr_as_text(arr.list_elements[i]);
+            if (!diags_.empty())
+            {
+                return {};
+            }
+        }
+        list += "}";
+        return list;
+    }
+
+    // The C linkage/mutability qualifier for a module-level static: no
+    // keyword for `extern static` (external linkage), `static const` for
+    // an immutable `const` array (this ticket), `static` otherwise.
+    [[nodiscard]] static std::string static_qualifier(const StaticVarDecl& s)
+    {
+        if (s.is_extern)
+        {
+            return "";
+        }
+        return s.is_const ? "static const " : "static ";
+    }
+
     void emit_statics()
     {
         for (const auto& s : program_->statics)
@@ -1192,6 +1547,35 @@ class CEmitter
                 const std::string elem_c = c_type_for_type_name(s.type);
                 const std::string len = strip_underscores(*s.type.array_len);
                 const auto* arr = std::get_if<ArrayLiteralExpr>(&s.value.node);
+                if (arr != nullptr && arr->is_ingest)
+                {
+                    // The ingestion pass either filled the element list or
+                    // failed the compilation (no partial ingest), so an empty
+                    // list here means the pass never ran for this module.
+                    if (arr->ingest_elements.empty())
+                    {
+                        push_error(s.span, "static array '" + std::string(s.name) +
+                                               "': ingest initializer was not resolved");
+                        return;
+                    }
+                    writer_.line(static_qualifier(s) + elem_c + " " +
+                                 std::string(s.name) + "[" + len + "] = " +
+                                 braced_initializer_from_ingest(*arr, s.type) + ";");
+                    continue;
+                }
+                if (arr != nullptr && arr->is_list)
+                {
+                    const auto init = braced_initializer_from_list(*arr);
+                    if (!diags_.empty())
+                    {
+                        return;
+                    }
+                    const std::string decl(s.name);
+                    const std::string qual = static_qualifier(s);
+                    writer_.line(qual + elem_c + " " + decl + "[" + len +
+                                 "] = " + init + ";");
+                    continue;
+                }
                 if (arr == nullptr || arr->value == nullptr)
                 {
                     push_error(s.span, "static array '" + std::string(s.name) +
@@ -1212,7 +1596,8 @@ class CEmitter
                 }
                 else
                 {
-                    const std::string elem = emit_expr_as_text(*arr->value);
+                    const std::string elem =
+                        emit_static_repeat_value(*arr->value);
                     if (!diags_.empty())
                     {
                         return;
@@ -1246,8 +1631,10 @@ class CEmitter
                     list += "}";
                     init = std::move(list);
                 }
-                writer_.line((s.is_extern ? "" : "static ") + elem_c + " " +
-                             std::string(s.name) + "[" + len + "] = " + init + ";");
+                const std::string decl(s.name);
+                const std::string qual = static_qualifier(s);
+                writer_.line(qual + elem_c + " " + decl + "[" + len +
+                             "] = " + init + ";");
                 continue;
             }
 
@@ -1268,8 +1655,9 @@ class CEmitter
             // external linkage (writable by boot assembly/C before curlee_main
             // runs). The identifier is emitted verbatim (no curlee_ mangle),
             // matching how `extern fn` identifiers are emitted.
-            writer_.line((s.is_extern ? "" : "static ") + c_type + " " + std::string(s.name) +
-                         " = " + init + ";");
+            const std::string decl(s.name);
+            const std::string qual = static_qualifier(s);
+            writer_.line(qual + c_type + " " + decl + " = " + init + ";");
         }
 
         if (!program_->statics.empty())
@@ -1287,6 +1675,7 @@ class CEmitter
         // Contracts are enforced by verification before emission; they are not
         // carried into the emitted C (the verifier is the gate).
         phys_vars_.clear();
+        ref_array_param_lens_.clear();
 
         const std::string ret = return_c_type(fn);
         current_return_c_type_ = ret;
@@ -1305,7 +1694,13 @@ class CEmitter
         // Unit are also rejected.
         for (const auto& p : fn.params)
         {
-            if (p.type.is_capability || p.type.name == "Phys")
+            // `&[T; N]` / `&mut [T; N]` (this ticket) lowers to a pointer
+            // parameter (params_c_list below), mirroring the existing
+            // Phys<T> pointer precedent skipped here — neither has a
+            // storable-as-a-VALUE C representation, but both have a valid
+            // parameter representation.
+            if (p.type.is_capability || p.type.name == "Phys" ||
+                p.type.is_ref)
             {
                 continue;
             }
@@ -1327,6 +1722,31 @@ class CEmitter
             {
                 phys_vars_.emplace(p.name,
                                    PhysVar{.element_kind = *p.type.type_arg, .addr_text = {}});
+            }
+        }
+
+        // Track ref-array parameter lengths (this ticket) for guard_index's
+        // sizeof-replacement below. The length was validated by the type
+        // checker/verifier (positive integer literal); this is defense in
+        // depth against a malformed lexeme, mirroring the array-let sites.
+        for (const auto& p : fn.params)
+        {
+            if (!p.type.is_ref || !p.type.array_len.has_value())
+            {
+                continue;
+            }
+            const std::string len = strip_underscores(*p.type.array_len);
+            try
+            {
+                ref_array_param_lens_.emplace(p.name, std::stoull(len));
+            }
+            catch (const std::exception&)
+            {
+                push_error(p.type.span,
+                          "by-reference array parameter '" +
+                              std::string(p.name) + "': invalid length '" +
+                              len + "'");
+                return;
             }
         }
 
@@ -1439,6 +1859,18 @@ class CEmitter
                 continue;
             }
 
+            // `&[T; N]` / `&mut [T; N]` (this ticket): a pointer parameter,
+            // mirroring the Phys<T>* precedent above — no copy either way,
+            // and C does not distinguish `&`/`&mut` here (the verifier is
+            // the actual read/write gate, exactly as for every other type
+            // this file emits without a runtime check).
+            if (p.type.is_ref)
+            {
+                parts.push_back(c_type_for_type_name(p.type) + "* " +
+                               std::string(p.name));
+                continue;
+            }
+
             parts.push_back(c_type_for_type_name(p.type) + " " + std::string(p.name));
         }
 
@@ -1501,6 +1933,26 @@ class CEmitter
             const std::string elem_c = c_type_for_type_name(stmt.type);
             const std::string len = strip_underscores(*stmt.type.array_len);
             const auto* arr = std::get_if<ArrayLiteralExpr>(&stmt.value.node);
+            if (arr != nullptr && arr->is_ingest)
+            {
+                // `ingest(...)` is only legal as a module-level static array
+                // initializer (the parser enforces this); defense in depth.
+                push_error(span, "ingest is only allowed as a module-level static array "
+                                 "initializer");
+                return;
+            }
+            if (arr != nullptr && arr->is_list)
+            {
+                const auto init = braced_initializer_from_list(*arr);
+                if (!diags_.empty())
+                {
+                    return;
+                }
+                const std::string decl(stmt.name);
+                writer_.line(elem_c + " " + decl + "[" + len +
+                             "] = " + init + ";");
+                return;
+            }
             if (arr == nullptr || arr->value == nullptr)
             {
                 push_error(span, "array '" + std::string(stmt.name) +
@@ -1651,18 +2103,167 @@ class CEmitter
         writer_.line(std::string(stmt.name) + " = " + value + ";");
     }
 
+    // Minimal C string-literal escaping for the bounds-guard panic message:
+    // the first string literal codegen itself emits into generated C (a
+    // Curlee `String` literal is rejected outright — see the StringExpr
+    // case below). Curlee identifiers cannot contain '"' or '\\', but this
+    // stays correct if that ever changes.
+    static std::string escape_c_string(std::string_view text)
+    {
+        std::string out;
+        out.reserve(text.size());
+        for (const char c : text)
+        {
+            if (c == '"' || c == '\\')
+            {
+                out.push_back('\\');
+            }
+            out.push_back(c);
+        }
+        return out;
+    }
+
+    // Unwraps GroupExpr to find the plain array-binding name an IndexExpr
+    // indexes — the type checker requires exactly this shape (see
+    // type_check.cpp's check_expr_node(IndexExpr&)) — for the bounds-guard
+    // panic message below.
+    static std::string_view index_base_name(const Expr& base_expr)
+    {
+        const Expr* cur = &base_expr;
+        while (const auto* g = std::get_if<GroupExpr>(&cur->node))
+        {
+            cur = g->inner.get();
+        }
+        if (const auto* n = std::get_if<NameExpr>(&cur->node))
+        {
+            return n->name;
+        }
+        return "?";
+    }
+
+    // codegen has no SourceFile/line-map (codegen.h documents the emitted
+    // C's only dependency as <stdint.h>, and a freestanding kernel has no
+    // source text to consult at run time either), so this names the
+    // enclosing function and the access's byte offset in its source file
+    // instead of a file:line:col; `curlee check --strict-loops` reports the
+    // same access at its exact location.
+    std::string bounds_guard_message(std::string_view array_name,
+                                     Span span) const
+    {
+        return "array index out of bounds: '" + std::string(array_name) +
+               "' in " + current_function_name_ + " (byte " +
+               std::to_string(span.start) +
+               "; not proven for every loop iteration)";
+    }
+
+    // Wraps an already-emitted index expression with the runtime bounds
+    // guard when the verifier could not prove it sound for every loop
+    // iteration; otherwise returns it unchanged. `base` is the emitted
+    // array text, reused for the guard's `len` argument
+    // (`sizeof(base)/sizeof(base[0])` — the array's own declared C size, so
+    // the guard can never disagree with the actual storage) — EXCEPT for a
+    // `&[T; N]` / `&mut [T; N]` parameter (this ticket), which lowers to a
+    // POINTER: `sizeof` there would give the pointer's own size, not the
+    // array's length, so ref_array_param_lens_ supplies the declared N as
+    // a literal instead.
+    std::string guard_index(Span span, const std::string& base,
+                            const std::string& index,
+                            std::string_view array_name)
+    {
+        if (!is_unproven_access(span))
+        {
+            return index;
+        }
+        const std::string msg =
+            escape_c_string(bounds_guard_message(array_name, span));
+        const auto ref_len = ref_array_param_lens_.find(array_name);
+        const std::string sizeof_expr =
+            "(sizeof(" + base + ") / sizeof((" + base + ")[0]))";
+        const std::string len_expr = ref_len != ref_array_param_lens_.end()
+                                         ? std::to_string(ref_len->second)
+                                         : sizeof_expr;
+        return "curlee_bounds_guard(" + index + ", (int64_t)" + len_expr +
+              ", \"" + msg + "\")";
+    }
+
+    // Same rationale as bounds_guard_message, for a narrowing store's
+    // range guard instead of an array index's bounds guard.
+    std::string narrowing_guard_message(std::string_view array_name, Span span,
+                                        curlee::types::TypeKind kind) const
+    {
+        const std::string kind_name(curlee::types::to_string(kind));
+        return "narrowing store out of range: '" + std::string(array_name) +
+               "' does not fit " + kind_name + " in " +
+               current_function_name_ + " (byte " +
+               std::to_string(span.start) +
+               "; not proven for every loop iteration)";
+    }
+
+    // The C literal for curlee_bounds_guard's `len` argument when reused
+    // for a narrowing store: one past the element kind's max value (so
+    // `0 <= v < len` matches the obligation `0 <= v <= max`). Only called
+    // for U8/U16/U32; U64's own max does not fit int64_t (see
+    // guard_narrowing_value).
+    static std::string narrowing_bound_literal(curlee::types::TypeKind kind)
+    {
+        switch (kind)
+        {
+        case curlee::types::TypeKind::U8:
+            return "256";
+        case curlee::types::TypeKind::U16:
+            return "65536";
+        default:
+            return "4294967296"; // U32
+        }
+    }
+
+    // Wraps an already-emitted value expression with the runtime range
+    // guard when the verifier could not prove it fits the target array's
+    // unsigned element width for every loop iteration; otherwise returns
+    // it unchanged. U8/U16/U32 reuse curlee_bounds_guard (their upper bound
+    // fits int64_t); U64's (2^64 - 1) does not, so it uses the dedicated
+    // curlee_nonneg_guard instead (see emit_nonneg_guard_helper).
+    std::string guard_narrowing_value(Span span, const std::string& value,
+                                      std::string_view array_name)
+    {
+        const auto kind = unproven_narrowing_kind(span);
+        if (!kind.has_value())
+        {
+            return value;
+        }
+        const std::string msg =
+            escape_c_string(narrowing_guard_message(array_name, span, *kind));
+        if (*kind == curlee::types::TypeKind::U64)
+        {
+            return "curlee_nonneg_guard(" + value + ", \"" + msg + "\")";
+        }
+        const std::string bound = narrowing_bound_literal(*kind);
+        return "curlee_bounds_guard(" + value + ", " + bound + ", \"" + msg +
+               "\")";
+    }
+
+    // `arr[i] = v;` is a plain C array element write: the array binding
+    // lowered to `T arr[N];` and the index/value are ordinary
+    // expressions. `arr[i].field = v;` (an array of structs) is the same
+    // C, plus a field access C already supports natively on an indexed
+    // struct array element — the bounds guard is unaffected, since it
+    // only ever depends on the index and the array's length.
     void emit_stmt_node(const IndexAssignStmt& stmt, Span span)
     {
-        (void)span;
-        // `arr[i] = v;` is a plain C array element write: the array binding
-        // lowered to `T arr[N];` and the index/value are ordinary expressions.
         const std::string index = emit_expr_as_text(stmt.index);
         const std::string value = emit_expr_as_text(stmt.value);
         if (!diags_.empty())
         {
             return;
         }
-        writer_.line(std::string(stmt.name) + "[" + index + "] = " + value + ";");
+        const std::string base = std::string(stmt.name);
+        const std::string guarded = guard_index(span, base, index, stmt.name);
+        const std::string guarded_value =
+            guard_narrowing_value(span, value, stmt.name);
+        const std::string field_suffix =
+            stmt.field.empty() ? "" : "." + std::string(stmt.field);
+        writer_.line(base + "[" + guarded + "]" + field_suffix + " = " +
+                     guarded_value + ";");
     }
 
     // A Curlee `{ ... }` block is a lexical scope (the resolver, type checker
@@ -1714,6 +2315,17 @@ class CEmitter
         }
     }
 
+    // Renders a `for`-desugared loop's `continue_step` (exactly one
+    // `AssignStmt`, e.g. `i = i + 1`) as a bare C expression with no
+    // trailing ';' — the third clause of a C `for (; cond; step)`.
+    [[nodiscard]] std::string emit_continue_step_expr(
+        const Block& continue_step)
+    {
+        const auto& assign = std::get<AssignStmt>(continue_step.stmts[0].node);
+        const std::string value = emit_expr_as_text(assign.value);
+        return std::string(assign.name) + " = " + value;
+    }
+
     void emit_stmt_node(const WhileStmt& stmt, Span span)
     {
         (void)span;
@@ -1723,10 +2335,39 @@ class CEmitter
             return;
         }
 
-        writer_.line("while (" + cond + ")");
+        // A `for`-desugared loop is emitted as a native C `for (; cond;
+        // step)`, not `while (cond) { body; step; }`: C's own `continue`
+        // inside a `for` runs `step` before re-checking `cond`, but inside
+        // a `while` it would skip straight to `cond` and never advance
+        // the induction variable. See WhileStmt::continue_step's doc
+        // comment. A hand-written `while` (continue_step == nullptr) is
+        // unaffected — C's `while`-continue is exactly what it means
+        // there too.
+        if (stmt.continue_step != nullptr)
+        {
+            const std::string step =
+                emit_continue_step_expr(*stmt.continue_step);
+            writer_.line("for (; " + cond + "; " + step + ")");
+        }
+        else
+        {
+            writer_.line("while (" + cond + ")");
+        }
         writer_.open_brace();
         emit_block_stmts(*stmt.body);
         writer_.close_brace();
+    }
+
+    void emit_stmt_node(const BreakStmt&, Span span)
+    {
+        (void)span;
+        writer_.line("break;");
+    }
+
+    void emit_stmt_node(const ContinueStmt&, Span span)
+    {
+        (void)span;
+        writer_.line("continue;");
     }
 
     void emit_stmt_node(const MatchStmt& stmt, Span span)
@@ -1788,6 +2429,8 @@ class CEmitter
 
     std::string emit_expr_as_text(const Expr& expr)
     {
+        // Node types do not carry their own id; TypeInfo is keyed by it.
+        current_expr_id_ = expr.id;
         return std::visit([&](const auto& node) { return emit_expr_node(node, expr.span); },
                           expr.node);
     }
@@ -1799,6 +2442,52 @@ class CEmitter
         // write() values (e.g. 0xFF88_00) and phys() addresses; strip them for
         // valid C. Ordinary decimal Int literals never contain underscores.
         return strip_underscores(expr.lexeme);
+    }
+
+    // Float literal (issue #305 phase F2). Emitted in the shortest decimal
+    // spelling that round-trips through the C compiler at the literal's
+    // contextually inferred width: an F32 literal carries the `f` suffix (and
+    // is parsed as a float first, so C never double-rounds it through a double
+    // literal). A literal that is not finite is a hard error rather than an
+    // `inf` spelling the front-end never accepted.
+    std::string emit_expr_node(const FloatExpr& expr, Span span)
+    {
+        reject_float_for_no_sse(span);
+        if (float_rejected())
+        {
+            return "0";
+        }
+
+        bool as_f32 = false;
+        if (type_info_ != nullptr)
+        {
+            // The literal's contextual type was recorded against the enclosing
+            // Expr's id (emit_expr_as_text sets current_expr_id_).
+            const auto t = type_info_->type_of(current_expr_id_);
+            as_f32 = t.has_value() && t->kind == curlee::types::TypeKind::F32;
+        }
+
+        const std::string text = strip_underscores(expr.lexeme);
+        if (as_f32)
+        {
+            const float value = std::strtof(text.c_str(), nullptr);
+            if (!std::isfinite(value))
+            {
+                push_error(span, "float literal '" + std::string(expr.lexeme) +
+                                     "' is not a finite F32 value");
+                return "0";
+            }
+            return curlee::base::f32_text(static_cast<double>(value)) + "f";
+        }
+
+        const double value = std::strtod(text.c_str(), nullptr);
+        if (!std::isfinite(value))
+        {
+            push_error(span, "float literal '" + std::string(expr.lexeme) +
+                                 "' is not a finite F64 value");
+            return "0";
+        }
+        return curlee::base::f64_text(value);
     }
 
     std::string emit_expr_node(const BoolExpr& expr, Span span)
@@ -1978,44 +2667,88 @@ class CEmitter
         return mangle_variant_name(expr.lhs, expr.rhs);
     }
 
-    std::string emit_expr_node(const StructLiteralExpr& expr, Span span)
+    // `.name = value` for one field of a struct literal, or nullopt after
+    // a diagnostic when the field is missing or fails to emit.
+    std::optional<std::string> emit_struct_field_init(
+        const StructLiteralExpr& expr, std::string_view field_name, Span span)
+    {
+        const auto* value = find_field_value(expr, field_name);
+        if (value == nullptr)
+        {
+            push_error(span, "missing field '" + std::string(field_name) +
+                             "' in struct literal for '" +
+                             std::string(expr.type_name) + "'");
+            return std::nullopt;
+        }
+        const std::string text = emit_expr_as_text(*value);
+        if (!diags_.empty())
+        {
+            return std::nullopt;
+        }
+        return "." + std::string(field_name) + " = " + text;
+    }
+
+    // Every field's init, in declaration order, comma separated.
+    std::optional<std::string> emit_struct_field_inits(
+        const StructLiteralExpr& expr, const StructDecl& decl, Span span)
+    {
+        std::string out;
+        for (const auto& field : decl.fields)
+        {
+            const auto init = emit_struct_field_init(expr, field.name, span);
+            if (!init.has_value())
+            {
+                return std::nullopt;
+            }
+            out += std::string(out.empty() ? "" : ", ") + *init;
+        }
+        return out;
+    }
+
+    // `{ .x = ..., .y = ... }`: the brace form of a struct literal, used
+    // inside a compound literal and, on its own, as a constant static
+    // initializer. nullopt after a diagnostic.
+    std::optional<std::string> emit_struct_literal_braces(
+        const StructLiteralExpr& expr, Span span)
     {
         const auto it = structs_.find(expr.type_name);
         if (it == structs_.end())
         {
             push_error(span, "unknown struct '" + std::string(expr.type_name) +
                              "' in freestanding target");
+            return std::nullopt;
+        }
+        const auto inits = emit_struct_field_inits(expr, *it->second, span);
+        if (!inits.has_value())
+        {
+            return std::nullopt;
+        }
+        return "{ " + *inits + " }";
+    }
+
+    std::string emit_expr_node(const StructLiteralExpr& expr, Span span)
+    {
+        const auto braces = emit_struct_literal_braces(expr, span);
+        if (!braces.has_value())
+        {
             return "0";
         }
-        const auto* decl = it->second;
-
         // C99 compound literal: (curlee_Point){ .x = ..., .y = ... }
-        std::string out = "((" + mangle_type_name(expr.type_name) + "){ ";
-        bool first = true;
-        for (const auto& field : decl->fields)
+        return "((" + mangle_type_name(expr.type_name) + ")" + *braces + ")";
+    }
+
+    // The repeat value of a static array initializer as C text. A struct
+    // literal is written as a plain brace initializer: a compound literal
+    // is not a constant expression in ISO C, which a static initializer
+    // requires.
+    std::string emit_static_repeat_value(const curlee::parser::Expr& value)
+    {
+        const auto* lit = std::get_if<StructLiteralExpr>(&value.node);
+        if (lit == nullptr)
         {
-            const auto* value = find_field_value(expr, field.name);
-            if (value == nullptr)
-            {
-                push_error(span, "missing field '" + std::string(field.name) +
-                                 "' in struct literal for '" + std::string(expr.type_name) +
-                                 "'");
-                return "0";
-            }
-            const std::string field_text = emit_expr_as_text(*value);
-            if (!diags_.empty())
-            {
-                return "0";
-            }
-            if (!first)
-            {
-                out += ", ";
-            }
-            out += "." + std::string(field.name) + " = " + field_text;
-            first = false;
+            return emit_expr_as_text(value);
         }
-        out += " })";
-        return out;
+        return emit_struct_literal_braces(*lit, value.span).value_or("0");
     }
 
     const curlee::parser::Expr* find_field_value(const StructLiteralExpr& literal,
@@ -2102,6 +2835,30 @@ class CEmitter
         if (const auto* callee_name = std::get_if<NameExpr>(&expr.callee->node);
             callee_name != nullptr)
         {
+            // Explicit float conversions (issue #305 §5.2): `f32(e)`/`f64(e)`
+            // lower to a plain C cast. Handled before the builtin rejection
+            // because f32/f64 are in the resolver's builtin call surface.
+            if (callee_name->name == "f32" || callee_name->name == "f64")
+            {
+                reject_float_for_no_sse(span);
+                if (float_rejected())
+                {
+                    return "0";
+                }
+                if (expr.args.size() != 1)
+                {
+                    push_error(span, std::string(callee_name->name) +
+                                         " expects exactly one argument");
+                    return "0";
+                }
+                const std::string arg = emit_expr_as_text(expr.args[0]);
+                if (!diags_.empty())
+                {
+                    return "0";
+                }
+                const std::string c_type = (callee_name->name == "f32") ? "float" : "double";
+                return "((" + c_type + ")(" + arg + "))";
+            }
             if (callee_name->name == "variant_is" || callee_name->name == "variant_unwrap")
             {
                 // Handled below.
@@ -2471,10 +3228,11 @@ class CEmitter
     }
 
     // Indexed element read: `q[i]` lowers to `(q)[(i)]`. The array binding
-    // was emitted as a plain C array by the let path (issue #278).
+    // was emitted as a plain C array by the let path (issue #278). An
+    // unproven index (see guard_index) is wrapped with the runtime bounds
+    // guard instead.
     std::string emit_expr_node(const IndexExpr& expr, Span span)
     {
-        (void)span;
         if (expr.base == nullptr || expr.index == nullptr)
         {
             push_error(span, "invalid array index expression");
@@ -2486,7 +3244,9 @@ class CEmitter
         {
             return "0";
         }
-        return "(" + base + ")[" + index + "]";
+        const std::string_view name = index_base_name(*expr.base);
+        const std::string guarded = guard_index(span, base, index, name);
+        return "(" + base + ")[" + guarded + "]";
     }
 
     // Array repeat literal `[v; N]` in a value position. The freestanding
@@ -2658,13 +3418,33 @@ class CEmitter
         }
         return "(int64_t)(uintptr_t)(" + target + ")";
     }
+
+    std::string emit_expr_node(const RefArgExpr& expr, Span)
+    {
+        // `&a` / `&mut a` (this ticket): a C array already decays to a
+        // pointer when passed to a function expecting one (params_c_list
+        // emits a ref-array parameter as `T*`, mirroring the existing
+        // Phys<T>* precedent), so the bare identifier is the whole
+        // argument — no explicit `&`, no copy, identical for `&`/`&mut`.
+        return std::string(expr.name);
+    }
 };
 
 } // namespace
 
-CodegenResult codegen_freestanding_c(const curlee::parser::Program& program)
+CodegenResult codegen_freestanding_c(
+    const curlee::parser::Program& program,
+    const curlee::types::TypeInfo* type_info, bool freestanding_i386,
+    bool freestanding_link,
+    const std::vector<curlee::source::Span>* unproven_array_accesses,
+    const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores)
 {
     CEmitter emitter;
+    emitter.set_type_info(type_info);
+    emitter.set_freestanding_i386(freestanding_i386);
+    emitter.set_freestanding_link(freestanding_link);
+    emitter.set_unproven_array_accesses(unproven_array_accesses);
+    emitter.set_unproven_narrowing_stores(unproven_narrowing_stores);
     return emitter.run(program);
 }
 

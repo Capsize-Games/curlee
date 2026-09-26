@@ -1,0 +1,11 @@
+// Only ghost functions can be called in a contract.
+// expect: fail
+// error: unknown ghost function 'helper'
+
+fn helper(i: Int) -> Bool { return i >= 0; }
+
+fn f(i: Int) -> Int
+  [ requires helper(i); ]
+{
+  return i;
+}

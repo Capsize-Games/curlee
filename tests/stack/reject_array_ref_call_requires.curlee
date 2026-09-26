@@ -1,0 +1,15 @@
+// reject: requires clause not satisfied
+// A callee that takes an array by reference still has its precondition
+// proved at each call.
+fn get(buf: &[U8; 4], i: Int) -> Int
+[ requires 0 <= i && i < 4; ]
+{
+    let v: U8 = buf[i];
+    return v + 0;
+}
+
+fn main() -> Int
+{
+    let a: [U8; 4] = [7; 4];
+    return get(&a, 10);
+}

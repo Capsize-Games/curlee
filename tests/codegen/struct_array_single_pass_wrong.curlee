@@ -1,0 +1,21 @@
+struct P {
+  x: Int;
+}
+
+fn f(n: Int) -> Int
+  [ requires n >= 0;
+    ensures result == 0; ]
+{
+  let a: [P; 2] = [P{ x: 0 }; 2];
+  a[0].x = 0;
+  let k: Int = 0;
+  while (k < n) {
+    a[0].x = 1;
+    k = k + 1;
+  }
+  return a[0].x;
+}
+
+fn main() -> Int {
+  return f(3);
+}

@@ -1,0 +1,4 @@
+tests/fixtures/check_float_predicate.curlee:28:10: error: verification cannot model the floating-point value 'a' here
+  |
+  |   [ fuel a; ]
+  |          ^

@@ -1,0 +1,18 @@
+struct P {
+  x: Int;
+}
+
+fn f(c: Bool) -> Int
+  [ ensures result == 0; ]
+{
+  let a: [P; 2] = [P{ x: 0 }; 2];
+  a[0].x = 0;
+  if (c) {
+    a[0].x = 1;
+  }
+  return a[0].x;
+}
+
+fn main() -> Int {
+  return f(true);
+}

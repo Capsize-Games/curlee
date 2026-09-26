@@ -1,0 +1,14 @@
+// `forall` also works in an ordinary contract.
+// expect: pass
+
+static level: [Int; 4] = [0; 4];
+
+fn zero_all() -> Unit
+  [ ensures forall i in 0..4: level[i] == 0; ]
+{
+  level[0] = 0;
+  level[1] = 0;
+  level[2] = 0;
+  level[3] = 0;
+  return;
+}

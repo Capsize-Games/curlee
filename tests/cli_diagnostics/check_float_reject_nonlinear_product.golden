@@ -1,0 +1,4 @@
+tests/fixtures/check_float_reject_nonlinear_product.curlee:11:16: error: non-linear multiplication of two floating-point terms is not supported (a symbolic weight x state product is out of fragment)
+  |
+  |     return v + w * x;
+  |                ^^^^^

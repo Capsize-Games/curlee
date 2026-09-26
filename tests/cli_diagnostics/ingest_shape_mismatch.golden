@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_shape_mismatch.curlee:7:25: error: ingest shape mismatch: blob has 65537 elements, declared [U8; 65536]
+  |
+  | static w: [U8; 65536] = ingest("shape_mismatch.npy");
+  |                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

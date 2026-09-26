@@ -1,0 +1,7 @@
+fn main() -> Int {
+  let total: Int = 100;
+  for (i in 5..2) {
+    total = total + 1;
+  }
+  return total;
+}

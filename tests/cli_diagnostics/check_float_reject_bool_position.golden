@@ -1,0 +1,12 @@
+tests/fixtures/check_float_reject_bool_position.curlee:17:23: error: floating-point comparisons are not supported in this position yet
+  |
+  |     let flag : Bool = !(a >= b);
+  |                       ^^^^^^^^^
+tests/fixtures/check_float_reject_bool_position.curlee:18:12: error: floating-point comparisons are not supported in this position yet
+  |
+  |     flag = (a >= b) || (i == 0);
+  |            ^^^^^^^^^^^^^^^^^^^^
+tests/fixtures/check_float_reject_bool_position.curlee:28:12: error: floating-point comparisons are not supported in this position yet
+  |
+  |     return (a >= b) && (i == 0);
+  |            ^^^^^^^^^^^^^^^^^^^^

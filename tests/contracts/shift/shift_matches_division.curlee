@@ -1,0 +1,10 @@
+// A constant shift and the division it stands for are the same in a proof.
+// expect: pass
+
+fn half(x: Int) -> Int
+  [ requires x >= 0;
+    ensures result == x / 4;
+    ensures result <= x; ]
+{
+  return x >> 2;
+}

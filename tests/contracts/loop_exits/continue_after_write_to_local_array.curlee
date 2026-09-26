@@ -1,0 +1,18 @@
+// The last iteration ends in `continue` with the element changed, so the
+// array after the loop is not the one the end of the body describes.
+// expect: fail
+// error: ensures clause not satisfied
+
+fn f() -> Int
+  [ ensures result == 1; ]
+{
+  let a: [Int; 4] = [0; 4];
+  for (i in 0..4) {
+    a[0] = 1;
+    if (i == 3) {
+      a[0] = 5;
+      continue;
+    }
+  }
+  return a[0];
+}

@@ -1,0 +1,29 @@
+// run: 1
+// Control for the stale-field rejections: a `&` call does not disturb
+// what the caller knows, in a straight line, in a branch and in a loop.
+struct Tile {
+    kind: Int;
+    solid: Bool;
+}
+
+fn peek(a: &[Tile; 4]) -> Int { return a[1].kind; }
+
+fn main() -> Int
+[ ensures result == 1; ]
+{
+    let t: [Tile; 4] = [Tile{ kind: 0, solid: false }; 4];
+    t[0].kind = 1;
+    let k: Int = peek(&t);
+    let c: Int = 1;
+    if (c > 0) {
+        k = peek(&t);
+    }
+    let i: Int = 0;
+    while (i < 2)
+        [ invariant 0 <= i && i <= 2; decreases 2 - i; ]
+    {
+        k = peek(&t);
+        i = i + 1;
+    }
+    return t[0].kind + (k - k);
+}

@@ -1,0 +1,19 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 regression (buffered obligation never discharged): the
+// §4.3 step-3 divisor-floor obligation of `a / 0.0` is buffered when the
+// initializer is lowered, and the function returns Int with no float clause to
+// drain it. Before the fix the owed obligation was silently dropped (rc 0);
+// every function exit path must now discharge it. Spec §5.6 makes a division
+// without a positive floor a verification failure.
+fn f(a : F64) -> Int
+  [ requires true;
+    ensures result >= 0; ]
+{
+    let t : F64 = a / 0.0;
+    return 0;
+}
+
+fn main() -> Int
+{
+    return 0;
+}

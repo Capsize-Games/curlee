@@ -1,0 +1,15 @@
+// Writing a static that is not listed is an error at the write.
+// expect: fail
+// error: 'f' writes 'b', which its 'modifies' clause does not list
+// error: add 'b' to the 'modifies' clause
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ modifies a; ]
+{
+  a[0] = 1;
+  b[0] = 2;
+  return;
+}

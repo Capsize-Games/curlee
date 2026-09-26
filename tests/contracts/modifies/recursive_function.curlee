@@ -1,0 +1,17 @@
+// A recursive function is checked against its own frame.
+// expect: pass
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn walk(n: Int) -> Unit
+  [ modifies a; ]
+{
+  if (n > 0) {
+    a[0] = n;
+    walk(n - 1);
+  } else {
+    a[1] = 0;
+  }
+  return;
+}

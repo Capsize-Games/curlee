@@ -1,0 +1,19 @@
+// reject: ensures clause not satisfied
+// Every path through the body continues, and the body assigns `m`: after
+// the loop `m` is 5 or 0, not the 0 it held before the loop.
+fn f(n: Int) -> Int
+[ requires 0 <= n && n <= 10; ensures result == 0; ]
+{
+    let m: Int = 0;
+    let i: Int = 0;
+    while (i < n)
+        [ invariant 0 <= i && i <= n; decreases n - i; ]
+    {
+        i = i + 1;
+        m = 5;
+        continue;
+    }
+    return m;
+}
+
+fn main() -> Int { return f(3); }

@@ -1,0 +1,7 @@
+tests/fixtures/check_unsigned_callee_arg_bounds.curlee:13:21: error: array index out of bounds for 'q' (array length 8)
+  |
+  |     let x : Int = h(q[i]);
+  |                     ^^^^
+note: model:
+i@0 = (- 1)
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

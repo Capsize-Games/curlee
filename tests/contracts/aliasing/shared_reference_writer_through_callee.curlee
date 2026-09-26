@@ -1,0 +1,20 @@
+// The write can happen in a function the callee calls.
+// expect: fail
+// error: 'a' is passed by & to a function that also writes it
+
+static a: [Int; 4] = [0; 4];
+
+fn poke() -> Unit { a[0] = 5; return; }
+
+fn f(p: &[Int; 4]) -> Int
+  [ requires p[0] == 0;
+    ensures result == 0; ]
+{
+  poke();
+  return p[0];
+}
+
+fn main() -> Int {
+  a[0] = 0;
+  return f(&a);
+}

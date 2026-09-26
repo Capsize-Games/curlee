@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §4.1: `ingest(...)` is valid ONLY as the initializer of a
+// module-level `static` ARRAY. A local `let` is a hard error with the
+// initializer span:
+//   ingest is only allowed as a module-level static array initializer
+
+fn main() -> Int {
+  let w: [U8; 16] = ingest("w_u8_16.npy");
+  return 0;
+}

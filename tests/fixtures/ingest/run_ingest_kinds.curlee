@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311: every accepted integer element kind round-trips through the VM,
+// including a rank-2 `|u1` blob (row-major flattening) and a negative `<i8`
+// element (two's complement, not a magnitude reinterpretation).
+//
+//   d[7] (max U32) + h[3] (max U16) + w[7] + m[15]*100 + n[0] (-1)
+//     == 4294967295 + 65535 + 7 + 1500 - 1 == 4295034336
+
+static w: [U8; 16] = ingest("w_u8_16.npy");
+static h: [U16; 4] = ingest("w_u2_4.npy");
+static d: [U32; 8] = ingest("w_u4_8.npy");
+static n: [Int; 4] = ingest("w_i8_4.npy");
+static m: [U8; 16] = ingest("m_u8_2x8.npy");
+
+fn main() -> Int {
+  return d[7] + h[3] + w[7] + m[15] * 100 + n[0];
+}

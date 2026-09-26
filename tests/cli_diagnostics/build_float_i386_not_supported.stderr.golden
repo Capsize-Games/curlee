@@ -1,0 +1,4 @@
+tests/fixtures/build_float_local.curlee:8:13: error: F32/F64 are not supported on the i386 freestanding target: the boot path disables SSE and x87 computes float/double at 80-bit excess precision, so the single-rounding model does not hold, and int64_t <-> double conversions would need libgcc soft-float helpers this runtime does not ship; supported freestanding float targets: x86_64
+  |
+  |     let x : F64 = 1.5;
+  |             ^^^

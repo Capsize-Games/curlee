@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §4.2: `N` may be a `--define`-folded constant (issue #296) exactly
+// as today — the blob's element count must equal the FOLDED value. Checked with
+// `--define W_LEN=16` (clean) and `--define W_LEN=15` (hard error naming the
+// folded declared length):
+//   ingest shape mismatch: blob has 16 elements, declared [U8; 15]
+
+static w: [U8; W_LEN] = ingest("w_u8_16.npy");
+
+fn main() -> Int {
+  return w[0] + w[1] * 10;
+}

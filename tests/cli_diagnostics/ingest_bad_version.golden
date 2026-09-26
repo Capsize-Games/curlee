@@ -1,0 +1,4 @@
+tests/fixtures/ingest/check_ingest_bad_version.curlee:7:22: error: ingest format: unsupported .npy version 2.0
+  |
+  | static w: [U8; 16] = ingest("v2.npy");
+  |                      ^^^^^^^^^^^^^^^^

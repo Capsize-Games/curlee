@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+// Issue #305 phase F3 soundness regression: the same four-operator x
+// both-orientation negation family at magnitude ~100, where the midpoint
+// straddling literals land on DIFFERENT doubles (100.0 and 100 + 2^-46). All
+// four negated clauses are FALSE at runtime and must FAIL verification. Before
+// the fix all four verified (rc 0, no output) via the unsound `prove = deny`.
+//
+//   HI = 100.00000000000000710542735760100185871124277578125  (RN -> 100 + 2^-46)
+//   LO = 100.00000000000000710542735760100185871124257578125  (RN -> 100.0)
+fn neg_gt() -> F64
+  [ requires true;
+    ensures !(result > 100.00000000000000710542735760100185871124257578125); ]
+{
+    return 100.00000000000000710542735760100185871124277578125;
+}
+
+fn neg_ge() -> F64
+  [ requires true;
+    ensures !(result >= 100.00000000000000710542735760100185871124257578125); ]
+{
+    return 100.00000000000000710542735760100185871124277578125;
+}
+
+fn neg_lt() -> F64
+  [ requires true;
+    ensures !(result < 100.00000000000000710542735760100185871124277578125); ]
+{
+    return 100.00000000000000710542735760100185871124257578125;
+}
+
+fn neg_le() -> F64
+  [ requires true;
+    ensures !(result <= 100.00000000000000710542735760100185871124277578125); ]
+{
+    return 100.00000000000000710542735760100185871124257578125;
+}
+
+fn main() -> Int
+{
+    return 0;
+}

@@ -1,0 +1,5 @@
+// `invariant` needs a predicate.
+// expect: fail
+// error: expected predicate
+
+static level: [Int; 4] = [0; 4] invariant ;

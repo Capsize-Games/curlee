@@ -1,0 +1,11 @@
+// The same check applies to an `ensures`.
+// expect: fail
+// error: array index out of bounds for 'level' in a contract
+
+static level: [Int; 4] = [0; 4];
+
+fn take(i: Int) -> Int
+  [ ensures level[i] == result; ]
+{
+  return 0;
+}

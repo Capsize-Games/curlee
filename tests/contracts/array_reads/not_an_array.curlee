@@ -1,0 +1,9 @@
+// Only arrays can be indexed in a contract.
+// expect: fail
+// error: 'x' is not an array that a contract can read here
+
+fn f(x: Int) -> Int
+  [ requires x[0] > 0; ]
+{
+  return x;
+}

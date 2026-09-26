@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 #include <curlee/compiler/emitter.h>
 #include <curlee/lexer/token.h>
+#include <curlee/types/type.h>
+#include <curlee/types/type_check.h>
+#include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <limits>
 #include <optional>
 #include <string>
@@ -18,7 +23,9 @@ using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
 using curlee::parser::BlockStmt;
 using curlee::parser::BoolExpr;
+using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
+using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
 using curlee::parser::ExprStmt;
 using curlee::parser::Function;
@@ -104,9 +111,27 @@ Diagnostic error_at(Span span, std::string message)
     return d;
 }
 
+// Strips the `_` digit separators the float lexeme tolerates (issue #305 §5.2)
+// so the text handed to strtof/strtod is plain decimal.
+static std::string strip_float_underscores(std::string_view lexeme)
+{
+    std::string out;
+    out.reserve(lexeme.size());
+    for (const char c : lexeme)
+    {
+        if (c != '_')
+        {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
 class Emitter
 {
   public:
+    void set_type_info(const types::TypeInfo* type_info) { type_info_ = type_info; }
+
     EmitResult run(const curlee::parser::Program& program)
     {
         imported_module_keys_.clear();
@@ -143,6 +168,12 @@ class Emitter
                 return diags_;
             }
             structs_.emplace(s.name, &s);
+        }
+
+        enum_names_.clear();
+        for (const auto& e : program.enums)
+        {
+            enum_names_.insert(e.name);
         }
 
         for (const auto& f : program.functions)
@@ -218,17 +249,47 @@ class Emitter
         {
             if (s.type.is_array())
             {
-                emit_array_initializer(s.span, s.name, s.type, s.value);
+                const auto* arr = std::get_if<ArrayLiteralExpr>(&s.value.node);
+                if (arr != nullptr && arr->is_ingest)
+                {
+                    // The initializer span (not the whole declaration) so the
+                    // VM-ceiling diagnostic points at `ingest(...)`.
+                    emit_ingest_array_initializer(s.value.span, s.name, s.type, *arr,
+                                                  globals_.at(s.name));
+                }
+                else if (arr != nullptr && arr->is_list)
+                {
+                    // A `const`/`static` array's list literal (this
+                    // ticket): same per-element lowering as ingest, but
+                    // each value is a compiled expression rather than a
+                    // decoded constant.
+                    const auto slot = globals_.at(s.name);
+                    emit_list_array_initializer(s.value.span, s.name, s.type,
+                                                *arr, slot);
+                }
+                else
+                {
+                    emit_array_initializer(s.span, s.name, s.type, s.value);
+                    if (!diags_.empty())
+                    {
+                        return diags_;
+                    }
+                    chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
+                }
             }
             else
             {
                 emit_expr(s.value);
+                if (!diags_.empty())
+                {
+                    return diags_;
+                }
+                chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
             }
             if (!diags_.empty())
             {
                 return diags_;
             }
-            chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
         }
         next_local_base_ = global_slot;
 
@@ -288,17 +349,47 @@ class Emitter
   private:
     Chunk chunk_;
     std::vector<Diagnostic> diags_;
+    // Expression types recorded by the type checker; used only to select the
+    // float opcodes (issue #305 phase F2). Null when the caller had no type
+    // information (direct emitter unit tests).
+    const types::TypeInfo* type_info_ = nullptr;
+    // Id of the Expr currently being emitted; its node types do not carry the
+    // id themselves, but TypeInfo is keyed by it.
+    std::size_t current_expr_id_ = 0;
     std::unordered_map<std::string_view, std::uint16_t> locals_;
+    // Slots handed out so far in the current function (parameters first).
+    // A slot is never reused: a name leaving its scope drops only its
+    // mapping in locals_, so a later `let` of the same name in a sibling or
+    // enclosing scope gets a slot of its own.
+    std::uint16_t slot_count_ = 0;
     // Module-level mutable state (issue #287): name -> VM local-slot. The slots
     // live in the low region of the locals array and persist across the whole
     // run (function locals start after them).
     std::unordered_map<std::string_view, std::uint16_t> globals_;
+
+    // One entry per `while` currently being emitted (innermost last), for
+    // `break`/`continue` (no labels, so only the innermost loop matters).
+    // Both `break` and `continue` always emit a forward `Jump` with a
+    // placeholder operand, collected here and patched once the loop's
+    // emission knows the real address: `break_patches` to the loop's exit
+    // (same address `exit_patch` below is patched to); `continue_patches`
+    // to the loop's condition re-check (`loop_start`) for a hand-written
+    // `while`, or to the start of `continue_step`'s bytecode for a
+    // `for`-desugared one (see WhileStmt::continue_step) — `continue` must
+    // still run that step, unlike a plain `while`'s `continue`.
+    struct LoopCtx
+    {
+        std::vector<std::size_t> break_patches;
+        std::vector<std::size_t> continue_patches;
+    };
+    std::vector<LoopCtx> loop_stack_;
     std::uint16_t local_base_ = 0;
     std::uint16_t next_local_base_ = 0;
     bool current_is_main_ = false;
 
     std::unordered_map<std::string_view, const Function*> functions_;
     std::unordered_map<std::string_view, const StructDecl*> structs_;
+    std::unordered_set<std::string_view> enum_names_;
 
     std::unordered_set<std::string> imported_module_keys_;
     std::unordered_map<std::string_view, std::string> imported_module_aliases_;
@@ -375,6 +466,20 @@ class Emitter
         chunk_.spans.push_back(span);
     }
 
+    std::uint16_t allocate_slot()
+    {
+        return static_cast<std::uint16_t>(local_base_ + slot_count_++);
+    }
+
+    // Runs `emit` as a nested lexical scope: a `let` inside it hides an
+    // outer binding of the same name only until the scope ends.
+    template <class F> void in_scope(F&& emit)
+    {
+        const auto outer = locals_;
+        emit();
+        locals_ = outer;
+    }
+
     void emit_function(const Function& fn, bool is_main)
     {
         current_is_main_ = is_main;
@@ -386,6 +491,7 @@ class Emitter
         // across calls without requiring VM local snapshots.
         locals_.clear();
         local_base_ = next_local_base_;
+        slot_count_ = static_cast<std::uint16_t>(fn.params.size());
 
         if (is_main)
         {
@@ -405,7 +511,30 @@ class Emitter
         for (std::size_t i = 0; i < fn.params.size(); ++i)
         {
             const auto& p = fn.params[i];
-            if (!p.type.is_capability && p.type.name != "Int" && p.type.name != "Bool")
+            // Int/Bool plus the float widths (issue #305 phase F2) and the
+            // unsigned widths (a by-reference array parameter's element
+            // kind, e.g. `c: U8`, needs this to run in the VM at all).
+            // Every value lives in one local slot exactly like Int/Bool;
+            // unsigned-ness is a compile-time/verifier concept only (the
+            // narrowing-store obligation), never a runtime-tagged
+            // representation, matching how a U8 array element already
+            // lowers to a plain Int Value. A struct or enum value is
+            // likewise one Value (ValueKind::Struct/Enum already carry
+            // their own fields/payload — see value.h) in one local slot;
+            // no VM change was needed beyond accepting the type name here.
+            const bool scalar_param =
+                p.type.name == "Int" || p.type.name == "Bool" ||
+                p.type.name == "F32" || p.type.name == "F64" ||
+                p.type.name == "U8" || p.type.name == "U16" ||
+                p.type.name == "U32" || p.type.name == "U64" ||
+                structs_.contains(p.type.name) ||
+                enum_names_.contains(p.type.name);
+            // `&[T; N]` / `&mut [T; N]` (this ticket): the VM already passes
+            // arrays by reference for free (Value::array_value is a
+            // shared_ptr<ArrayValue>), so a ref-array parameter needs no
+            // special-casing below — it is popped into its local slot by
+            // the ordinary prologue exactly like a scalar parameter.
+            if (!p.type.is_capability && !scalar_param && !p.type.is_ref)
             {
                 diags_.push_back(
                     error_at(p.type.span, "parameter type not supported in runnable code: '" +
@@ -456,12 +585,40 @@ class Emitter
         chunk_.emit(is_main ? OpCode::Return : OpCode::Ret, fn.span);
 
         // Reserve this function's locals slot range.
-        next_local_base_ = static_cast<std::uint16_t>(local_base_ + locals_.size());
+        next_local_base_ = static_cast<std::uint16_t>(local_base_ + slot_count_);
     }
 
     void emit_stmt(const Stmt& stmt)
     {
         std::visit([&](const auto& node) { emit_stmt_node(node, stmt.span); }, stmt.node);
+    }
+
+    std::optional<std::uint16_t> find_slot(std::string_view name) const
+    {
+        if (const auto local = locals_.find(name); local != locals_.end())
+        {
+            return local->second;
+        }
+        if (const auto global = globals_.find(name); global != globals_.end())
+        {
+            return global->second;
+        }
+        return std::nullopt;
+    }
+
+    bool emit_named_slot(std::string_view name, OpCode op, Span span)
+    {
+        const auto slot = find_slot(name);
+        if (!slot)
+        {
+            diags_.push_back(error_at(
+                span,
+                "unknown name '" + std::string(name) +
+                    "' in runnable code"));
+            return false;
+        }
+        chunk_.emit_local(op, *slot, span);
+        return true;
     }
 
     void emit_stmt_node(const LetStmt& stmt, Span span)
@@ -472,13 +629,26 @@ class Emitter
         // place through ArraySet, mirroring the freestanding C array.
         if (stmt.type.is_array())
         {
+            // A list literal (this ticket) needs its slot reserved BEFORE
+            // lowering, since each element's ArraySet loads the array back
+            // from that slot (the ingest-array pattern); the repeat form
+            // leaves the value on the stack for a StoreLocal after.
+            const auto* arr = std::get_if<ArrayLiteralExpr>(&stmt.value.node);
+            if (arr != nullptr && arr->is_list)
+            {
+                const auto slot = allocate_slot();
+                locals_.insert_or_assign(stmt.name, slot);
+                emit_list_array_initializer(span, stmt.name, stmt.type, *arr,
+                                            slot);
+                return;
+            }
             emit_array_initializer(span, stmt.name, stmt.type, stmt.value);
             if (!diags_.empty())
             {
                 return;
             }
-            const auto slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
-            locals_.emplace(stmt.name, slot);
+            const auto slot = allocate_slot();
+            locals_.insert_or_assign(stmt.name, slot);
             chunk_.emit_local(OpCode::StoreLocal, slot, span);
             return;
         }
@@ -489,8 +659,8 @@ class Emitter
             return;
         }
 
-        const auto slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
-        locals_.emplace(stmt.name, slot);
+        const auto slot = allocate_slot();
+        locals_.insert_or_assign(stmt.name, slot);
         chunk_.emit_local(OpCode::StoreLocal, slot, span);
     }
 
@@ -503,28 +673,19 @@ class Emitter
 
     void emit_stmt_node(const IndexAssignStmt& stmt, Span span)
     {
+        if (!stmt.field.empty())
+        {
+            emit_struct_array_field_assign(stmt, span);
+            return;
+        }
+
         // `arr[i] = v;` mutates an array element (issue #300): load the array
         // binding (local or static global slot), evaluate the index and the
         // value, then ArraySet — which bounds-checks at the access site, the
         // VM's runtime mirror of the verifier's per-access obligation.
-        auto it = locals_.find(stmt.name);
-        if (it != locals_.end())
+        if (!emit_named_slot(stmt.name, OpCode::LoadLocal, span))
         {
-            chunk_.emit_local(OpCode::LoadLocal, it->second, span);
-        }
-        else
-        {
-            auto git = globals_.find(stmt.name);
-            if (git != globals_.end())
-            {
-                chunk_.emit_local(OpCode::LoadLocal, git->second, span);
-            }
-            else
-            {
-                diags_.push_back(error_at(
-                    span, "unknown name '" + std::string(stmt.name) + "' in runnable code"));
-                return;
-            }
+            return;
         }
 
         emit_expr(stmt.index);
@@ -538,6 +699,104 @@ class Emitter
             return;
         }
         chunk_.emit(OpCode::ArraySet, span);
+        // ArraySet is an expression-shaped VM primitive and leaves Unit on the
+        // operand stack. Index assignment is a statement, so discard that
+        // result. Otherwise every assignment leaks a Unit into its caller's
+        // stack frame and a later inline expression can consume the stale
+        // value (issue #303).
+        chunk_.emit(OpCode::Pop, span);
+    }
+
+    // `arr[i]`, loaded onto the stack (LoadLocal + index + ArrayGet) —
+    // the read half of a struct array field's read-modify-write below.
+    bool emit_array_element_load(std::string_view array_name,
+                                 const Expr& index, Span span)
+    {
+        if (!emit_named_slot(array_name, OpCode::LoadLocal, span))
+        {
+            return false;
+        }
+        emit_expr(index);
+        if (!diags_.empty())
+        {
+            return false;
+        }
+        chunk_.emit(OpCode::ArrayGet, span);
+        return true;
+    }
+
+    // Allocates a fresh (unnamed) scratch local slot and stores the
+    // current top-of-stack value into it, returning the slot — there is
+    // no stack-duplication opcode, so a value needed again later (after
+    // the array and index are reloaded) is parked here instead.
+    std::uint16_t emit_scratch_store(Span span)
+    {
+        const auto slot = allocate_slot();
+        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+        return slot;
+    }
+
+    // Given the struct is already on the stack (emit_array_element_load),
+    // replaces `field_name` with `value_expr`'s value (SetField) and
+    // parks the updated struct in a scratch slot.
+    std::optional<std::uint16_t> emit_set_field_and_scratch(
+        std::string_view field_name, const Expr& value_expr, Span span)
+    {
+        emit_expr(value_expr);
+        if (!diags_.empty())
+        {
+            return std::nullopt;
+        }
+        const auto field_idx =
+            emit_string_constant(field_name, span, "struct field");
+        if (!diags_.empty())
+        {
+            return std::nullopt;
+        }
+        chunk_.emit(OpCode::SetField, span);
+        chunk_.emit_u16(field_idx, span);
+        return emit_scratch_store(span);
+    }
+
+    // `arr[i].field = v;`'s updated struct element, parked in a scratch
+    // slot (see emit_set_field_and_scratch) — nullopt once a diagnostic
+    // has already been pushed by either half.
+    std::optional<std::uint16_t> emit_updated_struct_field(
+        const IndexAssignStmt& stmt, Span span)
+    {
+        if (!emit_array_element_load(stmt.name, stmt.index, span))
+        {
+            return std::nullopt;
+        }
+        return emit_set_field_and_scratch(stmt.field, stmt.value, span);
+    }
+
+    // `arr[i].field = v;` on an array of structs: computes the updated
+    // element (emit_updated_struct_field), then writes it back
+    // (ArraySet) — bounds-checked at both the read and the write, same
+    // as the scalar path. ArraySet needs the array and index loaded
+    // again (see emit_scratch_store's own comment); the index expression
+    // is evaluated twice, sound for the side-effect-free arithmetic this
+    // fragment supports.
+    void emit_struct_array_field_assign(const IndexAssignStmt& stmt, Span span)
+    {
+        auto scratch_slot = emit_updated_struct_field(stmt, span);
+        if (!scratch_slot.has_value())
+        {
+            return;
+        }
+        if (!emit_named_slot(stmt.name, OpCode::LoadLocal, span))
+        {
+            return;
+        }
+        emit_expr(stmt.index);
+        if (!diags_.empty())
+        {
+            return;
+        }
+        chunk_.emit_local(OpCode::LoadLocal, *scratch_slot, span);
+        chunk_.emit(OpCode::ArraySet, span);
+        chunk_.emit(OpCode::Pop, span);
     }
 
     void emit_stmt_node(const AssignStmt& stmt, Span span)
@@ -554,20 +813,7 @@ class Emitter
             return;
         }
 
-        auto it = locals_.find(stmt.name);
-        if (it != locals_.end())
-        {
-            chunk_.emit_local(OpCode::StoreLocal, it->second, span);
-            return;
-        }
-        auto git = globals_.find(stmt.name);
-        if (git != globals_.end())
-        {
-            chunk_.emit_local(OpCode::StoreLocal, git->second, span);
-            return;
-        }
-        diags_.push_back(error_at(span, "unknown name '" + std::string(stmt.name) +
-                                            "' in runnable code"));
+        emit_named_slot(stmt.name, OpCode::StoreLocal, span);
     }
 
     void emit_stmt_node(const ReturnStmt& stmt, Span span)
@@ -597,28 +843,32 @@ class Emitter
         chunk_.emit(OpCode::Pop, span);
     }
 
+    // Emits `block`'s statements in a scope of their own, stopping at the
+    // first diagnostic.
+    void emit_scoped_block(const curlee::parser::Block& block)
+    {
+        in_scope(
+            [&]
+            {
+                for (const auto& nested : block.stmts)
+                {
+                    emit_stmt(nested);
+                    if (!diags_.empty())
+                    {
+                        return;
+                    }
+                }
+            });
+    }
+
     void emit_stmt_node(const BlockStmt& stmt, Span)
     {
-        for (const auto& nested : stmt.block->stmts)
-        {
-            emit_stmt(nested);
-            if (!diags_.empty())
-            {
-                return;
-            }
-        }
+        emit_scoped_block(*stmt.block);
     }
 
     void emit_stmt_node(const UnsafeStmt& stmt, Span)
     {
-        for (const auto& nested : stmt.body->stmts)
-        {
-            emit_stmt(nested);
-            if (!diags_.empty())
-            {
-                return;
-            }
-        }
+        emit_scoped_block(*stmt.body);
     }
 
     void emit_stmt_node(const IfStmt& stmt, Span)
@@ -632,13 +882,10 @@ class Emitter
         chunk_.emit(OpCode::JumpIfFalse, stmt.cond.span);
         const auto else_patch = emit_u16_placeholder(stmt.cond.span);
 
-        for (const auto& s : stmt.then_block->stmts)
+        emit_scoped_block(*stmt.then_block);
+        if (!diags_.empty())
         {
-            emit_stmt(s);
-            if (!diags_.empty())
-            {
-                return;
-            }
+            return;
         }
 
         if (stmt.else_block != nullptr)
@@ -647,13 +894,10 @@ class Emitter
             const auto end_patch = emit_u16_placeholder(stmt.cond.span);
 
             patch_u16(else_patch, static_cast<std::uint16_t>(ip()));
-            for (const auto& s : stmt.else_block->stmts)
+            emit_scoped_block(*stmt.else_block);
+            if (!diags_.empty())
             {
-                emit_stmt(s);
-                if (!diags_.empty())
-                {
-                    return;
-                }
+                return;
             }
             patch_u16(end_patch, static_cast<std::uint16_t>(ip()));
         }
@@ -676,18 +920,64 @@ class Emitter
         chunk_.emit(OpCode::JumpIfFalse, stmt.cond.span);
         const auto exit_patch = emit_u16_placeholder(stmt.cond.span);
 
-        for (const auto& s : stmt.body->stmts)
+        loop_stack_.push_back(LoopCtx{});
+        emit_scoped_block(*stmt.body);
+        if (!diags_.empty())
         {
-            emit_stmt(s);
-            if (!diags_.empty())
-            {
-                return;
-            }
+            loop_stack_.pop_back();
+            return;
+        }
+
+        // `continue` targets `continue_step`'s start if there is one
+        // (still unpatched at loop_start above), else `loop_start` itself.
+        const auto continue_target = emit_continue_step(stmt, loop_start);
+
+        const LoopCtx ctx = loop_stack_.back();
+        loop_stack_.pop_back();
+        for (const auto patch : ctx.continue_patches)
+        {
+            patch_u16(patch, static_cast<std::uint16_t>(continue_target));
         }
 
         chunk_.emit(OpCode::Jump, stmt.cond.span);
         chunk_.emit_u16(static_cast<std::uint16_t>(loop_start), stmt.cond.span);
-        patch_u16(exit_patch, static_cast<std::uint16_t>(ip()));
+        const auto exit_target = static_cast<std::uint16_t>(ip());
+        patch_u16(exit_patch, exit_target);
+        for (const auto patch : ctx.break_patches)
+        {
+            patch_u16(patch, exit_target);
+        }
+    }
+
+    // Emits `continue_step` (if `stmt` has one) and returns the address
+    // `continue` should target: `continue_step`'s start, or `loop_start`
+    // when there is no step (a hand-written `while`).
+    std::size_t emit_continue_step(
+        const WhileStmt& stmt, std::size_t loop_start)
+    {
+        if (stmt.continue_step == nullptr)
+        {
+            return loop_start;
+        }
+        const auto step_start = ip();
+        for (const auto& s : stmt.continue_step->stmts)
+        {
+            emit_stmt(s);
+        }
+        return step_start;
+    }
+
+    void emit_stmt_node(const BreakStmt&, Span span)
+    {
+        chunk_.emit(OpCode::Jump, span);
+        loop_stack_.back().break_patches.push_back(emit_u16_placeholder(span));
+    }
+
+    void emit_stmt_node(const ContinueStmt&, Span span)
+    {
+        chunk_.emit(OpCode::Jump, span);
+        loop_stack_.back().continue_patches.push_back(
+            emit_u16_placeholder(span));
     }
 
     void emit_stmt_node(const MatchStmt& stmt, Span)
@@ -698,7 +988,7 @@ class Emitter
             return;
         }
 
-        const auto match_slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
+        const auto match_slot = allocate_slot();
         chunk_.emit_local(OpCode::StoreLocal, match_slot, stmt.value.span);
 
         const auto locals_before_match = locals_;
@@ -731,7 +1021,7 @@ class Emitter
 
             if (arm.pattern.payload_name.has_value())
             {
-                const auto payload_slot = static_cast<std::uint16_t>(local_base_ + locals_.size());
+                const auto payload_slot = allocate_slot();
                 const auto inserted = locals_.emplace(*arm.pattern.payload_name, payload_slot);
                 if (!inserted.second)
                 {
@@ -785,6 +1075,15 @@ class Emitter
                                 const curlee::parser::TypeName& type, const Expr& value)
     {
         const auto* arr = std::get_if<ArrayLiteralExpr>(&value.node);
+        if (arr != nullptr && arr->is_ingest)
+        {
+            // `ingest(...)` is only legal as a module-level static array
+            // initializer (issue #311 §4.1) and is lowered by
+            // emit_ingest_array_initializer; a `let` can never reach here.
+            diags_.push_back(error_at(span, "ingest is only allowed as a module-level static "
+                                            "array initializer"));
+            return;
+        }
         if (arr == nullptr || arr->value == nullptr)
         {
             diags_.push_back(error_at(span, "array '" + std::string(name) +
@@ -836,16 +1135,256 @@ class Emitter
         chunk_.emit_u16(elem_idx, span);
     }
 
+    // Ingestion lowering for a module-level static array (issue #311).
+    //
+    // **VM element ceiling — the recorded decision (spec §4.4).** Constants
+    // emitted here are: fill value (1) + count (1) + element-name string (1) +
+    // index and value per element (2N), i.e. `3 + 2N`. `Chunk::emit_constant`
+    // encodes the index with `emit_u16`, so the constant pool addresses 65536
+    // entries and the index would otherwise wrap SILENTLY. Both are enforced as
+    // a checked diagnostic here:
+    //
+    //     N <= (65536 - 3) / 2 == 32766
+    //
+    // That is strictly below the reader's 65536-element cap, so on the VM path
+    // this ceiling — not the cap — is the binding limit. The alternative (a
+    // bulk constant-array opcode, or widening the constant index) would change
+    // the bytecode layout, which is a documented NON-guarantee, and would
+    // withdraw the "no bytecode layout change" claim pending a compatibility
+    // review. Phase I-A accepts the ceiling instead: no new opcode, no change
+    // to `internal_vm_bytecode_layout`, `bundle.format_version` stays 1.
+    void emit_ingest_array_initializer(Span span, std::string_view name,
+                                       const curlee::parser::TypeName& type,
+                                       const ArrayLiteralExpr& arr, std::uint16_t slot)
+    {
+        constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
+        const std::uint64_t count = arr.ingest_elements.size();
+        if (count == 0)
+        {
+            diags_.push_back(error_at(span, "array '" + std::string(name) +
+                                                "': ingest initializer was not resolved"));
+            return;
+        }
+        if (count > kVmConstantCeiling)
+        {
+            diags_.push_back(error_at(span, "ingest: " + std::to_string(count) +
+                                                " elements exceeds the VM constant-pool "
+                                                "ceiling of " +
+                                                std::to_string(kVmConstantCeiling) +
+                                                " for this lowering"));
+            return;
+        }
+
+        chunk_.emit_constant(Value::int_v(0), span);
+        chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(count)), span);
+        const auto elem_idx = emit_string_constant(type.name, span, "array element type");
+        if (!diags_.empty())
+        {
+            return;
+        }
+        chunk_.emit(OpCode::ArrayNew, span);
+        chunk_.emit_u16(elem_idx, span);
+        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+
+        for (std::size_t i = 0; i < arr.ingest_elements.size(); ++i)
+        {
+            chunk_.emit_local(OpCode::LoadLocal, slot, span);
+            chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(i)), span);
+            chunk_.emit_constant(
+                Value::int_v(static_cast<std::int64_t>(arr.ingest_elements[i])), span);
+            chunk_.emit(OpCode::ArraySet, span);
+            // Keep synthesized ingest initialization stack-neutral for the
+            // same reason as a source-level index-assignment statement.
+            chunk_.emit(OpCode::Pop, span);
+        }
+    }
+
+    // List-literal lowering (this ticket): the same ArrayNew + per-element
+    // ArraySet shape as emit_ingest_array_initializer, but each element is
+    // an arbitrary compiled expression rather than a decoded ingest
+    // constant, so it needs `emit_expr`, not a `Value::int_v` constant.
+    // Shares the ingest lowering's own VM constant-pool ceiling reasoning
+    // (issue #311's kVmConstantCeiling): each element still costs one
+    // LoadLocal + one index constant + ArraySet + Pop.
+    void emit_list_array_initializer(Span span, std::string_view name,
+                                     const curlee::parser::TypeName& type,
+                                     const ArrayLiteralExpr& arr,
+                                     std::uint16_t slot)
+    {
+        constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
+        const std::uint64_t count = arr.list_elements.size();
+        if (count > kVmConstantCeiling)
+        {
+            const std::string n(name);
+            const std::string msg =
+                "array '" + n + "': " + std::to_string(count) +
+                " elements exceeds the VM constant-pool ceiling of " +
+                std::to_string(kVmConstantCeiling) + " for this lowering";
+            diags_.push_back(error_at(span, msg));
+            return;
+        }
+
+        chunk_.emit_constant(Value::int_v(0), span);
+        const auto count_i = static_cast<std::int64_t>(count);
+        chunk_.emit_constant(Value::int_v(count_i), span);
+        const auto elem_idx =
+            emit_string_constant(type.name, span, "array element type");
+        if (!diags_.empty())
+        {
+            return;
+        }
+        chunk_.emit(OpCode::ArrayNew, span);
+        chunk_.emit_u16(elem_idx, span);
+        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+
+        for (std::size_t i = 0; i < arr.list_elements.size(); ++i)
+        {
+            chunk_.emit_local(OpCode::LoadLocal, slot, span);
+            const auto idx_i = static_cast<std::int64_t>(i);
+            chunk_.emit_constant(Value::int_v(idx_i), span);
+            emit_expr(arr.list_elements[i]);
+            if (!diags_.empty())
+            {
+                return;
+            }
+            chunk_.emit(OpCode::ArraySet, span);
+            chunk_.emit(OpCode::Pop, span);
+        }
+    }
+
     void emit_expr(const Expr& expr)
     {
+        // Node types do not carry their own id; TypeInfo is keyed by it.
+        current_expr_id_ = expr.id;
         std::visit([&](const auto& node) { emit_expr_node(node, expr.span); }, expr.node);
+    }
+
+    // The value of an integer literal as written: decimal, or `0x` hex,
+    // either with `_` separators (`0xFD00_0000`, `1_000`) — the forms the
+    // verifier and the emitted C already accept. nullopt when it does not
+    // fit an int64.
+    static std::optional<long long> int_literal_value(std::string_view lexeme)
+    {
+        std::string digits;
+        for (const char c : lexeme)
+        {
+            if (c != '_')
+            {
+                digits.push_back(c);
+            }
+        }
+        int base = 10;
+        if (digits.size() > 2 && digits[0] == '0' &&
+            (digits[1] == 'x' || digits[1] == 'X'))
+        {
+            base = 16;
+            digits.erase(0, 2);
+        }
+        long long value = 0;
+        const auto end = digits.data() + digits.size();
+        const auto [ptr, ec] = std::from_chars(digits.data(), end, value, base);
+        if (ec != std::errc{} || ptr != end)
+        {
+            return std::nullopt;
+        }
+        return value;
     }
 
     void emit_expr_node(const curlee::parser::IntExpr& expr, Span span)
     {
-        const std::string literal(expr.lexeme);
-        const long long value = std::stoll(literal);
-        chunk_.emit_constant(Value::int_v(value), span);
+        const auto value = int_literal_value(expr.lexeme);
+        if (!value.has_value())
+        {
+            diags_.push_back(error_at(span, "integer literal '" +
+                                                std::string(expr.lexeme) +
+                                                "' does not fit a 64-bit "
+                                                "signed integer"));
+            return;
+        }
+        chunk_.emit_constant(Value::int_v(*value), span);
+    }
+
+    // True when the expression's checked type is F32/F64 (issue #305). With no
+    // TypeInfo (direct emitter unit tests) the fallback recognises a float
+    // literal, or a unary/binary/grouping expression built from one; a
+    // float-typed *name* is only recognised through TypeInfo.
+    [[nodiscard]] bool is_float_expr(const Expr& expr) const
+    {
+        if (type_info_ != nullptr)
+        {
+            const auto t = type_info_->type_of(expr.id);
+            if (t.has_value())
+            {
+                return types::is_float_kind(t->kind);
+            }
+        }
+
+        return std::visit(
+            [this](const auto& node) -> bool
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, curlee::parser::FloatExpr>)
+                {
+                    return true;
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                {
+                    return node.inner != nullptr && is_float_expr(*node.inner);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                {
+                    return node.rhs != nullptr && is_float_expr(*node.rhs);
+                }
+                else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                {
+                    return (node.lhs != nullptr && is_float_expr(*node.lhs)) ||
+                           (node.rhs != nullptr && is_float_expr(*node.rhs));
+                }
+                else
+                {
+                    return false;
+                }
+            },
+            expr.node);
+    }
+
+    // A float literal's width comes from its contextual type (the checker
+    // records F32/F64 for the literal, defaulting to F64 with no float
+    // context). The payload is parsed at the literal's own width so no double
+    // rounding can occur, then stored (F32 already rounded to binary32).
+    void emit_expr_node(const curlee::parser::FloatExpr& expr, Span span)
+    {
+        bool as_f32 = false;
+        if (type_info_ != nullptr)
+        {
+            // The literal's contextual type was recorded against the enclosing
+            // Expr's id (emit_expr sets current_expr_id_ before dispatching).
+            const auto t = type_info_->type_of(current_expr_id_);
+            as_f32 = t.has_value() && t->kind == types::TypeKind::F32;
+        }
+
+        const std::string text = strip_float_underscores(expr.lexeme);
+        if (as_f32)
+        {
+            const float value = std::strtof(text.c_str(), nullptr);
+            if (!std::isfinite(value))
+            {
+                diags_.push_back(error_at(span, "float literal '" + std::string(expr.lexeme) +
+                                                    "' is not a finite F32 value"));
+                return;
+            }
+            chunk_.emit_constant(Value::f32_v(value), span);
+            return;
+        }
+
+        const double value = std::strtod(text.c_str(), nullptr);
+        if (!std::isfinite(value))
+        {
+            diags_.push_back(error_at(span, "float literal '" + std::string(expr.lexeme) +
+                                                "' is not a finite F64 value"));
+            return;
+        }
+        chunk_.emit_constant(Value::f64_v(value), span);
     }
 
     void emit_expr_node(const BoolExpr& expr, Span span)
@@ -920,22 +1459,14 @@ class Emitter
 
     void emit_expr_node(const NameExpr& expr, Span span)
     {
-        auto it = locals_.find(expr.name);
-        if (it != locals_.end())
+        const auto slot = find_slot(expr.name);
+        if (!slot)
         {
-            chunk_.emit_local(OpCode::LoadLocal, it->second, span);
+            diags_.push_back(error_at(
+                span, "unknown name '" + std::string(expr.name) + "'"));
             return;
         }
-        // Module-level static reads load the persistent global slot (issue
-        // #287); the local lookup first makes a shadowing `let` win, matching
-        // the type checker's scope resolution.
-        auto git = globals_.find(expr.name);
-        if (git != globals_.end())
-        {
-            chunk_.emit_local(OpCode::LoadLocal, git->second, span);
-            return;
-        }
-        diags_.push_back(error_at(span, "unknown name '" + std::string(expr.name) + "'"));
+        chunk_.emit_local(OpCode::LoadLocal, *slot, span);
     }
 
     void emit_expr_node(const MemberExpr& expr, Span span)
@@ -1091,7 +1622,9 @@ class Emitter
             chunk_.emit(OpCode::Not, span);
             return;
         case TokenKind::Minus:
-            chunk_.emit(OpCode::Neg, span);
+            // A float negation is a float opcode; mixing F32/F64 is a type
+            // error the checker has already rejected (issue #305 phase F2).
+            chunk_.emit(is_float_expr(*expr.rhs) ? OpCode::NegFloat : OpCode::Neg, span);
             return;
         case TokenKind::Tilde:
             chunk_.emit(OpCode::BitNot, span);
@@ -1166,6 +1699,49 @@ class Emitter
         if (!diags_.empty())
         {
             return;
+        }
+
+        // Float arithmetic/comparison selects the float opcode family (issue
+        // #305 phase F2). The VM dispatches on the operands' F32/F64 kind, and
+        // the comparisons push Bool, matching the type checker's rules.
+        if (is_float_expr(*expr.lhs) || is_float_expr(*expr.rhs))
+        {
+            switch (expr.op)
+            {
+            case TokenKind::Plus:
+                chunk_.emit(OpCode::AddFloat, span);
+                return;
+            case TokenKind::Minus:
+                chunk_.emit(OpCode::SubFloat, span);
+                return;
+            case TokenKind::Star:
+                chunk_.emit(OpCode::MulFloat, span);
+                return;
+            case TokenKind::Slash:
+                chunk_.emit(OpCode::DivFloat, span);
+                return;
+            case TokenKind::EqualEqual:
+                chunk_.emit(OpCode::EqualFloat, span);
+                return;
+            case TokenKind::BangEqual:
+                chunk_.emit(OpCode::NotEqualFloat, span);
+                return;
+            case TokenKind::Less:
+                chunk_.emit(OpCode::LessFloat, span);
+                return;
+            case TokenKind::LessEqual:
+                chunk_.emit(OpCode::LessEqualFloat, span);
+                return;
+            case TokenKind::Greater:
+                chunk_.emit(OpCode::GreaterFloat, span);
+                return;
+            case TokenKind::GreaterEqual:
+                chunk_.emit(OpCode::GreaterEqualFloat, span);
+                return;
+            default:
+                diags_.push_back(error_at(span, "unsupported float operator in emitter"));
+                return;
+            }
         }
 
         switch (expr.op)
@@ -1355,6 +1931,27 @@ class Emitter
             if (callee_name->name == "__set_insert_int")
             {
                 emit_intrinsic(OpCode::SetInsertInt, 2, "__set_insert_int");
+                return;
+            }
+
+            // Explicit float conversions (issue #305 §5.2): `f32(e)`/`f64(e)`
+            // accept an Int, F32 or F64 operand and produce F32/F64. The
+            // operand's own opcode is emitted by the recursive emit_expr.
+            if (callee_name->name == "f32" || callee_name->name == "f64")
+            {
+                const bool to_f32 = (callee_name->name == "f32");
+                if (expr.args.size() != 1)
+                {
+                    diags_.push_back(error_at(
+                        span, std::string(callee_name->name) + " expects exactly one argument"));
+                    return;
+                }
+                emit_expr(expr.args[0]);
+                if (!diags_.empty())
+                {
+                    return;
+                }
+                chunk_.emit(to_f32 ? OpCode::ToF32 : OpCode::ToF64, span);
                 return;
             }
 
@@ -1589,6 +2186,25 @@ class Emitter
             span, "address-of (addr_of) is freestanding-only and not supported in the VM"));
     }
 
+    void emit_expr_node(const curlee::parser::RefArgExpr& expr, Span span)
+    {
+        // `&a` / `&mut a` (this ticket): the VM already has reference
+        // semantics for arrays for free — `Value::array_value` is a
+        // `shared_ptr<ArrayValue>`, so this LoadLocal and the callee's own
+        // StoreLocal into its parameter slot share the same underlying
+        // storage, with no new opcode. Identical to NameExpr's own load
+        // above; the only difference is that this node's name is a raw
+        // field rather than a nested Expr.
+        const auto slot = find_slot(expr.name);
+        if (!slot)
+        {
+            diags_.push_back(error_at(
+                span, "unknown name '" + std::string(expr.name) + "'"));
+            return;
+        }
+        chunk_.emit_local(OpCode::LoadLocal, *slot, span);
+    }
+
     void emit_expr_node(const curlee::parser::IndexExpr& expr, Span span)
     {
         // `q[i]` element read (issue #300): load the array binding, evaluate
@@ -1625,9 +2241,11 @@ class Emitter
 
 } // namespace
 
-EmitResult emit_bytecode(const curlee::parser::Program& program)
+EmitResult emit_bytecode(const curlee::parser::Program& program,
+                         const curlee::types::TypeInfo* type_info)
 {
     Emitter emitter;
+    emitter.set_type_info(type_info);
     return emitter.run(program);
 }
 

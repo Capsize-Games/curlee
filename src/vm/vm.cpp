@@ -524,6 +524,150 @@ namespace
     return result;
 } // GCOVR_EXCL_LINE
 
+// Whether a value fits an array's declared unsigned element kind
+// (ArrayValue::element_name — "U8"/"U16"/"U32"/"U64"; anything else,
+// including "Int", has no narrower range to check). Mirrors the
+// verifier's own narrowing-store obligation (checker.cpp's
+// check_narrowing_store) so an ACCEPTED program's runtime behavior can
+// never disagree with what codegen's equivalent guard allows through: the
+// VM has no static proof to fall back on, so every store is checked here,
+// proven or not (the same defense-in-depth the array-bounds check below
+// already applies unconditionally).
+[[nodiscard]] bool fits_unsigned_element(std::int64_t v,
+                                         std::string_view element_name)
+{
+    if (element_name == "U8")
+    {
+        return v >= 0 && v <= 255;
+    }
+    if (element_name == "U16")
+    {
+        return v >= 0 && v <= 65535;
+    }
+    if (element_name == "U32")
+    {
+        return v >= 0 && v <= 4294967295LL;
+    }
+    if (element_name == "U64")
+    {
+        // U64's own max exceeds int64_t; every non-negative value fits.
+        return v >= 0;
+    }
+    return true;
+}
+
+// --- Floating point (issue #305 phase F2) ---------------------------------
+//
+// Determinism contract: the VM computes F32/F64 values with the host's
+// IEEE-754 binary32/binary64 arithmetic and the default round-to-nearest-even
+// rounding mode. An F32 operation is performed in `float` (single rounding at
+// binary32 precision) and the result is then widened for storage, so the VM
+// never double-rounds through `double`. F64 operations are performed in
+// `double`. This mirrors the freestanding x86_64 SSE2 codegen path, where the
+// target performs the same single-rounded IEEE arithmetic; it is also why the
+// i386 target rejects floats (x87's 80-bit excess precision would give a
+// different result — see src/codegen/codegen.cpp).
+
+enum class FloatWidth
+{
+    F32,
+    F64,
+};
+
+[[nodiscard]] std::optional<FloatWidth> float_width_of(const Value& value)
+{
+    if (value.kind == ValueKind::F32)
+    {
+        return FloatWidth::F32;
+    }
+    if (value.kind == ValueKind::F64)
+    {
+        return FloatWidth::F64;
+    }
+    return std::nullopt;
+}
+
+/** @brief Re-tags a computed value at the operand width (F32 re-rounds). */
+[[nodiscard]] Value float_result(double widened, FloatWidth width)
+{
+    return width == FloatWidth::F32 ? Value::f32_v(static_cast<float>(widened))
+                                    : Value::f64_v(widened);
+}
+
+/** @brief Applies @p op at the operand width (single-rounded, RNE). */
+[[nodiscard]] double float_apply(char op, double a, double b, FloatWidth width)
+{
+    if (width == FloatWidth::F32)
+    {
+        const float af = static_cast<float>(a);
+        const float bf = static_cast<float>(b);
+        switch (op)
+        {
+        case '+':
+            return static_cast<double>(af + bf);
+        case '-':
+            return static_cast<double>(af - bf);
+        case '*':
+            return static_cast<double>(af * bf);
+        default:
+            return static_cast<double>(af / bf);
+        }
+    }
+
+    switch (op)
+    {
+    case '+':
+        return a + b;
+    case '-':
+        return a - b;
+    case '*':
+        return a * b;
+    default:
+        return a / b;
+    }
+}
+
+// Decodes a u16 constant-pool operand naming a struct field. Returns
+// nullptr when the operand is truncated or does not name a string constant.
+[[nodiscard]] const std::string*
+read_field_name_operand(const Chunk& chunk, std::size_t& ip)
+{
+    if (ip + 1 >= chunk.code.size())
+    {
+        return nullptr;
+    }
+    const std::uint16_t lo = chunk.code[ip++];
+    const std::uint16_t hi = chunk.code[ip++];
+    const auto idx = static_cast<std::uint16_t>(lo | (hi << 8));
+    if (idx >= chunk.constants.size() ||
+        chunk.constants[idx].kind != ValueKind::String)
+    {
+        return nullptr;
+    }
+    return &chunk.constants[idx].string_value;
+}
+
+// Replaces one field of the popped struct value in place. `base` is this
+// stack slot's own copy, so other copies of the struct (array elements,
+// locals) keep their old field values. Returns an error message, or nullptr.
+[[nodiscard]] const char*
+replace_struct_field(Value& base, const std::string& field, Value&& value)
+{
+    if (base.kind != ValueKind::Struct)
+    {
+        return "member access expects Struct";
+    }
+    for (auto& [name, slot] : base.struct_fields)
+    {
+        if (name == field)
+        {
+            slot = std::make_shared<Value>(std::move(value));
+            return nullptr;
+        }
+    }
+    return "unknown struct field";
+}
+
 } // namespace
 
 bool VM::push(Value value)
@@ -1662,9 +1806,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array length must be >= 0", span);
             }
-            if (repeat->kind != ValueKind::Int)
+            if (repeat->kind != ValueKind::Int &&
+                repeat->kind != ValueKind::Struct)
             {
-                return err_result("array element must be Int", span);
+                return err_result("array element must be Int or Struct", span);
             }
 
             std::vector<Value> items;
@@ -1706,14 +1851,20 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array value must be Array", span);
             }
-            if (value->kind != ValueKind::Int)
+            if (value->kind != ValueKind::Int &&
+                value->kind != ValueKind::Struct)
             {
-                return err_result("array element must be Int", span);
+                return err_result("array element must be Int or Struct", span);
             }
             if (index->kind != ValueKind::Int || index->int_value < 0 ||
                 static_cast<std::size_t>(index->int_value) >= array->array_value->items.size())
             {
                 return err_result("array index out of bounds", span);
+            }
+            const auto elem_name = array->array_value->element_name;
+            if (!fits_unsigned_element(value->int_value, elem_name))
+            {
+                return err_result("narrowing store out of range", span);
             }
 
             array->array_value->items[static_cast<std::size_t>(index->int_value)] = *value;
@@ -1952,6 +2103,27 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             break;
         }
+        case OpCode::SetField:
+        {
+            const std::string* field = read_field_name_operand(chunk, ip);
+            if (field == nullptr)
+            {
+                return err_result("invalid struct field name", span);
+            }
+            auto new_value = pop();
+            auto base = pop();
+            if (!new_value.has_value() || !base.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (const char* e =
+                    replace_struct_field(*base, *field, std::move(*new_value)))
+            {
+                return err_result(e, span);
+            }
+            push(std::move(*base));
+            break;
+        }
         case OpCode::MakeEnum:
         {
             if (ip + 1 >= chunk.code.size())
@@ -2098,6 +2270,106 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
 
             push(*value->payload);
+            break;
+        }
+        case OpCode::AddFloat:
+        case OpCode::SubFloat:
+        case OpCode::MulFloat:
+        case OpCode::DivFloat:
+        {
+            auto rhs = pop();
+            auto lhs = pop();
+            if (!rhs.has_value() || !lhs.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const auto lw = float_width_of(*lhs);
+            const auto rw = float_width_of(*rhs);
+            if (!lw.has_value() || !rw.has_value() || *lw != *rw)
+            {
+                return err_result("float arithmetic expects two same-width operands", span);
+            }
+            const char op_char = (op == OpCode::AddFloat)   ? '+'
+                                 : (op == OpCode::SubFloat) ? '-'
+                                 : (op == OpCode::MulFloat) ? '*'
+                                                            : '/';
+            push(float_result(float_apply(op_char, lhs->float_value, rhs->float_value, *lw), *lw));
+            break;
+        }
+        case OpCode::NegFloat:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const auto width = float_width_of(*value);
+            if (!width.has_value())
+            {
+                return err_result("neg expects an F32 or F64 value", span);
+            }
+            if (*width == FloatWidth::F32)
+            {
+                push(Value::f32_v(-static_cast<float>(value->float_value)));
+                break;
+            }
+            push(Value::f64_v(-value->float_value));
+            break;
+        }
+        case OpCode::EqualFloat:
+        case OpCode::NotEqualFloat:
+        case OpCode::LessFloat:
+        case OpCode::LessEqualFloat:
+        case OpCode::GreaterFloat:
+        case OpCode::GreaterEqualFloat:
+        {
+            auto rhs = pop();
+            auto lhs = pop();
+            if (!rhs.has_value() || !lhs.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const auto lw = float_width_of(*lhs);
+            const auto rw = float_width_of(*rhs);
+            if (!lw.has_value() || !rw.has_value() || *lw != *rw)
+            {
+                return err_result("float comparison expects two same-width operands", span);
+            }
+            // Both operands are exact widenings of their width, so comparing the
+            // widened doubles is the IEEE comparison at either width.
+            const double a = lhs->float_value;
+            const double b = rhs->float_value;
+            const bool result = (op == OpCode::EqualFloat)        ? (a == b)
+                                : (op == OpCode::NotEqualFloat)   ? (a != b)
+                                : (op == OpCode::LessFloat)      ? (a < b)
+                                : (op == OpCode::LessEqualFloat) ? (a <= b)
+                                : (op == OpCode::GreaterFloat)   ? (a > b)
+                                                                 : (a >= b);
+            push(Value::bool_v(result));
+            break;
+        }
+        case OpCode::ToF32:
+        case OpCode::ToF64:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            const bool to_f32 = (op == OpCode::ToF32);
+            if (value->kind == ValueKind::Int)
+            {
+                push(to_f32 ? Value::f32_v(static_cast<float>(value->int_value))
+                            : Value::f64_v(static_cast<double>(value->int_value)));
+                break;
+            }
+            const auto width = float_width_of(*value);
+            if (!width.has_value())
+            {
+                return err_result("float conversion expects an Int, F32 or F64 value", span);
+            }
+            push(to_f32 ? Value::f32_v(static_cast<float>(value->float_value))
+                        : Value::f64_v(value->float_value));
             break;
         }
         }

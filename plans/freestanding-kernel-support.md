@@ -29,7 +29,7 @@ Source -> Lexer -> Parser -> Resolver -> Type Check -> Verifier (Z3) -> Bytecode
 - The compiler's only execution target is the tree-walking/interpreter VM. `emit_bytecode` produces a
   `curlee::vm::Chunk` ([`emitter.h`](include/curlee/compiler/emitter.h:22)) which the VM runs from
   [`src/vm/vm.cpp`](src/vm/vm.cpp:546). There is **no native codegen**, no `-nostdlib` path, no freestanding target.
-- Entry point discovery is `main` in the emitter ([`Emitter::find_main`](src/compiler/emitter_impl.ipp:210));
+- Entry point discovery is `main` in the emitter ([`Emitter::find_main`](src/compiler/emitter.cpp:210));
   `main` is emitted at ip=0 for the VM.
 
 ### 1.2 The VM/runtime is deeply libc-dependent
@@ -45,7 +45,7 @@ Source -> Lexer -> Parser -> Resolver -> Type Check -> Verifier (Z3) -> Bytecode
 - `unsafe` blocks are parsed ([`ast.h`](include/curlee/parser/ast.h:243)), resolved, type-checked
   ([`type_check.cpp`](src/types/type_check.cpp:478) increments `unsafe_depth_`), verified
   ([`checker.cpp`](src/verification/checker.cpp:881) walks body), and emitted
-  ([`emitter_impl.ipp`](src/compiler/emitter_impl.ipp:401)).
+  ([`emitter.cpp`](src/compiler/emitter.cpp:401)).
 - Today `unsafe` only gates `python_ffi.call` style host calls. There is **no pointer type, no address
   literal, no load/store construct, no memory-safety concern** anywhere — the verifier never rejects an
   OOB access because no raw memory access exists to check.
@@ -59,7 +59,7 @@ Source -> Lexer -> Parser -> Resolver -> Type Check -> Verifier (Z3) -> Bytecode
 
 ### 1.5 Verifier modeling scope
 
-- Z3 lowering is int/bool only ([`checker_impl.ipp`](src/verification/checker_impl.ipp:169)); there is no
+- Z3 lowering is int/bool only ([`checker.cpp`](src/verification/checker.cpp:169)); there is no
   pointer sort. Contracts on MMIO reads cannot be proved (values are opaque) — must be documented as
   **trusted/opaque** semantics.
 

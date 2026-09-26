@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 §3.2: the element kind must match EXACTLY. A matched-width but
+// wrong-kind blob (`<u4` declared as `[U64; N]`) is a hard error, never a silent
+// widening:
+//   ingest element type mismatch: blob is '<u4', declared [U64; 8]
+
+static w: [U64; 8] = ingest("kind_mismatch.npy");

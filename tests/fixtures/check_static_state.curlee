@@ -117,12 +117,16 @@ static tool_count : Int = 0;
 
 fn tool_push(v : Int) -> Unit
 {
-    // fb.c maintains tool_head in [0, TOOL_QUEUE_SLOTS) by construction, but the
-    // verifier cannot see that across calls (module state is opaque per
-    // function). The `% 8` normalizes the opaque global index so the per-access
-    // bounds obligation 0 <= tool_head % 8 < 8 discharges (Z3's mod property) —
-    // the same value fb.c stores, since tool_head is already in range.
-    tool_queue[tool_head % 8] = v;
+    // fb.c maintains tool_head in [0, TOOL_QUEUE_SLOTS) by construction, but
+    // the verifier cannot see that across calls (module state is opaque per
+    // function): `tool_head` could be any Int as far as this function's
+    // proof is concerned. `%` truncates toward zero (matching the VM and
+    // codegen), so a bare `tool_head % 8` can be negative when `tool_head`
+    // is, and the per-access bounds obligation 0 <= idx < 8 would not
+    // discharge. `((x % 8) + 8) % 8` renormalizes into [0, 8) regardless of
+    // x's sign — provable from arithmetic alone, without knowing
+    // tool_head's actual (in-range, by construction) runtime value.
+    tool_queue[((tool_head % 8) + 8) % 8] = v;
     tool_head = (tool_head + 1) % 8;
     tool_count = tool_count + 1;
     return;
@@ -130,7 +134,7 @@ fn tool_push(v : Int) -> Unit
 
 fn tool_pop() -> Int
 {
-    let idx : Int = (tool_head + 8 - tool_count) % 8;
+    let idx : Int = (((tool_head + 8 - tool_count) % 8) + 8) % 8;
     let v : Int = tool_queue[idx];
     tool_count = tool_count - 1;
     return v;

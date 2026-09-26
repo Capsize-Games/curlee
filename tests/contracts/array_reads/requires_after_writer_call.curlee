@@ -1,0 +1,21 @@
+// A call that writes the static invalidates what the caller established.
+// expect: fail
+// error: requires clause not satisfied
+
+static level: [Int; 4] = [0; 4];
+
+fn clear() -> Unit { level[1] = 0; return; }
+
+fn take(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    requires level[i] > 0; ]
+{
+  return level[i];
+}
+
+fn main() -> Int {
+  level[1] = 5;
+  clear();
+  let v: Int = take(1);
+  return v;
+}

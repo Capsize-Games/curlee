@@ -1,0 +1,18 @@
+fn bucket(x: Int) -> Int
+  [ requires true;
+    ensures result == 1; ]
+{
+  if (x < 0) {
+    return 0;
+  } else if (x < 10) {
+    return 1;
+  } else if (x < 100) {
+    return 2;
+  } else {
+    return 3;
+  }
+}
+
+fn main() -> Int {
+  return bucket(42);
+}

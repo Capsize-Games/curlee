@@ -19,6 +19,11 @@ enum class TokenKind
 
     Identifier,
     IntLiteral,
+    // Floating-point literal (issue #305): decimal digits with a fractional part
+    // (`1.5`) and/or an exponent (`1.0e-3`, `2e10`). Kept distinct from IntLiteral
+    // so integer-only consumers (emitter, verifier) never see a float lexeme; a
+    // trailing `.` (`1.`) and an exponent with no digits (`1e`) are lex errors.
+    FloatLiteral,
     // Physical address literal: hex (0x...) or underscore-separated decimal/hex form,
     // only valid inside `phys<U>(...)`. Kept distinct from IntLiteral so generic
     // expression consumers (emitter, verifier) never see non-decimal lexemes.
@@ -32,6 +37,8 @@ enum class TokenKind
     KwIf,
     KwElse,
     KwWhile,
+    KwFor,
+    KwIn,
     KwReturn,
 
     KwTrue,
@@ -55,6 +62,9 @@ enum class TokenKind
     KwEnum,
     KwMatch,
     KwStatic,
+    KwConst,
+    KwBreak,
+    KwContinue,
 
     // Punctuation / operators
     LParen,
@@ -69,6 +79,11 @@ enum class TokenKind
     Colon,
     ColonColon,
     Dot,
+    // `..`, the half-open range operator in `for (i in a..b) { ... }`. The
+    // lexer must not commit to a float literal's fractional part when the
+    // digit run is followed by a SECOND '.' (see lex_number's peek_next()
+    // guard) so `0..8` still lexes as IntLiteral, DotDot, IntLiteral.
+    DotDot,
 
     Arrow,      // ->
     Equal,      // =
@@ -118,6 +133,8 @@ struct Token
         return "identifier";
     case TokenKind::IntLiteral:
         return "int";
+    case TokenKind::FloatLiteral:
+        return "float";
     case TokenKind::PhysAddrLiteral:
         return "phys_addr";
     case TokenKind::StringLiteral:
@@ -135,6 +152,10 @@ struct Token
         return "kw_else";
     case TokenKind::KwWhile:
         return "kw_while";
+    case TokenKind::KwFor:
+        return "kw_for";
+    case TokenKind::KwIn:
+        return "kw_in";
     case TokenKind::KwReturn:
         return "kw_return";
 
@@ -177,6 +198,12 @@ struct Token
         return "kw_match";
     case TokenKind::KwStatic:
         return "kw_static";
+    case TokenKind::KwConst:
+        return "kw_const";
+    case TokenKind::KwBreak:
+        return "kw_break";
+    case TokenKind::KwContinue:
+        return "kw_continue";
 
     case TokenKind::LParen:
         return "l_paren";
@@ -201,6 +228,8 @@ struct Token
         return "colon_colon";
     case TokenKind::Dot:
         return "dot";
+    case TokenKind::DotDot:
+        return "dot_dot";
 
     case TokenKind::Arrow:
         return "arrow";

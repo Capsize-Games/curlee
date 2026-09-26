@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: MIT
+//
+// Issue #311 phase I-A leniency (documented): the header dict ends with `, }`
+// exactly as NumPy v1.0 (and `scripts/make_npy_fixture.py`) emits. The trailing
+// comma is TOLERATED by design, so this blob ingests cleanly (empty stderr).
+// See wiki/Modules-and-Imports.md.
+
+static w: [U8; 8] = ingest("trailing_comma.npy");

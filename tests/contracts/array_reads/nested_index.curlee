@@ -1,0 +1,12 @@
+// An element can be the index of another read, and its width bounds it.
+// expect: pass
+
+static idx: [U8; 4] = [0; 4];
+static big: [Int; 256] = [0; 256];
+
+fn take(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    ensures big[idx[i]] == big[idx[i]]; ]
+{
+  return 0;
+}
