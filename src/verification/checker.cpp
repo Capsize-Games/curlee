@@ -1007,6 +1007,9 @@ class Verifier
         std::optional<z3::expr> variant_before;
         std::size_t retained_facts_start = 0;
         std::vector<LoopExitState> break_exits;
+        // Set when the body contains a `continue`: the loop can then be left
+        // after an iteration that did not reach the end of the body.
+        bool saw_continue = false;
     };
     std::vector<LoopFrame> loop_stack_;
 
@@ -8239,11 +8242,12 @@ class Verifier
             return;
         }
         control_diverged_ = true;
-        const auto& frame = loop_stack_.back();
+        auto& frame = loop_stack_.back();
         if (!frame.has_contract)
         {
             return;
         }
+        frame.saw_continue = true;
         run_continue_step(frame, expected_return);
         check_loop_continuation_obligations(*frame.invariants,
                                             *frame.decreases,
@@ -8645,6 +8649,16 @@ class Verifier
         // `let` fact) and BOTH accept false postconditions about
         // loop-carried values and fail true ones — the finding that
         // reopened #268.
+        if (frame.saw_continue)
+        {
+            // The array a `store` chain describes is the one at the end of
+            // the body; an iteration that ended in `continue` may have left
+            // it different, so nothing is known of it after the loop.
+            for (auto& entry : post_body_array)
+            {
+                entry.second = fresh_array_symbol(entry.first);
+            }
+        }
         const LoopExitState post_body{post_body_int, post_body_bool,
                                       post_body_array, post_body_float, {}};
         if (frame.break_exits.empty() && !body_diverged)
