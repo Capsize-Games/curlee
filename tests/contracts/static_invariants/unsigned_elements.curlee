@@ -1,0 +1,12 @@
+// The width of the elements is part of what is known.
+// expect: pass
+
+static b: [U8; 4] = [0; 4]
+  invariant forall i in 0..4: b[i] <= 200;
+
+fn get(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    ensures result >= 0 && result <= 200; ]
+{
+  return b[i];
+}

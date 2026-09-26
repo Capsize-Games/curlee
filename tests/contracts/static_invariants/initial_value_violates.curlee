@@ -1,0 +1,8 @@
+// The initial value must satisfy the invariant.
+// expect: fail
+// error: static invariant of 'level' does not hold for its initial value
+
+static level: [Int; 4] = [200; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn get() -> Int { return level[0]; }

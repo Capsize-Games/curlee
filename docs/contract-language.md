@@ -153,3 +153,95 @@ at the end of the body. Before, they were not checked at all.
 A read of an element has the same known range as a read in the body: the
 width of `U8`, `U16` and `U32` elements, the value range of an ingested
 array, and the exact value of a `const` array at a constant index.
+
+## `forall`
+
+`forall v in lo..hi: body` holds when `body` holds for every integer `v` with
+`lo <= v < hi`. The range is half-open, as in `for (i in a..b)`. `v` is
+visible only in `body`, which extends as far to the right as it can; an empty
+range makes the clause true. `lo` and `hi` are integer expressions over the
+names in scope where the clause is written. Reads of `a[...]` inside `body`
+are checked in bounds for every `v` in the range.
+
+```curlee
+fn zero_all() -> Unit
+  [ ensures forall i in 0..4: level[i] == 0; ]
+```
+
+`forall` can be used in `requires`, `ensures` and loop `invariant`. The
+verifier proves it with a quantified formula in Z3; if the solver cannot
+decide a clause it reports "solver returned unknown" and the clause is not
+accepted. There is no `exists`.
+
+## Static invariants
+
+A static array can declare what is always true of its contents:
+
+```curlee
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+```
+
+Several `invariant` clauses may follow the initializer. Each is an ordinary
+predicate. It may read only the array it belongs to (`level[i]`, not another
+static), and it usually starts with `forall`, since the array has no single
+value. Only arrays of `Int`, `Bool` or unsigned elements can declare one.
+
+### What the verifier proves
+
+For every invariant of a static `a`:
+
+1. **Initial value.** The initializer satisfies it. `[v; N]`, a list literal
+   and an `ingest(...)` array are supported; for an ingested array only its
+   value range is known.
+2. **Every writer.** A function that may write `a`, directly or through the
+   functions it calls, proves the invariant at every `return` and where its
+   body ends. The invariant may be false in between:
+
+   ```curlee
+   fn set() -> Unit {
+     level[0] = 500;   // false here
+     level[0] = 50;
+     return;           // proved here
+   }
+   ```
+
+3. **Loops.** A loop whose body may write `a`, directly or through a call,
+   keeps the invariant like one of its own: it must hold when the loop is
+   entered, after every iteration and at every `continue`, and at every
+   `break`. This holds for `for` loops and for a `while` without a contract,
+   which is checked as a loop with a contract that names only these
+   invariants.
+4. **Calls.** A function that touches `a` (names it, or calls a function that
+   does, or has `a` in the contract of a function it calls) assumes the
+   invariant when it starts, so every caller proves it before the call. Passing
+   `a` by `&mut` is an error, because the callee could write anything to it;
+   passing it by `&` is allowed.
+
+### What it lets the verifier assume
+
+- On entry to a function that touches `a`, the invariant holds.
+- After a call to a function that may write `a`, the invariant holds for what
+  the call left behind, in addition to what the callee's `ensures` says.
+- Inside a loop that writes `a`, at the head of every iteration and after the
+  loop.
+
+Statics that no function names cost nothing.
+
+### `extern static`
+
+An `extern static` may declare an invariant. It is a trusted annotation of
+what the host code keeps true: it is assumed like any other invariant and
+after a call to an `extern fn` (which is taken to write every `extern static`),
+but the initializer is not checked, because the host sets the array before
+Curlee runs. Curlee code that writes the array must still keep the invariant.
+
+### Limits
+
+- Scalar statics cannot declare an invariant, and cannot appear in a contract.
+- Raw memory writes (`phys`, `port_out`, and stores through an `addr_of`
+  address) are not tracked: they are trusted not to change a static that has
+  an invariant.
+- A local or parameter with the same name as a static hides it, and the
+  invariant does not apply to the local.
+- `old` cannot be used in an invariant.

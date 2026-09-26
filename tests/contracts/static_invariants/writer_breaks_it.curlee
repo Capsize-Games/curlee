@@ -1,0 +1,15 @@
+// A write that can leave the invariant false is reported where the function
+// returns.
+// expect: fail
+// error: static invariant of 'level' may not hold when 'bump' returns
+// error: the invariant of 'level' is declared here
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4; ]
+{
+  level[i] = level[i] + 1;
+  return;
+}

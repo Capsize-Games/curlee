@@ -1,0 +1,20 @@
+// After a call to a function that writes the static, the invariant holds
+// again for what the call left behind.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn clear() -> Unit
+{
+  level[0] = 0;
+  return;
+}
+
+fn caller(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    ensures 0 <= result && result <= 100; ]
+{
+  clear();
+  return level[i];
+}

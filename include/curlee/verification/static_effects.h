@@ -31,8 +31,21 @@ struct StaticEffects
 {
     std::unordered_map<std::string_view, StaticNames> writes;
 
+    /**
+     * The statics whose contents a function may rely on: the ones it names
+     * (in its body or its contract), the ones named in the contracts of the
+     * functions it calls, and everything those functions rely on in turn.
+     * The verifier assumes a static's invariant on entry to a function
+     * exactly when the static is in this set. An `extern fn` has an opaque
+     * body and touches nothing.
+     */
+    std::unordered_map<std::string_view, StaticNames> touches;
+
     /** @brief The statics `callee` may write; empty for an unknown name. */
     [[nodiscard]] const StaticNames& writes_of(std::string_view callee) const;
+
+    /** @brief The statics `callee` touches; empty for an unknown name. */
+    [[nodiscard]] const StaticNames& touches_of(std::string_view callee) const;
 };
 
 /** @brief Computes the effects of every function in `program`. */

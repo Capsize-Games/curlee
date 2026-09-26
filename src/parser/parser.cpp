@@ -1200,6 +1200,32 @@ class Parser
         return expr;
     }
 
+    // The `invariant <pred>` clauses that may follow a static array's
+    // initializer, in order. A scalar static cannot carry one.
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    parse_static_invariants(const TypeName& type, const Token& name,
+                            std::vector<Pred>& out)
+    {
+        while (match(TokenKind::KwInvariant))
+        {
+            if (!type.is_array())
+            {
+                return error_at(
+                    previous(),
+                    "an invariant can only be declared on an array "
+                    "static, and '" +
+                        std::string(name.lexeme) + "' is not one");
+            }
+            auto pred_res = parse_pred();
+            if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res))
+            {
+                return std::get<curlee::diag::Diagnostic>(std::move(pred_res));
+            }
+            out.push_back(std::get<Pred>(std::move(pred_res)));
+        }
+        return std::nullopt;
+    }
+
     //   static name: Type = expr;
     // and the external-linkage form (issue #297):
     //   extern static name: Type = expr;
@@ -1282,6 +1308,13 @@ class Parser
             value = std::get<Expr>(std::move(value_res));
         }
 
+        std::vector<Pred> invariants;
+        if (auto err = parse_static_invariants(type, name, invariants);
+            err.has_value())
+        {
+            return *err;
+        }
+
         if (auto err = consume(TokenKind::Semicolon, "expected ';' after static declaration");
             err.has_value())
         {
@@ -1293,7 +1326,8 @@ class Parser
                              .name = name.lexeme,
                              .type = std::move(type),
                              .value = std::move(value),
-                             .is_extern = is_extern};
+                             .is_extern = is_extern,
+                             .invariants = std::move(invariants)};
     }
 
     // A Bool const's constant expression: `true`, `false`, or another
@@ -2042,6 +2076,50 @@ class Parser
         return pred;
     }
 
+    // `forall v in lo..hi: body`, with the `forall` identifier already
+    // consumed. The body extends as far right as it can.
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic>
+    parse_pred_forall(const Token& keyword)
+    {
+        const Token var = advance(); // the bound variable
+        advance();                   // 'in'
+        auto lo = parse_pred();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lo))
+        {
+            return lo;
+        }
+        if (auto err =
+                consume(TokenKind::DotDot, "expected '..' in forall range");
+            err.has_value())
+        {
+            return *err;
+        }
+        auto hi = parse_pred();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(hi))
+        {
+            return hi;
+        }
+        if (auto err =
+                consume(TokenKind::Colon, "expected ':' after forall range");
+            err.has_value())
+        {
+            return *err;
+        }
+        auto body = parse_pred();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(body))
+        {
+            return body;
+        }
+        Pred pred;
+        pred.span = span_cover(keyword.span, std::get<Pred>(body).span);
+        pred.node = PredForall{
+            .var = var.lexeme,
+            .lo = std::make_unique<Pred>(std::get<Pred>(std::move(lo))),
+            .hi = std::make_unique<Pred>(std::get<Pred>(std::move(hi))),
+            .body = std::make_unique<Pred>(std::get<Pred>(std::move(body)))};
+        return pred;
+    }
+
     // `name[<pred>]`, with the array name already consumed.
     [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic>
     parse_pred_index(const Token& name)
@@ -2106,6 +2184,11 @@ class Parser
             if (name.lexeme == "old" && check(TokenKind::LParen))
             {
                 return parse_pred_old(name);
+            }
+            if (name.lexeme == "forall" && check(TokenKind::Identifier) &&
+                check_next(TokenKind::KwIn))
+            {
+                return parse_pred_forall(name);
             }
             if (check(TokenKind::LBracket))
             {
@@ -5442,6 +5525,16 @@ class Dumper
         out_ << p.array << "[";
         dump_pred(*p.index);
         out_ << "]";
+    }
+
+    void dump_pred_node(const PredForall& p)
+    {
+        out_ << "forall " << p.var << " in ";
+        dump_pred(*p.lo);
+        out_ << "..";
+        dump_pred(*p.hi);
+        out_ << ": ";
+        dump_pred(*p.body);
     }
 
     void dump_pred_node(const PredOld& p)

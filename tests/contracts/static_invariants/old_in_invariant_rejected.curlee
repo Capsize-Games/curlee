@@ -1,0 +1,6 @@
+// `old` is for postconditions.
+// expect: fail
+// error: old() is only allowed in an 'ensures' clause
+
+static a: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: a[i] == old(a[i]);

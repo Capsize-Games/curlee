@@ -124,6 +124,15 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
   with an earlier `&&` operand or `requires` clause. Scalar statics still
   cannot appear in a contract. An `ensures` on a `-> Unit` function is checked
   at every `return;` and at the end of the body.
+- `forall i in 0..4: level[i] <= 100` (half-open range) is a predicate; use it
+  in `requires`, `ensures` and loop `invariant`.
+- A static array can declare an invariant:
+  `static level: [Int; 4] = [0; 4] invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;`
+  The initial value must satisfy it, every function that writes the array
+  (directly or through calls) must re-establish it before each `return`, and
+  every loop that writes it must keep it every iteration and at every
+  `break`. Functions that name the array may assume it; their callers prove
+  it before the call. Do not pass such an array by `&mut`.
 - A named predicate: `ghost fn in_grid(i: Int) -> Bool { return i >= 0 && i < 16; }`
   may be used in `requires`, `ensures`, loop `invariant`/`decreases` and
   `fuel` clauses. A single-`return` body with only literals, parameters,

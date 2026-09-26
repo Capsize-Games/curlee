@@ -1,0 +1,8 @@
+// A list initializer that satisfies it is accepted, and the exact values
+// may matter: the elements are increasing.
+// expect: pass
+
+static ramp: [Int; 4] = [1, 2, 3, 4]
+  invariant forall i in 0..3: ramp[i] < ramp[i + 1];
+
+fn get() -> Int { return ramp[0]; }
