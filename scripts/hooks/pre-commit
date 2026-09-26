@@ -1,0 +1,20 @@
+#!/bin/sh
+# Fast checks before every commit: contracts, magic numbers, sizes.
+# Runs check.py from the Curlee checkout named by $CURLEE_ROOT or by
+# `[hooks] curlee_root` in quality.toml; skips quietly if there is none.
+here=$(dirname "$0")
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+case "$(git diff --cached --name-only --diff-filter=ACMR)" in
+  *.curlee* | *.c | *.h | *.py | *Makefile* | *quality.toml*) ;;
+  *) exit 0 ;;
+esac
+curlee=$(sh "$here/curlee-root.sh" "$root")
+[ -n "$curlee" ] || exit 0
+python3 "$curlee/scripts/curlee_quality/check.py" all --root "$root" \
+  > /dev/null || {
+  echo "pre-commit: the quality checks failed (see above)" >&2
+  echo "Fix the code. Only lower a ledger entry with --write-debt;" \
+    "never add to one to pass." >&2
+  exit 1
+}
