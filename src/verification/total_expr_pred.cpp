@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "total_expr_totality.h"
+
 #include <curlee/lexer/token.h>
 #include <curlee/verification/total_expr_pred.h>
 #include <optional>
