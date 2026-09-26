@@ -1,0 +1,11 @@
+// `old` of a module-level scalar is its value at entry, not at the return.
+// expect: pass
+
+static count: Int = 0;
+
+fn inc() -> Unit
+  [ ensures count == old(count) + 1; ]
+{
+  count = count + 1;
+  return;
+}

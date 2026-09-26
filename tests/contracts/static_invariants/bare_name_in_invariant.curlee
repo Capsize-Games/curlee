@@ -1,0 +1,6 @@
+// An invariant reads elements, not the array name on its own.
+// expect: fail
+// error: a static invariant can only mention its own array, not 'level'
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: level > 0;

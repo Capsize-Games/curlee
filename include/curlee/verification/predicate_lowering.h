@@ -247,8 +247,12 @@ struct LoweringContext
     const std::unordered_map<std::string_view, ArrayMeta>* array_meta =
         nullptr;
 
-    // The arrays as they were when the function was entered, for `old(...)`.
+    // The arrays and scalars as they were when the function was entered, for
+    // `old(...)`. Parameters cannot be assigned, so they are the same as in
+    // `int_vars`/`bool_vars`; a module-level scalar may have changed.
     std::unordered_map<std::string_view, z3::expr> old_array_vars;
+    std::unordered_map<std::string_view, z3::expr> old_int_vars;
+    std::unordered_map<std::string_view, z3::expr> old_bool_vars;
 
     // Receives every array element read the predicate makes. Null when the
     // clause being lowered may not read array elements: such a read is then

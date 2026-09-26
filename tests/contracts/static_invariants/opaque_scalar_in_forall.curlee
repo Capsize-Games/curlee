@@ -1,0 +1,12 @@
+// ...nor as the bound of a forall.
+// expect: fail
+// error: cannot prove
+
+static count: Int = 0;
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ requires forall i in 0..count: level[i] >= 0; ]
+{
+  return 0;
+}

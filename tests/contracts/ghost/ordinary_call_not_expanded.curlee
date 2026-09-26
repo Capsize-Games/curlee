@@ -1,0 +1,15 @@
+// A body that calls a function that is not a ghost function is not expanded.
+// expect: fail
+// error: array index out of bounds
+
+static g: [Int; 4] = [0; 4];
+
+fn four() -> Int { return 4; }
+
+ghost fn ok(i: Int) -> Bool { return i >= 0 && i < four(); }
+
+fn get(i: Int) -> Int
+  [ requires ok(i); ]
+{
+  return g[i];
+}

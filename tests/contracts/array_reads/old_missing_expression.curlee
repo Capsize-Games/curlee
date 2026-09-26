@@ -1,0 +1,9 @@
+// `old()` needs something inside.
+// expect: fail
+// error: expected predicate
+
+fn f() -> Int
+  [ ensures old() > 0; ]
+{
+  return 0;
+}

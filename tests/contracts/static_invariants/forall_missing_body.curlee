@@ -1,0 +1,11 @@
+// ...and a body.
+// expect: fail
+// error: expected predicate
+
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ requires forall i in 0..4: ; ]
+{
+  return 0;
+}

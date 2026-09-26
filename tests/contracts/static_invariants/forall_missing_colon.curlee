@@ -1,0 +1,11 @@
+// ...followed by a colon.
+// expect: fail
+// error: expected ':' after forall range
+
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ requires forall i in 0..4 level[0] >= 0; ]
+{
+  return 0;
+}

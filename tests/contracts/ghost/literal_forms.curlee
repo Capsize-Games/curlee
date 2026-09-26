@@ -1,0 +1,16 @@
+// Hex and underscore literals, boolean literals, `!`, unary `-` and groups
+// all expand.
+// expect: pass
+
+ghost fn shaped(x: Int, b: Bool) -> Bool
+{
+  return !b && -x < 0x10 && (x != 1_000) && (x / (2) < 5) && true;
+}
+
+fn f(x: Int) -> Int
+  [ requires x >= 0 && x < 10;
+    requires shaped(x, false);
+    ensures x != 1000; ]
+{
+  return x;
+}

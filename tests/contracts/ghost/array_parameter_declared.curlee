@@ -1,0 +1,7 @@
+// A ghost function over an array parameter is checked like any function and
+// is not expanded (it cannot be called from a contract).
+// expect: pass
+
+ghost fn ok(a: &[Int; 4]) -> Bool { return a[0] >= 0; }
+
+fn f() -> Int { return 0; }

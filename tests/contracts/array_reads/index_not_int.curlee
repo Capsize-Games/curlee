@@ -1,0 +1,11 @@
+// An index must be an integer.
+// expect: fail
+// error: array index must be an Int expression
+
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ requires level[true] > 0; ]
+{
+  return 0;
+}

@@ -787,6 +787,7 @@ class Verifier
         report_frame_violations();
         collect_invariant_statics(program);
         check_static_invariant_initializers();
+        reject_unchecked_writers(program);
 
         for (const auto& f : program.functions)
         {
@@ -2986,26 +2987,20 @@ class Verifier
     {
         for (const auto& read : reads)
         {
-            const auto meta = metas.find(read.array);
-            if (meta == metas.end())
-            {
-                continue;
-            }
-            if (const auto fact = element_fact(read, meta->second))
+            const ArrayMeta& meta = metas.at(read.array);
+            if (const auto fact = element_fact(read, meta))
             {
                 facts_.push_back(bind_quantified(
-                    z3::implies(read.guard &&
-                                    read_in_bounds(read, meta->second),
+                    z3::implies(read.guard && read_in_bounds(read, meta),
                                 *fact),
                     read.bound_vars));
             }
         }
         for (const auto& read : reads)
         {
-            const auto meta = metas.find(read.array);
-            if (use == ReadUse::Check && meta != metas.end())
+            if (use == ReadUse::Check)
             {
-                check_read_in_bounds(read, meta->second, extra_facts);
+                check_read_in_bounds(read, metas.at(read.array), extra_facts);
             }
         }
     }
@@ -3021,10 +3016,6 @@ class Verifier
         std::vector<ArrayRead> reads;
         LoweringContext ctx = base;
         ctx.array_reads = &reads;
-        if (ctx.array_meta == nullptr)
-        {
-            ctx.array_meta = &array_meta_;
-        }
         auto lowered = int_valued ? lower_predicate_int(pred, ctx)
                                   : lower_predicate(pred, ctx);
         if (std::holds_alternative<Diagnostic>(lowered))
@@ -5266,6 +5257,47 @@ class Verifier
                               .global = true});
     }
 
+    // A function whose signature the verifier does not support (a `String`
+    // parameter, say) is not checked at all, so it cannot be shown to keep
+    // an invariant. It is an error for one to write a static that has one.
+    void reject_unchecked_writers(const curlee::parser::Program& program)
+    {
+        for (const auto& f : program.functions)
+        {
+            if (f.is_extern || functions_.contains(f.name))
+            {
+                continue;
+            }
+            const auto& written = static_effects_.writes_of(f.name);
+            for (const auto& name : sorted_names(invariant_statics_, written))
+            {
+                diags_.push_back(error_at(
+                    f.span, "cannot check that '" + std::string(f.name) +
+                                "' keeps the invariant of '" +
+                                std::string(name) +
+                                "': the verifier does not support its "
+                                "parameter or return types"));
+            }
+        }
+    }
+
+    // The keys of `statics` that are in `names`, in order.
+    template <class Map>
+    static std::vector<std::string_view> sorted_names(const Map& statics,
+                                                      const StaticNames& names)
+    {
+        std::vector<std::string_view> out;
+        for (const auto& entry : statics)
+        {
+            if (names.contains(entry.first))
+            {
+                out.push_back(entry.first);
+            }
+        }
+        std::sort(out.begin(), out.end());
+        return out;
+    }
+
     // A lowering context in which the only array is `name`, bound to
     // `array`: everything a static's invariant may mention.
     LoweringContext invariant_context(std::string_view name,
@@ -5470,13 +5502,9 @@ class Verifier
     std::optional<z3::expr>
     initial_array_term(const curlee::parser::StaticVarDecl& g)
     {
-        const auto* lit = std::get_if<ArrayLiteralExpr>(&g.value.node);
-        if (lit == nullptr)
-        {
-            return std::nullopt;
-        }
-        return lit->is_ingest ? ingested_array_term(g.name)
-                              : literal_array_term(*lit);
+        const auto& lit = std::get<ArrayLiteralExpr>(g.value.node);
+        return lit.is_ingest ? ingested_array_term(g.name)
+                             : literal_array_term(lit);
     }
 
     // An ingested array is opaque except for the range of its values.
@@ -5943,6 +5971,8 @@ class Verifier
             // callee's pre-state (bound from the caller's argument), never a
             // caller binding with the same name (see lower_callee_snapshots).
             lower_callee_snapshots(sig, post_ctx);
+            post_ctx.old_int_vars = post_ctx.int_vars;
+            post_ctx.old_bool_vars = post_ctx.bool_vars;
 
             // Bind the callee's `result` symbol to a fresh call-result constant.
             // The name is fresh per call so multiple calls in one scope do not
@@ -8939,6 +8969,8 @@ class Verifier
         lower_ctx_.bool_vars.clear();
         lower_ctx_.array_vars.clear();
         lower_ctx_.old_array_vars.clear();
+        lower_ctx_.old_int_vars.clear();
+        lower_ctx_.old_bool_vars.clear();
         lower_ctx_.struct_field_vars.clear();
         lower_ctx_.result_struct_fields.clear();
         lower_ctx_.array_field_vars.clear();
@@ -9107,9 +9139,6 @@ class Verifier
             }
         }
 
-        // What `old(...)` in an `ensures` clause refers to: every array as it
-        // is when the function is entered.
-        lower_ctx_.old_array_vars = lower_ctx_.array_vars;
         assume_entry_invariants(f);
 
         // Contract-block ghost snapshots are lowered into the function's solver
@@ -9122,6 +9151,12 @@ class Verifier
         {
             lower_ghost_let(g, lower_ctx_);
         }
+
+        // What `old(...)` in an `ensures` clause refers to: every array and
+        // scalar as it is when the function is entered.
+        lower_ctx_.old_array_vars = lower_ctx_.array_vars;
+        lower_ctx_.old_int_vars = lower_ctx_.int_vars;
+        lower_ctx_.old_bool_vars = lower_ctx_.bool_vars;
 
         // Requires clauses are ASSUMED for the body (the caller proves them at
         // the call site, `check_float_call_requires`). A clause mentioning a
