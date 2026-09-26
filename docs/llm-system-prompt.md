@@ -133,6 +133,10 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
   every loop that writes it must keep it every iteration and at every
   `break`. Functions that name the array may assume it; their callers prove
   it before the call. Do not pass such an array by `&mut`.
+- Do not pass a static by `&mut` to a function that names it (in its body,
+  contract or callees), or by `&` to one that writes it; the call is
+  rejected because the two names are one array. A local array must not take
+  the name of a static that the function's contract names.
 - `modifies level, log;` in a contract block lists the statics a function may
   write, directly or through calls; the verifier rejects any other write, and
   callers treat every unlisted static as unchanged by the call. On an `extern
