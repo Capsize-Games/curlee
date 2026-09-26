@@ -1,0 +1,10 @@
+// A body that ends without `return` satisfies its postcondition.
+// expect: pass
+
+static level: [Int; 4] = [0; 4];
+
+fn reset() -> Unit
+  [ ensures level[0] == 1; ]
+{
+  level[0] = 1;
+}

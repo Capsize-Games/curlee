@@ -1,0 +1,14 @@
+// The expanded body means what it says: `outside` holds for out-of-range
+// indices, so it proves nothing about `g[i]`.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn outside(i: Int) -> Bool { return i < 0 || i >= 4; }
+
+static g: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires outside(i); ]
+{
+  return g[i];
+}

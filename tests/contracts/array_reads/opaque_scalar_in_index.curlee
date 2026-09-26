@@ -1,0 +1,12 @@
+// A scalar static cannot be used as an index in a contract either.
+// expect: fail
+// error: cannot prove
+
+static count: Int = 0;
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ requires level[count] > 0; ]
+{
+  return 0;
+}

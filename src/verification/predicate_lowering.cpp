@@ -316,6 +316,22 @@ z3::expr trunc_div(const z3::expr& a, const z3::expr& b)
                    z3::ite(b > 0, -((-a) / b), (-a) / (-b)));
 }
 
+std::optional<z3::expr> constant_shift_right(const z3::expr& value,
+                                             const z3::expr& amount)
+{
+    constexpr std::int64_t kMaxShift = 62;
+    std::int64_t shift = 0;
+    if (!amount.simplify().is_numeral_i64(shift) || shift < 0 ||
+        shift > kMaxShift)
+    {
+        return std::nullopt;
+    }
+    const z3::expr divisor = value.ctx().int_val(
+        std::to_string(std::uint64_t{1} << static_cast<unsigned>(shift))
+            .c_str());
+    return value / divisor;
+}
+
 z3::expr trunc_rem(const z3::expr& a, const z3::expr& b)
 {
     // Built directly from Z3's `mod` rather than `a - b * trunc_div(a, b)`,
@@ -660,6 +676,26 @@ TypedResult float_equality(curlee::lexer::TokenKind op, curlee::source::Span spa
     return TypedExpr{value, PredType::Bool, false, std::nullopt, exact_facts(value)};
 }
 
+TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
+                             const curlee::parser::PredCall& node,
+                             const LoweringContext& ctx);
+
+TypedResult lower_index(const curlee::parser::Pred& pred,
+                        const curlee::parser::PredIndex& node,
+                        const LoweringContext& ctx);
+
+TypedResult lower_old(const curlee::parser::Pred& inner,
+                      const LoweringContext& ctx);
+
+TypedResult lower_forall(const curlee::parser::Pred& pred,
+                         const curlee::parser::PredForall& node,
+                         const LoweringContext& ctx);
+
+/// The lowering context for the right operand of `&&`/`||` once the left one
+/// is lowered: reads in it happen only where the left operand allows.
+LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left,
+                           bool is_and);
+
 TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
     return std::visit(
@@ -787,70 +823,20 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
             {
-                // Calls in predicates are restricted to ghost functions, which
-                // lower to uninterpreted function applications (mirroring the
-                // phys_read machinery).
-                if (ctx.ghost_fns == nullptr)
-                {
-                    return error_at(pred.span,
-                                    "calls are not supported in verification expressions");
-                }
-                auto sig_it = ctx.ghost_fns->find(node.callee);
-                if (sig_it == ctx.ghost_fns->end())
-                {
-                    return error_at(pred.span,
-                                    "unknown ghost function '" + std::string(node.callee) + "'");
-                }
-                const GhostFnSig& sig = sig_it->second;
-                if (node.args.size() != sig.params.size())
-                {
-                    return error_at(pred.span,
-                                    "ghost function '" + std::string(node.callee) + "' expects " +
-                                        std::to_string(sig.params.size()) + " argument(s), got " +
-                                        std::to_string(node.args.size()));
-                }
-
-                std::vector<z3::expr> arg_exprs;
-                arg_exprs.reserve(node.args.size());
-                for (std::size_t i = 0; i < node.args.size(); ++i)
-                {
-                    auto arg_res = lower_node(node.args[i], ctx);
-                    if (std::holds_alternative<curlee::diag::Diagnostic>(arg_res))
-                    {
-                        return std::get<curlee::diag::Diagnostic>(arg_res);
-                    }
-                    auto arg = std::get<TypedExpr>(arg_res);
-                    const bool want_bool = (sig.params[i] == TypeKind::Bool);
-                    const bool arg_is_bool = (arg.type == PredType::Bool);
-                    const bool arg_is_int = (arg.type == PredType::Int);
-                    if ((want_bool && !arg_is_bool) || (!want_bool && !arg_is_int))
-                    {
-                        return error_at(node.args[i].span, "ghost function argument type mismatch");
-                    }
-                    arg_exprs.push_back(arg.expr);
-                }
-
-                if (sig.result != TypeKind::Int && sig.result != TypeKind::Bool)
-                {
-                    return error_at(pred.span, "ghost function '" + std::string(node.callee) +
-                                                   "' must return Int or Bool in predicates");
-                }
-
-                z3::sort_vector arg_sorts(ctx.ctx);
-                for (const auto k : sig.params)
-                {
-                    arg_sorts.push_back(pred_sort_for_kind(ctx.ctx, k));
-                }
-                const z3::sort res_sort = pred_sort_for_kind(ctx.ctx, sig.result);
-                const std::string fname = "ghost_" + std::string(node.callee);
-                auto decl = ctx.ctx.function(fname.c_str(), arg_sorts, res_sort);
-
-                z3::expr app = decl(static_cast<unsigned>(arg_exprs.size()), arg_exprs.data());
-                const bool app_is_bool = (sig.result == TypeKind::Bool);
-                return TypedExpr{app, app_is_bool ? PredType::Bool : PredType::Int, false,
-                                 std::nullopt,
-                                 app_is_bool ? std::optional<BranchFacts>{exact_facts(app)}
-                                             : std::nullopt};
+                return lower_ghost_call(pred, node, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
+            {
+                return lower_index(pred, node, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
+            {
+                return lower_old(*node.inner, ctx);
+            }
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredForall>)
+            {
+                return lower_forall(pred, node, ctx);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
             {
@@ -928,7 +914,16 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 {
                     return std::get<curlee::diag::Diagnostic>(lhs);
                 }
-                auto rhs = lower_node(*node.rhs, ctx);
+                const bool short_circuit =
+                    node.op == curlee::lexer::TokenKind::AndAnd ||
+                    node.op == curlee::lexer::TokenKind::OrOr;
+                const LoweringContext right_ctx =
+                    short_circuit && ctx.array_reads != nullptr
+                        ? guarded_by(ctx, std::get<TypedExpr>(lhs),
+                                     node.op ==
+                                         curlee::lexer::TokenKind::AndAnd)
+                        : ctx;
+                auto rhs = lower_node(*node.rhs, right_ctx);
                 if (std::holds_alternative<curlee::diag::Diagnostic>(rhs))
                 {
                     return std::get<curlee::diag::Diagnostic>(rhs);
@@ -1160,6 +1155,16 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                     {
                         return error_at(pred.span, "bitwise operators expect Int predicates");
                     }
+                    if (node.op == TokenKind::ShiftRight)
+                    {
+                        if (const auto shifted =
+                                constant_shift_right(left.expr, right.expr))
+                        {
+                            return TypedExpr{*shifted, PredType::Int,
+                                             left.is_literal &&
+                                                 right.is_literal};
+                        }
+                    }
                     constexpr unsigned kWidth = 64;
                     const z3::expr left_bv = z3::int2bv(kWidth, left.expr);
                     const z3::expr right_bv = z3::int2bv(kWidth, right.expr);
@@ -1198,6 +1203,303 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
             return error_at(pred.span, "unsupported predicate node");
         },
         pred.node);
+}
+
+/// The lowered arguments of a ghost call, checked against its signature.
+std::variant<std::vector<z3::expr>, curlee::diag::Diagnostic>
+lower_ghost_args(const curlee::parser::PredCall& node, const GhostFnSig& sig,
+                 const LoweringContext& ctx)
+{
+    std::vector<z3::expr> arg_exprs;
+    arg_exprs.reserve(node.args.size());
+    for (std::size_t i = 0; i < node.args.size(); ++i)
+    {
+        auto arg_res = lower_node(node.args[i], ctx);
+        if (std::holds_alternative<curlee::diag::Diagnostic>(arg_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(arg_res);
+        }
+        auto arg = std::get<TypedExpr>(arg_res);
+        const bool want_bool = (sig.params[i] == TypeKind::Bool);
+        const bool arg_is_bool = (arg.type == PredType::Bool);
+        const bool arg_is_int = (arg.type == PredType::Int);
+        if ((want_bool && !arg_is_bool) || (!want_bool && !arg_is_int))
+        {
+            return error_at(node.args[i].span,
+                            "ghost function argument type mismatch");
+        }
+        arg_exprs.push_back(arg.expr);
+    }
+    return arg_exprs;
+}
+
+/// A call to an uninterpreted ghost function: `ghost_<name>(args...)`.
+TypedExpr ghost_application(const curlee::parser::PredCall& node,
+                            const GhostFnSig& sig,
+                            std::vector<z3::expr>& arg_exprs,
+                            const LoweringContext& ctx)
+{
+    z3::sort_vector arg_sorts(ctx.ctx);
+    for (const auto k : sig.params)
+    {
+        arg_sorts.push_back(pred_sort_for_kind(ctx.ctx, k));
+    }
+    const z3::sort res_sort = pred_sort_for_kind(ctx.ctx, sig.result);
+    const std::string fname = "ghost_" + std::string(node.callee);
+    auto decl = ctx.ctx.function(fname.c_str(), arg_sorts, res_sort);
+
+    z3::expr app =
+        decl(static_cast<unsigned>(arg_exprs.size()), arg_exprs.data());
+    const bool app_is_bool = (sig.result == TypeKind::Bool);
+    return TypedExpr{app, app_is_bool ? PredType::Bool : PredType::Int, false,
+                     std::nullopt,
+                     app_is_bool ? std::optional<BranchFacts>{exact_facts(app)}
+                                 : std::nullopt};
+}
+
+/// Expands a ghost call in place: the function's `return` expression is
+/// lowered with each parameter bound to the lowered argument, so the result
+/// is exactly what writing the expression at the call site would give. An
+/// error inside the body is reported at the call, naming the function.
+TypedResult unfold_ghost_call(const curlee::parser::Pred& pred,
+                              const curlee::parser::PredCall& node,
+                              const GhostFnSig& sig,
+                              const std::vector<z3::expr>& arg_exprs,
+                              const LoweringContext& ctx)
+{
+    LoweringContext callee_ctx(ctx.ctx);
+    callee_ctx.ghost_fns = ctx.ghost_fns;
+    for (std::size_t i = 0; i < arg_exprs.size(); ++i)
+    {
+        auto& vars = sig.params[i] == TypeKind::Bool ? callee_ctx.bool_vars
+                                                     : callee_ctx.int_vars;
+        vars.insert_or_assign(sig.param_names[i], arg_exprs[i]);
+    }
+    auto body = lower_node(*sig.body, callee_ctx);
+    const auto want =
+        sig.result == TypeKind::Bool ? PredType::Bool : PredType::Int;
+    if (const auto* err = std::get_if<curlee::diag::Diagnostic>(&body))
+    {
+        curlee::diag::Diagnostic out = *err;
+        out.span = pred.span;
+        out.message +=
+            " (in ghost function '" + std::string(node.callee) + "')";
+        return out;
+    }
+    if (std::get<TypedExpr>(body).type != want)
+    {
+        return error_at(pred.span,
+                        "ghost function '" + std::string(node.callee) +
+                            "' does not return " +
+                            (want == PredType::Bool ? "Bool" : "Int"));
+    }
+    return std::get<TypedExpr>(body);
+}
+
+TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
+                             const curlee::parser::PredCall& node,
+                             const LoweringContext& ctx)
+{
+    // Calls in predicates are restricted to ghost functions, which lower to
+    // uninterpreted function applications (mirroring the phys_read
+    // machinery), or are expanded in place when the body allows it.
+    if (ctx.ghost_fns == nullptr)
+    {
+        return error_at(pred.span,
+                        "calls are not supported in verification expressions");
+    }
+    auto sig_it = ctx.ghost_fns->find(node.callee);
+    if (sig_it == ctx.ghost_fns->end())
+    {
+        return error_at(pred.span, "unknown ghost function '" +
+                                       std::string(node.callee) + "'");
+    }
+    const GhostFnSig& sig = sig_it->second;
+    if (node.args.size() != sig.params.size())
+    {
+        return error_at(pred.span,
+                        "ghost function '" + std::string(node.callee) +
+                            "' expects " + std::to_string(sig.params.size()) +
+                            " argument(s), got " +
+                            std::to_string(node.args.size()));
+    }
+    auto args = lower_ghost_args(node, sig, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(args))
+    {
+        return std::get<curlee::diag::Diagnostic>(args);
+    }
+    if (sig.result != TypeKind::Int && sig.result != TypeKind::Bool)
+    {
+        return error_at(pred.span,
+                        "ghost function '" + std::string(node.callee) +
+                            "' must return Int or Bool in predicates");
+    }
+    auto& arg_exprs = std::get<std::vector<z3::expr>>(args);
+    if (sig.body != nullptr)
+    {
+        return unfold_ghost_call(pred, node, sig, arg_exprs, ctx);
+    }
+    return ghost_application(node, sig, arg_exprs, ctx);
+}
+
+LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left,
+                           bool is_and)
+{
+    LoweringContext out = ctx;
+    if (left.type != PredType::Bool || !left.facts.has_value())
+    {
+        return out;
+    }
+    const z3::expr& when = is_and ? left.facts->assume : left.facts->deny;
+    out.read_guard =
+        ctx.read_guard.has_value() ? (*ctx.read_guard && when) : when;
+    return out;
+}
+
+TypedResult lower_index(const curlee::parser::Pred& pred,
+                        const curlee::parser::PredIndex& node,
+                        const LoweringContext& ctx)
+{
+    if (ctx.array_reads == nullptr)
+    {
+        return error_at(
+            pred.span, "array element reads are not supported in this clause");
+    }
+    const auto arr = ctx.array_vars.find(node.array);
+    const ArrayMeta* meta = nullptr;
+    if (ctx.array_meta != nullptr)
+    {
+        if (const auto it = ctx.array_meta->find(node.array);
+            it != ctx.array_meta->end())
+        {
+            meta = &it->second;
+        }
+    }
+    if (arr == ctx.array_vars.end() || meta == nullptr)
+    {
+        return error_at(pred.span,
+                        "'" + std::string(node.array) +
+                            "' is not an array that a contract can read here");
+    }
+    auto index = lower_node(*node.index, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(index))
+    {
+        return std::get<curlee::diag::Diagnostic>(index);
+    }
+    const auto& typed = std::get<TypedExpr>(index);
+    if (typed.type != PredType::Int)
+    {
+        return error_at(node.index->span,
+                        "array index must be an Int expression");
+    }
+    const z3::expr element = z3::select(arr->second, typed.expr);
+    ctx.array_reads->push_back(
+        ArrayRead{node.array,
+                  pred.span,
+                  typed.expr,
+                  element,
+                  ctx.read_guard.value_or(ctx.ctx.bool_val(true)),
+                  {}});
+    return TypedExpr{element, PredType::Int, false};
+}
+
+TypedResult lower_old(const curlee::parser::Pred& inner,
+                      const LoweringContext& ctx)
+{
+    LoweringContext entry = ctx;
+    entry.array_vars = ctx.old_array_vars;
+    entry.int_vars = ctx.old_int_vars;
+    entry.bool_vars = ctx.old_bool_vars;
+    entry.result_int.reset();
+    entry.result_bool.reset();
+    entry.result_float.reset();
+    entry.result_struct_fields.clear();
+    return lower_node(inner, entry);
+}
+
+/// One bound of a `forall` range, which must be an Int.
+std::variant<z3::expr, curlee::diag::Diagnostic>
+lower_range_bound(const curlee::parser::Pred& bound,
+                  const LoweringContext& ctx)
+{
+    auto lowered = lower_node(bound, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+    {
+        return std::get<curlee::diag::Diagnostic>(lowered);
+    }
+    const auto& typed = std::get<TypedExpr>(lowered);
+    if (typed.type != PredType::Int)
+    {
+        return error_at(bound.span,
+                        "the bounds of a forall range must be Int");
+    }
+    return typed.expr;
+}
+
+/// Hands the array reads made under a quantifier to the enclosing clause,
+/// each now conditional on the quantified variable being in range.
+void hand_over_quantified_reads(std::vector<ArrayRead>& inner,
+                                const z3::expr& range, const z3::expr& var,
+                                std::vector<ArrayRead>* outer)
+{
+    for (auto& read : inner)
+    {
+        read.guard = range && read.guard;
+        read.bound_vars.push_back(var);
+        outer->push_back(std::move(read));
+    }
+}
+
+TypedResult lower_forall(const curlee::parser::Pred& pred,
+                         const curlee::parser::PredForall& node,
+                         const LoweringContext& ctx)
+{
+    auto lo = lower_range_bound(*node.lo, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lo))
+    {
+        return std::get<curlee::diag::Diagnostic>(lo);
+    }
+    auto hi = lower_range_bound(*node.hi, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(hi))
+    {
+        return std::get<curlee::diag::Diagnostic>(hi);
+    }
+    const std::string symbol =
+        std::string(node.var) + "@q" + std::to_string(pred.span.start);
+    const z3::expr var = ctx.ctx.int_const(symbol.c_str());
+    const z3::expr range =
+        std::get<z3::expr>(lo) <= var && var < std::get<z3::expr>(hi);
+
+    LoweringContext body_ctx = ctx;
+    body_ctx.bool_vars.erase(node.var);
+    body_ctx.int_vars.insert_or_assign(node.var, var);
+    std::vector<ArrayRead> inner;
+    if (ctx.array_reads != nullptr)
+    {
+        body_ctx.array_reads = &inner;
+    }
+    auto body = lower_node(*node.body, body_ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(body))
+    {
+        return std::get<curlee::diag::Diagnostic>(body);
+    }
+    const auto& typed = std::get<TypedExpr>(body);
+    if (typed.type != PredType::Bool || !typed.facts.has_value())
+    {
+        return error_at(node.body->span,
+                        "the body of a forall must be a Bool predicate");
+    }
+    if (ctx.array_reads != nullptr)
+    {
+        hand_over_quantified_reads(inner, range, var, ctx.array_reads);
+    }
+    z3::expr_vector bound(ctx.ctx);
+    bound.push_back(var);
+    const BranchFacts facts{
+        z3::forall(bound, z3::implies(range, typed.facts->assume)),
+        z3::forall(bound, z3::implies(range, typed.facts->prove)),
+        z3::exists(bound, range && typed.facts->deny)};
+    return TypedExpr{facts.assume, PredType::Bool, false, std::nullopt, facts};
 }
 
 bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringContext& ctx)
@@ -1241,6 +1543,21 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
             else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
             {
                 return pred_mentions_float_inner(*node.inner, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
+            {
+                return pred_mentions_float_inner(*node.index, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
+            {
+                return pred_mentions_float_inner(*node.inner, ctx);
+            }
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredForall>)
+            {
+                return pred_mentions_float_inner(*node.lo, ctx) ||
+                       pred_mentions_float_inner(*node.hi, ctx) ||
+                       pred_mentions_float_inner(*node.body, ctx);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
             {

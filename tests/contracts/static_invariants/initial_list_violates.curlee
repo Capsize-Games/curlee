@@ -1,0 +1,8 @@
+// A list initializer is checked element by element.
+// expect: fail
+// error: does not hold for its initial value
+
+static level: [Int; 4] = [1, 2, 300, 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn get() -> Int { return level[0]; }

@@ -1,0 +1,25 @@
+// A loop invariant may read elements.
+// expect: pass
+// run: result 7
+
+static level: [Int; 4] = [0; 4];
+
+fn fill(v: Int) -> Unit
+  [ ensures level[0] == v; ]
+{
+  let i: Int = 0;
+  while (i < 4)
+    [ invariant 0 <= i && i <= 4;
+      invariant i == 0 || level[0] == v;
+      decreases 4 - i; ]
+  {
+    level[i] = v;
+    i = i + 1;
+  }
+  return;
+}
+
+fn main() -> Int {
+  fill(7);
+  return level[0];
+}

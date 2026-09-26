@@ -305,6 +305,53 @@ int main()
             fail("expected pred_to_string_with_subst miss to return name");
         }
 
+        // Array reads, old(...) and forall in predicates.
+        const auto name_pred = [](std::string_view n)
+        {
+            return std::make_unique<curlee::parser::Pred>(curlee::parser::Pred{
+                .span = {}, .node = curlee::parser::PredName{.name = n}});
+        };
+        curlee::parser::Pred p_read{
+            .span = {},
+            .node = curlee::parser::PredIndex{.array = "level",
+                                              .index = name_pred("i")}};
+        if (pred_to_string(p_read) != "level[i]")
+        {
+            fail("expected pred_to_string(level[i]) to render the read");
+        }
+        subst.emplace("i", "3");
+        if (pred_to_string_with_subst(p_read, subst) != "level[3]")
+        {
+            fail("expected pred_to_string_with_subst to substitute in an "
+                 "index");
+        }
+        curlee::parser::Pred p_old{
+            .span = {},
+            .node = curlee::parser::PredOld{
+                .inner = std::make_unique<curlee::parser::Pred>(
+                    std::move(p_read))}};
+        if (pred_to_string(p_old) != "old(level[i])" ||
+            pred_to_string_with_subst(p_old, subst) != "old(level[3])")
+        {
+            fail("expected old(...) to render");
+        }
+        curlee::parser::Pred p_all{
+            .span = {},
+            .node = curlee::parser::PredForall{.var = "j",
+                                               .lo = name_pred("a"),
+                                               .hi = name_pred("b"),
+                                               .body = name_pred("j")}};
+        if (pred_to_string(p_all) != "forall j in a..b: j")
+        {
+            fail("expected forall to render its range and body");
+        }
+        subst.emplace("b", "9");
+        if (pred_to_string_with_subst(p_all, subst) != "forall j in a..9: j")
+        {
+            fail("expected forall to substitute in its range");
+        }
+        subst.clear();
+
         const std::string_view text = "abcdef";
         if (slice_span_text(text, curlee::source::Span{.start = 1, .end = 3}) != "bc")
         {

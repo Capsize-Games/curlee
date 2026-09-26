@@ -1,0 +1,17 @@
+// A recursive writer: the invariant is assumed for the recursive call, as
+// usual for partial correctness.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn drain(n: Int) -> Unit
+{
+  if (n > 0) {
+    level[0] = 0;
+    drain(n - 1);
+  } else {
+    level[1] = 1;
+  }
+  return;
+}

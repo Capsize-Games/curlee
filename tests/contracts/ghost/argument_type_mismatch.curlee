@@ -1,0 +1,11 @@
+// ...and of the right kind.
+// expect: fail
+// error: ghost function argument type mismatch
+
+ghost fn ok(i: Int) -> Bool { return i >= 0; }
+
+fn f(b: Bool) -> Int
+  [ requires ok(b); ]
+{
+  return 0;
+}

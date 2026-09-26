@@ -1,0 +1,18 @@
+// A loop that writes the static keeps the invariant every iteration.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn decay() -> Unit
+{
+  let i: Int = 0;
+  while (i < 4)
+    [ invariant 0 <= i && i <= 4;
+      decreases 4 - i; ]
+  {
+    level[i] = level[i] / 2;
+    i = i + 1;
+  }
+  return;
+}

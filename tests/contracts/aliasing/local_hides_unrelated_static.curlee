@@ -1,0 +1,12 @@
+// A local that hides a static nothing in the function's contract or
+// invariants refers to is an ordinary local.
+// expect: pass
+
+static a: [Int; 4] = [0; 4];
+
+fn g() -> Int
+  [ ensures result == 3; ]
+{
+  let a: [Int; 4] = [3; 4];
+  return a[0];
+}

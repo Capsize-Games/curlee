@@ -1,0 +1,340 @@
+# Contract language
+
+This page describes what a contract can state about functions and module
+state. Loop clauses are in [`loop-contracts.md`](loop-contracts.md) and
+`fuel` bounds in [`fuel-contracts.md`](fuel-contracts.md).
+
+## Ghost functions in contracts
+
+A `ghost fn` is checked like any other function and never emitted to VM
+bytecode or C. Its name can be used in `requires`, `ensures`, loop
+`invariant` and `decreases`, and `fuel` clauses:
+
+```curlee
+ghost fn in_grid(i: Int) -> Bool { return i >= 0 && i < 16; }
+
+static cells: [Int; 16] = [0; 16];
+
+fn cell(i: Int) -> Int
+  [ requires in_grid(i); ]
+{
+  return cells[i];
+}
+```
+
+When the body of a ghost function is a single `return <expr>;`, every use in
+a contract is replaced by that expression with the arguments substituted for
+the parameters. `requires in_grid(i)` therefore means `requires i >= 0 && i <
+16`: the verifier proves it at each call and assumes it in the body, and
+`cells[i]` is proved in bounds. The clause text is written once instead of
+once per function.
+
+### Which ghost functions are expanded
+
+A ghost function is expanded when all of these hold:
+
+- it has no `requires` clause and no contract-block `ghost let`;
+- every parameter and the result is `Int`, `Bool` or an unsigned integer
+  type (`U8`, `U16`, `U32`, `U64`);
+- the body is exactly one `return <expr>;`;
+- `<expr>` uses only integer and Boolean literals, the parameters, `!`,
+  unary `-`, `+`, `-`, `*` (at least one operand a literal), `/` and `%` (the
+  divisor a non-zero literal), the comparison operators, `&&`, `||`, and
+  calls to other ghost functions;
+- the function does not call itself, directly or through other ghost
+  functions.
+
+The restriction to those operators keeps the expansion total: it has a value
+for every argument. A body that divides by a parameter, shifts, uses bitwise
+operators, reads a static or array, or does anything else is not expanded.
+
+Every other ghost function stays what it was before: an uninterpreted
+function symbol. The verifier knows only that equal arguments give equal
+results, so `requires ok(i)` for such a function proves nothing about `i`.
+Its `ensures` clauses are checked against its body but are not used at call
+sites.
+
+### Where the expansion is checked
+
+The body of a ghost function is still verified as an ordinary function, so
+its own `ensures` clauses must hold. An error inside an expansion is
+reported at the contract that used it, with the function's name.
+
+## What a call does to module-level statics
+
+A function writes a static when its body assigns the name (or one of its
+elements), passes it as a `&mut` argument, or calls a function that writes it.
+The verifier computes this set for every function, following calls to a fixed
+point, so recursion and calls through other functions are covered. A
+parameter or local with the same name as a static is not the static.
+
+After a call, the verifier knows nothing about the statics in the callee's
+set. It keeps what it knew about every other static:
+
+```curlee
+static buf: [Int; 4] = [0; 4];
+static log: [Int; 4] = [0; 4];
+
+fn note() -> Unit { log[0] = 1; return; }
+
+fn f() -> Int
+  [ ensures result == 4; ]
+{
+  buf[0] = 4;
+  note();          // writes `log`, not `buf`
+  return buf[0];   // still 4
+}
+```
+
+The same holds after an `if`, `match`, block or loop whose body contains such a
+call: the static is unknown afterwards, and unknown at the head of every loop
+iteration. An `extern fn` is assumed to write every `extern static`, since
+the host code behind it can. Before this rule, a static array kept the
+contents the caller had written even when a callee wrote it (issue #57), and
+a scalar static kept its value the same way.
+
+## Array elements in contracts
+
+A contract can read an element of a static array or of a `&[T; N]` /
+`&mut [T; N]` parameter with `name[index]`:
+
+```curlee
+static level: [Int; 4] = [0; 4];
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    requires level[i] < 100;
+    ensures level[i] == old(level[i]) + 1; ]
+{
+  level[i] = level[i] + 1;
+  return;
+}
+```
+
+Reads are allowed in `requires`, `ensures` and loop `invariant` /
+`decreases`. They are not allowed in `fuel` bounds, in `where` refinements or
+in `ghost let`, and only arrays can be indexed: a scalar static still cannot
+appear in a contract, and the elements of an array of structs cannot be read.
+
+`index` is any integer expression over the parameters and other reads. It is
+proved to lie in `0..N-1` wherever the read is evaluated, and a read that
+cannot be shown in bounds is an error:
+
+- in `a && b`, `b` is evaluated only where `a` holds, so `0 <= i && i < 4 &&
+  level[i] > 0` is accepted;
+- in `a || b`, `b` is evaluated only where `a` is false, so `i < 0 || i >= 4 ||
+  level[i] > 0` is accepted;
+- a `requires` may rely on the `requires` clauses before it;
+- an `ensures` may rely on everything the verifier knows at the `return`.
+
+### What a clause refers to
+
+- In `requires`, a static or parameter array is its contents at entry. At a
+  call, the verifier proves the callee's `requires` in the caller's current
+  state, with each array parameter bound to the array passed for it.
+- In `ensures`, it is the contents when the function returns. `old(e)` is
+  `e` evaluated in the state at entry; it is allowed only in `ensures`.
+  Parameters cannot be assigned, so it matters for arrays (and for a
+  module-level scalar, see "Limits" below). After a call, the caller may rely
+  on the callee's `ensures`, with `old` meaning the state just before the
+  call and the statics and `&mut` arrays the callee may
+  write unknown apart from what the `ensures` says.
+- A parameter with the same name as a static hides it, as in the body.
+- If a caller has a local with the same name as a static, a callee's clause
+  about that static cannot be evaluated there and is reported.
+
+### One array under two names
+
+A static passed to a call by reference is the same array as the static the
+callee names, but the verifier reasons about the two as unrelated. A call is
+therefore rejected when
+
+- the static is passed by `&mut` to a function that names it in its body,
+  its contract or a function it calls; or
+- the static is passed by `&` to a function that writes it, in its body or in
+  a function it calls.
+
+Passing a static by `&` to a function that only reads it is accepted.
+
+A local array that has the name of a static hides it for the rest of its
+scope. If the function's contract names that static, or the static has an
+invariant and the function may write it, the local is rejected: the contract
+and the invariant would otherwise be checked against the local.
+
+### `ensures` on functions that return `Unit`
+
+A function that returns `Unit` has no `result`, but its `ensures` clauses
+describe the state it leaves behind. They are proved at every `return;` and
+at the end of the body. Before, they were not checked at all.
+
+### Values the verifier knows for an element
+
+A read of an element has the same known range as a read in the body: the
+width of `U8`, `U16` and `U32` elements, the value range of an ingested
+array, and the exact value of a `const` array at a constant index.
+
+## `forall`
+
+`forall v in lo..hi: body` holds when `body` holds for every integer `v` with
+`lo <= v < hi`. The range is half-open, as in `for (i in a..b)`. `v` is
+visible only in `body`, which extends as far to the right as it can; an empty
+range makes the clause true. `lo` and `hi` are integer expressions over the
+names in scope where the clause is written. Reads of `a[...]` inside `body`
+are checked in bounds for every `v` in the range.
+
+```curlee
+fn zero_all() -> Unit
+  [ ensures forall i in 0..4: level[i] == 0; ]
+```
+
+`forall` can be used in `requires`, `ensures` and loop `invariant`. The
+verifier proves it with a quantified formula in Z3; if the solver cannot
+decide a clause it reports "solver returned unknown" and the clause is not
+accepted. There is no `exists`.
+
+## Static invariants
+
+A static array can declare what is always true of its contents:
+
+```curlee
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+```
+
+Several `invariant` clauses may follow the initializer. Each is an ordinary
+predicate. It may read only the array it belongs to (`level[i]`, not another
+static), and it usually starts with `forall`, since the array has no single
+value. Only arrays of `Int` or unsigned elements can declare one.
+
+### What the verifier proves
+
+For every invariant of a static `a`:
+
+1. **Initial value.** The initializer satisfies it. `[v; N]`, a list literal
+   and an `ingest(...)` array are supported; for an ingested array only its
+   value range is known.
+2. **Every writer.** A function that may write `a`, directly or through the
+   functions it calls, proves the invariant at every `return` and where its
+   body ends. The invariant may be false in between:
+
+   ```curlee
+   fn set() -> Unit {
+     level[0] = 500;   // false here
+     level[0] = 50;
+     return;           // proved here
+   }
+   ```
+
+3. **Loops.** A loop whose body may write `a`, directly or through a call,
+   keeps the invariant like one of its own: it must hold when the loop is
+   entered, after every iteration and at every `continue`, and at every
+   `break`. This holds for `for` loops and for a `while` without a contract,
+   which is checked as a loop with a contract that names only these
+   invariants.
+4. **Calls.** A function that touches `a` (names it, or calls a function that
+   does, or has `a` in the contract of a function it calls) assumes the
+   invariant when it starts, so every caller proves it before the call. Passing
+   `a` by `&mut` is an error, because the callee could write anything to it;
+   passing it by `&` is allowed.
+
+### What it lets the verifier assume
+
+- On entry to a function that touches `a`, the invariant holds.
+- After a call to a function that may write `a`, the invariant holds for what
+  the call left behind, in addition to what the callee's `ensures` says.
+- Inside a loop that writes `a`, at the head of every iteration and after the
+  loop.
+
+Statics that no function names cost nothing.
+
+### `extern static`
+
+An `extern static` may declare an invariant. It is a trusted annotation of
+what the host code keeps true: it is assumed like any other invariant and
+after a call to an `extern fn` (which is taken to write every `extern static`),
+but the initializer is not checked, because the host sets the array before
+Curlee runs. Curlee code that writes the array must still keep the invariant.
+
+### Limits
+
+- Scalar statics cannot declare an invariant, and cannot appear in a contract.
+  A function's own `ensures` may name one (its value at the return, and its
+  value at entry inside `old`), but the verifier then rejects every call to
+  the function, because a caller cannot rely on module-level scalars.
+- Raw memory writes (`phys`, `port_out`, and stores through an `addr_of`
+  address) are not tracked: they are trusted not to change a static that has
+  an invariant.
+- A local or parameter with the same name as a static hides it, and the
+  invariant does not apply to the local.
+- `old` cannot be used in an invariant.
+- The verifier does not check the body of a function whose parameter or
+  return types it does not support (a `String` parameter, for example). Such
+  a function may not write a static that has an invariant: that is an error at
+  the function.
+
+## `modifies`
+
+A `modifies` clause lists the module-level statics a function may write:
+
+```curlee
+static level: [Int; 4] = [0; 4];
+static log: [Int; 8] = [0; 8];
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    modifies level; ]
+{
+  level[i] = level[i] + 1;
+  return;
+}
+```
+
+The names are separated by commas. `modifies;` lists none, and a function has
+at most one clause. Each name must be a static that can be written: a
+parameter, a function, a `const` array or a name that does not exist is an
+error.
+
+The verifier checks the clause against the body. The function may write a
+static only if it is listed, and that includes writing an element, passing
+the static by `&mut`, and calling a function that may write it (using that
+function's own `modifies` clause when it has one). Each write that is not
+listed is reported at the assignment or the call:
+
+```
+error: 'f' writes 'log', which its 'modifies' clause does not list
+error: 'f' calls 'g', which may write 'log', and its 'modifies' clause does not list it
+```
+
+At a call, the caller treats every static the callee does not list as
+unchanged, and forgets only the ones it lists (see "What a call does to
+module-level statics"). Without a clause, the callee's writes are the ones
+the verifier finds in its body, so the clause adds the check, not the
+precision, for a function defined in the program.
+
+The clause matters most on an `extern fn`, whose body the verifier cannot
+see. Without one, an `extern fn` is assumed to write every `extern static`.
+With one, it is a trusted statement of what the host code writes, and it may
+list only `extern static`s:
+
+```curlee
+extern static ticks: [Int; 4] = [0; 4];
+extern fn host_tick() -> Unit [ modifies ticks; ];
+```
+
+Like other contract clauses, `modifies` is erased from the compiled program.
+
+## Right shifts
+
+`x >> k`, where `k` is a constant from 0 to 62, is checked as `floor(x / 2^k)`,
+in bodies and in contracts alike. It rounds towards negative infinity, as an
+arithmetic shift does, and it is exact for every value that fits a 64-bit
+`Int`. Before this rule the shift went through Z3's bit-vector conversion,
+and `check` of a large program with `acc >> 32` in a contract ran for minutes
+(issue curlee-retro#64).
+
+Every other bit operation (`&`, `|`, `^`, `<<`, `~`, a right shift by a
+variable amount or by 63 or more) still uses the 64-bit bit-vector model. That
+model is exact, but it is much slower for the solver than integer
+arithmetic, and how long it takes can depend on the rest of the program. If
+`check` is slow on a function that uses them in a contract, write the same
+thing with `/` and `%` by a constant power of two.

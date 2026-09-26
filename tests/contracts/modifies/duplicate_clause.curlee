@@ -1,0 +1,13 @@
+// One `modifies` clause per function.
+// expect: fail
+// error: duplicate 'modifies' clause in contract block
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ modifies a;
+    modifies b; ]
+{
+  return;
+}

@@ -61,6 +61,71 @@ int main()
     using namespace curlee::verification;
 
     {
+        // A call in a predicate needs the ghost function table.
+        Solver solver;
+        LoweringContext lower_ctx(solver.context());
+        Pred call{.span = Span{},
+                  .node = curlee::parser::PredCall{.callee = "f", .args = {}}};
+        const auto lowered = lower_predicate(call, lower_ctx);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+        {
+            fail("expected a call without a ghost function table to be "
+                 "rejected");
+        }
+    }
+
+    {
+        // The float check looks through an array read, old(...) and forall.
+        Solver solver;
+        LoweringContext lower_ctx(solver.context());
+        lower_ctx.float_vars.insert("f");
+        const auto floaty = [](std::string_view name)
+        {
+            std::vector<Pred> shapes;
+            shapes.push_back(
+                Pred{.span = Span{},
+                     .node = curlee::parser::PredIndex{
+                         .array = "a",
+                         .index = std::make_unique<Pred>(make_name(name))}});
+            shapes.push_back(
+                Pred{.span = Span{},
+                     .node = curlee::parser::PredOld{
+                         .inner = std::make_unique<Pred>(make_name(name))}});
+            for (int position = 0; position < 3; ++position)
+            {
+                const auto part = [&](int at)
+                {
+                    return std::make_unique<Pred>(
+                        at == position ? make_name(name) : make_int("0"));
+                };
+                shapes.push_back(
+                    Pred{.span = Span{},
+                         .node = curlee::parser::PredForall{.var = "i",
+                                                            .lo = part(0),
+                                                            .hi = part(1),
+                                                            .body = part(2)}});
+            }
+            return shapes;
+        };
+        for (const auto& shape : floaty("f"))
+        {
+            if (!predicate_mentions_float(shape, lower_ctx))
+            {
+                fail("expected a float name inside an index, old or forall to "
+                     "be found");
+            }
+        }
+        for (const auto& shape : floaty("g"))
+        {
+            if (predicate_mentions_float(shape, lower_ctx))
+            {
+                fail("expected no float in an index, old or forall over a "
+                     "plain name");
+            }
+        }
+    }
+
+    {
         Solver solver;
         auto& ctx = solver.context();
         LoweringContext lower_ctx(ctx);

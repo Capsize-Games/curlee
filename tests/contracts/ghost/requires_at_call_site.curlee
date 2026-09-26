@@ -1,0 +1,15 @@
+// The unfolded `requires` is also proved at every call site.
+// expect: fail
+// error: requires clause not satisfied
+
+ghost fn in_grid(i: Int) -> Bool { return i >= 0 && i < 16; }
+
+static g: [Int; 16] = [7; 16];
+
+fn get(i: Int) -> Int
+  [ requires in_grid(i); ]
+{
+  return g[i];
+}
+
+fn main() -> Int { return get(20); }

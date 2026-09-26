@@ -1,0 +1,18 @@
+// A `&[T; N]` parameter can be read in the contract, and the call site binds
+// it to the array passed.
+// expect: pass
+
+static buf: [Int; 4] = [0; 4];
+
+fn first(a: &[Int; 4]) -> Int
+  [ requires a[0] > 0;
+    ensures result == a[0]; ]
+{
+  return a[0];
+}
+
+fn main() -> Int {
+  buf[0] = 3;
+  let v: Int = first(&buf);
+  return v;
+}

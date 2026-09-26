@@ -1,0 +1,11 @@
+// A parameter of the same name as a static is the parameter in the contract.
+// expect: pass
+
+static level: [Int; 4] = [0; 4];
+
+fn f(level: &[Int; 2]) -> Int
+  [ requires level[1] == 3;
+    ensures result == 3; ]
+{
+  return level[1];
+}

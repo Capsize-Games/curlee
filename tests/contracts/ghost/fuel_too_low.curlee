@@ -1,0 +1,12 @@
+// A `fuel` bound written through a ghost function is still checked.
+// expect: fail
+// error: fuel
+
+ghost fn budget(n: Int) -> Int { return n + 1; }
+
+fn add(a: Int, b: Int) -> Int
+  [ fuel budget(0); ]
+{
+  let sum: Int = a + b;
+  return sum;
+}

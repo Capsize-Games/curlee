@@ -1,0 +1,23 @@
+// A recursive function that writes a static: the call still forgets it.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn walk(n: Int) -> Int {
+  if (n > 0) {
+    let z: Int = walk(n - 1);
+    return z;
+  } else {
+    buf[0] = 9;
+    return 0;
+  }
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  let z: Int = walk(3);
+  return buf[0];
+}

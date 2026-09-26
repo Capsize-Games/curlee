@@ -1,0 +1,14 @@
+// ...and is proved like any other clause.
+// expect: fail
+// error: ensures clause not satisfied
+
+static level: [Int; 4] = [0; 4];
+
+fn zero_most() -> Unit
+  [ ensures forall i in 0..4: level[i] == 0; ]
+{
+  level[0] = 0;
+  level[1] = 0;
+  level[2] = 0;
+  return;
+}

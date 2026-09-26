@@ -1,0 +1,11 @@
+// An invariant may cover part of the array.
+// expect: pass
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..2: level[i] == 0;
+
+fn tail() -> Unit
+{
+  level[3] = 999;
+  return;
+}

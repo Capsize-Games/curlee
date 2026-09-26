@@ -143,13 +143,50 @@ struct PredMember
 };
 
 /**
+ * @brief Array element read inside a predicate (e.g. `level[i]`).
+ *
+ * `array` names a static array or a `&[T; N]` parameter. The verifier proves
+ * `0 <= index < N` wherever the read is evaluated, under the conditions of
+ * the `&&`/`||` operands that guard it.
+ */
+struct PredIndex
+{
+    std::string_view array;
+    std::unique_ptr<Pred> index;
+};
+
+/**
+ * @brief `old(e)` inside an `ensures` clause: `e` evaluated in the state the
+ * function was entered in. Only array elements can differ between entry and
+ * exit (parameters cannot be assigned), so this is how a postcondition
+ * compares a static array with its earlier contents.
+ */
+struct PredOld
+{
+    std::unique_ptr<Pred> inner;
+};
+
+/**
+ * @brief `forall v in lo..hi: body`: `body` holds for every integer `v` with
+ * `lo <= v < hi`. `v` is visible only in `body`.
+ */
+struct PredForall
+{
+    std::string_view var;
+    std::unique_ptr<Pred> lo;
+    std::unique_ptr<Pred> hi;
+    std::unique_ptr<Pred> body;
+};
+
+/**
  * @brief A predicate node with source span and concrete variant.
  */
 struct Pred
 {
     curlee::source::Span span;
     std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary,
-                 PredBinary, PredGroup, PredMember>
+                 PredBinary, PredGroup, PredMember, PredIndex, PredOld,
+                 PredForall>
         node;
 };
 
@@ -721,6 +758,13 @@ struct Block
     std::vector<Stmt> stmts;
 };
 
+/** @brief One name in a `modifies` clause. */
+struct ModifiesName
+{
+    curlee::source::Span span;
+    std::string_view name;
+};
+
 /**
  * @brief Top-level function definition with parameters, body and contracts.
  */
@@ -769,6 +813,14 @@ struct Function
     // the opaque body's cost. When absent, a function is not subject to a
     // static fuel obligation (backward-compatible).
     std::optional<Pred> fuel_bound;
+
+    // Optional frame clause `modifies a, b;`: the module-level statics this
+    // function may write, directly or through the functions it calls. Present
+    // (possibly empty) when the clause appears. The verifier rejects a body
+    // that writes anything else, and callers treat every other static as
+    // unchanged by a call. For an `extern fn` the list is a *trusted*
+    // annotation of the opaque body's effect.
+    std::optional<std::vector<ModifiesName>> modifies;
 
     // Optional return type (MVP: identifier only). Present when `->` appears.
     std::optional<TypeName> return_type;
@@ -861,6 +913,14 @@ struct StaticVarDecl
     // is evaluated by the parser and folds at every reference site, so
     // it never reaches the Program (see parser.cpp's `consts_`).
     bool is_const = false;
+
+    // `static a: [T; N] = init invariant <pred> ...;`: predicates that
+    // hold for the initial value, are preserved by every function that
+    // writes `a`, and may be assumed by every function that reads it. Each is
+    // usually `forall i in 0..N: ...`, and may read only `a` itself. Empty
+    // when the static declares none. For an `extern static` they are a
+    // trusted annotation of what the host code leaves in it.
+    std::vector<Pred> invariants{};
 };
 
 /** @brief Full parsed program (imports, types, module state and functions). */

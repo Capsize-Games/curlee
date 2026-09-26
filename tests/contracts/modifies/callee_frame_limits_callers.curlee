@@ -1,0 +1,24 @@
+// A caller uses the callee's `modifies`, not what it could do: the callee
+// here writes only `a`, so `b` is unchanged by the call.
+// expect: pass
+// run: result 4
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn set_a() -> Unit
+  [ modifies a; ]
+{
+  a[0] = 1;
+  return;
+}
+
+fn f() -> Int
+  [ ensures result == 4; ]
+{
+  b[0] = 4;
+  set_a();
+  return b[0];
+}
+
+fn main() -> Int { return f(); }

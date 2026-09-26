@@ -1,0 +1,11 @@
+// An `ensures` on a Unit function is checked even when it reads no array.
+// It used to be ignored.
+// expect: fail
+// error: ensures clause not satisfied
+
+fn f(x: Int) -> Unit
+  [ requires x > 0;
+    ensures x > 5; ]
+{
+  return;
+}

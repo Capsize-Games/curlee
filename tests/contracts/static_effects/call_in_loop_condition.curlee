@@ -1,0 +1,21 @@
+// A call in the loop condition runs every iteration.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 1;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  while (set() < 0)
+    [ invariant true; ]
+  {
+  }
+  return buf[0];
+}

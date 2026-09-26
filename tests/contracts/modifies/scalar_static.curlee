@@ -1,0 +1,13 @@
+// Scalar statics are listed the same way.
+// expect: fail
+// error: 'f' writes 'count', which its 'modifies' clause does not list
+
+static count: Int = 0;
+static other: Int = 0;
+
+fn f() -> Unit
+  [ modifies other; ]
+{
+  count = count + 1;
+  return;
+}

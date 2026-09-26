@@ -1,0 +1,16 @@
+// A `ghost fn` with a single `return` is expanded at each use in a contract,
+// so `requires in_grid(i)` gives the verifier the index bounds.
+// expect: pass
+// run: result 7
+
+ghost fn in_grid(i: Int) -> Bool { return i >= 0 && i < 16; }
+
+static g: [Int; 16] = [7; 16];
+
+fn get(i: Int) -> Int
+  [ requires in_grid(i); ]
+{
+  return g[i];
+}
+
+fn main() -> Int { return get(3); }

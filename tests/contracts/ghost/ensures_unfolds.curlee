@@ -1,0 +1,21 @@
+// The unfolded `ensures` is proved against the body, and the caller may
+// rely on it.
+// expect: pass
+// run: result 100
+
+ghost fn in_percent(x: Int) -> Bool { return x >= 0 && x <= 100; }
+
+fn clampp(v: Int) -> Int
+  [ ensures in_percent(result); ]
+{
+  if (v < 0) { return 0; }
+  else if (v > 100) { return 100; }
+  else { return v; }
+}
+
+fn main() -> Int
+  [ ensures in_percent(result); ]
+{
+  let p: Int = clampp(250);
+  return p;
+}

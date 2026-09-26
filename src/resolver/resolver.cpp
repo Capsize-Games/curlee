@@ -126,11 +126,18 @@ class Resolver
             declare(f.name, f.span, "duplicate function");
         }
 
+        statics_by_name_.clear();
+        for (const auto& s : program.statics)
+        {
+            statics_by_name_.emplace(s.name, &s);
+        }
+
         // Resolve static initializers (literal-only by type-checker rule, but
         // resolve like any expression so uses are recorded).
         for (const auto& s : program.statics)
         {
             resolve_expr(s.value);
+            resolve_static_invariants(s);
         }
 
         // Second pass: resolve bodies.
@@ -163,6 +170,11 @@ class Resolver
     // the parser for imported-module parsing.
     std::vector<curlee::parser::BuildDefine> defines_;
     bool resolving_ensures_ = false;
+    // The static whose invariant is being resolved, if any.
+    std::optional<std::string_view> invariant_of_;
+    // The module-level statics of the program being resolved, by name.
+    std::unordered_map<std::string_view, const curlee::parser::StaticVarDecl*>
+        statics_by_name_;
 
     struct ModuleInfo
     {
@@ -352,6 +364,62 @@ class Resolver
         resolution_.uses.push_back(NameUse{.target = def->id, .span = span});
     }
 
+    // Every name in a `modifies` clause is a mutable module-level static (an
+    // `extern static`, for an `extern fn`, whose host code can only reach
+    // those).
+    void resolve_modifies(const Function& f)
+    {
+        for (const auto& entry : *f.modifies)
+        {
+            const auto problem = modifies_problem(f, entry.name);
+            if (problem.empty())
+            {
+                continue;
+            }
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = problem;
+            d.span = entry.span;
+            diagnostics_.push_back(std::move(d));
+        }
+    }
+
+    // Why `name` cannot be listed by `f`'s `modifies` clause; empty if it can.
+    [[nodiscard]] std::string modifies_problem(const Function& f,
+                                               std::string_view name) const
+    {
+        const auto found = statics_by_name_.find(name);
+        const std::string quoted = "'" + std::string(name) + "'";
+        if (found == statics_by_name_.end())
+        {
+            return quoted +
+                   " is not a static; 'modifies' lists module-level statics";
+        }
+        if (found->second->is_const)
+        {
+            return quoted + " is a constant and cannot be modified";
+        }
+        if (f.is_extern && !found->second->is_extern)
+        {
+            return "an extern fn can only modify extern statics, and " +
+                   quoted + " is not one";
+        }
+        return {};
+    }
+
+    // A static's invariant may read the array it belongs to and nothing else
+    // declared at module level: it has to stay true when only that array's
+    // writers are checked.
+    void resolve_static_invariants(const curlee::parser::StaticVarDecl& s)
+    {
+        invariant_of_ = s.name;
+        for (const auto& inv : s.invariants)
+        {
+            resolve_pred(inv);
+        }
+        invariant_of_.reset();
+    }
+
     void resolve_function(const Function& f)
     {
         push_scope();
@@ -396,6 +464,11 @@ class Resolver
         if (f.fuel_bound.has_value())
         {
             resolve_pred(*f.fuel_bound);
+        }
+
+        if (f.modifies.has_value())
+        {
+            resolve_modifies(f);
         }
 
         for (const auto& s : f.body.stmts)
@@ -845,7 +918,43 @@ class Resolver
         {
             return;
         }
+        if (invariant_of_.has_value() && names_module_state(p.name))
+        {
+            report_foreign_state(p.name, span);
+            return;
+        }
         use_name(p.name, span);
+    }
+
+    // Whether `name` currently resolves to a module-level declaration rather
+    // than a variable bound inside the predicate being resolved.
+    [[nodiscard]] bool names_module_state(std::string_view name) const
+    {
+        return !scopes_.empty() && scopes_.front().defs.contains(name) &&
+               !(scopes_.size() > 1 && lookup_above_root(name));
+    }
+
+    [[nodiscard]] bool lookup_above_root(std::string_view name) const
+    {
+        for (std::size_t i = scopes_.size(); i > 1; --i)
+        {
+            if (scopes_[i - 1].defs.contains(name))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    void report_foreign_state(std::string_view name, Span span)
+    {
+        Diagnostic d;
+        d.severity = Severity::Error;
+        d.message =
+            "a static invariant can only mention its own array, not '" +
+            std::string(name) + "'";
+        d.span = span;
+        diagnostics_.push_back(std::move(d));
     }
 
     void resolve_pred_node(const curlee::parser::PredCall& p, Span span)
@@ -880,6 +989,48 @@ class Resolver
     void resolve_pred_node(const curlee::parser::PredMember& p, Span)
     {
         resolve_pred(*p.base);
+    }
+
+    // `a[i]`: the array name resolves like any other use; the index is an
+    // ordinary predicate.
+    void resolve_pred_node(const curlee::parser::PredIndex& p, Span span)
+    {
+        if (invariant_of_.has_value() && p.array != *invariant_of_)
+        {
+            report_foreign_state(p.array, span);
+        }
+        else
+        {
+            use_name(p.array, span);
+        }
+        resolve_pred(*p.index);
+    }
+
+    // `forall v in lo..hi: body`: the range is resolved outside the bound
+    // variable's scope, the body inside it.
+    void resolve_pred_node(const curlee::parser::PredForall& p, Span span)
+    {
+        resolve_pred(*p.lo);
+        resolve_pred(*p.hi);
+        push_scope();
+        declare(p.var, span, "duplicate definition");
+        resolve_pred(*p.body);
+        pop_scope();
+    }
+
+    // `old(e)` compares with the state at function entry, so it only makes
+    // sense in a postcondition.
+    void resolve_pred_node(const curlee::parser::PredOld& p, Span span)
+    {
+        if (!resolving_ensures_)
+        {
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = "old() is only allowed in an 'ensures' clause";
+            d.span = span;
+            diagnostics_.push_back(std::move(d));
+        }
+        resolve_pred(*p.inner);
     }
 };
 

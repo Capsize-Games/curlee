@@ -1,0 +1,20 @@
+// The index in an invariant is proved in bounds at entry and after each
+// iteration.
+// expect: fail
+// error: array index out of bounds for 'level' in a contract
+
+static level: [Int; 4] = [0; 4];
+
+fn scan(n: Int) -> Unit
+  [ requires n >= 0 && n <= 4; ]
+{
+  let i: Int = 0;
+  while (i < n)
+    [ invariant 0 <= i && i <= n;
+      invariant level[i] >= 0;
+      decreases n - i; ]
+  {
+    i = i + 1;
+  }
+  return;
+}

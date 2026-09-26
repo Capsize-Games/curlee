@@ -117,6 +117,36 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
   verifier is path-sensitive per branch and early-return chains have
   produced spurious "ensures clause not satisfied" failures in practice.
 - A binding refinement: `let x: Int where x > 0 = 5;`
+- A contract may read array elements: `requires 0 <= i && i < 4 && level[i] > 0;`
+  and `ensures level[i] == old(level[i]) + 1;` for a static array or a
+  `&[T; N]` parameter. `old(e)` is `e` at function entry (only in `ensures`).
+  The index must be provably in bounds where the read is evaluated: guard it
+  with an earlier `&&` operand or `requires` clause. Scalar statics still
+  cannot appear in a contract. An `ensures` on a `-> Unit` function is checked
+  at every `return;` and at the end of the body.
+- `forall i in 0..4: level[i] <= 100` (half-open range) is a predicate; use it
+  in `requires`, `ensures` and loop `invariant`.
+- A static array can declare an invariant:
+  `static level: [Int; 4] = [0; 4] invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;`
+  The initial value must satisfy it, every function that writes the array
+  (directly or through calls) must re-establish it before each `return`, and
+  every loop that writes it must keep it every iteration and at every
+  `break`. Functions that name the array may assume it; their callers prove
+  it before the call. Do not pass such an array by `&mut`.
+- Do not pass a static by `&mut` to a function that names it (in its body,
+  contract or callees), or by `&` to one that writes it; the call is
+  rejected because the two names are one array. A local array must not take
+  the name of a static that the function's contract names.
+- `modifies level, log;` in a contract block lists the statics a function may
+  write, directly or through calls; the verifier rejects any other write, and
+  callers treat every unlisted static as unchanged by the call. On an `extern
+  fn` it is a trusted statement about the host code.
+- A named predicate: `ghost fn in_grid(i: Int) -> Bool { return i >= 0 && i < 16; }`
+  may be used in `requires`, `ensures`, loop `invariant`/`decreases` and
+  `fuel` clauses. A single-`return` body with only literals, parameters,
+  arithmetic, comparisons, `&&`, `||`, `!` and calls to other ghost
+  functions is expanded in place. Anything else stays uninterpreted and
+  proves nothing (see `docs/contract-language.md`).
 
 ### Control flow
 

@@ -1,0 +1,14 @@
+// `x >> k` is `floor(x / 2^k)`, for negative values too, in the body and in a
+// contract.
+// expect: pass
+// run: result -5
+
+fn shifted(x: Int) -> Int
+  [ requires x == 0 - 9;
+    ensures result == 0 - 5;
+    ensures result == (x >> 1); ]
+{
+  return x >> 1;
+}
+
+fn main() -> Int { return shifted(0 - 9); }

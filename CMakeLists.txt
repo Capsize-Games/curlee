@@ -121,7 +121,14 @@ add_executable(curlee
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -257,7 +264,14 @@ add_executable(curlee_cli_diagnostics_golden_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -291,7 +305,14 @@ add_executable(curlee_ingest_robustness_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -481,7 +502,14 @@ add_executable(curlee_fuzz_regression_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
 )
@@ -576,7 +604,14 @@ add_executable(curlee_cli_fmt_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -605,7 +640,14 @@ add_executable(curlee_cli_bundle_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -632,7 +674,14 @@ add_executable(curlee_cli_deps_lock_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -659,7 +708,14 @@ add_executable(curlee_cli_bundle_golden_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -686,7 +742,14 @@ add_executable(curlee_cli_version_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -715,7 +778,14 @@ add_executable(curlee_cli_bad_args_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -744,7 +814,14 @@ add_executable(curlee_cli_lex_parse_error_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -773,7 +850,14 @@ add_executable(curlee_cli_check_import_error_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -802,7 +886,14 @@ add_executable(curlee_cli_check_import_cycle_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -831,7 +922,14 @@ add_executable(curlee_cli_check_import_depth_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -860,7 +958,14 @@ add_executable(curlee_cli_check_imported_main_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -889,7 +994,14 @@ add_executable(curlee_cli_check_duplicate_function_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -918,7 +1030,14 @@ add_executable(curlee_cli_check_strict_loops_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -947,7 +1066,14 @@ add_executable(curlee_cli_check_strict_loops_condition_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -977,7 +1103,14 @@ add_executable(curlee_cli_check_trunc_divmod_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1007,7 +1140,14 @@ add_executable(curlee_cli_check_narrowing_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1037,7 +1177,14 @@ add_executable(curlee_cli_check_narrowing_u64_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1067,7 +1214,14 @@ add_executable(curlee_cli_check_narrowing_strict_loops_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1097,7 +1251,14 @@ add_executable(curlee_cli_check_narrowing_strict_loops_u64_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1127,7 +1288,14 @@ add_executable(curlee_cli_check_widening_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1157,7 +1325,14 @@ add_executable(curlee_cli_check_widening_range_facts_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1187,7 +1362,14 @@ add_executable(curlee_cli_check_ingest_immutable_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1217,7 +1399,14 @@ add_executable(curlee_cli_check_ingest_bounds_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1247,7 +1436,14 @@ add_executable(curlee_cli_check_const_scalar_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1277,7 +1473,14 @@ add_executable(curlee_cli_check_const_array_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1288,6 +1491,45 @@ curlee_add_build_info(curlee_cli_check_const_array_tests)
 
 add_test(NAME curlee_cli_check_const_array_tests
         COMMAND curlee_cli_check_const_array_tests)
+
+add_executable(curlee_contract_fixtures_tests
+  tests/contract_fixtures_tests.cpp
+  src/bundle/bundle.cpp
+  src/cli/cli.cpp
+  src/interop/npy_reader.cpp
+  src/resolver/ingest.cpp
+  src/codegen/codegen.cpp
+  src/compiler/emitter.cpp
+  src/diag/render.cpp
+  src/lexer/lexer.cpp
+  src/parser/parser.cpp
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+  src/vm/vm.cpp
+  src/vm/chunk_codec.cpp
+)
+target_include_directories(curlee_contract_fixtures_tests PRIVATE include)
+target_link_libraries(curlee_contract_fixtures_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_contract_fixtures_tests)
+target_compile_definitions(curlee_contract_fixtures_tests PRIVATE
+  CURLEE_TEST_CONTRACTS_DIR="${CMAKE_SOURCE_DIR}/tests/contracts")
+
+add_test(NAME curlee_contract_fixtures_tests
+        COMMAND curlee_contract_fixtures_tests)
 
 add_executable(curlee_cli_check_import_order_tests
   tests/cli_check_import_order_tests.cpp
@@ -1307,7 +1549,14 @@ add_executable(curlee_cli_check_import_order_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1336,7 +1585,14 @@ add_executable(curlee_cli_check_import_path_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1374,7 +1630,14 @@ add_executable(curlee_cli_fuel_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1403,7 +1666,14 @@ add_executable(curlee_cli_profile_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
@@ -1493,7 +1763,14 @@ add_executable(curlee_e2e_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
 )
@@ -1553,7 +1830,14 @@ add_test(NAME curlee_verification_tests COMMAND curlee_verification_tests)
 
 add_executable(curlee_verification_predicate_lowering_tests
   tests/verification_predicate_lowering_tests.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
 )
 target_include_directories(curlee_verification_predicate_lowering_tests PRIVATE include)
@@ -1571,7 +1855,14 @@ add_executable(curlee_verification_checker_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
 )
 target_include_directories(curlee_verification_checker_tests PRIVATE include)
@@ -1585,7 +1876,14 @@ add_executable(curlee_verification_checker_internal_tests
   src/parser/parser.cpp
   src/types/type_check.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
 )
 target_include_directories(curlee_verification_checker_internal_tests PRIVATE include)
@@ -1621,7 +1919,14 @@ add_executable(curlee_codegen_tests
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp

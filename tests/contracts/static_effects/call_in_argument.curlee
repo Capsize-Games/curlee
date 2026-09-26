@@ -1,0 +1,22 @@
+// A call nested in the argument of another call. The argument itself is
+// not something the verifier can lower, which is reported too; the
+// `ensures` failure shows the call still made `buf` unknown.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 0;
+}
+
+fn id(x: Int) -> Int { return x; }
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  let z: Int = id(set());
+  return buf[0];
+}

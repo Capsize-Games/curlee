@@ -1,0 +1,12 @@
+// Scalar statics are still not readable in a contract.
+// expect: fail
+// error: cannot prove
+
+static count: Int = 0;
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ requires level[0] >= count; ]
+{
+  return 0;
+}

@@ -1,0 +1,22 @@
+// The same with the call in the `else` branch and the value read after.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 0;
+}
+
+fn f(c: Bool) -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  if (c) {
+    buf[1] = 1;
+  } else {
+    let z: Int = set();
+  }
+  return buf[0];
+}
