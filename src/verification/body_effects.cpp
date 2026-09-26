@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include "effect_recorder.h"
+
 #include <curlee/verification/body_effects.h>
 #include <memory>
 #include <string_view>
