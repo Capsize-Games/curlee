@@ -1,0 +1,22 @@
+// A call inside one branch of an `if` makes the static unknown afterwards.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 0;
+}
+
+fn f(c: Bool) -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  if (c) {
+    let z: Int = set();
+  } else {
+    buf[1] = 1;
+  }
+  return buf[0];
+}

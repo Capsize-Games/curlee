@@ -1,0 +1,18 @@
+// A parameter that shadows a static is an ordinary local: a call that
+// writes the static does not change it.
+// expect: pass
+
+static level: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  level[0] = 9;
+  return 0;
+}
+
+fn f(level: &mut [Int; 2]) -> Int
+  [ ensures result == 1; ]
+{
+  level[0] = 1;
+  let z: Int = set();
+  return level[0];
+}

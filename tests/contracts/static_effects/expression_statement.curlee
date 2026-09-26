@@ -1,0 +1,18 @@
+// A call used as a statement.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn set() -> Unit {
+  buf[0] = 9;
+  return;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  set();
+  return buf[0];
+}

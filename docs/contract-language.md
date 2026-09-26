@@ -59,3 +59,36 @@ sites.
 The body of a ghost function is still verified as an ordinary function, so
 its own `ensures` clauses must hold. An error inside an expansion is
 reported at the contract that used it, with the function's name.
+
+## What a call does to module-level statics
+
+A function writes a static when its body assigns the name (or one of its
+elements), passes it as a `&mut` argument, or calls a function that writes it.
+The verifier computes this set for every function, following calls to a fixed
+point, so recursion and calls through other functions are covered. A
+parameter or local with the same name as a static is not the static.
+
+After a call, the verifier knows nothing about the statics in the callee's
+set. It keeps what it knew about every other static:
+
+```curlee
+static buf: [Int; 4] = [0; 4];
+static log: [Int; 4] = [0; 4];
+
+fn note() -> Unit { log[0] = 1; return; }
+
+fn f() -> Int
+  [ ensures result == 4; ]
+{
+  buf[0] = 4;
+  note();          // writes `log`, not `buf`
+  return buf[0];   // still 4
+}
+```
+
+The same holds after an `if`, `match`, block or loop whose body contains such a
+call: the static is unknown afterwards, and unknown at the head of every loop
+iteration. An `extern fn` is assumed to write every `extern static`, since
+the host code behind it can. Before this rule, a static array kept the
+contents the caller had written even when a callee wrote it (issue #57), and
+a scalar static kept its value the same way.
