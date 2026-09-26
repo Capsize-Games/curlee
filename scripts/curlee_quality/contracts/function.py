@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 
 from .clause import ContractClause
+from .vacuity import vacuity
 
 
 @dataclass(frozen=True)
@@ -21,4 +22,6 @@ class Function:
 
     @property
     def has_contract(self) -> bool:
-        return bool(self.clauses)
+        """True when some clause says something. Clauses that say nothing
+        (`requires true`) do not make a contract."""
+        return any(vacuity(clause) is None for clause in self.clauses)
