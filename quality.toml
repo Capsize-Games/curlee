@@ -1,0 +1,18 @@
+[scan]
+dirs = ["stdlib", "examples", "tests"]
+suffixes = [".curlee"]
+# Compiler test inputs are not held to these standards: they include
+# programs that do not parse, `requires true` and other contracts that the
+# tests read as they are, and generated samples.
+exclude = [
+    "tests/fixtures",
+    "tests/codegen",
+    "tests/fuzz_regressions",
+    "tests/contracts",
+    "tests/correct_samples",
+]
+
+[ledgers]
+contracts = "scripts/quality/contracts_debt.txt"
+magic = "scripts/quality/magic_numbers_debt.txt"
+sizes = "scripts/quality/size_debt.txt"
