@@ -185,7 +185,7 @@ static level: [Int; 4] = [0; 4]
 Several `invariant` clauses may follow the initializer. Each is an ordinary
 predicate. It may read only the array it belongs to (`level[i]`, not another
 static), and it usually starts with `forall`, since the array has no single
-value. Only arrays of `Int`, `Bool` or unsigned elements can declare one.
+value. Only arrays of `Int` or unsigned elements can declare one.
 
 ### What the verifier proves
 
@@ -245,3 +245,54 @@ Curlee runs. Curlee code that writes the array must still keep the invariant.
 - A local or parameter with the same name as a static hides it, and the
   invariant does not apply to the local.
 - `old` cannot be used in an invariant.
+
+## `modifies`
+
+A `modifies` clause lists the module-level statics a function may write:
+
+```curlee
+static level: [Int; 4] = [0; 4];
+static log: [Int; 8] = [0; 8];
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    modifies level; ]
+{
+  level[i] = level[i] + 1;
+  return;
+}
+```
+
+The names are separated by commas. `modifies;` lists none, and a function has
+at most one clause. Each name must be a static that can be written: a
+parameter, a function, a `const` array or a name that does not exist is an
+error.
+
+The verifier checks the clause against the body. The function may write a
+static only if it is listed, and that includes writing an element, passing
+the static by `&mut`, and calling a function that may write it (using that
+function's own `modifies` clause when it has one). Each write that is not
+listed is reported at the assignment or the call:
+
+```
+error: 'f' writes 'log', which its 'modifies' clause does not list
+error: 'f' calls 'g', which may write 'log', and its 'modifies' clause does not list it
+```
+
+At a call, the caller treats every static the callee does not list as
+unchanged, and forgets only the ones it lists (see "What a call does to
+module-level statics"). Without a clause, the callee's writes are the ones
+the verifier finds in its body, so the clause adds the check, not the
+precision, for a function defined in the program.
+
+The clause matters most on an `extern fn`, whose body the verifier cannot
+see. Without one, an `extern fn` is assumed to write every `extern static`.
+With one, it is a trusted statement of what the host code writes, and it may
+list only `extern static`s:
+
+```curlee
+extern static ticks: [Int; 4] = [0; 4];
+extern fn host_tick() -> Unit [ modifies ticks; ];
+```
+
+Like other contract clauses, `modifies` is erased from the compiled program.

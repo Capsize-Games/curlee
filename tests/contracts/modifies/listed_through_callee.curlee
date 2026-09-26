@@ -1,0 +1,14 @@
+// ...and a callee that writes only listed statics is fine.
+// expect: pass
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn g() -> Unit { a[0] = 1; return; }
+
+fn f() -> Unit
+  [ modifies a, b; ]
+{
+  g();
+  return;
+}

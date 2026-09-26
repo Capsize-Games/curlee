@@ -133,6 +133,10 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
   every loop that writes it must keep it every iteration and at every
   `break`. Functions that name the array may assume it; their callers prove
   it before the call. Do not pass such an array by `&mut`.
+- `modifies level, log;` in a contract block lists the statics a function may
+  write, directly or through calls; the verifier rejects any other write, and
+  callers treat every unlisted static as unchanged by the call. On an `extern
+  fn` it is a trusted statement about the host code.
 - A named predicate: `ghost fn in_grid(i: Int) -> Bool { return i >= 0 && i < 16; }`
   may be used in `requires`, `ensures`, loop `invariant`/`decreases` and
   `fuel` clauses. A single-`return` body with only literals, parameters,

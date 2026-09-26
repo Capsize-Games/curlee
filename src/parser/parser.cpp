@@ -2288,6 +2288,37 @@ class Parser
         return error_at(peek(), "expected predicate");
     }
 
+    // `modifies a, b`: the clause a contract block may hold once, with the
+    // `modifies` identifier still to be consumed and the `;` left for the
+    // caller. The list may be empty (`modifies;`).
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    parse_modifies_clause(std::optional<std::vector<ModifiesName>>& out)
+    {
+        const Token keyword = advance();
+        if (out.has_value())
+        {
+            return error_at(keyword,
+                            "duplicate 'modifies' clause in contract block");
+        }
+        std::vector<ModifiesName> names;
+        while (!check(TokenKind::Semicolon))
+        {
+            if (!names.empty() && !match(TokenKind::Comma))
+            {
+                return error_at(peek(), "expected ',' or ';' in 'modifies'");
+            }
+            if (!check(TokenKind::Identifier))
+            {
+                return error_at(peek(),
+                                "expected a static name in 'modifies'");
+            }
+            const Token name = advance();
+            names.push_back(ModifiesName{name.span, name.lexeme});
+        }
+        out = std::move(names);
+        return std::nullopt;
+    }
+
     [[nodiscard]] std::variant<Function, curlee::diag::Diagnostic>
     parse_function(bool is_extern = false, bool is_ghost = false)
     {
@@ -2363,6 +2394,7 @@ class Parser
         std::vector<Pred> ensures;
         std::vector<GhostLetStmt> ghost_lets;
         std::optional<Pred> fuel_bound;
+        std::optional<std::vector<ModifiesName>> modifies;
         if (match(TokenKind::LBracket))
         {
             while (!check(TokenKind::RBracket) && !is_at_end())
@@ -2416,11 +2448,20 @@ class Parser
                     }
                     fuel_bound = std::get<Pred>(std::move(pred_res));
                 }
+                else if (check(TokenKind::Identifier) &&
+                         peek().lexeme == "modifies")
+                {
+                    if (auto err = parse_modifies_clause(modifies);
+                        err.has_value())
+                    {
+                        return *err;
+                    }
+                }
                 else
                 {
                     return error_at(
-                        peek(),
-                        "expected 'requires', 'ensures', 'ghost let', or 'fuel' in contract block");
+                        peek(), "expected 'requires', 'ensures', 'ghost let', "
+                                "'modifies', or 'fuel' in contract block");
                 }
 
                 if (auto err = consume(TokenKind::Semicolon, "expected ';' after contract clause");
@@ -2463,6 +2504,7 @@ class Parser
                 .ensures = std::move(ensures),
                 .ghost_lets = std::move(ghost_lets),
                 .fuel_bound = std::move(fuel_bound),
+                .modifies = std::move(modifies),
                 .return_type = return_type,
             };
             return fn;
@@ -2486,6 +2528,7 @@ class Parser
             .ensures = std::move(ensures),
             .ghost_lets = std::move(ghost_lets),
             .fuel_bound = std::move(fuel_bound),
+            .modifies = std::move(modifies),
             .return_type = return_type,
         };
         return fn;

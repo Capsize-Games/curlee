@@ -1,0 +1,9 @@
+// Only statics can be listed.
+// expect: fail
+// error: 'n' is not a static; 'modifies' lists module-level statics
+
+fn f(n: Int) -> Unit
+  [ modifies n; ]
+{
+  return;
+}

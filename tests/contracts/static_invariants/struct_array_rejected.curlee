@@ -1,6 +1,6 @@
 // An array of structs cannot.
 // expect: fail
-// error: an invariant is supported on arrays of Int, Bool or unsigned elements only
+// error: an invariant is supported on arrays of Int or unsigned elements only
 
 struct P {
   x: Int;

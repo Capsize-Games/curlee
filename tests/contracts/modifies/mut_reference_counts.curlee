@@ -1,0 +1,15 @@
+// Passing a static by `&mut` writes it.
+// expect: fail
+// error: 'f' writes 'b', which its 'modifies' clause does not list
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn fill(x: &mut [Int; 4]) -> Unit { x[0] = 1; return; }
+
+fn f() -> Unit
+  [ modifies a; ]
+{
+  fill(&mut b);
+  return;
+}

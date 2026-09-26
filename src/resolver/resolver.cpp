@@ -126,6 +126,12 @@ class Resolver
             declare(f.name, f.span, "duplicate function");
         }
 
+        statics_by_name_.clear();
+        for (const auto& s : program.statics)
+        {
+            statics_by_name_.emplace(s.name, &s);
+        }
+
         // Resolve static initializers (literal-only by type-checker rule, but
         // resolve like any expression so uses are recorded).
         for (const auto& s : program.statics)
@@ -166,6 +172,9 @@ class Resolver
     bool resolving_ensures_ = false;
     // The static whose invariant is being resolved, if any.
     std::optional<std::string_view> invariant_of_;
+    // The module-level statics of the program being resolved, by name.
+    std::unordered_map<std::string_view, const curlee::parser::StaticVarDecl*>
+        statics_by_name_;
 
     struct ModuleInfo
     {
@@ -355,6 +364,43 @@ class Resolver
         resolution_.uses.push_back(NameUse{.target = def->id, .span = span});
     }
 
+    // Every name in a `modifies` clause is a mutable module-level static (an
+    // `extern static`, for an `extern fn`, whose host code can only reach
+    // those).
+    void resolve_modifies(const Function& f)
+    {
+        for (const auto& entry : *f.modifies)
+        {
+            const auto found = statics_by_name_.find(entry.name);
+            std::string problem;
+            if (found == statics_by_name_.end())
+            {
+                problem = "'" + std::string(entry.name) +
+                          "' is not a static; 'modifies' lists module-level "
+                          "statics";
+            }
+            else if (found->second->is_const)
+            {
+                problem = "'" + std::string(entry.name) +
+                          "' is a constant and cannot be modified";
+            }
+            else if (f.is_extern && !found->second->is_extern)
+            {
+                problem =
+                    "an extern fn can only modify extern statics, and '" +
+                    std::string(entry.name) + "' is not one";
+            }
+            if (!problem.empty())
+            {
+                Diagnostic d;
+                d.severity = Severity::Error;
+                d.message = problem;
+                d.span = entry.span;
+                diagnostics_.push_back(std::move(d));
+            }
+        }
+    }
+
     // A static's invariant may read the array it belongs to and nothing else
     // declared at module level: it has to stay true when only that array's
     // writers are checked.
@@ -412,6 +458,11 @@ class Resolver
         if (f.fuel_bound.has_value())
         {
             resolve_pred(*f.fuel_bound);
+        }
+
+        if (f.modifies.has_value())
+        {
+            resolve_modifies(f);
         }
 
         for (const auto& s : f.body.stmts)

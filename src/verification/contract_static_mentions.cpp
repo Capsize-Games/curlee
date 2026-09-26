@@ -99,6 +99,16 @@ StaticNames contract_static_mentions(const curlee::parser::Function& f,
     {
         pred_mentions(clause, statics, params, out);
     }
+    if (f.modifies.has_value())
+    {
+        for (const auto& entry : *f.modifies)
+        {
+            if (statics.contains(entry.name))
+            {
+                out.insert(entry.name);
+            }
+        }
+    }
     return out;
 }
 
