@@ -70,6 +70,14 @@ the invariant is reachable from untrusted input.
 - The `tests/correct_samples/` corpus is generated deterministically
   (`scripts/generate_correct_samples.py --seed 1337`). If you change the
   generator or language scope, bump `DATASET_VERSION` and regenerate.
+- Curlee source (`.curlee` files under `stdlib/`, `examples/` and `tests/`)
+  is held to three checks: every function has a contract that says something,
+  numeric literals other than 0, 1 and 2 are named constants, and functions
+  stay within 20 lines and files within 150 lines of at most 79 characters.
+  Run `python3 scripts/curlee_quality/check.py all`. Each check has a ledger
+  of what is over today that may only shrink; never add to it to make new
+  code pass. `scripts/install-hooks.sh` runs the checks before each commit.
+  See `docs/quality-checks.md`.
 - Keep the coverage gate green (CI enforces 100% over the non-excluded
   surface). Avoid `GCOVR_EXCL_LINE` markers where a real test is possible.
 
@@ -78,8 +86,8 @@ the invariant is reachable from untrusted input.
 - Work on a branch off `develop`; open a PR against `develop`.
 - Conventional-style commit subjects (`feat:`, `fix:`, `tests:`, `docs:`, ...)
   match the existing history.
-- CI must pass: debug+release build/test, coverage gate, quality audit, and
-  golden/orphan checks.
+- CI must pass: debug+release build/test, coverage gate, quality audit,
+  golden/orphan checks and the Curlee quality checks.
 - For agent-driven changes: see `.github/copilot-instructions.md` and the
   prompts in `.github/prompts/`.
 

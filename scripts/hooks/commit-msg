@@ -1,0 +1,11 @@
+#!/bin/sh
+# Reject AI attribution in commit messages: trailers, "Generated with"
+# footers and session links.
+pattern='^(Co-Authored-By:.*(claude|anthropic|copilot|openai|gpt|\bai\b)|'
+pattern="$pattern"'.*generated (with|by) (claude|an? ai)|'
+pattern="$pattern"'.*(claude\.ai/|noreply@anthropic\.com))'
+if grep -qiE "$pattern" "$1"; then
+  echo "commit-msg: remove the AI attribution (trailer, footer or link)." >&2
+  grep -niE "$pattern" "$1" >&2
+  exit 1
+fi
