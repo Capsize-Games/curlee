@@ -1,0 +1,14 @@
+// A postcondition about an element that the body does not establish is
+// rejected.
+// expect: fail
+// error: ensures clause not satisfied
+
+static level: [Int; 4] = [0; 4];
+
+fn set_level(i: Int, v: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    ensures level[i] == v + 1; ]
+{
+  level[i] = v;
+  return;
+}

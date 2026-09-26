@@ -1,0 +1,12 @@
+// A U8 element is known to be in 0..255.
+// expect: pass
+
+static b: [U8; 4] = [0; 4];
+
+fn peek(i: Int) -> Int
+  [ requires 0 <= i && i < 4;
+    ensures result >= 0 && result <= 255;
+    ensures b[i] >= 0 && b[i] <= 255; ]
+{
+  return b[i];
+}

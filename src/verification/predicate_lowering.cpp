@@ -664,6 +664,18 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
                              const curlee::parser::PredCall& node,
                              const LoweringContext& ctx);
 
+TypedResult lower_index(const curlee::parser::Pred& pred,
+                        const curlee::parser::PredIndex& node,
+                        const LoweringContext& ctx);
+
+TypedResult lower_old(const curlee::parser::Pred& inner,
+                      const LoweringContext& ctx);
+
+/// The lowering context for the right operand of `&&`/`||` once the left one
+/// is lowered: reads in it happen only where the left operand allows.
+LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left,
+                           bool is_and);
+
 TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
     return std::visit(
@@ -793,6 +805,14 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
             {
                 return lower_ghost_call(pred, node, ctx);
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
+            {
+                return lower_index(pred, node, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
+            {
+                return lower_old(*node.inner, ctx);
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
             {
                 auto rhs = lower_node(*node.rhs, ctx);
@@ -869,7 +889,16 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 {
                     return std::get<curlee::diag::Diagnostic>(lhs);
                 }
-                auto rhs = lower_node(*node.rhs, ctx);
+                const bool short_circuit =
+                    node.op == curlee::lexer::TokenKind::AndAnd ||
+                    node.op == curlee::lexer::TokenKind::OrOr;
+                const LoweringContext right_ctx =
+                    short_circuit && ctx.array_reads != nullptr
+                        ? guarded_by(ctx, std::get<TypedExpr>(lhs),
+                                     node.op ==
+                                         curlee::lexer::TokenKind::AndAnd)
+                        : ctx;
+                auto rhs = lower_node(*node.rhs, right_ctx);
                 if (std::holds_alternative<curlee::diag::Diagnostic>(rhs))
                 {
                     return std::get<curlee::diag::Diagnostic>(rhs);
@@ -1278,6 +1307,85 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
     return ghost_application(node, sig, arg_exprs, ctx);
 }
 
+LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left,
+                           bool is_and)
+{
+    LoweringContext out = ctx;
+    if (left.type != PredType::Bool || !left.facts.has_value())
+    {
+        return out;
+    }
+    const z3::expr& when = is_and ? left.facts->assume : left.facts->deny;
+    out.read_guard =
+        ctx.read_guard.has_value() ? (*ctx.read_guard && when) : when;
+    return out;
+}
+
+TypedResult lower_index(const curlee::parser::Pred& pred,
+                        const curlee::parser::PredIndex& node,
+                        const LoweringContext& ctx)
+{
+    if (ctx.array_reads == nullptr)
+    {
+        return error_at(
+            pred.span, "array element reads are not supported in this clause");
+    }
+    const auto arr = ctx.array_vars.find(node.array);
+    const ArrayMeta* meta = nullptr;
+    if (ctx.array_meta != nullptr)
+    {
+        if (const auto it = ctx.array_meta->find(node.array);
+            it != ctx.array_meta->end())
+        {
+            meta = &it->second;
+        }
+    }
+    if (arr == ctx.array_vars.end() || meta == nullptr)
+    {
+        return error_at(pred.span,
+                        "'" + std::string(node.array) +
+                            "' is not an array that a contract can read here");
+    }
+    if (meta->elem_kind == TypeKind::Struct)
+    {
+        return error_at(
+            pred.span,
+            "elements of an array of structs cannot be read in a contract");
+    }
+    auto index = lower_node(*node.index, ctx);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(index))
+    {
+        return std::get<curlee::diag::Diagnostic>(index);
+    }
+    const auto& typed = std::get<TypedExpr>(index);
+    if (typed.type != PredType::Int)
+    {
+        return error_at(node.index->span,
+                        "array index must be an Int expression");
+    }
+    const z3::expr element = z3::select(arr->second, typed.expr);
+    ctx.array_reads->push_back(
+        ArrayRead{node.array,
+                  pred.span,
+                  typed.expr,
+                  element,
+                  ctx.read_guard.value_or(ctx.ctx.bool_val(true)),
+                  {}});
+    return TypedExpr{element, PredType::Int, false};
+}
+
+TypedResult lower_old(const curlee::parser::Pred& inner,
+                      const LoweringContext& ctx)
+{
+    LoweringContext entry = ctx;
+    entry.array_vars = ctx.old_array_vars;
+    entry.result_int.reset();
+    entry.result_bool.reset();
+    entry.result_float.reset();
+    entry.result_struct_fields.clear();
+    return lower_node(inner, entry);
+}
+
 bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
     return std::visit(
@@ -1317,6 +1425,14 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
                        pred_mentions_float_inner(*node.rhs, ctx);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
+            {
+                return pred_mentions_float_inner(*node.inner, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
+            {
+                return pred_mentions_float_inner(*node.index, ctx);
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
             {
                 return pred_mentions_float_inner(*node.inner, ctx);
             }

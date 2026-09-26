@@ -1,0 +1,19 @@
+// A caller whose local hides the static cannot show a callee's requirement
+// on the static.
+// expect: fail
+// error: is not an array that a contract can read here
+
+static level: [Int; 4] = [0; 4];
+
+fn take() -> Int
+  [ requires level[0] > 0; ]
+{
+  return 0;
+}
+
+fn f() -> Int {
+  level[0] = 1;
+  let level: [Int; 2] = [1; 2];
+  let v: Int = take();
+  return v;
+}

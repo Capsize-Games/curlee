@@ -881,6 +881,29 @@ class Resolver
     {
         resolve_pred(*p.base);
     }
+
+    // `a[i]`: the array name resolves like any other use; the index is an
+    // ordinary predicate.
+    void resolve_pred_node(const curlee::parser::PredIndex& p, Span span)
+    {
+        use_name(p.array, span);
+        resolve_pred(*p.index);
+    }
+
+    // `old(e)` compares with the state at function entry, so it only makes
+    // sense in a postcondition.
+    void resolve_pred_node(const curlee::parser::PredOld& p, Span span)
+    {
+        if (!resolving_ensures_)
+        {
+            Diagnostic d;
+            d.severity = Severity::Error;
+            d.message = "old() is only allowed in an 'ensures' clause";
+            d.span = span;
+            diagnostics_.push_back(std::move(d));
+        }
+        resolve_pred(*p.inner);
+    }
 };
 
 } // namespace

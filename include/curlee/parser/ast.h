@@ -143,13 +143,37 @@ struct PredMember
 };
 
 /**
+ * @brief Array element read inside a predicate (e.g. `level[i]`).
+ *
+ * `array` names a static array or a `&[T; N]` parameter. The verifier proves
+ * `0 <= index < N` wherever the read is evaluated, under the conditions of
+ * the `&&`/`||` operands that guard it.
+ */
+struct PredIndex
+{
+    std::string_view array;
+    std::unique_ptr<Pred> index;
+};
+
+/**
+ * @brief `old(e)` inside an `ensures` clause: `e` evaluated in the state the
+ * function was entered in. Only array elements can differ between entry and
+ * exit (parameters cannot be assigned), so this is how a postcondition
+ * compares a static array with its earlier contents.
+ */
+struct PredOld
+{
+    std::unique_ptr<Pred> inner;
+};
+
+/**
  * @brief A predicate node with source span and concrete variant.
  */
 struct Pred
 {
     curlee::source::Span span;
     std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary,
-                 PredBinary, PredGroup, PredMember>
+                 PredBinary, PredGroup, PredMember, PredIndex, PredOld>
         node;
 };
 
