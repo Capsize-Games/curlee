@@ -57,8 +57,20 @@ def test_a_debt_entry_for_a_covered_function_is_stale(tmp_path: Path) -> None:
     assert run("contracts", root) == 1
 
 
-def test_a_vacuous_contract_fails_even_when_listed(tmp_path: Path) -> None:
+def test_only_vacuous_clauses_are_no_contract(tmp_path: Path) -> None:
     source = "fn f() -> Int [ requires true; ] { return 0; }\n"
+    root = project(tmp_path / "a", source, "", LEDGER)
+    assert run("contracts", root) == 1
+    listed = "engine/m.curlee::f\n"
+    root = project(tmp_path / "b", source, listed, LEDGER)
+    assert run("contracts", root) == 0
+
+
+def test_a_vacuous_clause_next_to_a_real_one_fails(tmp_path: Path) -> None:
+    source = (
+        "fn f() -> Int [ requires true; ensures result >= 0; ] "
+        "{ return 0; }\n"
+    )
     root = project(tmp_path, source, "", LEDGER)
     assert run("contracts", root) == 1
 
