@@ -1,0 +1,13 @@
+// The same function with the arguments the other way round no longer proves
+// `result > 0`: `requires lt(x, y)` says x < y.
+// expect: fail
+// error: ensures clause not satisfied
+
+ghost fn lt(x: Int, y: Int) -> Bool { return x < y; }
+
+fn gap(x: Int, y: Int) -> Int
+  [ requires lt(x, y);
+    ensures result > 0; ]
+{
+  return x - y;
+}

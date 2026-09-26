@@ -1,0 +1,8 @@
+// The index in an invariant is proved in bounds.
+// expect: fail
+// error: array index out of bounds for 'a' in a contract
+
+static a: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: a[i + 1] >= 0;
+
+fn f() -> Int { return 0; }

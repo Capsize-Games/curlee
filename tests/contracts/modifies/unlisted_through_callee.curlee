@@ -1,0 +1,15 @@
+// A callee's writes count too.
+// expect: fail
+// error: 'f' calls 'g', which may write 'b', and its 'modifies' clause does not list it
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn g() -> Unit { b[0] = 1; return; }
+
+fn f() -> Unit
+  [ modifies a; ]
+{
+  g();
+  return;
+}

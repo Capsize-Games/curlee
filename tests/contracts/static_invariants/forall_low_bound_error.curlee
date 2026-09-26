@@ -1,0 +1,12 @@
+// A bound that cannot be lowered is reported.
+// expect: fail
+// error: unknown ghost function 'helper'
+
+static level: [Int; 4] = [0; 4];
+fn helper(x: Int) -> Bool { return true; }
+
+fn f() -> Int
+  [ requires forall i in helper(1)..4: level[0] >= 0; ]
+{
+  return 0;
+}

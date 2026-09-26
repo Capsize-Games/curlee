@@ -1,0 +1,10 @@
+// So does the negation of an earlier `||` operand.
+// expect: pass
+
+static level: [Int; 4] = [0; 4];
+
+fn take(i: Int) -> Int
+  [ requires i < 0 || i >= 4 || level[i] > 0; ]
+{
+  return 0;
+}

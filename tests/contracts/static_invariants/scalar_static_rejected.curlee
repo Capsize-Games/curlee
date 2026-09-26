@@ -1,0 +1,5 @@
+// Only array statics can declare an invariant.
+// expect: fail
+// error: an invariant can only be declared on an array static
+
+static count: Int = 0 invariant 0 <= 1;

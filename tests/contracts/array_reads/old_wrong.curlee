@@ -1,0 +1,13 @@
+// `old` is the value at entry, not the value after the write.
+// expect: fail
+// error: ensures clause not satisfied
+
+static level: [Int; 4] = [0; 4];
+
+fn bump(i: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    ensures level[i] == old(level[i]); ]
+{
+  level[i] = level[i] + 1;
+  return;
+}

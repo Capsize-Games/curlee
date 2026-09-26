@@ -496,6 +496,23 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
                 return pred_to_string(*node.base) + "." +
                        std::string(node.field);
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
+            {
+                return std::string(node.array) + "[" +
+                       pred_to_string(*node.index) + "]";
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
+            {
+                return "old(" + pred_to_string(*node.inner) + ")";
+            }
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredForall>)
+            {
+                return "forall " + std::string(node.var) + " in " +
+                       pred_to_string(*node.lo) + ".." +
+                       pred_to_string(*node.hi) + ": " +
+                       pred_to_string(*node.body);
+            }
             return "<pred>";
         },
         pred.node);
@@ -576,6 +593,27 @@ pred_to_string_with_subst(const curlee::parser::Pred& pred,
             {
                 return pred_to_string_with_subst(*node.base, substitutions) +
                        "." + std::string(node.field);
+            }
+            else if constexpr (std::is_same_v<T, curlee::parser::PredIndex>)
+            {
+                return std::string(node.array) + "[" +
+                       pred_to_string_with_subst(*node.index, substitutions) +
+                       "]";
+            }
+            else if constexpr (std::is_same_v<T, curlee::parser::PredOld>)
+            {
+                return "old(" +
+                       pred_to_string_with_subst(*node.inner, substitutions) +
+                       ")";
+            }
+            else if constexpr (std::is_same_v<T, curlee::parser::PredForall>)
+            {
+                return "forall " + std::string(node.var) + " in " +
+                       pred_to_string_with_subst(*node.lo, substitutions) +
+                       ".." +
+                       pred_to_string_with_subst(*node.hi, substitutions) +
+                       ": " +
+                       pred_to_string_with_subst(*node.body, substitutions);
             }
             else
             {

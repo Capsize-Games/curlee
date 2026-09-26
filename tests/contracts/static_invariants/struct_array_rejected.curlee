@@ -1,0 +1,10 @@
+// An array of structs cannot.
+// expect: fail
+// error: an invariant is supported on arrays of Int or unsigned elements only
+
+struct P {
+  x: Int;
+}
+
+static ps: [P; 2] = [P { x: 0 }; 2]
+  invariant forall i in 0..2: 0 <= 1;

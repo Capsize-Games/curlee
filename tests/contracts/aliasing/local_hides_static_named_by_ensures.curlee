@@ -1,0 +1,14 @@
+// A local array that hides the static must not be mistaken for it in the
+// `ensures` clause.
+// expect: fail
+// error: local 'a' hides the static 'a'
+
+static a: [Int; 4] = [0; 4];
+
+fn g() -> Unit
+  [ ensures a[0] == 3; ]
+{
+  a[0] = 5;
+  let a: [Int; 4] = [3; 4];
+  return;
+}

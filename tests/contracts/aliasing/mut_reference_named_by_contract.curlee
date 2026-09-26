@@ -1,0 +1,19 @@
+// A `&mut` argument that the callee's contract names is refused too: the
+// contract's `a` and the parameter are one array.
+// expect: fail
+// error: 'a' is passed by &mut to a function that also names it
+
+static a: [Int; 4] = [0; 4];
+
+fn f(p: &mut [Int; 4]) -> Unit
+  [ ensures a[0] == old(a[0]); ]
+{
+  p[0] = 5;
+  return;
+}
+
+fn main() -> Int {
+  a[0] = 0;
+  f(&mut a);
+  return a[0];
+}

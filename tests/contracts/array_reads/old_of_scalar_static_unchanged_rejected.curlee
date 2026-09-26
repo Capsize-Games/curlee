@@ -1,0 +1,12 @@
+// A function that changes the scalar cannot claim it is unchanged.
+// expect: fail
+// error: ensures clause not satisfied
+
+static count: Int = 0;
+
+fn inc() -> Unit
+  [ ensures count == old(count); ]
+{
+  count = count + 1;
+  return;
+}

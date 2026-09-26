@@ -1,0 +1,9 @@
+// A right shift of a negative value is negative.
+// expect: pass
+
+fn f(x: Int) -> Int
+  [ requires x < 0;
+    ensures result < 0; ]
+{
+  return x >> 3;
+}

@@ -1,0 +1,16 @@
+// The requirement on the parameter must hold for the array passed.
+// expect: fail
+// error: requires clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+fn first(a: &[Int; 4]) -> Int
+  [ requires a[0] > 0; ]
+{
+  return a[0];
+}
+
+fn main() -> Int {
+  let v: Int = first(&buf);
+  return v;
+}

@@ -1,0 +1,8 @@
+// ...and one that does not follow from it is rejected.
+// expect: fail
+// error: does not hold for its initial value
+
+static tbl: [U8; 4] = ingest("tbl.npy")
+  invariant forall i in 0..4: tbl[i] <= 3;
+
+fn get() -> Int { return 0; }

@@ -1,0 +1,11 @@
+// An invariant can relate elements: the array stays sorted.
+// expect: pass
+
+static sorted: [Int; 4] = [0; 4]
+  invariant forall i in 0..3: sorted[i] <= sorted[i + 1];
+
+fn top() -> Unit
+{
+  sorted[3] = sorted[2] + 1;
+  return;
+}

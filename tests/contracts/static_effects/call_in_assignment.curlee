@@ -1,0 +1,21 @@
+// A call on the right of an element store. The stored value is not
+// something the verifier can lower, which is reported too; the `ensures`
+// failure shows the call still made `buf` unknown.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+static aux: [Int; 4] = [0; 4];
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 1;
+}
+
+fn f() -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  aux[0] = set();
+  return buf[0];
+}

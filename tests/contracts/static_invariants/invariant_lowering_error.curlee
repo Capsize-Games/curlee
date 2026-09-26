@@ -1,0 +1,27 @@
+// An invariant that cannot be lowered is reported where it is proved and where
+// it is assumed.
+// expect: fail
+// error: unknown ghost function 'helper'
+
+fn helper(x: Int) -> Bool { return true; }
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: helper(level[i]);
+
+fn get(i: Int) -> Int
+  [ requires 0 <= i && i < 4; ]
+{
+  return level[i];
+}
+
+fn set() -> Unit
+{
+  level[0] = 1;
+  return;
+}
+
+fn caller() -> Unit
+{
+  set();
+  return;
+}

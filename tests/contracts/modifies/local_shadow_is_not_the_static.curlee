@@ -1,0 +1,13 @@
+// A local with the same name as a static is not the static.
+// expect: pass
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ modifies a; ]
+{
+  let b: [Int; 2] = [0; 2];
+  b[0] = 1;
+  return;
+}

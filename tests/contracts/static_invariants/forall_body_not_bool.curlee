@@ -1,0 +1,11 @@
+// The body of a forall is a Bool predicate.
+// expect: fail
+// error: the body of a forall must be a Bool predicate
+
+static level: [Int; 4] = [0; 4];
+
+fn f() -> Int
+  [ requires forall i in 0..4: level[i]; ]
+{
+  return 0;
+}

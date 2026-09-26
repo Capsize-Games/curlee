@@ -1,0 +1,20 @@
+// A function that reads the static assumes its invariant, so a caller has to
+// establish it before calling.
+// expect: fail
+// error: static invariant of 'level' may not hold at this call: 'get' relies on it
+
+static level: [Int; 4] = [0; 4]
+  invariant forall i in 0..4: 0 <= level[i] && level[i] <= 100;
+
+fn get(i: Int) -> Int
+  [ requires 0 <= i && i < 4; ]
+{
+  return level[i];
+}
+
+fn caller() -> Int {
+  level[0] = 500;
+  let v: Int = get(0);
+  level[0] = 5;
+  return v;
+}

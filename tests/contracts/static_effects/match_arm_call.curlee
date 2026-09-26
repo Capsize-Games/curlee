@@ -1,0 +1,30 @@
+// A call inside a `match` arm.
+// expect: fail
+// error: ensures clause not satisfied
+
+static buf: [Int; 4] = [0; 4];
+
+enum Mode {
+  A;
+  B;
+}
+
+fn set() -> Int {
+  buf[0] = 9;
+  return 0;
+}
+
+fn f(m: Mode) -> Int
+  [ ensures result == 0; ]
+{
+  buf[0] = 0;
+  match (m) {
+    Mode::A => {
+      let z: Int = set();
+    }
+    Mode::B => {
+      buf[1] = 1;
+    }
+  }
+  return buf[0];
+}

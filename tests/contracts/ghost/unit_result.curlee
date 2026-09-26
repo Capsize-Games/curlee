@@ -1,0 +1,11 @@
+// A ghost function must return Int or Bool to be used in a contract.
+// expect: fail
+// error: must return Int or Bool in predicates
+
+ghost fn nothing() -> Unit { return; }
+
+fn f() -> Int
+  [ requires nothing(); ]
+{
+  return 0;
+}

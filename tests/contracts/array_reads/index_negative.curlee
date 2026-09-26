@@ -1,0 +1,11 @@
+// A negative index is out of bounds.
+// expect: fail
+// error: array index out of bounds for 'level' in a contract
+
+static level: [Int; 4] = [0; 4];
+
+fn take(i: Int) -> Int
+  [ requires i >= -1 && i < 4 && level[i] > 0; ]
+{
+  return 0;
+}

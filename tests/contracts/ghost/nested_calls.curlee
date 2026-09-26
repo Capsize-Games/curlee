@@ -1,0 +1,14 @@
+// A ghost function may call another one; both are expanded.
+// expect: pass
+
+ghost fn non_negative(i: Int) -> Bool { return i >= 0; }
+ghost fn in_range(i: Int, n: Int) -> Bool
+{ return non_negative(i) && i < n; }
+
+static g: [Int; 8] = [0; 8];
+
+fn get(i: Int) -> Int
+  [ requires in_range(i, 8); ]
+{
+  return g[i];
+}

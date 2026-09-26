@@ -18,6 +18,7 @@ truth while Curlee is in "production-readiness stabilization":
 | [`../README.md`](../README.md) | Project overview, build & run instructions |
 | [`cpp23-best-practices.md`](cpp23-best-practices.md) | C++23 reference for LLM agents contributing code |
 | [`loop-contracts.md`](loop-contracts.md) | Loop invariants and `decreases` variant clauses (issue #261) |
+| [`contract-language.md`](contract-language.md) | What `requires`/`ensures` can state: ghost functions, array reads, static invariants, `modifies` |
 | [`fuel-contracts.md`](fuel-contracts.md) | Static fuel bounds / WCET contract clauses (issue #262) |
 | [`addr-of.md`](addr-of.md) | `addr_of(arr)` — physical address of a Curlee-owned array (issue #286) and the alignment guarantee |
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributor guide |

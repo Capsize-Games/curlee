@@ -1865,9 +1865,9 @@ fn main() -> Unit {
     expect_parse_error_contains("fn f(x: ) -> Int { return 0; }\n", "expected type name");
 
     // Contract block errors.
-    expect_parse_error_contains(
-        "fn f() -> Int [ foo; ] { return 0; }\n",
-        "expected 'requires', 'ensures', 'ghost let', or 'fuel' in contract block");
+    expect_parse_error_contains("fn f() -> Int [ foo; ] { return 0; }\n",
+                                "expected 'requires', 'ensures', 'ghost let', "
+                                "'modifies', or 'fuel' in contract block");
     expect_parse_error_contains("fn f() -> Int [ requires true ] { return 0; }\n",
                                 "expected ';' after contract clause");
     expect_parse_error_contains("fn f() -> Int [ requires true; ",

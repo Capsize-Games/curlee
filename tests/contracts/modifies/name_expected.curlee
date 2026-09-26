@@ -1,0 +1,11 @@
+// Names in a `modifies` clause are identifiers.
+// expect: fail
+// error: expected a static name in 'modifies'
+
+static a: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ modifies a, 5; ]
+{
+  return;
+}

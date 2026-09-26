@@ -1,0 +1,11 @@
+// A `const` array's exact value is known at a constant index.
+// expect: pass
+
+const TBL: [Int; 3] = [10, 20, 30];
+
+fn second() -> Int
+  [ ensures result == 20;
+    ensures TBL[1] == 20; ]
+{
+  return TBL[1];
+}

@@ -1,0 +1,17 @@
+// ...and at every `return;`.
+// expect: fail
+// error: ensures clause not satisfied
+
+static level: [Int; 4] = [0; 4];
+
+fn reset(early: Bool) -> Unit
+  [ ensures level[0] == 1; ]
+{
+  if (early) {
+    level[0] = 5;
+    return;
+  } else {
+    level[0] = 1;
+  }
+  return;
+}

@@ -1,0 +1,14 @@
+// A body that reads a static is not expanded.
+// expect: fail
+// error: array index out of bounds
+
+static g: [Int; 4] = [0; 4];
+static limit: Int = 4;
+
+ghost fn ok(i: Int) -> Bool { return i >= 0 && i < limit; }
+
+fn get(i: Int) -> Int
+  [ requires ok(i); ]
+{
+  return g[i];
+}

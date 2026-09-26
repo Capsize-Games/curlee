@@ -1,0 +1,11 @@
+// Ghost functions may take and return Bool.
+// expect: pass
+
+ghost fn both(a: Bool, b: Bool) -> Bool { return a && b; }
+
+fn pick(a: Bool, b: Bool) -> Int
+  [ requires both(a, b);
+    ensures result == 1; ]
+{
+  if (a) { return 1; } else { return 0; }
+}

@@ -4,6 +4,7 @@
 #include <curlee/diag/diagnostic.h>
 #include <curlee/parser/ast.h>
 #include <curlee/types/type.h>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,14 +25,23 @@ namespace curlee::verification
 /**
  * @brief Signature of a ghost function callable from within predicates.
  *
- * Ghost functions referenced in predicates (e.g. `ensures result == old_sum(v);`)
- * are lowered to uninterpreted function applications, mirroring the phys_read
- * machinery. The signature describes the Z3-visible parameter/result kinds.
+ * Ghost functions referenced in predicates (e.g. `ensures result ==
+ * old_sum(v);`) are lowered to uninterpreted function applications, mirroring
+ * the phys_read machinery, unless the function's body is a single unfoldable
+ * `return` expression (see ghost_unfold.h), in which case the call is expanded
+ * in place. The signature describes the Z3-visible parameter/result kinds.
  */
 struct GhostFnSig
 {
     curlee::types::TypeKind result = curlee::types::TypeKind::Unit;
     std::vector<curlee::types::TypeKind> params;
+    /// Parameter names, in order. Only meaningful together with `body`.
+    std::vector<std::string_view> param_names;
+    /// The function's `return` expression as a predicate over `param_names`
+    /// (see unfoldable_ghost_bodies). When set, a call is replaced by this
+    /// body with the arguments substituted instead of becoming an
+    /// uninterpreted function application.
+    std::shared_ptr<const curlee::parser::Pred> body;
 };
 
 /** @brief Table of ghost function signatures: name -> signature. */
@@ -135,6 +145,77 @@ struct StructFieldValue
     curlee::types::TypeKind kind;
 };
 
+// Static metadata for a fixed-size array binding (issue #278): the element
+// kind (determines the Z3 array sort and the type of element reads) and the
+// compile-time length (determines the bounds obligation).
+struct ArrayMeta
+{
+    curlee::types::TypeKind elem_kind = curlee::types::TypeKind::Int;
+    std::uint64_t len = 0;
+    // Per-function unique identity of THIS declaration (issue #286 review
+    // round 1): every `let q: [T; N]` / `static q: [T; N]` binding gets its
+    // own id, so `addr_of`'s opaque address constant is keyed by binding, not
+    // by name. Two distinct arrays that share a name (a local shadowing a
+    // static, or nested shadowed lets) then lower to DISTINCT constants and
+    // the solver can no longer conflate their addresses. The id doubles as
+    // the `@<n>` suffix of the array-sort symbol (`fresh_array_symbol`), so a
+    // binding's array term and address constant are named consistently.
+    std::uint64_t binding_id = 0;
+    // For an ingested array or a `const` array (list or repeat literal):
+    // the compile-time minimum and maximum element value. Every read of
+    // THIS binding assumes `min <= a[j] <= max` instead of the element
+    // kind's own width-based range fact — both an ingested array (the
+    // resolver's ingestion pass is its only writer, and it runs once,
+    // before verification) and a `const` array (immutable by
+    // construction, enforced by the immutability checks below) never
+    // change after this point, so a bound derived from the actual data
+    // is sound and can be tighter than the declared element width.
+    // std::nullopt for every other array (including a mutable `static`).
+    std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
+    // For a `const` array with a list literal whose elements are all
+    // compile-time constants only: the exact per-element values, in
+    // order. A read at a compile-time-constant index uses the exact
+    // value directly instead of the weaker min/max fact above. Ingested
+    // arrays and repeat-literal consts do not set this (their per-slot
+    // values are already handled by check_narrowing_store, this ticket's
+    // ingest_bounds reuse, or check_array_let's own per-slot facts for a
+    // local `let`); std::nullopt otherwise.
+    std::optional<std::vector<std::int64_t>> const_values;
+    // The element struct's name, set only when elem_kind == Struct — how a
+    // struct-element array's field reads/writes find the field's own
+    // declared type (struct_decls_.find(struct_name)).
+    std::string_view struct_name{};
+    // True while the name denotes a module-level `static` array (a local
+    // that shadows it, or a parameter of the same name, is not global). A
+    // call that may write the static rebinds it to a fresh array symbol; a
+    // struct array's contents are additionally opaque on every read (see
+    // struct_array_read_term), a local struct array is tracked exactly.
+    bool global = false;
+};
+
+/**
+ * @brief One array element read met while lowering a predicate
+ * (`level[i]`, `old(level[i])`).
+ *
+ * The predicate lowering builds the `select` term and records the read; the
+ * verifier then proves the index in bounds and assumes what it knows about
+ * the element (its width, an ingested array's value range, a `const`
+ * array's value). `guard` is the condition under which the read is
+ * evaluated: the earlier operands of the enclosing `&&` chain, or the
+ * negation of the earlier operands of an `||` chain. `bound_vars` are the
+ * quantified variables the read sits under, innermost last, whose range
+ * conditions are already part of `guard`.
+ */
+struct ArrayRead
+{
+    std::string_view array;
+    curlee::source::Span span;
+    z3::expr index;
+    z3::expr element;
+    z3::expr guard;
+    std::vector<z3::expr> bound_vars;
+};
+
 /**
  * @brief Context used when lowering predicates to Z3 expressions.
  *
@@ -156,9 +237,31 @@ struct LoweringContext
     // Fixed-size array bindings (`let q: [T; N] = ...`): name -> array-sort
     // Z3 term (`(Array Int Int)` for the MVP element kinds). Array reads lower
     // to `select`, writes to `store`, so read-over-write coherence is exact.
-    // Only used by the verifier's expression lowering (predicates are
-    // Int/Bool-only and cannot reference array elements).
+    // The verifier's expression lowering uses it, and a predicate reads an
+    // element of one of these arrays when `array_reads` is set.
     std::unordered_map<std::string_view, z3::expr> array_vars;
+
+    // Length and element kind of the arrays a predicate may read, by name.
+    // Null (with `array_reads`) when the clause being lowered may not read
+    // array elements.
+    const std::unordered_map<std::string_view, ArrayMeta>* array_meta =
+        nullptr;
+
+    // The arrays and scalars as they were when the function was entered, for
+    // `old(...)`. Parameters cannot be assigned, so they are the same as in
+    // `int_vars`/`bool_vars`; a module-level scalar may have changed.
+    std::unordered_map<std::string_view, z3::expr> old_array_vars;
+    std::unordered_map<std::string_view, z3::expr> old_int_vars;
+    std::unordered_map<std::string_view, z3::expr> old_bool_vars;
+
+    // Receives every array element read the predicate makes. Null when the
+    // clause being lowered may not read array elements: such a read is then
+    // a diagnostic instead of an unchecked `select`.
+    std::vector<ArrayRead>* array_reads = nullptr;
+
+    // While lowering the right operand of `&&`/`||`: the condition under
+    // which it is evaluated (see ArrayRead::guard).
+    std::optional<z3::expr> read_guard;
 
     // A struct-typed value's fields, tracked one Z3 symbol per scalar field
     // rather than as a single opaque term: binding name -> field name ->
@@ -348,6 +451,22 @@ void record_float_term(const LoweringContext& ctx, const FloatTerm& term);
  * `while` conditions, returns, bindings) so the two cannot drift apart.
  */
 [[nodiscard]] z3::expr trunc_div(const z3::expr& a, const z3::expr& b);
+
+/**
+ * @brief `value >> amount` as floor division, when `amount` is a constant
+ * from 0 to 62; nothing for any other amount.
+ *
+ * Right shift by a constant is an arithmetic shift, which is `floor(value /
+ * 2^amount)`. Lowering it that way keeps it in linear integer arithmetic;
+ * through Z3's bit-vector conversion the same shift made `curlee check` of a
+ * large program run for minutes (issue curlee-retro#64). The two agree for
+ * every value that fits a 64-bit `Int`, and the division is also right for
+ * an unsigned value above 2^63, which the bit-vector form read as negative.
+ * Shared by the predicate path (contracts) and the expression path (bodies)
+ * so the two cannot drift apart.
+ */
+[[nodiscard]] std::optional<z3::expr>
+constant_shift_right(const z3::expr& value, const z3::expr& amount);
 
 /**
  * @brief Truncating integer remainder: `a % b` takes the sign of `a` (or
