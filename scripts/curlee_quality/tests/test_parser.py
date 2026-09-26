@@ -56,7 +56,7 @@ def test_extern_and_ghost_declarations_and_array_return_types() -> None:
         "extern fn out(a: Int) -> Unit [ fuel 10; ];\n"
         "extern fn in_() -> Int;\n"
         "ghost fn g(x: Int) -> Bool [ ensures result == true; ] { }\n"
-        "fn arr() -> [Int; 4] [ ensures true; ] { }\n"
+        "fn arr() -> [Int; 4] [ ensures a[0] >= 0; ] { }\n"
     )
     found = parse_source(source)
     assert [(f.name, f.is_extern, f.has_contract) for f in found] == [
