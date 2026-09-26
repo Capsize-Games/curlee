@@ -449,6 +449,22 @@ void record_float_term(const LoweringContext& ctx, const FloatTerm& term);
 [[nodiscard]] z3::expr trunc_div(const z3::expr& a, const z3::expr& b);
 
 /**
+ * @brief `value >> amount` as floor division, when `amount` is a constant
+ * from 0 to 62; nothing for any other amount.
+ *
+ * Right shift by a constant is an arithmetic shift, which is `floor(value /
+ * 2^amount)`. Lowering it that way keeps it in linear integer arithmetic;
+ * through Z3's bit-vector conversion the same shift made `curlee check` of a
+ * large program run for minutes (issue curlee-retro#64). The two agree for
+ * every value that fits a 64-bit `Int`, and the division is also right for
+ * an unsigned value above 2^63, which the bit-vector form read as negative.
+ * Shared by the predicate path (contracts) and the expression path (bodies)
+ * so the two cannot drift apart.
+ */
+[[nodiscard]] std::optional<z3::expr>
+constant_shift_right(const z3::expr& value, const z3::expr& amount);
+
+/**
  * @brief Truncating integer remainder: `a % b` takes the sign of `a` (or
  * is zero), matching the VM and freestanding C codegen (C11 6.5.5:
  * `(a / b) * b + a % b == a`). Built directly from Z3's `mod` rather than

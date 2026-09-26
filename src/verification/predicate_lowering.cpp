@@ -316,6 +316,22 @@ z3::expr trunc_div(const z3::expr& a, const z3::expr& b)
                    z3::ite(b > 0, -((-a) / b), (-a) / (-b)));
 }
 
+std::optional<z3::expr> constant_shift_right(const z3::expr& value,
+                                             const z3::expr& amount)
+{
+    constexpr std::int64_t kMaxShift = 62;
+    std::int64_t shift = 0;
+    if (!amount.simplify().is_numeral_i64(shift) || shift < 0 ||
+        shift > kMaxShift)
+    {
+        return std::nullopt;
+    }
+    const z3::expr divisor = value.ctx().int_val(
+        std::to_string(std::uint64_t{1} << static_cast<unsigned>(shift))
+            .c_str());
+    return value / divisor;
+}
+
 z3::expr trunc_rem(const z3::expr& a, const z3::expr& b)
 {
     // Built directly from Z3's `mod` rather than `a - b * trunc_div(a, b)`,
@@ -1138,6 +1154,16 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                     if (left.type != PredType::Int || right.type != PredType::Int)
                     {
                         return error_at(pred.span, "bitwise operators expect Int predicates");
+                    }
+                    if (node.op == TokenKind::ShiftRight)
+                    {
+                        if (const auto shifted =
+                                constant_shift_right(left.expr, right.expr))
+                        {
+                            return TypedExpr{*shifted, PredType::Int,
+                                             left.is_literal &&
+                                                 right.is_literal};
+                        }
                     }
                     constexpr unsigned kWidth = 64;
                     const z3::expr left_bv = z3::int2bv(kWidth, left.expr);
