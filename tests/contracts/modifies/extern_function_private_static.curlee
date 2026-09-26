@@ -1,0 +1,8 @@
+// The host code cannot reach a static that is not `extern`.
+// expect: fail
+// error: an extern fn can only modify extern statics, and 'a' is not one
+
+static a: [Int; 4] = [0; 4];
+
+extern fn host_tick() -> Unit
+  [ modifies a; ];

@@ -1,0 +1,18 @@
+// A body that writes only what it lists is accepted.
+// expect: pass
+// run: result 3
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn set_a() -> Unit
+  [ modifies a; ]
+{
+  a[0] = 3;
+  return;
+}
+
+fn main() -> Int {
+  set_a();
+  return a[0];
+}

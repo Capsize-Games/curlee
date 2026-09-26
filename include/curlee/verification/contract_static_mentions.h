@@ -13,9 +13,9 @@ namespace curlee::verification
 {
 
 /**
- * @brief The members of `statics` named in `f`'s `requires` and `ensures`
- * clauses, in element reads, `old`, `forall` bodies and ghost function
- * arguments. A parameter with the same name as a static hides it.
+ * @brief The members of `statics` named in `f`'s `requires`, `ensures` and
+ * `modifies` clauses, in element reads, `old`, `forall` bodies and ghost
+ * function arguments. A parameter with the same name as a static hides it.
  */
 [[nodiscard]] StaticNames
 contract_static_mentions(const curlee::parser::Function& f,

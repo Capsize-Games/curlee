@@ -1,0 +1,11 @@
+// A constant array cannot be modified.
+// expect: fail
+// error: 'T' is a constant and cannot be modified
+
+const T: [Int; 2] = [1, 2];
+
+fn f() -> Unit
+  [ modifies T; ]
+{
+  return;
+}

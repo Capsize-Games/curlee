@@ -758,6 +758,13 @@ struct Block
     std::vector<Stmt> stmts;
 };
 
+/** @brief One name in a `modifies` clause. */
+struct ModifiesName
+{
+    curlee::source::Span span;
+    std::string_view name;
+};
+
 /**
  * @brief Top-level function definition with parameters, body and contracts.
  */
@@ -806,6 +813,14 @@ struct Function
     // the opaque body's cost. When absent, a function is not subject to a
     // static fuel obligation (backward-compatible).
     std::optional<Pred> fuel_bound;
+
+    // Optional frame clause `modifies a, b;`: the module-level statics this
+    // function may write, directly or through the functions it calls. Present
+    // (possibly empty) when the clause appears. The verifier rejects a body
+    // that writes anything else, and callers treat every other static as
+    // unchanged by a call. For an `extern fn` the list is a *trusted*
+    // annotation of the opaque body's effect.
+    std::optional<std::vector<ModifiesName>> modifies;
 
     // Optional return type (MVP: identifier only). Present when `->` appears.
     std::optional<TypeName> return_type;

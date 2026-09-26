@@ -784,6 +784,7 @@ class Verifier
         collect_globals(program);
         collect_signatures(program);
         static_effects_ = compute_static_effects(program);
+        report_frame_violations();
         collect_invariant_statics(program);
         check_static_invariant_initializers();
 
@@ -5081,13 +5082,24 @@ class Verifier
         return true;
     }
 
+    // Whether the function being checked can involve `name` in a fact (see
+    // StaticEffects::mentions). What a call does to any other static is not
+    // tracked, because nothing the function proves depends on it.
+    bool static_is_tracked(std::string_view name) const
+    {
+        return !current_function_.has_value() ||
+               current_function_->decl == nullptr ||
+               static_effects_.mentions_static(current_function_->decl->name,
+                                               name);
+    }
+
     // Rebinds the module-level static `name` to an unknown value, as a call
     // that may write it leaves it. Does nothing when the name currently
     // denotes something else: a local or parameter that shadows the static.
     void havoc_static(std::string_view name)
     {
         const auto global = globals_.find(name);
-        if (global == globals_.end())
+        if (global == globals_.end() || !static_is_tracked(name))
         {
             return;
         }
@@ -5155,6 +5167,31 @@ class Verifier
     // Returns (via out param) the fresh call-result symbol when the callee has
     // a scalar result, so a `let y = f(x);` binding can alias the result and
     // inherit the callee's ensures facts.
+    // A function whose `modifies` clause lists some statics may write no
+    // others, directly or through a call.
+    void report_frame_violations()
+    {
+        for (const auto& v : static_effects_.frame_violations)
+        {
+            const std::string fn(v.function);
+            const std::string name(v.static_name);
+            Diagnostic d = error_at(
+                v.span,
+                v.callee.empty()
+                    ? "'" + fn + "' writes '" + name +
+                          "', which its 'modifies' clause does not list"
+                    : "'" + fn + "' calls '" + std::string(v.callee) +
+                          "', which may write '" + name +
+                          "', and its 'modifies' clause does not list it");
+            d.notes.push_back(
+                Related{.message = "add '" + name +
+                                   "' to the 'modifies' clause, or "
+                                   "stop writing it",
+                        .span = std::nullopt});
+            diags_.push_back(std::move(d));
+        }
+    }
+
     // ---- Static array invariants -------------------------------------
     //
     // `static a: [T; N] = init invariant P;` says P holds for the initial
@@ -5190,10 +5227,10 @@ class Verifier
                 meta->second.kind != TypeKind::Array ||
                 meta->second.elem_kind == TypeKind::Struct)
             {
-                diags_.push_back(error_at(
-                    g.invariants.front().span,
-                    "an invariant is supported on arrays of Int, Bool or "
-                    "unsigned elements only"));
+                diags_.push_back(
+                    error_at(g.invariants.front().span,
+                             "an invariant is supported on arrays of Int or "
+                             "unsigned elements only"));
                 continue;
             }
             invariant_statics_.emplace(g.name, &g);
@@ -5276,33 +5313,42 @@ class Verifier
     invariant_names_in(const StaticNames& names) const
     {
         std::vector<std::string_view> out;
-        for (const auto name : names)
+        for (const auto& entry : invariant_statics_)
         {
-            if (invariant_applies(name))
+            if (names.contains(entry.first) && invariant_applies(entry.first))
             {
-                out.push_back(name);
+                out.push_back(entry.first);
             }
         }
         std::sort(out.begin(), out.end());
         return out;
     }
 
-    // The statics a call to `call`'s callee touches; every invariant
-    // static for a callee that is not a plain function name.
-    StaticNames statics_touched_by(const CallExpr& call) const
+    // The statics with an invariant that a call to `call`'s callee touches
+    // (or, with `written_only`, may write): every one for a callee that is
+    // not a plain function name.
+    std::vector<std::string_view>
+    invariant_names_of_call(const CallExpr& call, bool written_only) const
     {
         const auto* name =
             std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+        const StaticNames* set = nullptr;
         if (name != nullptr)
         {
-            return static_effects_.touches_of(name->name);
+            set = written_only ? &static_effects_.writes_of(name->name)
+                               : &static_effects_.touches_of(name->name);
         }
-        StaticNames all;
+        std::vector<std::string_view> out;
         for (const auto& entry : invariant_statics_)
         {
-            all.insert(entry.first);
+            if ((set == nullptr || set->contains(entry.first)) &&
+                invariant_applies(entry.first))
+            {
+                out.push_back(entry.first);
+            }
         }
-        return all;
+        std::sort(out.begin(), out.end());
+        return out;
     }
 
     // What `arg` names when it is a `&mut` argument.
@@ -5335,7 +5381,7 @@ class Verifier
     void prove_invariants_before_call(const CallExpr& call)
     {
         reject_mut_invariant_arguments(call);
-        for (const auto name : invariant_names_in(statics_touched_by(call)))
+        for (const auto name : invariant_names_of_call(call, false))
         {
             const auto* callee =
                 std::get_if<curlee::parser::NameExpr>(&call.callee->node);
@@ -5352,18 +5398,7 @@ class Verifier
     // After a call: the arrays it may have written satisfy their invariant.
     void assume_invariants_after_call(const CallExpr& call)
     {
-        const auto* callee =
-            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
-        StaticNames written;
-        if (callee != nullptr)
-        {
-            written = static_effects_.writes_of(callee->name);
-        }
-        else
-        {
-            written = statics_touched_by(call);
-        }
-        for (const auto name : invariant_names_in(written))
+        for (const auto name : invariant_names_of_call(call, true))
         {
             assume_static_invariant(name, lower_ctx_.array_vars.at(name));
         }
@@ -5523,13 +5558,13 @@ class Verifier
             ctx.array_vars.insert_or_assign(as, term->second);
             metas.insert_or_assign(as, meta->second);
         };
-        for (const auto& entry : globals_)
+        for (const auto name :
+             static_effects_.contract_statics_of(sig.decl->name))
         {
-            const auto meta = array_meta_.find(entry.first);
-            if (entry.second.kind == TypeKind::Array &&
-                meta != array_meta_.end() && meta->second.global)
+            const auto meta = array_meta_.find(name);
+            if (meta != array_meta_.end() && meta->second.global)
             {
-                bind(entry.first, entry.first);
+                bind(name, name);
             }
         }
         const std::size_t n =
@@ -7464,7 +7499,10 @@ class Verifier
         }
         for (const auto written : static_effects_.writes_of(name->name))
         {
-            out.insert(written);
+            if (static_is_tracked(written))
+            {
+                out.insert(written);
+            }
         }
     }
 
@@ -7925,11 +7963,12 @@ class Verifier
             out.push_back(LoopInvariant{&inv, {}});
         }
         StaticNames written;
-        for (const auto name : assigned_names)
+        for (const auto& entry : invariant_statics_)
         {
-            if (shadowed_names.count(name) == 0)
+            if (assigned_names.count(entry.first) != 0 &&
+                shadowed_names.count(entry.first) == 0)
             {
-                written.insert(name);
+                written.insert(entry.first);
             }
         }
         for (const auto name : invariant_names_in(written))

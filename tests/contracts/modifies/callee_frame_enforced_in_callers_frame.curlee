@@ -1,0 +1,20 @@
+// A caller's frame is checked against the callee's frame.
+// expect: fail
+// error: 'f' calls 'set_b', which may write 'b'
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn set_b() -> Unit
+  [ modifies b; ]
+{
+  b[0] = 1;
+  return;
+}
+
+fn f() -> Unit
+  [ modifies a; ]
+{
+  set_b();
+  return;
+}

@@ -1,0 +1,25 @@
+// Mutually recursive functions see each other's frames.
+// expect: fail
+// error: 'ping' calls 'pong', which may write 'b'
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn ping(n: Int) -> Unit
+  [ modifies a; ]
+{
+  if (n > 0) {
+    pong(n - 1);
+  }
+  return;
+}
+
+fn pong(n: Int) -> Unit
+  [ modifies a, b; ]
+{
+  b[0] = n;
+  if (n > 0) {
+    ping(n - 1);
+  }
+  return;
+}

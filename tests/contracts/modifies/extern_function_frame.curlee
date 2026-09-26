@@ -1,0 +1,17 @@
+// For an `extern fn` the clause is a trusted statement of what the host code
+// writes, so the caller keeps what it knows about the other `extern static`s.
+// expect: pass
+
+extern static ticks: [Int; 4] = [0; 4];
+extern static flags: [Int; 4] = [0; 4];
+
+extern fn host_tick() -> Unit
+  [ modifies ticks; ];
+
+fn f() -> Int
+  [ ensures result == 4; ]
+{
+  flags[0] = 4;
+  host_tick();
+  return flags[0];
+}

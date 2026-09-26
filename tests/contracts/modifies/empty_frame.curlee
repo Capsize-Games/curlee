@@ -1,0 +1,11 @@
+// `modifies;` says the function writes no static.
+// expect: pass
+
+static a: [Int; 4] = [0; 4];
+static b: [Int; 4] = [0; 4];
+
+fn peek() -> Int
+  [ modifies; ]
+{
+  return a[0];
+}
