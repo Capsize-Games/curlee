@@ -4,6 +4,7 @@
 #include <curlee/diag/diagnostic.h>
 #include <curlee/parser/ast.h>
 #include <curlee/types/type.h>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -24,14 +25,23 @@ namespace curlee::verification
 /**
  * @brief Signature of a ghost function callable from within predicates.
  *
- * Ghost functions referenced in predicates (e.g. `ensures result == old_sum(v);`)
- * are lowered to uninterpreted function applications, mirroring the phys_read
- * machinery. The signature describes the Z3-visible parameter/result kinds.
+ * Ghost functions referenced in predicates (e.g. `ensures result ==
+ * old_sum(v);`) are lowered to uninterpreted function applications, mirroring
+ * the phys_read machinery, unless the function's body is a single unfoldable
+ * `return` expression (see ghost_unfold.h), in which case the call is expanded
+ * in place. The signature describes the Z3-visible parameter/result kinds.
  */
 struct GhostFnSig
 {
     curlee::types::TypeKind result = curlee::types::TypeKind::Unit;
     std::vector<curlee::types::TypeKind> params;
+    /// Parameter names, in order. Only meaningful together with `body`.
+    std::vector<std::string_view> param_names;
+    /// The function's `return` expression as a predicate over `param_names`
+    /// (see unfoldable_ghost_bodies). When set, a call is replaced by this
+    /// body with the arguments substituted instead of becoming an
+    /// uninterpreted function application.
+    std::shared_ptr<const curlee::parser::Pred> body;
 };
 
 /** @brief Table of ghost function signatures: name -> signature. */

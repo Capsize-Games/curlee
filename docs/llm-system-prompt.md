@@ -117,6 +117,12 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
   verifier is path-sensitive per branch and early-return chains have
   produced spurious "ensures clause not satisfied" failures in practice.
 - A binding refinement: `let x: Int where x > 0 = 5;`
+- A named predicate: `ghost fn in_grid(i: Int) -> Bool { return i >= 0 && i < 16; }`
+  may be used in `requires`, `ensures`, loop `invariant`/`decreases` and
+  `fuel` clauses. A single-`return` body with only literals, parameters,
+  arithmetic, comparisons, `&&`, `||`, `!` and calls to other ghost
+  functions is expanded in place. Anything else stays uninterpreted and
+  proves nothing (see `docs/contract-language.md`).
 
 ### Control flow
 

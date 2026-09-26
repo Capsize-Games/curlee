@@ -1,0 +1,12 @@
+// Division and remainder by a non-zero literal are total and are expanded.
+// expect: pass
+
+ghost fn half_in_grid(i: Int) -> Bool { return i / 2 >= 0 && i / 2 < 8; }
+
+static g: [Int; 8] = [0; 8];
+
+fn get(i: Int) -> Int
+  [ requires i >= 0 && half_in_grid(i); ]
+{
+  return g[i / 2];
+}

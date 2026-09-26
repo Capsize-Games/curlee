@@ -1,0 +1,13 @@
+// A body that divides by a parameter is partial, so it is not expanded.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn ok(i: Int, d: Int) -> Bool { return i / d >= 0 && i < 4; }
+
+static g: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires ok(i, 1); ]
+{
+  return g[i];
+}

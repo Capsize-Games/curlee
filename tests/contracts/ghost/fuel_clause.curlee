@@ -1,0 +1,19 @@
+// Unfolding also applies in a `fuel` bound, for the function's own bound
+// and for the bound a caller charges for the call.
+// expect: pass
+
+ghost fn budget(n: Int) -> Int { return 3 * n + 100; }
+
+fn add(a: Int, b: Int) -> Int
+  [ fuel budget(0); ]
+{
+  let sum: Int = a + b;
+  return sum;
+}
+
+fn twice(a: Int) -> Int
+  [ fuel budget(10); ]
+{
+  let x: Int = add(a, a);
+  return x;
+}
