@@ -8,6 +8,7 @@
 #include <curlee/types/type.h>
 #include <curlee/verification/checker.h>
 #include <curlee/verification/cost_model.h>
+#include <curlee/verification/ghost_unfold.h>
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>
 #include <functional>
@@ -1349,8 +1350,27 @@ class Verifier
             .struct_name = struct_elem ? type_name.name : std::string_view{}};
     }
 
+    // Records the parameter names and unfoldable body of a ghost function
+    // (see unfoldable_ghost_bodies) so predicate lowering can expand a call
+    // to it in place.
+    static void attach_ghost_body(const Function& f, GhostFnSig& sig,
+                                  const GhostBodyTable& unfoldable)
+    {
+        const auto body = unfoldable.find(f.name);
+        if (body == unfoldable.end())
+        {
+            return;
+        }
+        sig.body = body->second;
+        for (const auto& p : f.params)
+        {
+            sig.param_names.push_back(p.name);
+        }
+    }
+
     void collect_signatures(const curlee::parser::Program& program)
     {
+        const GhostBodyTable unfoldable = unfoldable_ghost_bodies(program);
         for (const auto& f : program.functions)
         {
             if (!f.return_type.has_value())
@@ -1442,6 +1462,7 @@ class Verifier
                 }
                 if (ok)
                 {
+                    attach_ghost_body(f, ghost_sig, unfoldable);
                     ghost_fns_.emplace(f.name, std::move(ghost_sig));
                 }
             }

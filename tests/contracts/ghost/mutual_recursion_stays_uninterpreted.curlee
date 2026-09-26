@@ -1,0 +1,14 @@
+// Two ghost functions that call each other are not expanded.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn even_ok(i: Int) -> Bool { return odd_ok(i) || (i >= 0 && i < 4); }
+ghost fn odd_ok(i: Int) -> Bool { return even_ok(i); }
+
+static g: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires even_ok(i); ]
+{
+  return g[i];
+}
