@@ -1,0 +1,13 @@
+// An error inside an index is reported.
+// expect: fail
+// error: unknown ghost function 'helper'
+
+static level: [Int; 4] = [0; 4];
+
+fn helper(i: Int) -> Int { return i; }
+
+fn f(i: Int) -> Int
+  [ requires level[helper(i)] > 0; ]
+{
+  return i;
+}

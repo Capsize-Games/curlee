@@ -1,0 +1,8 @@
+// A ghost function is erased from the compiled program, so code cannot call
+// it. `check` accepts the program; `run` and `build` refuse it.
+// expect: pass
+// run-error: cannot call ghost function 'g' from runnable code
+
+ghost fn g() -> Int { return 1; }
+
+fn main() -> Int { return g(); }
