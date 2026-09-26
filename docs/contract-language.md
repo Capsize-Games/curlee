@@ -133,10 +133,11 @@ cannot be shown in bounds is an error:
   call, the verifier proves the callee's `requires` in the caller's current
   state, with each array parameter bound to the array passed for it.
 - In `ensures`, it is the contents when the function returns. `old(e)` is
-  `e` evaluated in the state at entry; it is allowed only in `ensures`, and
-  since parameters cannot be assigned, it matters only for arrays. After a
-  call, the caller may rely on the callee's `ensures`, with `old` meaning the
-  state just before the call and the statics and `&mut` arrays the callee may
+  `e` evaluated in the state at entry; it is allowed only in `ensures`.
+  Parameters cannot be assigned, so it matters for arrays (and for a
+  module-level scalar, see "Limits" below). After a call, the caller may rely
+  on the callee's `ensures`, with `old` meaning the state just before the
+  call and the statics and `&mut` arrays the callee may
   write unknown apart from what the `ensures` says.
 - A parameter with the same name as a static hides it, as in the body.
 - If a caller has a local with the same name as a static, a callee's clause
@@ -239,12 +240,19 @@ Curlee runs. Curlee code that writes the array must still keep the invariant.
 ### Limits
 
 - Scalar statics cannot declare an invariant, and cannot appear in a contract.
+  A function's own `ensures` may name one (its value at the return, and its
+  value at entry inside `old`), but the verifier then rejects every call to
+  the function, because a caller cannot rely on module-level scalars.
 - Raw memory writes (`phys`, `port_out`, and stores through an `addr_of`
   address) are not tracked: they are trusted not to change a static that has
   an invariant.
 - A local or parameter with the same name as a static hides it, and the
   invariant does not apply to the local.
 - `old` cannot be used in an invariant.
+- The verifier does not check the body of a function whose parameter or
+  return types it does not support (a `String` parameter, for example). Such
+  a function may not write a static that has an invariant: that is an error at
+  the function.
 
 ## `modifies`
 

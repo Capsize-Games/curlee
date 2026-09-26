@@ -1909,6 +1909,58 @@ int main()
             fail("expected PredGroup inner to be port-opaque");
         }
 
+        // Array reads, old(...) and forall: every walker looks through them.
+        v.opaque_global_vars_.insert("lsr");
+        const auto wrapped = [&](std::string_view name)
+        {
+            std::vector<curlee::parser::Pred> shapes;
+            shapes.push_back(make_pred(
+                s, curlee::parser::PredIndex{.array = "a",
+                                             .index = make_pred_ptr(pred_name(name))}));
+            shapes.push_back(make_pred(
+                s, curlee::parser::PredOld{.inner = make_pred_ptr(pred_name(name))}));
+            for (int position = 0; position < 3; ++position)
+            {
+                const auto part = [&](int at)
+                {
+                    return at == position
+                               ? make_pred_ptr(pred_name(name))
+                               : make_pred_ptr(make_pred(
+                                     s, curlee::parser::PredInt{.lexeme = "0"}));
+                };
+                shapes.push_back(make_pred(
+                    s, curlee::parser::PredForall{.var = "i",
+                                                  .lo = part(0),
+                                                  .hi = part(1),
+                                                  .body = part(2)}));
+            }
+            return shapes;
+        };
+        for (const auto& shape : wrapped("lsr"))
+        {
+            if (!v.pred_mentions_opaque_read(shape) || !v.pred_mentions_global(shape) ||
+                !v.pred_mentions_port_opaque_read(shape))
+            {
+                fail("expected a name inside an index, old or forall to be found");
+            }
+        }
+        for (const auto& shape : wrapped("lsr"))
+        {
+            const std::unordered_set<std::string_view> names{"lsr"};
+            if (!curlee::verification::CostModel::pred_mentions_name(shape, names))
+            {
+                fail("expected the cost model to find a name inside an index, old or forall");
+            }
+        }
+        for (const auto& shape : wrapped("result"))
+        {
+            if (!v.pred_mentions_result(shape))
+            {
+                fail("expected result inside an index, old or forall to be found");
+            }
+        }
+        v.opaque_global_vars_.clear();
+
         v.opaque_read_vars_.clear();
         v.opaque_port_read_vars_.clear();
     }

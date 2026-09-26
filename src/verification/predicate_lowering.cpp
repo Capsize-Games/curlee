@@ -1381,12 +1381,6 @@ TypedResult lower_index(const curlee::parser::Pred& pred,
                         "'" + std::string(node.array) +
                             "' is not an array that a contract can read here");
     }
-    if (meta->elem_kind == TypeKind::Struct)
-    {
-        return error_at(
-            pred.span,
-            "elements of an array of structs cannot be read in a contract");
-    }
     auto index = lower_node(*node.index, ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(index))
     {
@@ -1414,6 +1408,8 @@ TypedResult lower_old(const curlee::parser::Pred& inner,
 {
     LoweringContext entry = ctx;
     entry.array_vars = ctx.old_array_vars;
+    entry.int_vars = ctx.old_int_vars;
+    entry.bool_vars = ctx.old_bool_vars;
     entry.result_int.reset();
     entry.result_bool.reset();
     entry.result_float.reset();

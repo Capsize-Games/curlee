@@ -1,0 +1,11 @@
+// The index is closed by `]`.
+// expect: fail
+// error: expected ']' after index
+
+static level: [Int; 4] = [0; 4];
+
+fn f(i: Int) -> Int
+  [ requires level[i > 0; ]
+{
+  return 0;
+}
