@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from quality_lex import code_mask
+
 CPP_EXTENSIONS = (
     ".h",
     ".hpp",
@@ -131,6 +133,9 @@ def approx_complexity(lines: list[str]) -> int:
 def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any], list[Violation], list[str]]:
     text = path.read_text(encoding="utf-8", errors="replace")
     lines = text.splitlines()
+    # Brace/paren/header/complexity measurement runs on a mask that
+    # blanks literals and comments; line counting keeps using real text.
+    masked_lines = code_mask(text).splitlines()
     violations: list[Violation] = []
 
     non_empty_non_comment_loc = sum(1 for line in lines if is_code_line(line))
@@ -225,27 +230,29 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
     function_metrics: list[dict[str, Any]] = []
     i = 0
     while i < len(lines):
-        line = lines[i]
+        line = masked_lines[i]
         if not looks_like_function_header(line):
             i += 1
             continue
 
         start_line = i + 1
         brace_line = i
-        while brace_line < len(lines) and "{" not in lines[brace_line]:
+        while brace_line < len(lines) and "{" not in masked_lines[brace_line]:
             brace_line += 1
         if brace_line == len(lines):
             i += 1
             continue
-        if brace_line != i and lines[brace_line].strip() != "{":
+        if brace_line != i and masked_lines[brace_line].strip() != "{":
             i += 1
             continue
 
-        brace_balance = lines[brace_line].count("{")
-        brace_balance -= lines[brace_line].count("}")
+        brace_balance = masked_lines[brace_line].count("{")
+        brace_balance -= masked_lines[brace_line].count("}")
         j = brace_line + 1
         while j < len(lines) and brace_balance > 0:
-            brace_balance += lines[j].count("{") - lines[j].count("}")
+            brace_balance += (
+                masked_lines[j].count("{") - masked_lines[j].count("}")
+            )
             j += 1
 
         end_line = j
@@ -255,7 +262,7 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
             continue
 
         loc = sum(1 for ln in block if is_code_line(ln))
-        complexity = approx_complexity(block)
+        complexity = approx_complexity(masked_lines[i:j])
 
         function_metrics.append(
             {
@@ -299,21 +306,25 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
     class_metrics: list[dict[str, Any]] = []
     i = 0
     while i < len(lines):
-        if CLASS_HEADER_RE.match(lines[i]) is None:
+        if CLASS_HEADER_RE.match(masked_lines[i]) is None:
             i += 1
             continue
 
         start_line = i + 1
         j = i
-        while j < len(lines) and "{" not in lines[j]:
+        while j < len(lines) and "{" not in masked_lines[j]:
             j += 1
         if j == len(lines):
             break
 
-        brace_balance = lines[j].count("{") - lines[j].count("}")
+        brace_balance = (
+            masked_lines[j].count("{") - masked_lines[j].count("}")
+        )
         j += 1
         while j < len(lines) and brace_balance > 0:
-            brace_balance += lines[j].count("{") - lines[j].count("}")
+            brace_balance += (
+                masked_lines[j].count("{") - masked_lines[j].count("}")
+            )
             j += 1
 
         block = lines[i:j]
