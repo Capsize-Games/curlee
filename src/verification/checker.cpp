@@ -5759,142 +5759,152 @@ class Verifier
         return base_name->name == "python_ffi" && member->member == "call";
     }
 
-    // Check a call-heavy expression for requires/ensures obligations. When the
-    // expression is (or wraps) a plain function call, the outermost call's
-    // fresh result symbol is written to `out_result` (when non-null) so the
-    // caller can bind a let to it and inherit the callee's ensures facts.
-    void check_expr_for_calls(const Expr& e, std::optional<z3::expr>* out_result = nullptr)
+    // Scan a call expression's own requires/ensures (unless it is a
+    // `python_ffi` call, handled elsewhere) plus each argument. The outermost
+    // call's fresh result symbol wins; nested call results are discarded
+    // (they cannot be bound to this expression).
+    void check_call_expr_for_calls(const CallExpr& call,
+                                   std::optional<z3::expr>* out_result)
     {
+        std::optional<z3::expr> call_result;
+        if (!is_python_ffi_call(call))
+        {
+            check_call(call, &call_result);
+        }
+        for (const auto& arg : call.args)
+        {
+            check_expr_for_calls(arg, nullptr);
+        }
+        if (out_result != nullptr && call_result.has_value())
+        {
+            *out_result = call_result;
+        }
+    }
+
+    // Visit the children of the structural kinds for a call scan: member base,
+    // unary operand, binary operands, an index's INDEX only (an array base is
+    // a plain binding) and the aggregate literal forms.
+    template <typename F>
+    bool for_each_structural_call_child(const Expr& e, F& visit) const
+    {
+        bool handled = true;
         std::visit(
             [&](const auto& node)
             {
                 using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, CallExpr>)
+                if constexpr (std::is_same_v<Node, MemberExpr>)
                 {
-                    std::optional<z3::expr> call_result;
-                    if (!is_python_ffi_call(node))
-                    {
-                        check_call(node, &call_result);
-                    }
-                    for (const auto& arg : node.args)
-                    {
-                        check_expr_for_calls(arg, nullptr);
-                    }
-                    // The outermost call's result wins; nested call results are
-                    // discarded (they cannot be bound to this expression).
-                    if (out_result != nullptr && call_result.has_value())
-                    {
-                        *out_result = call_result;
-                    }
+                    visit_expr_if_set(node.base, visit);
                 }
-                else if constexpr (std::is_same_v<Node, MemberExpr>)
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::UnaryExpr>)
                 {
-                    if (node.base)
-                    {
-                        check_expr_for_calls(*node.base, nullptr);
-                    }
+                    visit(*node.rhs);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::BinaryExpr>)
                 {
-                    check_expr_for_calls(*node.rhs, nullptr);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
-                {
-                    check_expr_for_calls(*node.lhs, nullptr);
-                    check_expr_for_calls(*node.rhs, nullptr);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
-                {
-                    check_expr_for_calls(*node.inner, out_result);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PhysReadExpr>)
-                {
-                    if (node.base)
-                    {
-                        check_expr_for_calls(*node.base, nullptr);
-                    }
+                    visit(*node.lhs);
+                    visit(*node.rhs);
                 }
                 else if constexpr (std::is_same_v<Node, IndexExpr>)
                 {
-                    // The base is a plain array binding (no calls); the index
-                    // may contain calls.
-                    if (node.index)
-                    {
-                        check_expr_for_calls(*node.index, nullptr);
-                    }
+                    visit_expr_if_set(node.index, visit);
                 }
-                else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
+                else if constexpr (std::is_same_v<
+                                       Node, curlee::parser::ArrayLiteralExpr>)
                 {
-                    if (node.value)
-                    {
-                        check_expr_for_calls(*node.value, nullptr);
-                    }
+                    visit_expr_if_set(node.value, visit);
                     for (const auto& el : node.list_elements)
                     {
-                        check_expr_for_calls(el, nullptr);
+                        visit(el);
                     }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PhysWriteExpr>)
-                {
-                    if (node.base)
-                    {
-                        check_expr_for_calls(*node.base, nullptr);
-                    }
-                    if (node.value)
-                    {
-                        check_expr_for_calls(*node.value, nullptr);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, PortIOExpr>)
-                {
-                    // Port I/O is not a function call; scan the port expression
-                    // (issue #276: it is a general Int expression) and the out*
-                    // value for calls.
-                    if (node.port)
-                    {
-                        check_expr_for_calls(*node.port, nullptr);
-                    }
-                    if (node.value)
-                    {
-                        check_expr_for_calls(*node.value, nullptr);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
-                {
-                    // A runtime phys read is not a function call; scan the
-                    // address expression (issue #279: it is a general Int/U64
-                    // expression) for calls.
-                    if (node.addr)
-                    {
-                        check_expr_for_calls(*node.addr, nullptr);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
-                {
-                    // A runtime phys write is not a function call; scan the
-                    // address and value expressions (issue #285) for calls.
-                    if (node.addr)
-                    {
-                        check_expr_for_calls(*node.addr, nullptr);
-                    }
-                    if (node.value)
-                    {
-                        check_expr_for_calls(*node.value, nullptr);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, AddrOfExpr>)
-                {
-                    // `addr_of(arr)` is not a function call; the target is a
-                    // plain array binding name (no calls inside) — the type
-                    // checker enforces this, so there is nothing to scan.
-                    (void)node;
                 }
                 else
                 {
-                    (void)node;
+                    handled = false;
                 }
             },
             e.node);
+        return handled;
+    }
+
+    // Visit the children of the builtin kinds for a call scan — a port I/O
+    // port/value, and the phys and runtime-phys address/value operands.
+    template <typename F>
+    bool for_each_builtin_call_child(const Expr& e, F& visit) const
+    {
+        bool handled = true;
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node,
+                                             curlee::parser::PhysReadExpr>)
+                {
+                    visit_expr_if_set(node.base, visit);
+                }
+                else if constexpr (std::is_same_v<
+                                       Node, curlee::parser::PhysWriteExpr>)
+                {
+                    visit_expr_if_set(node.base, visit);
+                    visit_expr_if_set(node.value, visit);
+                }
+                else if constexpr (std::is_same_v<Node, PortIOExpr>)
+                {
+                    visit_expr_if_set(node.port, visit);
+                    visit_expr_if_set(node.value, visit);
+                }
+                else if constexpr (std::is_same_v<
+                                       Node,
+                                       curlee::parser::RuntimePhysReadExpr>)
+                {
+                    visit_expr_if_set(node.addr, visit);
+                }
+                else if constexpr (std::is_same_v<
+                                       Node,
+                                       curlee::parser::RuntimePhysWriteExpr>)
+                {
+                    visit_expr_if_set(node.addr, visit);
+                    visit_expr_if_set(node.value, visit);
+                }
+                else
+                {
+                    handled = false;
+                }
+            },
+            e.node);
+        return handled;
+    }
+
+    // Check a call-heavy expression for requires/ensures obligations. When the
+    // expression is (or wraps) a plain function call, the outermost call's
+    // fresh result symbol is written to `out_result` (when non-null) so the
+    // caller can bind a let to it and inherit the callee's ensures facts.
+    // `addr_of(arr)` and every leaf are boundaries: the target of `addr_of` is
+    // a plain binding name (type-checker enforced), so neither carries a call.
+    void check_expr_for_calls(const Expr& e,
+                              std::optional<z3::expr>* out_result = nullptr)
+    {
+        if (const auto* call = std::get_if<CallExpr>(&e.node); call != nullptr)
+        {
+            check_call_expr_for_calls(*call, out_result);
+            return;
+        }
+        if (const auto* group =
+                std::get_if<curlee::parser::GroupExpr>(&e.node);
+            group != nullptr)
+        {
+            check_expr_for_calls(*group->inner, out_result);
+            return;
+        }
+        auto visit = [&](const Expr& child)
+        { check_expr_for_calls(child, nullptr); };
+        if (for_each_structural_call_child(e, visit))
+        {
+            return;
+        }
+        (void)for_each_builtin_call_child(e, visit);
     }
 
     void check_return(const ReturnStmt& s, Span span, TypeKind expected_return)
