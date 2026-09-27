@@ -5907,6 +5907,90 @@ class Verifier
         (void)for_each_builtin_call_child(e, visit);
     }
 
+    // Reject every `ensures` clause that mentions `result` when the returned
+    // value is an opaque read (MMIO or port I/O): its value is unprovable, so
+    // such a clause must be rejected with the opaque note, never silently
+    // satisfied. Reports whether the return was this opaque case.
+    bool reject_opaque_return_ensures(const ReturnStmt& s, const Function& func,
+                                      Span span)
+    {
+        if (!expr_is_opaque_read(*s.value))
+        {
+            return false;
+        }
+        const bool result_is_port = expr_is_port_opaque_read(*s.value);
+        const bool result_is_global = expr_is_global_read(*s.value);
+        for (const auto& ens : func.ensures)
+        {
+            if (pred_mentions_result(ens))
+            {
+                reject_opaque_read_contract(
+                    ens.span,
+                    opaque_contract_message("ensures", result_is_port,
+                                            result_is_global,
+                                            /*noun=*/"result"),
+                    result_is_port, result_is_global);
+            }
+        }
+        drain_pending_float_obligations(span);
+        return true;
+    }
+
+    // Discharge the `ensures` clauses of a float-returning function (issue
+    // #305 F3) against the returned value's `(r, e)` carrier, raising the
+    // §4.3 step-4 magnitude obligation for the returned term itself
+    // (returning a float IS a use, regardless of what the clauses say).
+    void check_float_return_ensures(const ReturnStmt& s, const ExprValue& value,
+                                    const Function& func, Span span)
+    {
+        if (!value.fterm.has_value())
+        {
+            diags_.push_back(error_at(
+                s.value->span,
+                "verification cannot model this floating-point return value, so the "
+                "'ensures' clauses cannot be discharged"));
+            drain_pending_float_obligations(span);
+            return;
+        }
+        std::vector<FloatObligation> returned_floor_obligations;
+        returned_floor_obligations.swap(pending_float_obligations_);
+        check_float_magnitudes(s.value->span, {*value.fterm},
+                               returned_floor_obligations);
+        LoweringContext ensure_ctx = lower_ctx_;
+        ensure_ctx.result_float = value.fterm;
+        for (const auto& ens : func.ensures)
+        {
+            check_float_clause(ens, ensure_ctx, {}, "ensures clause not satisfied");
+        }
+    }
+
+    // Discharge the `ensures` clauses of an Int/Bool return against the
+    // returned value, binding `result` in the clause context, then drain any
+    // float obligations the lowering buffered.
+    void check_scalar_return_ensures(const Function& func, TypeKind expected_return,
+                                     const ExprValue& value, Span span)
+    {
+        const std::string result_symbol = "result";
+        std::vector<z3::expr> ensure_facts;
+        LoweringContext ensure_ctx = lower_ctx_;
+
+        if (expected_return == TypeKind::Int)
+        {
+            auto result = solver_.context().int_const(result_symbol.c_str());
+            ensure_ctx.result_int = result;
+            ensure_facts.push_back(result == value.expr);
+        }
+        if (expected_return == TypeKind::Bool)
+        {
+            auto result = solver_.context().bool_const(result_symbol.c_str());
+            ensure_ctx.result_bool = result;
+            ensure_facts.push_back(result == value.expr);
+        }
+
+        check_ensures_clauses(func.ensures, ensure_ctx, ensure_facts);
+        drain_pending_float_obligations(span);
+    }
+
     void check_return(const ReturnStmt& s, Span span, TypeKind expected_return)
     {
         if (!current_function_.has_value())
@@ -5972,72 +6056,17 @@ class Verifier
         // A function returning an opaque read value (MMIO or port I/O) has an
         // unprovable `result`: any ensures clause mentioning it must be rejected
         // with the opaque note, never silently satisfied.
-        const bool result_is_opaque = expr_is_opaque_read(*s.value);
-        if (result_is_opaque)
+        if (reject_opaque_return_ensures(s, *func, span))
         {
-            const bool result_is_port = expr_is_port_opaque_read(*s.value);
-            const bool result_is_global = expr_is_global_read(*s.value);
-            for (const auto& ens : func->ensures)
-            {
-                if (pred_mentions_result(ens))
-                {
-                    reject_opaque_read_contract(
-                        ens.span,
-                        opaque_contract_message("ensures", result_is_port, result_is_global,
-                                                /*noun=*/"result"),
-                        result_is_port, result_is_global);
-                }
-            }
-            drain_pending_float_obligations(span);
             return;
         }
 
-        // A floating-point result (issue #305 F3): the `ensures` clauses are
-        // discharged against the returned value's `(r, e)` carrier, with the
-        // §4.3 step-4 magnitude obligation raised for the returned term itself
-        // (returning a float IS a use, regardless of what the clauses say).
         if (curlee::types::is_float_kind(expected_return))
         {
-            if (!value.fterm.has_value())
-            {
-                diags_.push_back(error_at(
-                    s.value->span,
-                    "verification cannot model this floating-point return value, so the "
-                    "'ensures' clauses cannot be discharged"));
-                drain_pending_float_obligations(span);
-                return;
-            }
-            std::vector<FloatObligation> returned_floor_obligations;
-            returned_floor_obligations.swap(pending_float_obligations_);
-            check_float_magnitudes(s.value->span, {*value.fterm}, returned_floor_obligations);
-            LoweringContext ensure_ctx = lower_ctx_;
-            ensure_ctx.result_float = value.fterm;
-            for (const auto& ens : func->ensures)
-            {
-                check_float_clause(ens, ensure_ctx, {}, "ensures clause not satisfied");
-            }
+            check_float_return_ensures(s, value, *func, span);
             return;
         }
-
-        const std::string result_symbol = "result";
-        std::vector<z3::expr> ensure_facts;
-        LoweringContext ensure_ctx = lower_ctx_;
-
-        if (expected_return == TypeKind::Int)
-        {
-            auto result = solver_.context().int_const(result_symbol.c_str());
-            ensure_ctx.result_int = result;
-            ensure_facts.push_back(result == value.expr);
-        }
-        if (expected_return == TypeKind::Bool)
-        {
-            auto result = solver_.context().bool_const(result_symbol.c_str());
-            ensure_ctx.result_bool = result;
-            ensure_facts.push_back(result == value.expr);
-        }
-
-        check_ensures_clauses(func->ensures, ensure_ctx, ensure_facts);
-        drain_pending_float_obligations(span);
+        check_scalar_return_ensures(*func, expected_return, value, span);
     }
 
     // A function that returns Unit has no `result`, but its `ensures`
