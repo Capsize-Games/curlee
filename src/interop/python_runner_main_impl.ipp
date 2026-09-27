@@ -20,50 +20,19 @@ struct Json
     using Object = std::map<std::string, Json>;
     using Array = std::vector<Json>;
 
-    std::variant<std::nullptr_t, bool, double, std::string, Object, Array>
-        value;
+    std::variant<std::nullptr_t, bool, double, std::string, Object, Array> value;
 
-    [[nodiscard]] bool is_null() const
-    {
-        return std::holds_alternative<std::nullptr_t>(value);
-    }
-    [[nodiscard]] bool is_bool() const
-    {
-        return std::holds_alternative<bool>(value);
-    }
-    [[nodiscard]] bool is_number() const
-    {
-        return std::holds_alternative<double>(value);
-    }
-    [[nodiscard]] bool is_string() const
-    {
-        return std::holds_alternative<std::string>(value);
-    }
-    [[nodiscard]] bool is_object() const
-    {
-        return std::holds_alternative<Object>(value);
-    }
-    [[nodiscard]] bool is_array() const
-    {
-        return std::holds_alternative<Array>(value);
-    }
+    [[nodiscard]] bool is_null() const { return std::holds_alternative<std::nullptr_t>(value); }
+    [[nodiscard]] bool is_bool() const { return std::holds_alternative<bool>(value); }
+    [[nodiscard]] bool is_number() const { return std::holds_alternative<double>(value); }
+    [[nodiscard]] bool is_string() const { return std::holds_alternative<std::string>(value); }
+    [[nodiscard]] bool is_object() const { return std::holds_alternative<Object>(value); }
+    [[nodiscard]] bool is_array() const { return std::holds_alternative<Array>(value); }
 
-    [[nodiscard]] const Object* as_object() const
-    {
-        return std::get_if<Object>(&value);
-    }
-    [[nodiscard]] const Array* as_array() const
-    {
-        return std::get_if<Array>(&value);
-    }
-    [[nodiscard]] const std::string* as_string() const
-    {
-        return std::get_if<std::string>(&value);
-    }
-    [[nodiscard]] const double* as_number() const
-    {
-        return std::get_if<double>(&value);
-    }
+    [[nodiscard]] const Object* as_object() const { return std::get_if<Object>(&value); }
+    [[nodiscard]] const Array* as_array() const { return std::get_if<Array>(&value); }
+    [[nodiscard]] const std::string* as_string() const { return std::get_if<std::string>(&value); }
+    [[nodiscard]] const double* as_number() const { return std::get_if<double>(&value); }
 };
 
 struct JsonParser
@@ -221,8 +190,7 @@ struct JsonParser
         if (!eof() && input[pos] == '.')
         {
             ++pos;
-            while (!eof() &&
-                   std::isdigit(static_cast<unsigned char>(input[pos])))
+            while (!eof() && std::isdigit(static_cast<unsigned char>(input[pos])))
             {
                 ++pos;
             }
@@ -230,14 +198,12 @@ struct JsonParser
         if (!eof() && (input[pos] == 'e' || input[pos] == 'E'))
         {
             ++pos;
-            const bool has_exp_sign =
-                !eof() && (input[pos] == '+' || input[pos] == '-');
+            const bool has_exp_sign = !eof() && (input[pos] == '+' || input[pos] == '-');
             if (has_exp_sign)
             {
                 ++pos;
             }
-            while (!eof() &&
-                   std::isdigit(static_cast<unsigned char>(input[pos])))
+            while (!eof() && std::isdigit(static_cast<unsigned char>(input[pos])))
             {
                 ++pos;
             }
@@ -431,8 +397,7 @@ std::string json_serialize(const Json& value)
     return out;
 }
 
-std::optional<std::string> json_get_string(const Json::Object& obj,
-                                           const std::string& key)
+std::optional<std::string> json_get_string(const Json::Object& obj, const std::string& key)
 {
     const auto it = obj.find(key);
     if (it == obj.end() || !it->second.is_string())
@@ -442,8 +407,7 @@ std::optional<std::string> json_get_string(const Json::Object& obj,
     return *it->second.as_string();
 }
 
-std::optional<double> json_get_number(const Json::Object& obj,
-                                      const std::string& key)
+std::optional<double> json_get_number(const Json::Object& obj, const std::string& key)
 {
     const auto it = obj.find(key);
     if (it == obj.end() || !it->second.is_number())
@@ -453,8 +417,7 @@ std::optional<double> json_get_number(const Json::Object& obj,
     return *it->second.as_number();
 }
 
-std::optional<Json> json_get_object(const Json::Object& obj,
-                                    const std::string& key)
+std::optional<Json> json_get_object(const Json::Object& obj, const std::string& key)
 {
     const auto it = obj.find(key);
     if (it == obj.end() || !it->second.is_object())
@@ -505,8 +468,7 @@ int main()
     std::string line;
     if (!std::getline(std::cin, line))
     {
-        const auto resp =
-            make_error_response("", "invalid_request", "empty input");
+        const auto resp = make_error_response("", "invalid_request", "empty input");
         std::cout << json_serialize(resp) << "\n";
         return 2;
     }
@@ -514,8 +476,7 @@ int main()
     const auto parsed = parse_json(line);
     if (!parsed.has_value() || !parsed->is_object())
     {
-        const auto resp =
-            make_error_response("", "invalid_request", "malformed json");
+        const auto resp = make_error_response("", "invalid_request", "malformed json");
         std::cout << json_serialize(resp) << "\n";
         return 2;
     }
@@ -533,8 +494,7 @@ int main()
     if (!v.has_value() || !is_integral(*v) || static_cast<int>(*v) != 1)
     {
         const auto resp =
-            make_error_response(id, "protocol_version_unsupported",
-                                "unsupported protocol version");
+            make_error_response(id, "protocol_version_unsupported", "unsupported protocol version");
         std::cout << json_serialize(resp) << "\n";
         return 2;
     }
@@ -542,8 +502,7 @@ int main()
     const auto op = json_get_string(obj, "op");
     if (!op.has_value())
     {
-        const auto resp =
-            make_error_response(id, "invalid_request", "missing op");
+        const auto resp = make_error_response(id, "invalid_request", "missing op");
         std::cout << json_serialize(resp) << "\n";
         return 2;
     }
@@ -558,20 +517,18 @@ int main()
     if (*op == "echo")
     {
         const auto echo_obj = json_get_object(obj, "echo");
-        const bool echo_obj_ok =
-            echo_obj.has_value() && echo_obj->is_object(); // GCOVR_EXCL_LINE
+        const bool echo_obj_ok = echo_obj.has_value() && echo_obj->is_object(); // GCOVR_EXCL_LINE
         if (!echo_obj_ok)
         {
-            const auto resp = make_error_response(id, "invalid_request",
-                                                  "missing echo payload");
+            const auto resp = make_error_response(id, "invalid_request", "missing echo payload");
             std::cout << json_serialize(resp) << "\n";
             return 2;
         }
         const auto payload = json_get_string(*echo_obj->as_object(), "value");
         if (!payload.has_value())
         {
-            const auto resp = make_error_response(id, "invalid_request",
-                                                  "echo.value must be string");
+            const auto resp =
+                make_error_response(id, "invalid_request", "echo.value must be string");
             std::cout << json_serialize(resp) << "\n";
             return 2;
         }

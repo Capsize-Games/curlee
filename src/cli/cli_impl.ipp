@@ -12,9 +12,9 @@
 #include <curlee/diag/render.h>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
-#include <curlee/resolver/ingest.h>
 #include <curlee/resolver/module_loader.h>
 #include <curlee/resolver/resolver.h>
+#include <curlee/resolver/ingest.h>
 #include <curlee/source/source_file.h>
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
@@ -109,75 +109,50 @@ void print_usage(std::ostream& out)
     out << "      the plain `check`/`build` gate is unchanged, and `build`\n";
     out << "      always emits a runtime guard at each such access/store\n";
     out << "      regardless of this flag.\n";
-    out << "  curlee run [--fuel <n>] [--seed <n>] [--profile] "
-           "[--profile-format <text|json>] "
+    out << "  curlee run [--fuel <n>] [--seed <n>] [--profile] [--profile-format <text|json>] "
            "[--bundle <file.bundle>] [--cap <capability>]... <file.curlee>\n";
-    out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] "
-           "...\n";
-    out << "  curlee build [--target freestanding-c] [--link] [--arch "
-           "<x86_64|i386>] "
+    out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
+    out << "  curlee build [--target freestanding-c] [--link] [--arch <x86_64|i386>] "
            "[--define NAME=VALUE]... [-o out] <entry.curlee>\n";
-    out << "    --target freestanding-c: emit freestanding C for the verified "
-           "program\n";
-    out << "      (the only supported target; no hosted builtins: no print, "
-           "no String,\n";
-    out << "      no Vec. The verification gate applies: no proof, no "
-           "build).\n";
-    out << "    --link: produce a bootable kernel ELF (kernel.elf) by "
-           "compiling the\n";
+    out << "    --target freestanding-c: emit freestanding C for the verified program\n";
+    out << "      (the only supported target; no hosted builtins: no print, no String,\n";
+    out << "      no Vec. The verification gate applies: no proof, no build).\n";
+    out << "    --link: produce a bootable kernel ELF (kernel.elf) by compiling the\n";
     out << "            emitted C + the runtime boot stub and linking with\n";
     out << "            runtime/linker.ld (requires a C compiler and ld)\n";
-    out << "    --arch <arch>: kernel architecture for --link; x86_64 "
-           "(default,\n";
-    out << "            multiboot2/PVH 64-bit) or i386 (fully 32-bit ELF; the "
-           "bundled\n";
-    out << "            libgcc32 helpers are linked automatically when the "
-           "emitted C\n";
-    out << "            uses 64-bit arithmetic, so no downstream libgcc32.c "
-           "is needed)\n";
+    out << "    --arch <arch>: kernel architecture for --link; x86_64 (default,\n";
+    out << "            multiboot2/PVH 64-bit) or i386 (fully 32-bit ELF; the bundled\n";
+    out << "            libgcc32 helpers are linked automatically when the emitted C\n";
+    out << "            uses 64-bit arithmetic, so no downstream libgcc32.c is needed)\n";
     out << "    -o <path>: output path (default out.c; --link requires -o).\n";
-    out << "  curlee run --cap phys.mem <file.curlee>  # phys.mem is "
-           "freestanding-only\n";
-    out << "    phys.mem: grants Phys<T> read()/write() MMIO access, the "
-           "runtime-address\n";
+    out << "  curlee run --cap phys.mem <file.curlee>  # phys.mem is freestanding-only\n";
+    out << "    phys.mem: grants Phys<T> read()/write() MMIO access, the runtime-address\n";
     out << "    reads (phys_read_u8/u16/u32/u64, issue #279) and writes\n";
-    out << "    (phys_write_u8/u16/u32/u64, issue #285), the address-of "
-           "builtin\n";
-    out << "    (addr_of(arr) for a Curlee-owned array's physical address, "
-           "issue #286),\n";
+    out << "    (phys_write_u8/u16/u32/u64, issue #285), the address-of builtin\n";
+    out << "    (addr_of(arr) for a Curlee-owned array's physical address, issue #286),\n";
     out << "    and the x86 port I/O builtins\n";
-    out << "    (port_inb/port_outb/port_inw/port_outw/port_inl/port_outl). "
-           "Port\n";
-    out << "    programs are rejected by the VM (freestanding-only); use "
-           "`curlee build`.\n";
+    out << "    (port_inb/port_outb/port_inw/port_outw/port_inl/port_outl). Port\n";
+    out << "    programs are rejected by the VM (freestanding-only); use `curlee build`.\n";
     out << "  curlee fmt [--check] <file>\n";
-    out << "  curlee bundle build [--root <dir>] [--stdlib-root <dir>] [--cap "
-           "<capability>]... "
+    out << "  curlee bundle build [--root <dir>] [--stdlib-root <dir>] [--cap <capability>]... "
            "<entry.curlee> <out.bundle>\n";
     out << "  curlee bundle verify <file.bundle>\n";
     out << "  curlee bundle info <file.bundle>\n";
-    out << "  curlee deps lock [--root <dir>] [--stdlib-root <dir>] "
-           "<entry.curlee> <deps.lock>\n";
-    out << "  curlee deps verify [--root <dir>] [--stdlib-root <dir>] "
-           "<entry.curlee> <deps.lock>\n";
+    out << "  curlee deps lock [--root <dir>] [--stdlib-root <dir>] <entry.curlee> <deps.lock>\n";
+    out << "  curlee deps verify [--root <dir>] [--stdlib-root <dir>] <entry.curlee> <deps.lock>\n";
 }
 
 void print_build_usage(std::ostream& out)
 {
-    out << "curlee build: emit a verified program as freestanding C (or a "
-           "bootable kernel "
+    out << "curlee build: emit a verified program as freestanding C (or a bootable kernel "
            "ELF).\n\n";
     out << "usage:\n";
-    out << "  curlee build [--target freestanding-c] [-o <path>] "
-           "<entry.curlee>\n";
-    out << "  curlee build [--target freestanding-c] --link [--arch "
-           "<x86_64|i386>] "
+    out << "  curlee build [--target freestanding-c] [-o <path>] <entry.curlee>\n";
+    out << "  curlee build [--target freestanding-c] --link [--arch <x86_64|i386>] "
            "-o <kernel.elf> <entry.curlee>\n\n";
-    out << "The full check pipeline runs first (lex -> parse -> resolve -> "
-           "type-check -> "
-           "verify).\n";
-    out << "The verification gate applies: no proof, no build (nothing is "
-           "emitted on failure).\n\n";
+    out << "The full check pipeline runs first (lex -> parse -> resolve -> type-check -> "
+            "verify).\n";
+    out << "The verification gate applies: no proof, no build (nothing is emitted on failure).\n\n";
     out << "Every array index access (read or write), and every narrowing\n";
     out << "store into a U8/U16/U32/U64 array element, the verifier could\n";
     out << "not prove sound for every iteration of its enclosing loop (see\n";
@@ -188,88 +163,52 @@ void print_build_usage(std::ostream& out)
     out << "it) and independent of --strict-loops, which only affects\n";
     out << "`check`'s exit code.\n\n";
     out << "flags:\n";
-    out << "  --target <target>   codegen target; the only supported value is "
-           "`freestanding-c`\n";
+    out << "  --target <target>   codegen target; the only supported value is `freestanding-c`\n";
     out << "                      (default). Other targets are rejected.\n";
-    out << "  --define NAME=VALUE  inject a build-time integer constant "
-           "(repeatable, issue\n";
-    out << "                      #296): the parser resolves NAME in "
-           "array-length / repeat-\n";
-    out << "                      count constant expressions (`static buf: "
-           "[U8; W * H] =`\n";
-    out << "                      `[0; W * H];`) and in primary-expression "
-           "positions\n";
-    out << "                      (`if (JOE_PVH_BOOT == 1)`), so the SAME "
-           "source can be built\n";
-    out << "                      per target with different static array "
-           "sizes. This is NOT a\n";
-    out << "                      preprocessor — no #ifdef, no text "
-           "substitution, no defaults\n";
-    out << "                      (an undefined name is a plain identifier / "
-           "resolve error).\n";
+    out << "  --define NAME=VALUE  inject a build-time integer constant (repeatable, issue\n";
+    out << "                      #296): the parser resolves NAME in array-length / repeat-\n";
+    out << "                      count constant expressions (`static buf: [U8; W * H] =`\n";
+    out << "                      `[0; W * H];`) and in primary-expression positions\n";
+    out << "                      (`if (JOE_PVH_BOOT == 1)`), so the SAME source can be built\n";
+    out << "                      per target with different static array sizes. This is NOT a\n";
+    out << "                      preprocessor — no #ifdef, no text substitution, no defaults\n";
+    out << "                      (an undefined name is a plain identifier / resolve error).\n";
     out << "  --link              additionally compile the emitted C with\n";
-    out << "                      `cc -ffreestanding -fno-builtin -nostdlib "
-           "-c`, assemble\n";
-    out << "                      the runtime boot stub (runtime/crt0.S for "
-           "x86_64,\n";
-    out << "                      runtime/crt0_i386.S for i386), and link "
-           "with\n";
-    out << "                      runtime/linker.ld into a bootable kernel "
-           "ELF. Requires -o.\n";
-    out << "  --arch <arch>       kernel architecture for --link: x86_64 "
-           "(default;\n";
-    out << "                      multiboot2/PVH 64-bit ELF) or i386 (fully "
-           "32-bit ELF,\n";
-    out << "                      `-m32` + `ld -m elf_i386`). On i386, when "
-           "the emitted C\n";
-    out << "                      uses 64-bit integer arithmetic, the bundled "
-           "libgcc-ABI\n";
-    out << "                      helpers (runtime/libgcc32_helpers.c) are "
-           "compiled and\n";
-    out << "                      linked automatically — downstream projects "
-           "never provide\n";
+    out << "                      `cc -ffreestanding -fno-builtin -nostdlib -c`, assemble\n";
+    out << "                      the runtime boot stub (runtime/crt0.S for x86_64,\n";
+    out << "                      runtime/crt0_i386.S for i386), and link with\n";
+    out << "                      runtime/linker.ld into a bootable kernel ELF. Requires -o.\n";
+    out << "  --arch <arch>       kernel architecture for --link: x86_64 (default;\n";
+    out << "                      multiboot2/PVH 64-bit ELF) or i386 (fully 32-bit ELF,\n";
+    out << "                      `-m32` + `ld -m elf_i386`). On i386, when the emitted C\n";
+    out << "                      uses 64-bit integer arithmetic, the bundled libgcc-ABI\n";
+    out << "                      helpers (runtime/libgcc32_helpers.c) are compiled and\n";
+    out << "                      linked automatically — downstream projects never provide\n";
     out << "                      their own libgcc32.c (issue #288).\n";
-    out << "  -o <path>           output path (default: out.c). `-o -` writes "
-           "the C to stdout.\n";
+    out << "  -o <path>           output path (default: out.c). `-o -` writes the C to stdout.\n";
     out << "  --root <dir>        resolve the entry file relative to <dir>.\n";
-    out << "  --stdlib-root <dir> additional stdlib search root "
-           "(repeatable).\n\n";
+    out << "  --stdlib-root <dir> additional stdlib search root (repeatable).\n\n";
     out << "freestanding subset (no hosted builtins):\n";
-    out << "  - Supported: Int, Bool, U8/U16/U32/U64 arithmetic, "
-           "structs/enums (storable\n";
-    out << "    payloads only), match, if/else, while, verified contracts, "
-           "extern fn,\n";
-    out << "    module-level `static name: Type = expr;` state (issue #287) "
-           "and its\n";
-    out << "    external-linkage form `extern static name: Type = expr;` "
-           "(issue #297:\n";
-    out << "    emitted as a plain file-scope C global with no `static` "
-           "keyword and the\n";
-    out << "    identifier verbatim, so hand-written boot assembly/C linked "
-           "into the\n";
+    out << "  - Supported: Int, Bool, U8/U16/U32/U64 arithmetic, structs/enums (storable\n";
+    out << "    payloads only), match, if/else, while, verified contracts, extern fn,\n";
+    out << "    module-level `static name: Type = expr;` state (issue #287) and its\n";
+    out << "    external-linkage form `extern static name: Type = expr;` (issue #297:\n";
+    out << "    emitted as a plain file-scope C global with no `static` keyword and the\n";
+    out << "    identifier verbatim, so hand-written boot assembly/C linked into the\n";
     out << "    image can write it before curlee_main runs), Phys<T> +\n";
     out << "    read()/write(), the runtime-address reads and writes\n";
-    out << "    (phys_read_u8/u16/u32/u64 and phys_write_u8/u16/u32/u64; a "
-           "general\n";
+    out << "    (phys_read_u8/u16/u32/u64 and phys_write_u8/u16/u32/u64; a general\n";
     out << "    Int/U64 address, issues #279/#285), the address-of builtin\n";
-    out << "    (addr_of(arr): the physical address of a Curlee-owned "
-           "fixed-size array\n";
-    out << "    `let`/`static`, for DMA descriptor filling, issue #286) and "
-           "the x86 port\n";
-    out << "    I/O builtins "
-           "(port_inb/port_outb/port_inw/port_outw/port_inl/port_outl;\n";
-    out << "    constant or let-bound-base + constant-offset ports, issue "
-           "#276) under\n";
+    out << "    (addr_of(arr): the physical address of a Curlee-owned fixed-size array\n";
+    out << "    `let`/`static`, for DMA descriptor filling, issue #286) and the x86 port\n";
+    out << "    I/O builtins (port_inb/port_outb/port_inw/port_outw/port_inl/port_outl;\n";
+    out << "    constant or let-bound-base + constant-offset ports, issue #276) under\n";
     out << "    `unsafe` with `cap phys.mem`.\n";
-    out << "  - Rejected: print, String, Vec, python_ffi, and all hosted "
-           "builtins; Phys/Unit\n";
-    out << "    cannot be stored (struct fields, enum payloads), returned, or "
-           "used as\n";
+    out << "  - Rejected: print, String, Vec, python_ffi, and all hosted builtins; Phys/Unit\n";
+    out << "    cannot be stored (struct fields, enum payloads), returned, or used as\n";
     out << "    parameters.\n";
-    out << "  - The VM never runs freestanding programs (`curlee run` rejects "
-           "Phys/extern\n";
-    out << "    bodies and extern statics); `curlee build` is the execution "
-           "path.\n";
+    out << "  - The VM never runs freestanding programs (`curlee run` rejects Phys/extern\n";
+    out << "    bodies and extern statics); `curlee build` is the execution path.\n";
 }
 
 // GCOVR_EXCL_START
@@ -318,8 +257,7 @@ std::string json_escape(std::string_view input)
     return out;
 }
 
-void emit_span_json(std::ostream& out,
-                    const std::optional<curlee::source::Span>& span)
+void emit_span_json(std::ostream& out, const std::optional<curlee::source::Span>& span)
 {
     if (!span.has_value())
     {
@@ -329,10 +267,8 @@ void emit_span_json(std::ostream& out,
     out << "{\"start\":" << span->start << ",\"end\":" << span->end << "}";
 }
 
-void emit_diagnostic(std::ostream& out,
-                     const curlee::diag::Diagnostic& diagnostic,
-                     const curlee::source::SourceFile& file,
-                     DiagOutputFormat format)
+void emit_diagnostic(std::ostream& out, const curlee::diag::Diagnostic& diagnostic,
+                     const curlee::source::SourceFile& file, DiagOutputFormat format)
 {
     if (format == DiagOutputFormat::Text)
     {
@@ -340,9 +276,8 @@ void emit_diagnostic(std::ostream& out,
         return;
     }
 
-    out << "{\"kind\":\"diagnostic\",\"severity\":\""
-        << diag_severity_name(diagnostic.severity) << "\",\"message\":\""
-        << json_escape(diagnostic.message) << "\",\"file\":\""
+    out << "{\"kind\":\"diagnostic\",\"severity\":\"" << diag_severity_name(diagnostic.severity)
+        << "\",\"message\":\"" << json_escape(diagnostic.message) << "\",\"file\":\""
         << json_escape(file.path) << "\",\"span\":";
     emit_span_json(out, diagnostic.span);
     out << ",\"notes\":[";
@@ -352,18 +287,15 @@ void emit_diagnostic(std::ostream& out,
         {
             out << ',';
         }
-        out << "{\"message\":\"" << json_escape(diagnostic.notes[i].message)
-            << "\",\"span\":";
+        out << "{\"message\":\"" << json_escape(diagnostic.notes[i].message) << "\",\"span\":";
         emit_span_json(out, diagnostic.notes[i].span);
         out << "}";
     }
     out << "]}\n";
 }
 
-void emit_diagnostics(std::ostream& out,
-                      const std::vector<curlee::diag::Diagnostic>& diagnostics,
-                      const curlee::source::SourceFile& file,
-                      DiagOutputFormat format)
+void emit_diagnostics(std::ostream& out, const std::vector<curlee::diag::Diagnostic>& diagnostics,
+                      const curlee::source::SourceFile& file, DiagOutputFormat format)
 {
     for (const auto& diagnostic : diagnostics)
     {
@@ -440,27 +372,22 @@ void emit_narrowing_strict_diagnostics(
     emit_diagnostics(out, diags, file, format);
 }
 
-void emit_profile(std::ostream& out, const curlee::vm::VmProfile& profile,
-                  bool ok, ProfileOutputFormat format)
+void emit_profile(std::ostream& out, const curlee::vm::VmProfile& profile, bool ok,
+                  ProfileOutputFormat format)
 {
     if (format == ProfileOutputFormat::Text)
     {
-        out << "curlee profile: steps=" << profile.steps
-            << " fuel_limit=" << profile.fuel_limit
-            << " fuel_used=" << profile.fuel_used
-            << " fuel_remaining=" << profile.fuel_remaining << " rng_seed="
-            << (profile.rng_seed.has_value()
-                    ? std::to_string(*profile.rng_seed)
-                    : "none")
+        out << "curlee profile: steps=" << profile.steps << " fuel_limit=" << profile.fuel_limit
+            << " fuel_used=" << profile.fuel_used << " fuel_remaining=" << profile.fuel_remaining
+            << " rng_seed="
+            << (profile.rng_seed.has_value() ? std::to_string(*profile.rng_seed) : "none")
             << " ok=" << (ok ? "true" : "false") << "\n";
         return;
     }
 
     out << "{\"kind\":\"profile\",\"steps\":" << profile.steps
-        << ",\"fuel_limit\":" << profile.fuel_limit
-        << ",\"fuel_used\":" << profile.fuel_used
-        << ",\"fuel_remaining\":" << profile.fuel_remaining
-        << ",\"rng_seed\":";
+        << ",\"fuel_limit\":" << profile.fuel_limit << ",\"fuel_used\":" << profile.fuel_used
+        << ",\"fuel_remaining\":" << profile.fuel_remaining << ",\"rng_seed\":";
     if (profile.rng_seed.has_value())
     {
         out << *profile.rng_seed;
@@ -506,10 +433,8 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
     }
     std::uint64_t declared = 0;
     const auto lexeme = std::string(int_pred->lexeme);
-    const auto parsed = std::from_chars(
-        lexeme.data(), lexeme.data() + lexeme.size(), declared);
-    if (parsed.ec != std::errc{} ||
-        parsed.ptr != lexeme.data() + lexeme.size())
+    const auto parsed = std::from_chars(lexeme.data(), lexeme.data() + lexeme.size(), declared);
+    if (parsed.ec != std::errc{} || parsed.ptr != lexeme.data() + lexeme.size())
     {
         return; // Unparsable literal: skip.
     }
@@ -524,8 +449,7 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
 
 bool ends_with(std::string_view s, std::string_view suffix)
 {
-    return s.size() >= suffix.size() &&
-           s.substr(s.size() - suffix.size()) == suffix;
+    return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
 }
 
 bool is_help_flag(std::string_view arg)
@@ -560,8 +484,7 @@ std::string join_csv(const std::vector<std::string>& xs)
     return out;
 } // GCOVR_EXCL_LINE
 
-std::string
-join_import_pins(const std::vector<curlee::bundle::ImportPin>& pins)
+std::string join_import_pins(const std::vector<curlee::bundle::ImportPin>& pins)
 {
     std::string out;
     for (std::size_t i = 0; i < pins.size(); ++i)
@@ -634,8 +557,7 @@ std::string hash_text(std::string_view value)
     return curlee::bundle::hash_bytes(bytes);
 }
 
-bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out,
-                              std::string& error)
+bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, std::string& error)
 {
     std::ifstream in(path, std::ios::binary);
     if (!in)
@@ -699,8 +621,7 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out,
             for (const auto& entry : entries)
             {
                 const auto pos = entry.find(':');
-                if (pos == std::string::npos || pos == 0 ||
-                    pos + 1 >= entry.size())
+                if (pos == std::string::npos || pos == 0 || pos + 1 >= entry.size())
                 {
                     error = "invalid lockfile import pin";
                     return false;
@@ -722,8 +643,7 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out,
 
     if (out.format_version != kDepsLockFormatVersion)
     {
-        error = "unsupported lockfile format version: " +
-                std::to_string(out.format_version) +
+        error = "unsupported lockfile format version: " + std::to_string(out.format_version) +
                 " (supported: " + std::to_string(kDepsLockFormatVersion) + ")";
         return false;
     }
@@ -739,8 +659,7 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out,
 }
 // GCOVR_EXCL_STOP
 
-bool write_dependency_lockfile(const std::string& path,
-                               const DependencyLockfile& lock,
+bool write_dependency_lockfile(const std::string& path, const DependencyLockfile& lock,
                                std::string& error)
 {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
@@ -844,8 +763,7 @@ bool chunk_uses_python_call(const curlee::vm::Chunk& chunk)
             }
             const std::uint16_t lo = chunk.code[ip + 2];
             const std::uint16_t hi = chunk.code[ip + 3];
-            const std::uint16_t field_count =
-                static_cast<std::uint16_t>(lo | (hi << 8));
+            const std::uint16_t field_count = static_cast<std::uint16_t>(lo | (hi << 8));
             operand_bytes = static_cast<std::size_t>(4 + (2 * field_count));
             break;
         }
@@ -906,28 +824,25 @@ bool chunk_uses_python_call(const curlee::vm::Chunk& chunk)
     return false;
 }
 
-int cmd_read_only(
-    std::string_view cmd, const std::string& path,
-    const curlee::runtime::Capabilities& granted_caps, std::size_t fuel,
-    std::optional<std::uint64_t> rng_seed = std::nullopt,
-    bool use_window_graphics_backend = false,
-    DiagOutputFormat diag_format = DiagOutputFormat::Text,
-    RuntimeProfileOptions profile_options = {},
-    const std::vector<std::filesystem::path>& stdlib_roots = {},
-    const std::optional<std::filesystem::path>& entry_dir_override =
-        std::nullopt,
-    std::vector<curlee::bundle::ImportPin>* out_import_pins = nullptr,
-    std::vector<std::uint8_t>* out_bytecode = nullptr,
-    std::string* out_c_source = nullptr,
-    const std::vector<curlee::parser::BuildDefine>& defines = {},
-    bool freestanding_i386 = false, bool freestanding_link = false,
-    bool strict_loops = false)
+int cmd_read_only(std::string_view cmd, const std::string& path,
+                  const curlee::runtime::Capabilities& granted_caps, std::size_t fuel,
+                  std::optional<std::uint64_t> rng_seed = std::nullopt,
+                  bool use_window_graphics_backend = false,
+                  DiagOutputFormat diag_format = DiagOutputFormat::Text,
+                  RuntimeProfileOptions profile_options = {},
+                  const std::vector<std::filesystem::path>& stdlib_roots = {},
+                  const std::optional<std::filesystem::path>& entry_dir_override = std::nullopt,
+                  std::vector<curlee::bundle::ImportPin>* out_import_pins = nullptr,
+                  std::vector<std::uint8_t>* out_bytecode = nullptr,
+                  std::string* out_c_source = nullptr,
+                  const std::vector<curlee::parser::BuildDefine>& defines = {},
+                  bool freestanding_i386 = false,
+                  bool freestanding_link = false, bool strict_loops = false)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
     {
-        const source::SourceFile pseudo_file{
-            .path = path, .contents = ""}; // GCOVR_EXCL_LINE
+        const source::SourceFile pseudo_file{.path = path, .contents = ""}; // GCOVR_EXCL_LINE
         const diag::Diagnostic diag{
             .severity = diag::Severity::Error,
             .message = err->message,
@@ -944,8 +859,8 @@ int cmd_read_only(
     const auto& file = std::get<source::SourceFile>(loaded);
 
     // Keep imported source files alive for the duration of this command.
-    // The AST stores string_views into source buffers, so module contents must
-    // have stable storage.
+    // The AST stores string_views into source buffers, so module contents must have
+    // stable storage.
     std::vector<std::unique_ptr<source::SourceFile>> imported_files;
     std::unordered_map<std::string, std::size_t> imported_file_by_path;
     std::vector<parser::Program> imported_programs;
@@ -955,8 +870,8 @@ int cmd_read_only(
     std::optional<types::TypeInfo> last_type_info;
 
     // Non-fatal Note diagnostics produced by verification (e.g. the "extern
-    // boundary: contract assumed, not verified" notice). These are rendered
-    // but never cause the command to fail.
+    // boundary: contract assumed, not verified" notice). These are rendered but
+    // never cause the command to fail.
     std::vector<diag::Diagnostic> verify_notes;
 
     // Array accesses the verifier could not prove sound for every loop
@@ -990,8 +905,7 @@ int cmd_read_only(
         auto normalize_path = [](const std::string& p) -> std::string
         { return fs::absolute(fs::path(p)).lexically_normal().string(); };
 
-        const fs::path entry_dir =
-            entry_dir_override.value_or(fs::path(file.path).parent_path());
+        const fs::path entry_dir = entry_dir_override.value_or(fs::path(file.path).parent_path());
 
         imported_files.clear();
         imported_file_by_path.clear();
@@ -1014,13 +928,12 @@ int cmd_read_only(
             std::string key;
         };
 
-        auto load_import = [&](const source::SourceFile& importing_file,
-                               const parser::ImportDecl& imp)
-            -> std::variant<ImportLoadResult, diag::Diagnostic>
+        auto load_import =
+            [&](const source::SourceFile& importing_file,
+                const parser::ImportDecl& imp) -> std::variant<ImportLoadResult, diag::Diagnostic>
         {
             resolver::ModuleSearchOptions opts;
-            opts.importing_file_dir =
-                fs::path(importing_file.path).parent_path();
+            opts.importing_file_dir = fs::path(importing_file.path).parent_path();
             opts.entry_dir = entry_dir;
             opts.stdlib_roots = stdlib_roots;
             opts.debug_trace = std::getenv("CURLEE_DEBUG_IMPORTS") != nullptr;
@@ -1073,18 +986,15 @@ int cmd_read_only(
 
             const std::string key = normalize_path(mod_file.path);
 
-            // Ensure the module's source buffer outlives any AST nodes we
-            // store.
+            // Ensure the module's source buffer outlives any AST nodes we store.
             std::size_t file_idx = 0;
-            if (const auto it = imported_file_by_path.find(key);
-                it != imported_file_by_path.end())
+            if (const auto it = imported_file_by_path.find(key); it != imported_file_by_path.end())
             {
                 file_idx = it->second;
             }
             else
             {
-                imported_files.push_back(
-                    std::make_unique<source::SourceFile>(mod_file));
+                imported_files.push_back(std::make_unique<source::SourceFile>(mod_file));
                 file_idx = imported_files.size() - 1;
                 imported_file_by_path.emplace(key, file_idx);
             }
@@ -1100,20 +1010,18 @@ int cmd_read_only(
                     const diag::Diagnostic d{
                         // GCOVR_EXCL_LINE
                         .severity = diag::Severity::Error,
-                        .message = "cannot generate deterministic dependency "
-                                   "pin for import outside "
-                                   "entry/stdlib roots",
+                        .message =
+                            "cannot generate deterministic dependency pin for import outside "
+                            "entry/stdlib roots",
                         .span = std::nullopt,
                         .notes =
                             {
-                                diag::Related{.message = "module: " +
-                                                         stable_file.path,
+                                diag::Related{.message = "module: " + stable_file.path,
                                               .span = std::nullopt},
-                                diag::Related{
-                                    .message = "set --root and --stdlib-root "
-                                               "so imports resolve "
-                                               "inside deterministic roots",
-                                    .span = std::nullopt},
+                                diag::Related{.message =
+                                                  "set --root and --stdlib-root so imports resolve "
+                                                  "inside deterministic roots",
+                                              .span = std::nullopt},
                             },
                         .file_path = std::nullopt, // GCOVR_EXCL_LINE
                         .function_name = {},       // GCOVR_EXCL_LINE
@@ -1135,8 +1043,8 @@ int cmd_read_only(
             const auto lexed = lexer::lex(stable_file.contents);
             if (std::holds_alternative<diag::Diagnostic>(lexed))
             {
-                emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(lexed),
-                                stable_file, diag_format);
+                emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(lexed), stable_file,
+                                diag_format);
                 visiting.erase(key);
                 return false;
             }
@@ -1145,8 +1053,7 @@ int cmd_read_only(
             auto parsed = parser::parse(toks, defines);
             if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
             {
-                render_diags(std::get<std::vector<diag::Diagnostic>>(parsed),
-                             stable_file);
+                render_diags(std::get<std::vector<diag::Diagnostic>>(parsed), stable_file);
                 visiting.erase(key);
                 return false;
             }
@@ -1154,13 +1061,11 @@ int cmd_read_only(
             auto mod_program = std::move(std::get<parser::Program>(parsed));
 
             // Build-time constant-array ingestion (issue #311): resolve, read
-            // and validate every `ingest("…")` static array initializer in
-            // this module, relative to THIS file's directory (import root #1).
-            if (auto ingest_err =
-                    resolver::apply_ingest(mod_program, stable_file))
+            // and validate every `ingest("…")` static array initializer in this
+            // module, relative to THIS file's directory (import root #1).
+            if (auto ingest_err = resolver::apply_ingest(mod_program, stable_file))
             {
-                emit_diagnostic(std::cerr, *ingest_err, stable_file,
-                                diag_format);
+                emit_diagnostic(std::cerr, *ingest_err, stable_file, diag_format);
                 visiting.erase(key);
                 return false;
             }
@@ -1200,8 +1105,7 @@ int cmd_read_only(
                     d.severity = diag::Severity::Error;
                     d.message = "import cycle detected";
                     d.span = imp.span;
-                    const diag::Related note{.message = "cycle involves " +
-                                                        dep_ok.path.string(),
+                    const diag::Related note{.message = "cycle involves " + dep_ok.path.string(),
                                              .span = std::nullopt};
                     d.notes.push_back(note); // GCOVR_EXCL_LINE
                     emit_diagnostic(std::cerr, d, stable_file, diag_format);
@@ -1209,22 +1113,19 @@ int cmd_read_only(
                     return false;
                 }
 
-                if (!check_module_ref(dep_ok.file, depth + 1,
-                                      check_module_ref))
+                if (!check_module_ref(dep_ok.file, depth + 1, check_module_ref))
                 {
                     visiting.erase(key);
                     return false;
                 }
             }
 
-            const auto resolved = resolver::resolve(mod_program, stable_file,
-                                                    std::optional{entry_dir},
-                                                    stdlib_roots, defines);
-            if (std::holds_alternative<std::vector<diag::Diagnostic>>(
-                    resolved))
+            const auto resolved =
+                resolver::resolve(mod_program, stable_file, std::optional{entry_dir}, stdlib_roots,
+                                  defines);
+            if (std::holds_alternative<std::vector<diag::Diagnostic>>(resolved))
             {
-                render_diags(std::get<std::vector<diag::Diagnostic>>(resolved),
-                             stable_file);
+                render_diags(std::get<std::vector<diag::Diagnostic>>(resolved), stable_file);
                 visiting.erase(key);
                 return false;
             }
@@ -1232,14 +1133,13 @@ int cmd_read_only(
             const auto typed = types::type_check(mod_program);
             if (std::holds_alternative<std::vector<diag::Diagnostic>>(typed))
             {
-                render_diags(std::get<std::vector<diag::Diagnostic>>(typed),
-                             stable_file);
+                render_diags(std::get<std::vector<diag::Diagnostic>>(typed), stable_file);
                 visiting.erase(key);
                 return false;
             }
 
-            // Store the module program so we can merge functions into the main
-            // program for downstream type checking / verification / emission.
+            // Store the module program so we can merge functions into the main program for
+            // downstream type checking / verification / emission.
             imported_programs.push_back(std::move(mod_program));
             imported_by_path.emplace(key, imported_programs.size() - 1);
             merge_order.push_back(key);
@@ -1252,8 +1152,7 @@ int cmd_read_only(
         const auto lexed = lexer::lex(file.contents);
         if (std::holds_alternative<diag::Diagnostic>(lexed))
         {
-            emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(lexed), file,
-                            diag_format);
+            emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(lexed), file, diag_format);
             return false;
         }
 
@@ -1261,8 +1160,7 @@ int cmd_read_only(
         auto parsed = parser::parse(toks, defines);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
         {
-            render_diags(std::get<std::vector<diag::Diagnostic>>(parsed),
-                         file);
+            render_diags(std::get<std::vector<diag::Diagnostic>>(parsed), file);
             return false;
         }
 
@@ -1297,8 +1195,7 @@ int cmd_read_only(
                 d.severity = diag::Severity::Error;
                 d.message = "import cycle detected";
                 d.span = imp.span;
-                const diag::Related note{.message = "cycle involves " +
-                                                    dep_ok.path.string(),
+                const diag::Related note{.message = "cycle involves " + dep_ok.path.string(),
                                          .span = std::nullopt};
                 d.notes.push_back(note); // GCOVR_EXCL_LINE
                 emit_diagnostic(std::cerr, d, file, diag_format);
@@ -1312,9 +1209,8 @@ int cmd_read_only(
         }
         visiting.erase(normalize_path(file.path));
 
-        // Merge imported module functions into the main program so callers can
-        // reference them. Imports have already been checked/verified above, so
-        // we expect no new errors.
+        // Merge imported module functions into the main program so callers can reference them.
+        // Imports have already been checked/verified above, so we expect no new errors.
         {
             // Record which source file each function came from, so codegen
             // diagnostics (whose spans are plain byte offsets) can be rendered
@@ -1332,8 +1228,7 @@ int cmd_read_only(
                 seen.insert(std::string(f.name));
             }
 
-            // Deterministic merge order: lexicographic by normalized file
-            // path.
+            // Deterministic merge order: lexicographic by normalized file path.
             std::vector<std::string> keys;
             keys.reserve(imported_by_path.size());
             for (const auto& [k, _] : imported_by_path)
@@ -1353,34 +1248,28 @@ int cmd_read_only(
                     {
                         diag::Diagnostic d;
                         d.severity = diag::Severity::Error;
-                        d.message = "duplicate function across modules: '" +
-                                    name + "'";
+                        d.message = "duplicate function across modules: '" + name + "'";
                         d.span = std::nullopt;
-                        const diag::Related note{
-                            .message = "conflict while importing " + key,
-                            .span = std::nullopt};
+                        const diag::Related note{.message = "conflict while importing " + key,
+                                                 .span = std::nullopt};
                         d.notes.push_back(note); // GCOVR_EXCL_LINE
                         emit_diagnostic(std::cerr, d, file, diag_format);
                         return false;
                     }
                     seen.insert(name);
-                    function_file_map_.emplace(name,
-                                               imported_files[idx]->path);
+                    function_file_map_.emplace(name, imported_files[idx]->path);
                     program.functions.push_back(std::move(f));
                 }
             }
 
-            // Expression IDs are per-parse; after merging we must make them
-            // unique.
+            // Expression IDs are per-parse; after merging we must make them unique.
             parser::reassign_expr_ids(program);
         }
 
-        const auto resolved =
-            resolver::resolve(program, file, entry_dir, stdlib_roots, defines);
+        const auto resolved = resolver::resolve(program, file, entry_dir, stdlib_roots, defines);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(resolved))
         {
-            render_diags(std::get<std::vector<diag::Diagnostic>>(resolved),
-                         file);
+            render_diags(std::get<std::vector<diag::Diagnostic>>(resolved), file);
             return false;
         }
 
@@ -1407,11 +1296,9 @@ int cmd_read_only(
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(verified))
         {
             std::vector<diag::Diagnostic> filtered;
-            for (const auto& d :
-                 std::get<std::vector<diag::Diagnostic>>(verified))
+            for (const auto& d : std::get<std::vector<diag::Diagnostic>>(verified))
             {
-                if (d.message.rfind("verification does not support type '",
-                                    0) == 0)
+                if (d.message.rfind("verification does not support type '", 0) == 0)
                 {
                     continue;
                 }
@@ -1446,8 +1333,7 @@ int cmd_read_only(
         const auto res = lexer::lex(file.contents);
         if (std::holds_alternative<diag::Diagnostic>(res))
         {
-            emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(res), file,
-                            diag_format);
+            emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(res), file, diag_format);
             return kExitError;
         }
 
@@ -1461,8 +1347,7 @@ int cmd_read_only(
         const auto lexed = lexer::lex(file.contents);
         if (std::holds_alternative<diag::Diagnostic>(lexed))
         {
-            emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(lexed), file,
-                            diag_format);
+            emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(lexed), file, diag_format);
             return kExitError;
         }
 
@@ -1470,9 +1355,8 @@ int cmd_read_only(
         const auto parsed = parser::parse(toks);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
         {
-            emit_diagnostics(std::cerr,
-                             std::get<std::vector<diag::Diagnostic>>(parsed),
-                             file, diag_format);
+            emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(parsed), file,
+                             diag_format);
             return kExitError;
         }
 
@@ -1500,9 +1384,10 @@ int cmd_read_only(
         if (strict_loops && (have_unproven_access || have_unproven_store))
         {
             emit_strict_loop_diagnostics(std::cerr, unproven_array_accesses,
-                                         file, diag_format);
-            emit_narrowing_strict_diagnostics(
-                std::cerr, unproven_narrowing_stores, file, diag_format);
+                                        file, diag_format);
+            emit_narrowing_strict_diagnostics(std::cerr,
+                                              unproven_narrowing_stores, file,
+                                              diag_format);
             return kExitError;
         }
 
@@ -1511,8 +1396,8 @@ int cmd_read_only(
 
     if (cmd == "build")
     {
-        // `curlee build` runs the full lex -> parse -> resolve -> type-check
-        // -> verify pipeline and refuses to emit anything unless verification
+        // `curlee build` runs the full lex -> parse -> resolve -> type-check ->
+        // verify pipeline and refuses to emit anything unless verification
         // succeeds (no proof, no build).
         parser::Program program;
         if (!run_checks(program))
@@ -1522,9 +1407,9 @@ int cmd_read_only(
 
         // The type info is required for the float literal widths (issue #305
         // phase F2): an F32 literal must carry the `f` suffix. The i386 flag
-        // makes the freestanding target reject F32/F64 with the §5.5 reason;
-        // the link flag does the same for the x86_64 kernel target, which
-        // compiles the emitted C with the -mno-sse boot flag set (issue #314).
+        // makes the freestanding target reject F32/F64 with the §5.5 reason; the
+        // link flag does the same for the x86_64 kernel target, which compiles
+        // the emitted C with the -mno-sse boot flag set (issue #314).
         //
         // codegen.h deliberately does not depend on checker.h (see its own
         // UnprovenNarrowingStore), so the verifier's list is translated here.
@@ -1544,8 +1429,8 @@ int cmd_read_only(
             // Codegen diagnostics carry the name of the function whose body
             // produced them (spans are per-file byte offsets that collide
             // across imported files). Resolve the owning file via the
-            // function->file map recorded during the import merge; fall back
-            // to the entry file.
+            // function->file map recorded during the import merge; fall back to
+            // the entry file.
             for (auto& d : std::get<std::vector<diag::Diagnostic>>(emitted))
             {
                 const source::SourceFile* diag_file = &file;
@@ -1593,8 +1478,7 @@ int cmd_read_only(
             return kExitError;
         }
 
-        if (granted_caps.contains("rng.seeded") &&
-            !rng_seed.has_value()) // GCOVR_EXCL_LINE
+        if (granted_caps.contains("rng.seeded") && !rng_seed.has_value()) // GCOVR_EXCL_LINE
         {
             diag::Diagnostic d;
             d.severity = diag::Severity::Error;
@@ -1614,8 +1498,7 @@ int cmd_read_only(
                 d.message = "capability not granted: " + req_name;
                 d.span = req.span;
                 diag::Related note;
-                note.message = "grant it with: curlee run --cap " + req_name +
-                               " <file.curlee>";
+                note.message = "grant it with: curlee run --cap " + req_name + " <file.curlee>";
                 note.span = std::nullopt;
                 d.notes.push_back(note);
                 emit_diagnostic(std::cerr, d, file, diag_format);
@@ -1627,9 +1510,8 @@ int cmd_read_only(
             program, last_type_info.has_value() ? &*last_type_info : nullptr);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
-            emit_diagnostics(std::cerr,
-                             std::get<std::vector<diag::Diagnostic>>(emitted),
-                             file, diag_format);
+            emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(emitted), file,
+                             diag_format);
             return kExitError;
         }
 
@@ -1637,8 +1519,7 @@ int cmd_read_only(
         vm::VM machine;
         vm::VmRunOptions run_options;
         run_options.use_window_graphics_backend = use_window_graphics_backend;
-        const auto result =
-            machine.run(chunk, fuel, granted_caps, rng_seed, run_options);
+        const auto result = machine.run(chunk, fuel, granted_caps, rng_seed, run_options);
         if (!result.ok)
         {
             diag::Diagnostic d;
@@ -1648,19 +1529,16 @@ int cmd_read_only(
             emit_diagnostic(std::cerr, d, file, diag_format);
             if (profile_options.enabled)
             {
-                emit_profile(std::cerr, result.profile, false,
-                             profile_options.format);
+                emit_profile(std::cerr, result.profile, false, profile_options.format);
                 emit_fuel_drift_warning(program, result.profile);
             }
             return kExitError;
         }
 
-        std::cout << "curlee run: result " << vm::to_string(result.value)
-                  << "\n";
+        std::cout << "curlee run: result " << vm::to_string(result.value) << "\n";
         if (profile_options.enabled)
         {
-            emit_profile(std::cout, result.profile, true,
-                         profile_options.format);
+            emit_profile(std::cout, result.profile, true, profile_options.format);
             emit_fuel_drift_warning(program, result.profile);
         }
         return kExitOk;
@@ -1678,14 +1556,12 @@ int cmd_read_only(
             program, last_type_info.has_value() ? &*last_type_info : nullptr);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
-            emit_diagnostics(std::cerr,
-                             std::get<std::vector<diag::Diagnostic>>(emitted),
-                             file, diag_format);
+            emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(emitted), file,
+                             diag_format);
             return kExitError;
         }
 
-        if (out_import_pins == nullptr ||
-            out_bytecode == nullptr) // GCOVR_EXCL_LINE
+        if (out_import_pins == nullptr || out_bytecode == nullptr) // GCOVR_EXCL_LINE
         {
             return kExitError; // GCOVR_EXCL_LINE
         }
@@ -1738,13 +1614,10 @@ int cmd_read_only(
     return kExitUsage;
 }
 
-int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
-                   const std::string& entry_path,
-                   const curlee::runtime::Capabilities& granted_caps,
-                   std::size_t fuel, std::optional<std::uint64_t> rng_seed,
-                   bool use_window_graphics_backend,
-                   DiagOutputFormat diag_format,
-                   RuntimeProfileOptions profile_options)
+int cmd_run_bundle(const curlee::bundle::Bundle& bundle, const std::string& entry_path,
+                   const curlee::runtime::Capabilities& granted_caps, std::size_t fuel,
+                   std::optional<std::uint64_t> rng_seed, bool use_window_graphics_backend,
+                   DiagOutputFormat diag_format, RuntimeProfileOptions profile_options)
 {
     auto loaded = source::load_source_file(entry_path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -1767,26 +1640,22 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
 
     const auto& file = std::get<source::SourceFile>(loaded);
 
-    if (const auto forbidden =
-            find_forbidden_v1_capability(bundle.manifest.capabilities);
+    if (const auto forbidden = find_forbidden_v1_capability(bundle.manifest.capabilities);
         forbidden.has_value())
     {
         diag::Diagnostic d;
         d.severity = diag::Severity::Error;
-        d.message = "bundle capability not part of Curlee v1 surface: " +
-                    std::string(*forbidden);
+        d.message = "bundle capability not part of Curlee v1 surface: " + std::string(*forbidden);
         d.span = curlee::source::Span{.start = 0, .end = 0};
         emit_diagnostic(std::cerr, d, file, diag_format);
         return kExitError;
     }
 
-    if (const auto forbidden = find_forbidden_v1_capability(granted_caps);
-        forbidden.has_value())
+    if (const auto forbidden = find_forbidden_v1_capability(granted_caps); forbidden.has_value())
     {
         diag::Diagnostic d;
         d.severity = diag::Severity::Error;
-        d.message = "capability not part of Curlee v1 surface: " +
-                    std::string(*forbidden);
+        d.message = "capability not part of Curlee v1 surface: " + std::string(*forbidden);
         d.span = curlee::source::Span{.start = 0, .end = 0};
         emit_diagnostic(std::cerr, d, file, diag_format);
         return kExitError;
@@ -1803,8 +1672,8 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
             d.message = "capability not granted: gfx.window";
             d.span = std::nullopt;
             const diag::Related note{
-                .message = "grant it with: curlee run --graphics=window --cap "
-                           "gfx.window <file.curlee>",
+                .message =
+                    "grant it with: curlee run --graphics=window --cap gfx.window <file.curlee>",
                 .span = std::nullopt,
             };
             d.notes.push_back(note);
@@ -1842,8 +1711,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
     }
 
     const auto decoded = curlee::vm::decode_chunk(bundle.bytecode);
-    if (const auto* decode_err =
-            std::get_if<curlee::vm::ChunkDecodeError>(&decoded))
+    if (const auto* decode_err = std::get_if<curlee::vm::ChunkDecodeError>(&decoded))
     {
         const diag::Diagnostic d{
             .severity = diag::Severity::Error,
@@ -1862,8 +1730,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
     {
         diag::Diagnostic d;
         d.severity = diag::Severity::Error;
-        d.message = "bundle bytecode uses python interop opcode not supported "
-                    "in Curlee v1";
+        d.message = "bundle bytecode uses python interop opcode not supported in Curlee v1";
         d.span = curlee::source::Span{.start = 0, .end = 0};
         emit_diagnostic(std::cerr, d, file, diag_format);
         return kExitError;
@@ -1873,8 +1740,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
 
     vm::VmRunOptions run_options;
     run_options.use_window_graphics_backend = use_window_graphics_backend;
-    const auto result =
-        machine.run(chunk, fuel, effective_caps, rng_seed, run_options);
+    const auto result = machine.run(chunk, fuel, effective_caps, rng_seed, run_options);
     if (!result.ok)
     {
         diag::Diagnostic d;
@@ -1884,8 +1750,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
         emit_diagnostic(std::cerr, d, file, diag_format);
         if (profile_options.enabled)
         {
-            emit_profile(std::cerr, result.profile, false,
-                         profile_options.format);
+            emit_profile(std::cerr, result.profile, false, profile_options.format);
         }
         return kExitError;
     }
@@ -1898,8 +1763,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle,
     return kExitOk;
 }
 
-int cmd_bundle_build(const std::string& entry_path_arg,
-                     const std::string& bundle_path,
+int cmd_bundle_build(const std::string& entry_path_arg, const std::string& bundle_path,
                      const curlee::runtime::Capabilities& requested_caps,
                      const std::vector<std::filesystem::path>& stdlib_roots,
                      const std::optional<std::filesystem::path>& input_root,
@@ -1916,27 +1780,22 @@ int cmd_bundle_build(const std::string& entry_path_arg,
     std::vector<curlee::bundle::ImportPin> import_pins;
     std::vector<std::uint8_t> bytecode;
     const int rc =
-        cmd_read_only("bundle-build", entry_path.string(), empty_caps(),
-                      kDefaultFuel, std::nullopt, false, diag_format, {},
-                      stdlib_roots, input_root, &import_pins, &bytecode);
+        cmd_read_only("bundle-build", entry_path.string(), empty_caps(), kDefaultFuel, std::nullopt,
+                      false, diag_format, {}, stdlib_roots, input_root, &import_pins, &bytecode);
     if (rc != kExitOk)
     {
         return rc;
     }
 
-    if (const auto forbidden = find_forbidden_v1_capability(requested_caps);
-        forbidden.has_value())
+    if (const auto forbidden = find_forbidden_v1_capability(requested_caps); forbidden.has_value())
     {
-        std::cerr << "error: capability not part of Curlee v1 surface: "
-                  << *forbidden << "\n";
+        std::cerr << "error: capability not part of Curlee v1 surface: " << *forbidden << "\n";
         return kExitError;
     }
 
-    std::vector<std::string> capabilities(requested_caps.begin(),
-                                          requested_caps.end());
+    std::vector<std::string> capabilities(requested_caps.begin(), requested_caps.end());
     std::sort(capabilities.begin(), capabilities.end());
-    capabilities.erase(std::unique(capabilities.begin(), capabilities.end()),
-                       capabilities.end());
+    capabilities.erase(std::unique(capabilities.begin(), capabilities.end()), capabilities.end());
 
     curlee::bundle::Bundle bundle;
     bundle.manifest.capabilities = std::move(capabilities);
@@ -1947,8 +1806,7 @@ int cmd_bundle_build(const std::string& entry_path_arg,
     const auto write_err = curlee::bundle::write_bundle(bundle_path, bundle);
     if (!write_err.message.empty())
     {
-        std::cerr << "error: bundle build failed: " << write_err.message
-                  << "\n";
+        std::cerr << "error: bundle build failed: " << write_err.message << "\n";
         return kExitError;
     }
 
@@ -1956,13 +1814,12 @@ int cmd_bundle_build(const std::string& entry_path_arg,
     return kExitOk;
 }
 
-int cmd_collect_dependency_snapshot(
-    const std::string& entry_path_arg,
-    const std::vector<std::filesystem::path>& stdlib_roots,
-    const std::optional<std::filesystem::path>& input_root,
-    std::string& out_entry_hash,
-    std::vector<curlee::bundle::ImportPin>& out_import_pins,
-    DiagOutputFormat diag_format)
+int cmd_collect_dependency_snapshot(const std::string& entry_path_arg,
+                                    const std::vector<std::filesystem::path>& stdlib_roots,
+                                    const std::optional<std::filesystem::path>& input_root,
+                                    std::string& out_entry_hash,
+                                    std::vector<curlee::bundle::ImportPin>& out_import_pins,
+                                    DiagOutputFormat diag_format)
 {
     namespace fs = std::filesystem;
 
@@ -1973,10 +1830,9 @@ int cmd_collect_dependency_snapshot(
     }
 
     std::vector<std::uint8_t> bytecode;
-    const int rc =
-        cmd_read_only("bundle-build", entry_path.string(), empty_caps(),
-                      kDefaultFuel, std::nullopt, false, diag_format, {},
-                      stdlib_roots, input_root, &out_import_pins, &bytecode);
+    const int rc = cmd_read_only("bundle-build", entry_path.string(), empty_caps(), kDefaultFuel,
+                                 std::nullopt, false, diag_format, {}, stdlib_roots, input_root,
+                                 &out_import_pins, &bytecode);
     if (rc != kExitOk)
     {
         return rc;
@@ -1995,17 +1851,15 @@ int cmd_collect_dependency_snapshot(
     return kExitOk;
 }
 
-int cmd_deps_lock(const std::string& entry_path_arg,
-                  const std::string& lock_path,
+int cmd_deps_lock(const std::string& entry_path_arg, const std::string& lock_path,
                   const std::vector<std::filesystem::path>& stdlib_roots,
                   const std::optional<std::filesystem::path>& input_root,
                   DiagOutputFormat diag_format)
 {
     std::string entry_hash;
     std::vector<curlee::bundle::ImportPin> import_pins;
-    const int rc = cmd_collect_dependency_snapshot(
-        entry_path_arg, stdlib_roots, input_root, entry_hash, import_pins,
-        diag_format);
+    const int rc = cmd_collect_dependency_snapshot(entry_path_arg, stdlib_roots, input_root,
+                                                   entry_hash, import_pins, diag_format);
     if (rc != kExitOk)
     {
         return rc;
@@ -2026,17 +1880,15 @@ int cmd_deps_lock(const std::string& entry_path_arg,
     return kExitOk;
 }
 
-int cmd_deps_verify(const std::string& entry_path_arg,
-                    const std::string& lock_path,
+int cmd_deps_verify(const std::string& entry_path_arg, const std::string& lock_path,
                     const std::vector<std::filesystem::path>& stdlib_roots,
                     const std::optional<std::filesystem::path>& input_root,
                     DiagOutputFormat diag_format)
 {
     std::string entry_hash;
     std::vector<curlee::bundle::ImportPin> import_pins;
-    const int rc = cmd_collect_dependency_snapshot(
-        entry_path_arg, stdlib_roots, input_root, entry_hash, import_pins,
-        diag_format);
+    const int rc = cmd_collect_dependency_snapshot(entry_path_arg, stdlib_roots, input_root,
+                                                   entry_hash, import_pins, diag_format);
     if (rc != kExitOk)
     {
         return rc;
@@ -2100,8 +1952,7 @@ std::optional<std::uint64_t> parse_u64(std::string_view s)
 // and VALUE a non-negative integer (decimal, or 0x-hex with optional
 // underscores), folded to a `parser::BuildDefine`. Returns std::nullopt on a
 // malformed define (the caller prints the specific usage error).
-std::optional<curlee::parser::BuildDefine>
-parse_build_define(std::string_view raw)
+std::optional<curlee::parser::BuildDefine> parse_build_define(std::string_view raw)
 {
     const auto eq = raw.find('=');
     if (eq == std::string_view::npos || eq == 0 || eq + 1 >= raw.size())
@@ -2109,8 +1960,7 @@ parse_build_define(std::string_view raw)
         return std::nullopt;
     }
     const std::string_view name = raw.substr(0, eq);
-    if (name.empty() ||
-        !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_'))
+    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_'))
     {
         return std::nullopt;
     }
@@ -2140,8 +1990,7 @@ parse_build_define(std::string_view raw)
     const char* begin = cleaned.data();
     const char* end = cleaned.data() + cleaned.size();
     int base = 10;
-    if (cleaned.size() > 2 && cleaned[0] == '0' &&
-        (cleaned[1] == 'x' || cleaned[1] == 'X'))
+    if (cleaned.size() > 2 && cleaned[0] == '0' && (cleaned[1] == 'x' || cleaned[1] == 'X'))
     {
         base = 16;
         begin += 2;
@@ -2155,8 +2004,7 @@ parse_build_define(std::string_view raw)
     {
         return std::nullopt;
     }
-    return curlee::parser::BuildDefine{.name = std::string(name),
-                                       .value = value};
+    return curlee::parser::BuildDefine{.name = std::string(name), .value = value};
 }
 
 // Append a `--define NAME=VALUE` argument to `defines`, rejecting malformed
@@ -2168,8 +2016,7 @@ std::string add_build_define(std::vector<curlee::parser::BuildDefine>& defines,
     const auto parsed = parse_build_define(raw);
     if (!parsed.has_value())
     {
-        return "invalid --define (expected NAME=VALUE with NAME "
-               "[A-Za-z_][A-Za-z0-9_]* "
+        return "invalid --define (expected NAME=VALUE with NAME [A-Za-z_][A-Za-z0-9_]* "
                "and a non-negative integer VALUE): " +
                std::string(raw);
     }
@@ -2177,8 +2024,7 @@ std::string add_build_define(std::vector<curlee::parser::BuildDefine>& defines,
     {
         if (existing.name == parsed->name)
         {
-            return "duplicate --define: '" + parsed->name +
-                   "' is already defined";
+            return "duplicate --define: '" + parsed->name + "' is already defined";
         }
     }
     defines.push_back(*parsed);
@@ -2198,8 +2044,7 @@ std::optional<DiagOutputFormat> parse_diag_output_format(std::string_view raw)
     return std::nullopt;
 }
 
-std::optional<ProfileOutputFormat>
-parse_profile_output_format(std::string_view raw)
+std::optional<ProfileOutputFormat> parse_profile_output_format(std::string_view raw)
 {
     if (raw == "text")
     {
@@ -2260,21 +2105,20 @@ int cmd_fmt(const std::string& path, bool check)
 // On verification or codegen failure prints diagnostics and exits non-zero
 // without writing an output file.
 int cmd_build(const std::string& entry_path, const std::string& output_path,
-              const std::vector<std::filesystem::path>& stdlib_roots,
-              bool to_stdout, bool link, const std::string& arch,
-              DiagOutputFormat diag_format,
+              const std::vector<std::filesystem::path>& stdlib_roots, bool to_stdout, bool link,
+              const std::string& arch, DiagOutputFormat diag_format,
               const std::vector<curlee::parser::BuildDefine>& defines)
 {
     const bool is_i386 = (arch == "i386");
     std::string c_source;
-    const int rc = cmd_read_only(
-        "build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
-        diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr,
-        &c_source, defines, /*freestanding_i386=*/is_i386,
-        // Issue #314: the x86_64 --link kernel target compiles the
-        // emitted C with -mno-sse -mno-sse2, so codegen fails closed
-        // on F32/F64 (span-precise) before any artifact is written.
-        /*freestanding_link=*/link);
+    const int rc =
+        cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
+                      diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
+                      defines, /*freestanding_i386=*/is_i386,
+                      // Issue #314: the x86_64 --link kernel target compiles the
+                      // emitted C with -mno-sse -mno-sse2, so codegen fails closed
+                      // on F32/F64 (span-precise) before any artifact is written.
+                      /*freestanding_link=*/link);
     if (rc != kExitOk)
     {
         return rc;
@@ -2291,8 +2135,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
         if (!out)
         {
-            std::cerr << "error: build failed: cannot open output file: "
-                      << output_path << "\n";
+            std::cerr << "error: build failed: cannot open output file: " << output_path << "\n";
             return kExitError;
         }
         out << c_source;
@@ -2304,8 +2147,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 
     if (to_stdout)
     {
-        std::cerr << "error: curlee build --link requires an output file (-o "
-                     "<kernel.elf>)\n";
+        std::cerr << "error: curlee build --link requires an output file (-o <kernel.elf>)\n";
         return kExitError;
     }
 
@@ -2334,8 +2176,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         return out;
     };
 
-    auto run_shell = [](const std::string& cmd)
-    { return std::system(cmd.c_str()) == 0; };
+    auto run_shell = [](const std::string& cmd) { return std::system(cmd.c_str()) == 0; };
 
     // Locate a runtime file (crt0.S / linker.ld / rt.c). Prefers the
     // compile-time CURLEE_RUNTIME_DIR; falls back to a relative `runtime/`
@@ -2361,14 +2202,13 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     const fs::path libgcc32_c = runtime_file("libgcc32_helpers.c");
     if (!fs::exists(crt0))
     {
-        std::cerr << "error: build --link: boot stub not found: "
-                  << crt0.string() << "\n";
+        std::cerr << "error: build --link: boot stub not found: " << crt0.string() << "\n";
         return kExitError;
     }
     if (!fs::exists(linker_script))
     {
-        std::cerr << "error: build --link: linker script not found: "
-                  << linker_script.string() << "\n";
+        std::cerr << "error: build --link: linker script not found: " << linker_script.string()
+                  << "\n";
         return kExitError;
     }
 
@@ -2386,16 +2226,14 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // matches the int64_t check. A separate find("uint64_t") disjunct would
     // be dead code (it could never be the deciding branch) — see the
     // kernel_libgcc32_u64_only.curlee fixture header.
-    const bool needs_libgcc32 =
-        is_i386 && c_source.find("int64_t") != std::string::npos;
+    const bool needs_libgcc32 = is_i386 && c_source.find("int64_t") != std::string::npos;
     if (!needs_libgcc32)
     {
         // Drop a stale helper object from a previous build into the same
         // output directory (e.g. an --arch i386 link followed by an x86_64
         // link), so a 32-bit object can never leak into a 64-bit link.
         std::error_code ec;
-        fs::remove(fs::path(output_path).parent_path() / "curlee_libgcc32.o",
-                   ec);
+        fs::remove(fs::path(output_path).parent_path() / "curlee_libgcc32.o", ec);
     }
 
     // Scratch files live next to the output (same filesystem).
@@ -2432,12 +2270,9 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         out.close();
     }
 
-    const std::string cc =
-        std::getenv("CC") != nullptr ? std::getenv("CC") : "cc";
-    const std::string as =
-        std::getenv("AS") != nullptr ? std::getenv("AS") : "cc";
-    const std::string ld =
-        std::getenv("LD") != nullptr ? std::getenv("LD") : "ld";
+    const std::string cc = std::getenv("CC") != nullptr ? std::getenv("CC") : "cc";
+    const std::string as = std::getenv("AS") != nullptr ? std::getenv("AS") : "cc";
+    const std::string ld = std::getenv("LD") != nullptr ? std::getenv("LD") : "ld";
     const fs::path rt_dir = runtime_file("rt.h").parent_path();
 
     // Architecture-specific flags: -m32 for i386 (plus -fno-pie -fno-pic, so
@@ -2445,8 +2280,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // position-independent, and a writable .got.plt in the .text segment would
     // collapse into a single RWX LOAD segment, which ld warns about), and
     // `ld -m elf_i386` so the output is a fully 32-bit ELF.
-    const std::string arch_cc_flags =
-        is_i386 ? " -m32 -fno-pie -fno-pic " : " ";
+    const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " ";
     const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : "";
 
     // 1. Compile the generated kernel C freestanding. The kernel is compiled
@@ -2457,19 +2291,17 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     //    without OSFXSR. Real kernels (e.g. Linux) compile with -mno-sse too.
     //
     //    Because these flags are in force, an F32/F64 program is rejected by
-    //    codegen before this point (issue #314): with no SSE register class
-    //    the compiler silently falls back to x87 (__FLT_EVAL_METHOD__ == 2)
-    //    and computes different bits from the verified VM. Enabling SSE in the
-    //    boot path is issue #314's scope; until then this command fails
-    //    closed.
+    //    codegen before this point (issue #314): with no SSE register class the
+    //    compiler silently falls back to x87 (__FLT_EVAL_METHOD__ == 2) and
+    //    computes different bits from the verified VM. Enabling SSE in the boot
+    //    path is issue #314's scope; until then this command fails closed.
     {
-        const std::string cmd =
-            shell_quote(cc) +
-            " -ffreestanding -fno-builtin -nostdlib -std=c11 "
-            "-mno-sse -mno-sse2 " +
-            arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
-            shell_quote(kernel_c.string()) + " -o " +
-            shell_quote(kernel_o.string());
+        const std::string cmd = shell_quote(cc) +
+                                " -ffreestanding -fno-builtin -nostdlib -std=c11 "
+                                "-mno-sse -mno-sse2 " +
+                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
+                                shell_quote(kernel_c.string()) + " -o " +
+                                shell_quote(kernel_o.string());
         if (!run_shell(cmd))
         {
             return fail("C compile of generated kernel failed");
@@ -2479,12 +2311,11 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // 2. Compile the freestanding runtime (rt.c) when present.
     if (fs::exists(rt_c))
     {
-        const std::string cmd =
-            shell_quote(cc) +
-            " -ffreestanding -fno-builtin -nostdlib -std=c11 "
-            "-mno-sse -mno-sse2 " +
-            arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
-            shell_quote(rt_c.string()) + " -o " + shell_quote(rt_o.string());
+        const std::string cmd = shell_quote(cc) +
+                                " -ffreestanding -fno-builtin -nostdlib -std=c11 "
+                                "-mno-sse -mno-sse2 " +
+                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
+                                shell_quote(rt_c.string()) + " -o " + shell_quote(rt_o.string());
         if (!run_shell(cmd))
         {
             return fail("C compile of runtime failed");
@@ -2501,31 +2332,27 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         // compile time, so the file is always present (install-error only).
         if (!fs::exists(libgcc32_c)) // GCOVR_EXCL_LINE
         {
-            return fail("libgcc32 helpers not found: " +
-                        libgcc32_c.string()); // GCOVR_EXCL_LINE
+            return fail("libgcc32 helpers not found: " + libgcc32_c.string()); // GCOVR_EXCL_LINE
         }
-        const std::string cmd =
-            shell_quote(cc) +
-            " -ffreestanding -fno-builtin -nostdlib -std=c11 "
-            "-mno-sse -mno-sse2 " +
-            arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
-            shell_quote(libgcc32_c.string()) + " -o " +
-            shell_quote(libgcc32_o.string());
+        const std::string cmd = shell_quote(cc) +
+                                " -ffreestanding -fno-builtin -nostdlib -std=c11 "
+                                "-mno-sse -mno-sse2 " +
+                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
+                                shell_quote(libgcc32_c.string()) + " -o " +
+                                shell_quote(libgcc32_o.string());
         // Only a toolchain that compiles the kernel and rt.c but fails on
         // exactly this file reaches here (environment-failure only).
         if (!run_shell(cmd)) // GCOVR_EXCL_LINE
         {
-            return fail(
-                "C compile of libgcc32 helpers failed"); // GCOVR_EXCL_LINE
+            return fail("C compile of libgcc32 helpers failed"); // GCOVR_EXCL_LINE
         }
     }
 
     // 4. Assemble the boot stub (crt0.S / crt0_i386.S).
     {
-        const std::string cmd = shell_quote(as) +
-                                " -ffreestanding -fno-builtin -nostdlib -c " +
-                                arch_cc_flags + shell_quote(crt0.string()) +
-                                " -o " + shell_quote(crt0_o.string());
+        const std::string cmd = shell_quote(as) + " -ffreestanding -fno-builtin -nostdlib -c " +
+                                arch_cc_flags + shell_quote(crt0.string()) + " -o " +
+                                shell_quote(crt0_o.string());
         if (!run_shell(cmd))
         {
             return fail("assembly of boot stub failed");
@@ -2546,10 +2373,9 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
             objs += " " + shell_quote(libgcc32_o.string());
         }
         objs += " " + shell_quote(crt0_o.string());
-        const std::string cmd = shell_quote(ld) + " -nostdlib -static " +
-                                arch_ld_flags + "-T " +
-                                shell_quote(linker_script.string()) + " " +
-                                objs + " -o " + shell_quote(output_path);
+        const std::string cmd = shell_quote(ld) + " -nostdlib -static " + arch_ld_flags + "-T " +
+                                shell_quote(linker_script.string()) + " " + objs + " -o " +
+                                shell_quote(output_path);
         if (!run_shell(cmd))
         {
             return fail("link of kernel ELF failed");
@@ -2611,14 +2437,12 @@ int run(int argc, char** argv)
         return kExitOk;
     }
 
-    // Python-style shorthand: `curlee path/to/file.curlee` is the same as
-    // `curlee run path/to/file.curlee`.
+    // Python-style shorthand: `curlee path/to/file.curlee` is the same as `curlee run
+    // path/to/file.curlee`.
     if (argc == 2 && !first.starts_with('-') && ends_with(first, ".curlee"))
     {
-        return cmd_read_only("run", std::string(first), empty_caps(),
-                             kDefaultFuel, std::nullopt, false,
-                             DiagOutputFormat::Text, {},
-                             load_stdlib_roots_from_env());
+        return cmd_read_only("run", std::string(first), empty_caps(), kDefaultFuel, std::nullopt,
+                             false, DiagOutputFormat::Text, {}, load_stdlib_roots_from_env());
     }
 
     const std::string_view cmd = argv[1];
@@ -2638,8 +2462,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected format after --diag-format\n\n";
+                    std::cerr << "error: expected format after --diag-format\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -2647,8 +2470,7 @@ int run(int argc, char** argv)
                 const auto parsed = parse_diag_output_format(args[i + 1]);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected --diag-format to be one of: "
-                                 "text, json\n\n";
+                    std::cerr << "error: expected --diag-format to be one of: text, json\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -2659,13 +2481,11 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--diag-format="))
             {
-                const auto raw =
-                    a.substr(std::string_view("--diag-format=").size());
+                const auto raw = a.substr(std::string_view("--diag-format=").size());
                 const auto parsed = parse_diag_output_format(raw);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected --diag-format= to be one "
-                                 "of: text, json\n\n";
+                    std::cerr << "error: expected --diag-format= to be one of: text, json\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -2730,8 +2550,7 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--target="))
             {
-                const auto value =
-                    a.substr(std::string_view("--target=").size());
+                const auto value = a.substr(std::string_view("--target=").size());
                 if (value.empty())
                 {
                     std::cerr << "error: expected target after --target=\n\n";
@@ -2770,8 +2589,7 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--arch="))
             {
-                const auto value =
-                    a.substr(std::string_view("--arch=").size());
+                const auto value = a.substr(std::string_view("--arch=").size());
                 if (value.empty())
                 {
                     std::cerr << "error: expected arch after --arch=\n\n";
@@ -2792,8 +2610,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected NAME=VALUE after --define\n\n";
+                    std::cerr << "error: expected NAME=VALUE after --define\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -2810,12 +2627,10 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--define="))
             {
-                const auto value =
-                    a.substr(std::string_view("--define=").size());
+                const auto value = a.substr(std::string_view("--define=").size());
                 if (value.empty())
                 {
-                    std::cerr
-                        << "error: expected NAME=VALUE after --define=\n\n";
+                    std::cerr << "error: expected NAME=VALUE after --define=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -2847,8 +2662,7 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--output="))
             {
-                const auto value =
-                    a.substr(std::string_view("--output=").size());
+                const auto value = a.substr(std::string_view("--output=").size());
                 if (value.empty())
                 {
                     std::cerr << "error: expected path after --output=\n\n";
@@ -2877,8 +2691,7 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--root="))
             {
-                const auto value =
-                    a.substr(std::string_view("--root=").size());
+                const auto value = a.substr(std::string_view("--root=").size());
                 if (value.empty())
                 {
                     std::cerr << "error: expected path after --root=\n\n";
@@ -2894,8 +2707,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected path after --stdlib-root\n\n";
+                    std::cerr << "error: expected path after --stdlib-root\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -2906,12 +2718,10 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--stdlib-root="))
             {
-                const auto value =
-                    a.substr(std::string_view("--stdlib-root=").size());
+                const auto value = a.substr(std::string_view("--stdlib-root=").size());
                 if (value.empty())
                 {
-                    std::cerr
-                        << "error: expected path after --stdlib-root=\n\n";
+                    std::cerr << "error: expected path after --stdlib-root=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -2933,9 +2743,8 @@ int run(int argc, char** argv)
 
         if (positional.size() != 1)
         {
-            std::cerr
-                << "error: expected curlee build [--target freestanding-c] "
-                   "[-o out] <entry.curlee>\n\n";
+            std::cerr << "error: expected curlee build [--target freestanding-c] "
+                         "[-o out] <entry.curlee>\n\n";
             print_usage(std::cerr);
             return kExitUsage;
         }
@@ -2957,8 +2766,7 @@ int run(int argc, char** argv)
         }
 
         // `--link` produces a kernel ELF: it needs an explicit output path so
-        // the user cannot accidentally overwrite a default `out.c` with an
-        // ELF.
+        // the user cannot accidentally overwrite a default `out.c` with an ELF.
         if (link && !output_explicit)
         {
             std::cerr << "error: curlee build --link requires an output file "
@@ -2968,14 +2776,13 @@ int run(int argc, char** argv)
         }
 
         std::string entry_path = positional[0];
-        if (root.has_value() &&
-            !std::filesystem::path(entry_path).is_absolute())
+        if (root.has_value() && !std::filesystem::path(entry_path).is_absolute())
         {
             entry_path = (*root / entry_path).string();
         }
 
-        return cmd_build(entry_path, output, stdlib_roots, to_stdout, link,
-                         arch, diag_format, defines);
+        return cmd_build(entry_path, output, stdlib_roots, to_stdout, link, arch, diag_format,
+                         defines);
     }
 
     if (cmd == "fmt")
@@ -3001,8 +2808,7 @@ int run(int argc, char** argv)
     {
         if (args.empty())
         {
-            std::cerr
-                << "error: expected curlee bundle <build|verify|info> ...\n\n";
+            std::cerr << "error: expected curlee bundle <build|verify|info> ...\n\n";
             print_usage(std::cerr);
             return kExitUsage;
         }
@@ -3024,8 +2830,7 @@ int run(int argc, char** argv)
                 {
                     if (i + 1 >= args.size())
                     {
-                        std::cerr
-                            << "error: expected path after --root\n\n"; // GCOVR_EXCL_LINE
+                        std::cerr << "error: expected path after --root\n\n"; // GCOVR_EXCL_LINE
                         print_usage(std::cerr);
                         return kExitUsage;
                     }
@@ -3036,58 +2841,51 @@ int run(int argc, char** argv)
 
                 if (a.starts_with("--root="))
                 {
-                    const auto root_value =
-                        a.substr(std::string_view("--root=").size());
+                    const auto root_value = a.substr(std::string_view("--root=").size());
                     if (root_value.empty()) // GCOVR_EXCL_LINE
                     {
                         std::cerr << "error: expected path after --root=\n\n";
                         print_usage(std::cerr);
                         return kExitUsage;
                     } // GCOVR_EXCL_LINE
-                    root = std::filesystem::path(
-                        std::string(root_value)); // GCOVR_EXCL_LINE
-                    ++i;                          // GCOVR_EXCL_LINE
-                    continue;                     // GCOVR_EXCL_LINE
+                    root = std::filesystem::path(std::string(root_value)); // GCOVR_EXCL_LINE
+                    ++i;                                                   // GCOVR_EXCL_LINE
+                    continue;                                              // GCOVR_EXCL_LINE
                 } // GCOVR_EXCL_LINE
 
                 if (a == "--stdlib-root")
                 {
                     if (i + 1 >= args.size()) // GCOVR_EXCL_LINE
                     {
-                        std::cerr << "error: expected path after "
-                                     "--stdlib-root\n\n"; // GCOVR_EXCL_LINE
+                        std::cerr
+                            << "error: expected path after --stdlib-root\n\n"; // GCOVR_EXCL_LINE
                         print_usage(std::cerr);
                         return kExitUsage;
                     }
-                    stdlib_roots.push_back(
-                        std::string(args[i + 1])); // GCOVR_EXCL_LINE
-                    i += 2;                        // GCOVR_EXCL_LINE
-                    continue;                      // GCOVR_EXCL_LINE
+                    stdlib_roots.push_back(std::string(args[i + 1])); // GCOVR_EXCL_LINE
+                    i += 2;                                           // GCOVR_EXCL_LINE
+                    continue;                                         // GCOVR_EXCL_LINE
                 }
 
                 if (a.starts_with("--stdlib-root="))
                 {
-                    const auto root_value =
-                        a.substr(std::string_view("--stdlib-root=").size());
+                    const auto root_value = a.substr(std::string_view("--stdlib-root=").size());
                     if (root_value.empty()) // GCOVR_EXCL_LINE
                     {
-                        std::cerr
-                            << "error: expected path after --stdlib-root=\n\n";
+                        std::cerr << "error: expected path after --stdlib-root=\n\n";
                         print_usage(std::cerr);
                         return kExitUsage;
                     }
-                    stdlib_roots.push_back(
-                        std::string(root_value)); // GCOVR_EXCL_LINE
-                    ++i;                          // GCOVR_EXCL_LINE
-                    continue;                     // GCOVR_EXCL_LINE
+                    stdlib_roots.push_back(std::string(root_value)); // GCOVR_EXCL_LINE
+                    ++i;                                             // GCOVR_EXCL_LINE
+                    continue;                                        // GCOVR_EXCL_LINE
                 } // GCOVR_EXCL_LINE
 
                 if (a == "--cap" || a == "--capability") // GCOVR_EXCL_LINE
                 {
                     if (i + 1 >= args.size())
                     {
-                        std::cerr << "error: expected capability name after "
-                                  << a << "\n\n";
+                        std::cerr << "error: expected capability name after " << a << "\n\n";
                         print_usage(std::cerr);
                         return kExitUsage;
                     }
@@ -3098,12 +2896,10 @@ int run(int argc, char** argv)
 
                 if (a.starts_with("--cap="))
                 {
-                    const auto cap =
-                        a.substr(std::string_view("--cap=").size());
+                    const auto cap = a.substr(std::string_view("--cap=").size());
                     if (cap.empty()) // GCOVR_EXCL_LINE
                     {
-                        std::cerr << "error: expected capability name after "
-                                     "--cap=\n\n";
+                        std::cerr << "error: expected capability name after --cap=\n\n";
                         print_usage(std::cerr);
                         return kExitUsage;
                     }
@@ -3125,21 +2921,19 @@ int run(int argc, char** argv)
 
             if (positional.size() != 2)
             {
-                std::cerr << "error: expected curlee bundle build [options] "
-                             "<entry.curlee> "
+                std::cerr << "error: expected curlee bundle build [options] <entry.curlee> "
                              "<out.bundle>\n\n";
                 print_usage(std::cerr);
                 return kExitUsage;
             }
 
-            return cmd_bundle_build(positional[0], positional[1], caps,
-                                    stdlib_roots, root, diag_format);
+            return cmd_bundle_build(positional[0], positional[1], caps, stdlib_roots, root,
+                                    diag_format);
         }
 
         if (args.size() != 2)
         {
-            std::cerr << "error: expected curlee bundle <verify|info> "
-                         "<file.bundle>\n\n";
+            std::cerr << "error: expected curlee bundle <verify|info> <file.bundle>\n\n";
             print_usage(std::cerr);
             return kExitUsage;
         }
@@ -3149,8 +2943,7 @@ int run(int argc, char** argv)
         const auto loaded = curlee::bundle::read_bundle(path);
         if (auto* err = std::get_if<curlee::bundle::BundleError>(&loaded))
         {
-            std::cerr << "error: bundle " << sub << " failed: " << err->message
-                      << "\n";
+            std::cerr << "error: bundle " << sub << " failed: " << err->message << "\n";
             return kExitError;
         }
 
@@ -3158,32 +2951,27 @@ int run(int argc, char** argv)
 
         if (sub == "verify")
         {
-            if (const auto forbidden =
-                    find_forbidden_v1_capability(b.manifest.capabilities);
+            if (const auto forbidden = find_forbidden_v1_capability(b.manifest.capabilities);
                 forbidden.has_value())
             {
-                std::cerr << "error: bundle verify failed: capability not "
-                             "part of Curlee v1 "
+                std::cerr << "error: bundle verify failed: capability not part of Curlee v1 "
                              "surface: "
                           << *forbidden << "\n";
                 return kExitError;
             }
 
             const auto decoded = curlee::vm::decode_chunk(b.bytecode);
-            if (const auto* decode_err =
-                    std::get_if<curlee::vm::ChunkDecodeError>(&decoded))
+            if (const auto* decode_err = std::get_if<curlee::vm::ChunkDecodeError>(&decoded))
             {
-                std::cerr
-                    << "error: bundle verify failed: invalid bundle bytecode: "
-                    << decode_err->message << "\n";
+                std::cerr << "error: bundle verify failed: invalid bundle bytecode: "
+                          << decode_err->message << "\n";
                 return kExitError;
             }
 
             const auto& chunk = std::get<curlee::vm::Chunk>(decoded);
             if (chunk_uses_python_call(chunk))
             {
-                std::cerr << "error: bundle verify failed: bundle bytecode "
-                             "uses python interop "
+                std::cerr << "error: bundle verify failed: bundle bytecode uses python interop "
                              "opcode not supported in Curlee v1\n";
                 return kExitError;
             }
@@ -3195,16 +2983,11 @@ int run(int argc, char** argv)
         if (sub == "info")
         {
             std::cout << "curlee bundle info:\n";
-            std::cout << "format_version: " << b.manifest.format_version
-                      << "\n";
+            std::cout << "format_version: " << b.manifest.format_version << "\n";
             std::cout << "bytecode_hash: " << b.manifest.bytecode_hash << "\n";
-            std::cout << "capabilities: " << join_csv(b.manifest.capabilities)
-                      << "\n";
-            std::cout << "imports: " << join_import_pins(b.manifest.imports)
-                      << "\n";
-            std::cout << "proof: "
-                      << (b.manifest.proof.has_value() ? "present" : "none")
-                      << "\n";
+            std::cout << "capabilities: " << join_csv(b.manifest.capabilities) << "\n";
+            std::cout << "imports: " << join_import_pins(b.manifest.imports) << "\n";
+            std::cout << "proof: " << (b.manifest.proof.has_value() ? "present" : "none") << "\n";
             return kExitOk;
         }
 
@@ -3252,8 +3035,7 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--root="))
             {
-                const auto root_value =
-                    a.substr(std::string_view("--root=").size());
+                const auto root_value = a.substr(std::string_view("--root=").size());
                 if (root_value.empty())
                 {
                     std::cerr << "error: expected path after --root=\n\n";
@@ -3269,8 +3051,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected path after --stdlib-root\n\n";
+                    std::cerr << "error: expected path after --stdlib-root\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3281,12 +3062,10 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--stdlib-root="))
             {
-                const auto root_value =
-                    a.substr(std::string_view("--stdlib-root=").size());
+                const auto root_value = a.substr(std::string_view("--stdlib-root=").size());
                 if (root_value.empty())
                 {
-                    std::cerr
-                        << "error: expected path after --stdlib-root=\n\n";
+                    std::cerr << "error: expected path after --stdlib-root=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3316,11 +3095,9 @@ int run(int argc, char** argv)
 
         if (sub == "lock")
         {
-            return cmd_deps_lock(positional[0], positional[1], stdlib_roots,
-                                 root, diag_format);
+            return cmd_deps_lock(positional[0], positional[1], stdlib_roots, root, diag_format);
         }
-        return cmd_deps_verify(positional[0], positional[1], stdlib_roots,
-                               root, diag_format);
+        return cmd_deps_verify(positional[0], positional[1], stdlib_roots, root, diag_format);
     }
 
     if (cmd == "run")
@@ -3342,8 +3119,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected path after --stdlib-root\n\n";
+                    std::cerr << "error: expected path after --stdlib-root\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3354,12 +3130,10 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--stdlib-root="))
             {
-                const auto root =
-                    a.substr(std::string_view("--stdlib-root=").size());
+                const auto root = a.substr(std::string_view("--stdlib-root=").size());
                 if (root.empty())
                 {
-                    std::cerr
-                        << "error: expected path after --stdlib-root=\n\n";
+                    std::cerr << "error: expected path after --stdlib-root=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3372,8 +3146,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr << "error: expected capability name after " << a
-                              << "\n\n";
+                    std::cerr << "error: expected capability name after " << a << "\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3387,8 +3160,7 @@ int run(int argc, char** argv)
                 const auto cap = a.substr(std::string_view("--cap=").size());
                 if (cap.empty())
                 {
-                    std::cerr
-                        << "error: expected capability name after --cap=\n\n";
+                    std::cerr << "error: expected capability name after --cap=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3401,15 +3173,13 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected bundle path after --bundle\n\n";
+                    std::cerr << "error: expected bundle path after --bundle\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
                 if (bundle_path.has_value())
                 {
-                    std::cerr << "error: expected a single --bundle "
-                                 "<file.bundle>\n\n";
+                    std::cerr << "error: expected a single --bundle <file.bundle>\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3422,17 +3192,14 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected backend name after --graphics\n\n";
+                    std::cerr << "error: expected backend name after --graphics\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
                 const std::string_view backend = args[i + 1];
                 if (backend != "window")
                 {
-                    std::cerr
-                        << "error: unsupported graphics backend: " << backend
-                        << "\n\n";
+                    std::cerr << "error: unsupported graphics backend: " << backend << "\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3452,8 +3219,7 @@ int run(int argc, char** argv)
                 const auto parsed = parse_size(args[i + 1]);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected non-negative integer for "
-                                 "--fuel\n\n";
+                    std::cerr << "error: expected non-negative integer for --fuel\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3473,8 +3239,7 @@ int run(int argc, char** argv)
                 const auto parsed = parse_u64(args[i + 1]);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected non-negative integer for "
-                                 "--seed\n\n";
+                    std::cerr << "error: expected non-negative integer for --seed\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3494,8 +3259,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected format after --profile-format\n\n";
+                    std::cerr << "error: expected format after --profile-format\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3503,8 +3267,7 @@ int run(int argc, char** argv)
                 const auto parsed = parse_profile_output_format(args[i + 1]);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected --profile-format to be one "
-                                 "of: text, json\n\n";
+                    std::cerr << "error: expected --profile-format to be one of: text, json\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3516,13 +3279,11 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--profile-format="))
             {
-                const auto raw =
-                    a.substr(std::string_view("--profile-format=").size());
+                const auto raw = a.substr(std::string_view("--profile-format=").size());
                 const auto parsed = parse_profile_output_format(raw);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected --profile-format= to be one "
-                                 "of: text, json\n\n";
+                    std::cerr << "error: expected --profile-format= to be one of: text, json\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3538,8 +3299,7 @@ int run(int argc, char** argv)
                 const auto parsed = parse_size(raw);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected non-negative integer for "
-                                 "--fuel=\n\n";
+                    std::cerr << "error: expected non-negative integer for --fuel=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3554,8 +3314,7 @@ int run(int argc, char** argv)
                 const auto parsed = parse_u64(raw);
                 if (!parsed.has_value())
                 {
-                    std::cerr << "error: expected non-negative integer for "
-                                 "--seed=\n\n";
+                    std::cerr << "error: expected non-negative integer for --seed=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3569,15 +3328,13 @@ int run(int argc, char** argv)
                 const auto p = a.substr(std::string_view("--bundle=").size());
                 if (p.empty())
                 {
-                    std::cerr
-                        << "error: expected bundle path after --bundle=\n\n";
+                    std::cerr << "error: expected bundle path after --bundle=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
                 if (bundle_path.has_value())
                 {
-                    std::cerr << "error: expected a single --bundle "
-                                 "<file.bundle>\n\n";
+                    std::cerr << "error: expected a single --bundle <file.bundle>\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3588,20 +3345,16 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--graphics="))
             {
-                const auto backend =
-                    a.substr(std::string_view("--graphics=").size());
+                const auto backend = a.substr(std::string_view("--graphics=").size());
                 if (backend.empty())
                 {
-                    std::cerr << "error: expected backend name after "
-                                 "--graphics=\n\n";
+                    std::cerr << "error: expected backend name after --graphics=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
                 if (backend != "window")
                 {
-                    std::cerr
-                        << "error: unsupported graphics backend: " << backend
-                        << "\n\n";
+                    std::cerr << "error: unsupported graphics backend: " << backend << "\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3640,23 +3393,21 @@ int run(int argc, char** argv)
             const auto loaded = curlee::bundle::read_bundle(*bundle_path);
             if (auto* err = std::get_if<curlee::bundle::BundleError>(&loaded))
             {
-                std::cerr << "error: failed to load bundle: " << err->message
-                          << "\n";
+                std::cerr << "error: failed to load bundle: " << err->message << "\n";
                 return kExitError;
             }
             bundle = std::get<curlee::bundle::Bundle>(loaded);
         }
 
-        if (use_window_graphics_backend &&
-            !caps.contains("gfx.window")) // GCOVR_EXCL_LINE
+        if (use_window_graphics_backend && !caps.contains("gfx.window")) // GCOVR_EXCL_LINE
         {
             diag::Diagnostic d;
             d.severity = diag::Severity::Error;
             d.message = "capability not granted: gfx.window";
             d.span = std::nullopt;
             diag::Related note;
-            note.message = "grant it with: curlee run --graphics=window --cap "
-                           "gfx.window <file.curlee>";
+            note.message =
+                "grant it with: curlee run --graphics=window --cap gfx.window <file.curlee>";
             note.span = std::nullopt;
             d.notes.push_back(note);
 
@@ -3669,13 +3420,11 @@ int run(int argc, char** argv)
 
         if (bundle.has_value())
         {
-            return cmd_run_bundle(*bundle, *path, caps, fuel, seed,
-                                  use_window_graphics_backend, diag_format,
-                                  profile_options);
+            return cmd_run_bundle(*bundle, *path, caps, fuel, seed, use_window_graphics_backend,
+                                  diag_format, profile_options);
         }
 
-        return cmd_read_only(cmd, *path, caps, fuel, seed,
-                             use_window_graphics_backend, diag_format,
+        return cmd_read_only(cmd, *path, caps, fuel, seed, use_window_graphics_backend, diag_format,
                              profile_options, stdlib_roots);
     }
 
@@ -3711,8 +3460,7 @@ int run(int argc, char** argv)
             {
                 if (i + 1 >= args.size())
                 {
-                    std::cerr
-                        << "error: expected NAME=VALUE after --define\n\n";
+                    std::cerr << "error: expected NAME=VALUE after --define\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3729,12 +3477,10 @@ int run(int argc, char** argv)
 
             if (a.starts_with("--define="))
             {
-                const auto value =
-                    a.substr(std::string_view("--define=").size());
+                const auto value = a.substr(std::string_view("--define=").size());
                 if (value.empty())
                 {
-                    std::cerr
-                        << "error: expected NAME=VALUE after --define=\n\n";
+                    std::cerr << "error: expected NAME=VALUE after --define=\n\n";
                     print_usage(std::cerr);
                     return kExitUsage;
                 }
@@ -3773,10 +3519,9 @@ int run(int argc, char** argv)
             return kExitUsage;
         }
 
-        return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel,
-                             std::nullopt, false, diag_format, {},
-                             load_stdlib_roots_from_env(), std::nullopt,
-                             nullptr, nullptr, nullptr, defines,
+        return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel, std::nullopt, false,
+                             diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
+                             nullptr, nullptr, defines,
                              /*freestanding_i386=*/false,
                              /*freestanding_link=*/false, strict_loops);
     }
@@ -3789,8 +3534,8 @@ int run(int argc, char** argv)
     }
 
     const std::string path(args[0]);
-    return cmd_read_only(cmd, path, empty_caps(), kDefaultFuel, std::nullopt,
-                         false, diag_format, {}, load_stdlib_roots_from_env());
+    return cmd_read_only(cmd, path, empty_caps(), kDefaultFuel, std::nullopt, false, diag_format,
+                         {}, load_stdlib_roots_from_env());
 }
 
 } // namespace curlee::cli

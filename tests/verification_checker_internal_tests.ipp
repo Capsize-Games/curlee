@@ -19,14 +19,13 @@ static void fail(const std::string& msg)
 }
 
 // Pull in checker.cpp internals for deterministic, direct line coverage.
-// We include public headers above so the private->public macro does not affect
-// them.
+// We include public headers above so the private->public macro does not affect them.
 #define private public
 #include "../src/verification/checker.cpp"
 #undef private
 
-static curlee::parser::Expr
-make_expr(curlee::source::Span span, decltype(curlee::parser::Expr::node) node)
+static curlee::parser::Expr make_expr(curlee::source::Span span,
+                                      decltype(curlee::parser::Expr::node) node)
 {
     curlee::parser::Expr e;
     e.span = span;
@@ -34,14 +33,13 @@ make_expr(curlee::source::Span span, decltype(curlee::parser::Expr::node) node)
     return e;
 }
 
-static std::unique_ptr<curlee::parser::Expr>
-make_expr_ptr(curlee::parser::Expr&& e)
+static std::unique_ptr<curlee::parser::Expr> make_expr_ptr(curlee::parser::Expr&& e)
 {
     return std::make_unique<curlee::parser::Expr>(std::move(e));
 }
 
-static curlee::parser::Pred
-make_pred(curlee::source::Span span, decltype(curlee::parser::Pred::node) node)
+static curlee::parser::Pred make_pred(curlee::source::Span span,
+                                      decltype(curlee::parser::Pred::node) node)
 {
     curlee::parser::Pred p;
     p.span = span;
@@ -49,8 +47,7 @@ make_pred(curlee::source::Span span, decltype(curlee::parser::Pred::node) node)
     return p;
 }
 
-static std::unique_ptr<curlee::parser::Pred>
-make_pred_ptr(curlee::parser::Pred&& p)
+static std::unique_ptr<curlee::parser::Pred> make_pred_ptr(curlee::parser::Pred&& p)
 {
     return std::make_unique<curlee::parser::Pred>(std::move(p));
 }
@@ -60,8 +57,7 @@ int main()
     using curlee::lexer::TokenKind;
 
     {
-        // token_to_string: cover arithmetic, bitwise (issue #270), and
-        // default.
+        // token_to_string: cover arithmetic, bitwise (issue #270), and default.
         if (curlee::verification::token_to_string(TokenKind::Slash) != "/")
         {
             fail("token_to_string(Slash) mismatch");
@@ -86,18 +82,15 @@ int main()
         {
             fail("token_to_string(Tilde) mismatch");
         }
-        if (curlee::verification::token_to_string(TokenKind::ShiftLeft) !=
-            "<<")
+        if (curlee::verification::token_to_string(TokenKind::ShiftLeft) != "<<")
         {
             fail("token_to_string(ShiftLeft) mismatch");
         }
-        if (curlee::verification::token_to_string(TokenKind::ShiftRight) !=
-            ">>")
+        if (curlee::verification::token_to_string(TokenKind::ShiftRight) != ">>")
         {
             fail("token_to_string(ShiftRight) mismatch");
         }
-        if (curlee::verification::token_to_string(TokenKind::Identifier) !=
-            "<op>")
+        if (curlee::verification::token_to_string(TokenKind::Identifier) != "<op>")
         {
             fail("token_to_string(default) mismatch");
         }
@@ -115,10 +108,8 @@ int main()
         auto p_not_false = make_pred(
             s, curlee::parser::PredUnary{
                    .op = TokenKind::Bang,
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredBool{.value = false}))});
-        if (curlee::verification::pred_to_string(p_not_false).find("!") ==
-            std::string::npos)
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredBool{.value = false}))});
+        if (curlee::verification::pred_to_string(p_not_false).find("!") == std::string::npos)
         {
             fail("pred_to_string unary did not include '!'");
         }
@@ -126,10 +117,8 @@ int main()
         auto p_lt = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Less,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "1"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "2"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "1"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "2"}))});
         const std::string lt = curlee::verification::pred_to_string(p_lt);
         if (lt.find("<") == std::string::npos)
         {
@@ -138,11 +127,9 @@ int main()
 
         auto p_group = make_pred(
             s, curlee::parser::PredGroup{
-                   .inner = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredBool{.value = true}))});
+                   .inner = make_pred_ptr(make_pred(s, curlee::parser::PredBool{.value = true}))});
         const std::string g = curlee::verification::pred_to_string(p_group);
-        if (g.find('(') == std::string::npos ||
-            g.find(')') == std::string::npos)
+        if (g.find('(') == std::string::npos || g.find(')') == std::string::npos)
         {
             fail("pred_to_string group did not include parentheses");
         }
@@ -161,10 +148,8 @@ int main()
         auto p = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::AndAnd,
-                   .lhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "b"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "result"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "b"}))});
 
         const auto vars = curlee::verification::model_vars_for_pred(p, ctx);
         if (vars.size() != 2)
@@ -173,10 +158,8 @@ int main()
         }
 
         // result-only should also hit the result_bool branch.
-        auto p_result_only =
-            make_pred(s, curlee::parser::PredName{.name = "result"});
-        const auto vars_result_only =
-            curlee::verification::model_vars_for_pred(p_result_only, ctx);
+        auto p_result_only = make_pred(s, curlee::parser::PredName{.name = "result"});
+        const auto vars_result_only = curlee::verification::model_vars_for_pred(p_result_only, ctx);
         if (vars_result_only.size() != 1)
         {
             fail("expected model_vars_for_pred(result-only) to return 1 var");
@@ -184,8 +167,7 @@ int main()
 
         // bool-var-only should also hit the bool_vars lookup branch.
         auto p_b_only = make_pred(s, curlee::parser::PredName{.name = "b"});
-        const auto vars_b_only =
-            curlee::verification::model_vars_for_pred(p_b_only, ctx);
+        const auto vars_b_only = curlee::verification::model_vars_for_pred(p_b_only, ctx);
         if (vars_b_only.size() != 1)
         {
             fail("expected model_vars_for_pred(b-only) to return 1 var");
@@ -193,21 +175,16 @@ int main()
 
         // Cover the not-taken branches when result/bool lookups fail.
         curlee::verification::LoweringContext ctx_none(v.solver_.context());
-        auto p_result_missing =
-            make_pred(s, curlee::parser::PredName{.name = "result"});
+        auto p_result_missing = make_pred(s, curlee::parser::PredName{.name = "result"});
         const auto vars_result_missing =
-            curlee::verification::model_vars_for_pred(p_result_missing,
-                                                      ctx_none);
+            curlee::verification::model_vars_for_pred(p_result_missing, ctx_none);
         if (!vars_result_missing.empty())
         {
-            fail("expected model_vars_for_pred(result) to return empty when "
-                 "no result is bound");
+            fail("expected model_vars_for_pred(result) to return empty when no result is bound");
         }
 
-        auto p_unknown =
-            make_pred(s, curlee::parser::PredName{.name = "no_such_name"});
-        const auto vars_unknown =
-            curlee::verification::model_vars_for_pred(p_unknown, ctx_none);
+        auto p_unknown = make_pred(s, curlee::parser::PredName{.name = "no_such_name"});
+        const auto vars_unknown = curlee::verification::model_vars_for_pred(p_unknown, ctx_none);
         if (!vars_unknown.empty())
         {
             fail("expected model_vars_for_pred(unknown) to return empty");
@@ -232,28 +209,24 @@ int main()
 
         v.scopes_.clear();
         v.scopes_.reserve(4);
-        v.lower_ctx_.int_vars.emplace("x_ps",
-                                      v.solver_.context().int_const("x_ps"));
+        v.lower_ctx_.int_vars.emplace("x_ps", v.solver_.context().int_const("x_ps"));
         v.push_scope();
         v.pop_scope();
 
         v.lower_ctx_.int_vars.clear();
-        v.lower_ctx_.bool_vars.emplace("b_ps",
-                                       v.solver_.context().bool_const("b_ps"));
+        v.lower_ctx_.bool_vars.emplace("b_ps", v.solver_.context().bool_const("b_ps"));
         v.facts_.push_back(v.solver_.context().bool_val(true));
         v.push_scope();
         v.pop_scope();
 
-        // Force nested scopes deep enough to trigger multiple std::vector
-        // growth paths while existing elements must be relocated.
+        // Force nested scopes deep enough to trigger multiple std::vector growth
+        // paths while existing elements must be relocated.
         decltype(v.scopes_)().swap(v.scopes_);
         v.facts_.clear();
         v.lower_ctx_.int_vars.clear();
         v.lower_ctx_.bool_vars.clear();
-        v.lower_ctx_.int_vars.emplace("x_ps0",
-                                      v.solver_.context().int_const("x_ps0"));
-        v.lower_ctx_.bool_vars.emplace(
-            "b_ps0", v.solver_.context().bool_const("b_ps0"));
+        v.lower_ctx_.int_vars.emplace("x_ps0", v.solver_.context().int_const("x_ps0"));
+        v.lower_ctx_.bool_vars.emplace("b_ps0", v.solver_.context().bool_const("b_ps0"));
         for (int i = 0; i < 8; ++i)
         {
             v.push_scope();
@@ -302,14 +275,12 @@ int main()
         {
             fail("expected supported_type to fail for unknown type");
         }
-        if (v.diags_.empty() ||
-            v.diags_.back().message.find("unknown type") == std::string::npos)
+        if (v.diags_.empty() || v.diags_.back().message.find("unknown type") == std::string::npos)
         {
             fail("expected unknown type diagnostic");
         }
 
-        // supported_type: capability type is treated as Unit (uninterpreted)
-        // for verification.
+        // supported_type: capability type is treated as Unit (uninterpreted) for verification.
         curlee::parser::TypeName cap;
         cap.span = curlee::source::Span{.start = 0, .end = 1};
         cap.is_capability = true;
@@ -320,8 +291,7 @@ int main()
             fail("expected supported_type(cap foo) to return Unit");
         }
 
-        // supported_type: Phys<T> maps to a distinct Phys kind (opaque sort),
-        // not Unit.
+        // supported_type: Phys<T> maps to a distinct Phys kind (opaque sort), not Unit.
         curlee::parser::TypeName phys_tn;
         phys_tn.span = curlee::source::Span{.start = 0, .end = 1};
         phys_tn.name = "Phys";
@@ -346,8 +316,7 @@ int main()
         const std::size_t after = v.functions_.size();
         if (after != before)
         {
-            fail("expected collect_signatures to skip functions without "
-                 "return type");
+            fail("expected collect_signatures to skip functions without return type");
         }
     }
 
@@ -356,9 +325,8 @@ int main()
         curlee::parser::Program p;
         curlee::parser::Function f;
         f.name = "bad_ret";
-        f.return_type = curlee::parser::TypeName{
-            .span = curlee::source::Span{.start = 0, .end = 1},
-            .name = "Unit"};
+        f.return_type = curlee::parser::TypeName{.span = curlee::source::Span{.start = 0, .end = 1},
+                                                 .name = "Unit"};
         p.functions.push_back(std::move(f));
 
         const std::size_t before = v.functions_.size();
@@ -374,17 +342,15 @@ int main()
         curlee::parser::Program p;
         curlee::parser::Function f;
         f.name = "bad_unknown_ret";
-        f.return_type = curlee::parser::TypeName{
-            .span = curlee::source::Span{.start = 2, .end = 3},
-            .name = "NoSuchType"};
+        f.return_type = curlee::parser::TypeName{.span = curlee::source::Span{.start = 2, .end = 3},
+                                                 .name = "NoSuchType"};
         p.functions.push_back(std::move(f));
 
         const std::size_t before = v.functions_.size();
         v.collect_signatures(p);
         if (v.functions_.size() != before)
         {
-            fail("expected collect_signatures to skip functions with unknown "
-                 "return type");
+            fail("expected collect_signatures to skip functions with unknown return type");
         }
     }
 
@@ -393,13 +359,12 @@ int main()
         curlee::parser::Program p;
         curlee::parser::Function f;
         f.name = "bad_unknown_param";
-        f.return_type = curlee::parser::TypeName{
-            .span = curlee::source::Span{.start = 4, .end = 5}, .name = "Int"};
+        f.return_type = curlee::parser::TypeName{.span = curlee::source::Span{.start = 4, .end = 5},
+                                                 .name = "Int"};
         curlee::parser::Function::Param param;
         param.name = "x";
-        param.type = curlee::parser::TypeName{
-            .span = curlee::source::Span{.start = 5, .end = 6},
-            .name = "NoSuchParamType"};
+        param.type = curlee::parser::TypeName{.span = curlee::source::Span{.start = 5, .end = 6},
+                                              .name = "NoSuchParamType"};
         f.params.push_back(std::move(param));
         p.functions.push_back(std::move(f));
 
@@ -407,8 +372,7 @@ int main()
         v.collect_signatures(p);
         if (v.functions_.size() != before)
         {
-            fail("expected collect_signatures to skip functions with unknown "
-                 "parameter type");
+            fail("expected collect_signatures to skip functions with unknown parameter type");
         }
     }
 
@@ -417,12 +381,12 @@ int main()
         curlee::parser::Program p;
         curlee::parser::Function f;
         f.name = "good_sig";
-        f.return_type = curlee::parser::TypeName{
-            .span = curlee::source::Span{.start = 7, .end = 8}, .name = "Int"};
+        f.return_type = curlee::parser::TypeName{.span = curlee::source::Span{.start = 7, .end = 8},
+                                                 .name = "Int"};
         curlee::parser::Function::Param param;
         param.name = "x";
-        param.type = curlee::parser::TypeName{
-            .span = curlee::source::Span{.start = 8, .end = 9}, .name = "Int"};
+        param.type =
+            curlee::parser::TypeName{.span = curlee::source::Span{.start = 8, .end = 9}, .name = "Int"};
         f.params.push_back(std::move(param));
         p.functions.push_back(std::move(f));
 
@@ -458,14 +422,12 @@ int main()
         // Int branch.
         v.declare_var("i", curlee::types::TypeKind::Int);
         const auto found_i = v.lookup_var("i");
-        if (!found_i.has_value() ||
-            found_i->kind != curlee::types::TypeKind::Int)
+        if (!found_i.has_value() || found_i->kind != curlee::types::TypeKind::Int)
         {
             fail("expected lookup_var to find int var");
         }
 
-        // declare_var: unsupported kind should do nothing (covers
-        // fallthrough).
+        // declare_var: unsupported kind should do nothing (covers fallthrough).
         v.declare_var("u", curlee::types::TypeKind::Unit);
         if (v.lookup_var("u").has_value())
         {
@@ -474,16 +436,13 @@ int main()
     }
 
     {
-        // add_fact: diagnostic path when predicate lowering fails (unknown
-        // name).
+        // add_fact: diagnostic path when predicate lowering fails (unknown name).
         const curlee::source::Span s{.start = 0, .end = 1};
         const std::size_t before = v.diags_.size();
-        v.add_fact(make_pred(
-            s, curlee::parser::PredName{.name = "unknown_pred_name"}));
+        v.add_fact(make_pred(s, curlee::parser::PredName{.name = "unknown_pred_name"}));
         if (v.diags_.size() == before)
         {
-            fail("expected add_fact to emit diagnostic for unknown predicate "
-                 "name");
+            fail("expected add_fact to emit diagnostic for unknown predicate name");
         }
     }
 
@@ -509,37 +468,29 @@ int main()
 
         // Large Int literals in [2^63, 2^64-1] must stay positive (issue #276
         // review finding: routing every literal through parse_port_literal
-        // (uint64) + static_cast<int64_t> flipped them negative). Plain
-        // decimal, hex (PhysAddrLiteral), and underscore forms all lower to
-        // the exact arbitrary-precision numeral.
+        // (uint64) + static_cast<int64_t> flipped them negative). Plain decimal,
+        // hex (PhysAddrLiteral), and underscore forms all lower to the exact
+        // arbitrary-precision numeral.
         {
             const std::string kTwo63 = "9223372036854775808";
-            const auto expect_two63 = [&](std::string_view lexeme)
-            {
-                auto e = make_expr(
-                    s, curlee::parser::IntExpr{.lexeme = std::string(lexeme)});
+            const auto expect_two63 = [&](std::string_view lexeme) {
+                auto e = make_expr(s, curlee::parser::IntExpr{.lexeme = std::string(lexeme)});
                 auto r = v.lower_expr(e);
-                if (!std::holds_alternative<curlee::verification::ExprValue>(
-                        r))
+                if (!std::holds_alternative<curlee::verification::ExprValue>(r))
                 {
-                    fail("expected lower_expr(IntExpr " + std::string(lexeme) +
-                         ") to succeed");
+                    fail("expected lower_expr(IntExpr " + std::string(lexeme) + ") to succeed");
                 }
                 std::string numeral;
-                const auto& val =
-                    std::get<curlee::verification::ExprValue>(r).expr;
+                const auto& val = std::get<curlee::verification::ExprValue>(r).expr;
                 if (!val.is_numeral(numeral) || numeral != kTwo63)
                 {
-                    fail("lower_expr(IntExpr " + std::string(lexeme) +
-                         ") lowered to '" +
-                         (val.is_numeral() ? numeral
-                                           : std::string("<non-numeral>")) +
+                    fail("lower_expr(IntExpr " + std::string(lexeme) + ") lowered to '" +
+                         (val.is_numeral() ? numeral : std::string("<non-numeral>")) +
                          "' instead of " + kTwo63);
                 }
             };
-            expect_two63("9223372036854775808"); // decimal 2^63 (IntLiteral)
-            expect_two63(
-                "0x8000000000000000"); // hex 2^63 (PhysAddrLiteral form)
+            expect_two63("9223372036854775808");       // decimal 2^63 (IntLiteral)
+            expect_two63("0x8000000000000000");        // hex 2^63 (PhysAddrLiteral form)
             expect_two63("9_223_372_036_854_775_808"); // underscore form 2^63
 
             // Unary minus over the 2^63 literal must be exactly -(2^63): the
@@ -547,35 +498,30 @@ int main()
             auto e_neg = make_expr(
                 s, curlee::parser::UnaryExpr{
                        .op = TokenKind::Minus,
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{
-                                  .lexeme = "9223372036854775808"}))});
+                       .rhs = make_expr_ptr(
+                           make_expr(s, curlee::parser::IntExpr{.lexeme = "9223372036854775808"}))});
             auto r_neg = v.lower_expr(e_neg);
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    r_neg))
+            if (!std::holds_alternative<curlee::verification::ExprValue>(r_neg))
             {
                 fail("expected lower_expr(unary - 2^63) to succeed");
             }
             std::string neg_numeral;
             // Unary minus builds a Z3 app term `(- x)`; simplify it to the
             // concrete numeral before comparing.
-            const auto& neg_val =
-                std::get<curlee::verification::ExprValue>(r_neg).expr;
+            const auto& neg_val = std::get<curlee::verification::ExprValue>(r_neg).expr;
             const z3::expr neg_simplified = neg_val.simplify();
             if (!neg_simplified.is_numeral(neg_numeral) ||
                 neg_numeral != "-9223372036854775808")
             {
                 fail("lower_expr(unary - 2^63) lowered to '" +
-                     (neg_simplified.is_numeral()
-                          ? neg_numeral
-                          : std::string("<non-numeral>")) +
+                     (neg_simplified.is_numeral() ? neg_numeral
+                                                  : std::string("<non-numeral>")) +
                      "' instead of -9223372036854775808");
             }
         }
 
         // String expressions unsupported.
-        auto e_string =
-            make_expr(s, curlee::parser::StringExpr{.lexeme = "\"hi\""});
+        auto e_string = make_expr(s, curlee::parser::StringExpr{.lexeme = "\"hi\""});
         auto r_string = v.lower_expr(e_string);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_string))
         {
@@ -593,9 +539,8 @@ int main()
         // Unary '-' with Bool rhs.
         auto e_bool = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto e_unary_minus =
-            make_expr(s, curlee::parser::UnaryExpr{
-                             .op = TokenKind::Minus,
-                             .rhs = make_expr_ptr(std::move(e_bool))});
+            make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Minus,
+                                                   .rhs = make_expr_ptr(std::move(e_bool))});
         auto r_unary_minus = v.lower_expr(e_unary_minus);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_unary_minus))
         {
@@ -607,34 +552,28 @@ int main()
         {
             auto rhs_i = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
             auto e_neg =
-                make_expr(s, curlee::parser::UnaryExpr{
-                                 .op = TokenKind::Minus,
-                                 .rhs = make_expr_ptr(std::move(rhs_i))});
+                make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Minus,
+                                                       .rhs = make_expr_ptr(std::move(rhs_i))});
             auto r_neg = v.lower_expr(e_neg);
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    r_neg))
+            if (!std::holds_alternative<curlee::verification::ExprValue>(r_neg))
             {
                 fail("expected lower_expr(-Int) to succeed");
             }
 
             auto rhs_b = make_expr(s, curlee::parser::BoolExpr{.value = true});
             auto e_not =
-                make_expr(s, curlee::parser::UnaryExpr{
-                                 .op = TokenKind::Bang,
-                                 .rhs = make_expr_ptr(std::move(rhs_b))});
+                make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Bang,
+                                                       .rhs = make_expr_ptr(std::move(rhs_b))});
             auto r_not = v.lower_expr(e_not);
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    r_not))
+            if (!std::holds_alternative<curlee::verification::ExprValue>(r_not))
             {
                 fail("expected lower_expr(!Bool) to succeed");
             }
 
-            auto rhs_any =
-                make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
+            auto rhs_any = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
             auto e_bad_unary =
-                make_expr(s, curlee::parser::UnaryExpr{
-                                 .op = TokenKind::Plus,
-                                 .rhs = make_expr_ptr(std::move(rhs_any))});
+                make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Plus,
+                                                       .rhs = make_expr_ptr(std::move(rhs_any))});
             auto r_bad_unary = v.lower_expr(e_bad_unary);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(r_bad_unary))
             {
@@ -646,24 +585,22 @@ int main()
         {
             auto a = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
             auto b = make_expr(s, curlee::parser::IntExpr{.lexeme = "2"});
-            auto e_add = make_expr(s, curlee::parser::BinaryExpr{
-                                          .op = TokenKind::Plus,
-                                          .lhs = make_expr_ptr(std::move(a)),
-                                          .rhs = make_expr_ptr(std::move(b))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_add)))
+            auto e_add =
+                make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Plus,
+                                                        .lhs = make_expr_ptr(std::move(a)),
+                                                        .rhs = make_expr_ptr(std::move(b))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_add)))
             {
                 fail("expected lower_expr(1+2) to succeed");
             }
 
             auto c = make_expr(s, curlee::parser::IntExpr{.lexeme = "3"});
             auto d = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
-            auto e_sub = make_expr(s, curlee::parser::BinaryExpr{
-                                          .op = TokenKind::Minus,
-                                          .lhs = make_expr_ptr(std::move(c)),
-                                          .rhs = make_expr_ptr(std::move(d))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_sub)))
+            auto e_sub =
+                make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Minus,
+                                                        .lhs = make_expr_ptr(std::move(c)),
+                                                        .rhs = make_expr_ptr(std::move(d))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_sub)))
             {
                 fail("expected lower_expr(3-1) to succeed");
             }
@@ -671,24 +608,22 @@ int main()
             // Cover `lhs.is_literal && rhs.is_literal` short-circuit shapes.
             v.declare_var("lit_a", curlee::types::TypeKind::Int);
             auto e_add_lit_var = make_expr(
-                s, curlee::parser::BinaryExpr{
-                       .op = TokenKind::Plus,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "1"})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::NameExpr{.name = "lit_a"}))});
+                s,
+                curlee::parser::BinaryExpr{
+                    .op = TokenKind::Plus,
+                    .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
+                    .rhs = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "lit_a"}))});
             if (!std::holds_alternative<curlee::verification::ExprValue>(
                     v.lower_expr(e_add_lit_var)))
             {
                 fail("expected lower_expr(1+lit_a) to succeed");
             }
             auto e_add_var_lit = make_expr(
-                s, curlee::parser::BinaryExpr{
-                       .op = TokenKind::Plus,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::NameExpr{.name = "lit_a"})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "1"}))});
+                s,
+                curlee::parser::BinaryExpr{
+                    .op = TokenKind::Plus,
+                    .lhs = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "lit_a"})),
+                    .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
             if (!std::holds_alternative<curlee::verification::ExprValue>(
                     v.lower_expr(e_add_var_lit)))
             {
@@ -696,14 +631,12 @@ int main()
             }
 
             auto e_eq = make_expr(
-                s, curlee::parser::BinaryExpr{
-                       .op = TokenKind::EqualEqual,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::BoolExpr{.value = true})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::BoolExpr{.value = false}))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_eq)))
+                s,
+                curlee::parser::BinaryExpr{
+                    .op = TokenKind::EqualEqual,
+                    .lhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true})),
+                    .rhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = false}))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_eq)))
             {
                 fail("expected lower_expr(true==false) to succeed");
             }
@@ -711,57 +644,47 @@ int main()
             auto e_cmp = make_expr(
                 s, curlee::parser::BinaryExpr{
                        .op = TokenKind::LessEqual,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "1"})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "2"}))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_cmp)))
+                       .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
+                       .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_cmp)))
             {
                 fail("expected lower_expr(1<=2) to succeed");
             }
 
             auto e_boolop = make_expr(
-                s, curlee::parser::BinaryExpr{
-                       .op = TokenKind::OrOr,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::BoolExpr{.value = true})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::BoolExpr{.value = false}))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_boolop)))
+                s,
+                curlee::parser::BinaryExpr{
+                    .op = TokenKind::OrOr,
+                    .lhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true})),
+                    .rhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = false}))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_boolop)))
             {
                 fail("expected lower_expr(true||false) to succeed");
             }
 
             auto e_booland = make_expr(
-                s, curlee::parser::BinaryExpr{
-                       .op = TokenKind::AndAnd,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::BoolExpr{.value = true})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::BoolExpr{.value = true}))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_booland)))
+                s,
+                curlee::parser::BinaryExpr{
+                    .op = TokenKind::AndAnd,
+                    .lhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true})),
+                    .rhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_booland)))
             {
                 fail("expected lower_expr(true&&true) to succeed");
             }
         }
 
-        // Multiplication: non-linear rejection (var*var) and accepted
-        // (literal*var).
+        // Multiplication: non-linear rejection (var*var) and accepted (literal*var).
         {
             v.declare_var("a", curlee::types::TypeKind::Int);
             v.declare_var("b", curlee::types::TypeKind::Int);
             auto ea = make_expr(s, curlee::parser::NameExpr{.name = "a"});
             auto eb = make_expr(s, curlee::parser::NameExpr{.name = "b"});
             auto e_mul_nl =
-                make_expr(s, curlee::parser::BinaryExpr{
-                                 .op = TokenKind::Star,
-                                 .lhs = make_expr_ptr(std::move(ea)),
-                                 .rhs = make_expr_ptr(std::move(eb))});
-            if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                    v.lower_expr(e_mul_nl)))
+                make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Star,
+                                                        .lhs = make_expr_ptr(std::move(ea)),
+                                                        .rhs = make_expr_ptr(std::move(eb))});
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_mul_nl)))
             {
                 fail("expected lower_expr(var*var) to error (non-linear)");
             }
@@ -769,12 +692,10 @@ int main()
             auto el = make_expr(s, curlee::parser::IntExpr{.lexeme = "2"});
             auto er = make_expr(s, curlee::parser::NameExpr{.name = "a"});
             auto e_mul_ok =
-                make_expr(s, curlee::parser::BinaryExpr{
-                                 .op = TokenKind::Star,
-                                 .lhs = make_expr_ptr(std::move(el)),
-                                 .rhs = make_expr_ptr(std::move(er))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_mul_ok)))
+                make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Star,
+                                                        .lhs = make_expr_ptr(std::move(el)),
+                                                        .rhs = make_expr_ptr(std::move(er))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_mul_ok)))
             {
                 fail("expected lower_expr(2*a) to succeed");
             }
@@ -783,12 +704,10 @@ int main()
             auto el2 = make_expr(s, curlee::parser::NameExpr{.name = "a"});
             auto er2 = make_expr(s, curlee::parser::IntExpr{.lexeme = "2"});
             auto e_mul_ok2 =
-                make_expr(s, curlee::parser::BinaryExpr{
-                                 .op = TokenKind::Star,
-                                 .lhs = make_expr_ptr(std::move(el2)),
-                                 .rhs = make_expr_ptr(std::move(er2))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_mul_ok2)))
+                make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Star,
+                                                        .lhs = make_expr_ptr(std::move(el2)),
+                                                        .rhs = make_expr_ptr(std::move(er2))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_mul_ok2)))
             {
                 fail("expected lower_expr(a*2) to succeed");
             }
@@ -796,21 +715,17 @@ int main()
             auto e_mul_ll = make_expr(
                 s, curlee::parser::BinaryExpr{
                        .op = TokenKind::Star,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "2"})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "3"}))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_mul_ll)))
+                       .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"})),
+                       .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "3"}))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_mul_ll)))
             {
                 fail("expected lower_expr(2*3) to succeed");
             }
         }
         auto e_int = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
-        auto e_unary_bang = make_expr(
-            s,
-            curlee::parser::UnaryExpr{.op = TokenKind::Bang,
-                                      .rhs = make_expr_ptr(std::move(e_int))});
+        auto e_unary_bang =
+            make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Bang,
+                                                   .rhs = make_expr_ptr(std::move(e_int))});
         auto r_unary_bang = v.lower_expr(e_unary_bang);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_unary_bang))
         {
@@ -821,10 +736,9 @@ int main()
         auto e_lhs = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto e_rhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
         auto e_plus =
-            make_expr(s, curlee::parser::BinaryExpr{
-                             .op = TokenKind::Plus,
-                             .lhs = make_expr_ptr(std::move(e_lhs)),
-                             .rhs = make_expr_ptr(std::move(e_rhs))});
+            make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Plus,
+                                                    .lhs = make_expr_ptr(std::move(e_lhs)),
+                                                    .rhs = make_expr_ptr(std::move(e_rhs))});
         auto r_plus = v.lower_expr(e_plus);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_plus))
         {
@@ -835,12 +749,10 @@ int main()
         auto e_lhs_ib = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
         auto e_rhs_ib = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto e_plus_ib =
-            make_expr(s, curlee::parser::BinaryExpr{
-                             .op = TokenKind::Plus,
-                             .lhs = make_expr_ptr(std::move(e_lhs_ib)),
-                             .rhs = make_expr_ptr(std::move(e_rhs_ib))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_plus_ib)))
+            make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Plus,
+                                                    .lhs = make_expr_ptr(std::move(e_lhs_ib)),
+                                                    .rhs = make_expr_ptr(std::move(e_rhs_ib))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_plus_ib)))
         {
             fail("expected lower_expr(int + bool) to error");
         }
@@ -848,10 +760,10 @@ int main()
         // Comparison expects Int: true < false.
         auto e_lhs2 = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto e_rhs2 = make_expr(s, curlee::parser::BoolExpr{.value = false});
-        auto e_lt = make_expr(s, curlee::parser::BinaryExpr{
-                                     .op = TokenKind::Less,
-                                     .lhs = make_expr_ptr(std::move(e_lhs2)),
-                                     .rhs = make_expr_ptr(std::move(e_rhs2))});
+        auto e_lt =
+            make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Less,
+                                                    .lhs = make_expr_ptr(std::move(e_lhs2)),
+                                                    .rhs = make_expr_ptr(std::move(e_rhs2))});
         auto r_lt = v.lower_expr(e_lt);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_lt))
         {
@@ -862,12 +774,10 @@ int main()
         auto e_lhs2b = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
         auto e_rhs2b = make_expr(s, curlee::parser::BoolExpr{.value = false});
         auto e_lt2 =
-            make_expr(s, curlee::parser::BinaryExpr{
-                             .op = TokenKind::Less,
-                             .lhs = make_expr_ptr(std::move(e_lhs2b)),
-                             .rhs = make_expr_ptr(std::move(e_rhs2b))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_lt2)))
+            make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Less,
+                                                    .lhs = make_expr_ptr(std::move(e_lhs2b)),
+                                                    .rhs = make_expr_ptr(std::move(e_rhs2b))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_lt2)))
         {
             fail("expected lower_expr(int < bool) to error");
         }
@@ -876,36 +786,27 @@ int main()
         auto e_gt = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Greater,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "2"})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                v.lower_expr(e_gt)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
+        if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_gt)))
         {
             fail("expected lower_expr(2>1) to succeed");
         }
         auto e_ge = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::GreaterEqual,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "2"})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                v.lower_expr(e_ge)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
+        if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_ge)))
         {
             fail("expected lower_expr(2>=2) to succeed");
         }
         auto e_lt_succ = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Less,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                v.lower_expr(e_lt_succ)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
+        if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_lt_succ)))
         {
             fail("expected lower_expr(1<2) to succeed");
         }
@@ -914,10 +815,9 @@ int main()
         auto e_lhs3 = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
         auto e_rhs3 = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto e_and =
-            make_expr(s, curlee::parser::BinaryExpr{
-                             .op = TokenKind::AndAnd,
-                             .lhs = make_expr_ptr(std::move(e_lhs3)),
-                             .rhs = make_expr_ptr(std::move(e_rhs3))});
+            make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::AndAnd,
+                                                    .lhs = make_expr_ptr(std::move(e_lhs3)),
+                                                    .rhs = make_expr_ptr(std::move(e_rhs3))});
         auto r_and = v.lower_expr(e_and);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_and))
         {
@@ -928,12 +828,10 @@ int main()
         auto e_lhs3b = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto e_rhs3b = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
         auto e_and2 =
-            make_expr(s, curlee::parser::BinaryExpr{
-                             .op = TokenKind::AndAnd,
-                             .lhs = make_expr_ptr(std::move(e_lhs3b)),
-                             .rhs = make_expr_ptr(std::move(e_rhs3b))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_and2)))
+            make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::AndAnd,
+                                                    .lhs = make_expr_ptr(std::move(e_lhs3b)),
+                                                    .rhs = make_expr_ptr(std::move(e_rhs3b))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_and2)))
         {
             fail("expected lower_expr(bool && int) to error");
         }
@@ -942,12 +840,9 @@ int main()
         auto e_eq_mismatch = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::EqualEqual,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
-                   .rhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::BoolExpr{.value = true}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_eq_mismatch)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_eq_mismatch)))
         {
             fail("expected lower_expr(int == bool) to error");
         }
@@ -956,24 +851,18 @@ int main()
         auto e_mul_m1 = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Star,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::BoolExpr{.value = true})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_mul_m1)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_mul_m1)))
         {
             fail("expected lower_expr(bool * int) to error");
         }
         auto e_mul_m2 = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Star,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
-                   .rhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::BoolExpr{.value = true}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_mul_m2)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_mul_m2)))
         {
             fail("expected lower_expr(int * bool) to error");
         }
@@ -982,12 +871,9 @@ int main()
         auto e_div = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Slash,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "7"})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                v.lower_expr(e_div)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "7"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
+        if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_div)))
         {
             fail("expected lower_expr(7/2) to succeed");
         }
@@ -995,12 +881,9 @@ int main()
         auto e_div_bad = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Slash,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::BoolExpr{.value = true})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_div_bad)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "2"}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_div_bad)))
         {
             fail("expected lower_expr(bool / int) to error");
         }
@@ -1009,12 +892,9 @@ int main()
         auto e_mod = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Percent,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "17"})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "5"}))});
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                v.lower_expr(e_mod)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "17"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "5"}))});
+        if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_mod)))
         {
             fail("expected lower_expr(17%5) to succeed");
         }
@@ -1022,31 +902,24 @@ int main()
         auto e_mod_bad = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Percent,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "17"})),
-                   .rhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::BoolExpr{.value = true}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_mod_bad)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "17"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_mod_bad)))
         {
             fail("expected lower_expr(int % bool) to error");
         }
 
         // Bitwise ops (issue #270): '&', '|', '^' lower via the 64-bit
         // bit-vector model.
-        for (const auto op :
-             {TokenKind::Amp, TokenKind::Pipe, TokenKind::Caret,
-              TokenKind::ShiftLeft, TokenKind::ShiftRight})
+        for (const auto op : {TokenKind::Amp, TokenKind::Pipe, TokenKind::Caret,
+                              TokenKind::ShiftLeft, TokenKind::ShiftRight})
         {
             auto e_bit = make_expr(
                 s, curlee::parser::BinaryExpr{
                        .op = op,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "15"})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "3"}))});
-            if (!std::holds_alternative<curlee::verification::ExprValue>(
-                    v.lower_expr(e_bit)))
+                       .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "15"})),
+                       .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "3"}))});
+            if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_bit)))
             {
                 fail("expected lower_expr(bitwise op) to succeed");
             }
@@ -1055,12 +928,9 @@ int main()
         auto e_bit_bad = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Amp,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::BoolExpr{.value = true})),
-                   .rhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "3"}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_bit_bad)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "3"}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_bit_bad)))
         {
             fail("expected lower_expr(bool & int) to error");
         }
@@ -1069,46 +939,35 @@ int main()
         auto e_bit_bad_rhs = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Amp,
-                   .lhs = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "3"})),
-                   .rhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::BoolExpr{.value = true}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_bit_bad_rhs)))
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "3"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_bit_bad_rhs)))
         {
             fail("expected lower_expr(int & bool) to error");
         }
 
         // Unary bitwise complement (issue #270): '~' lowers to -x - 1.
         auto e_not_rhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
-        auto e_bnot =
-            make_expr(s, curlee::parser::UnaryExpr{
-                             .op = TokenKind::Tilde,
-                             .rhs = make_expr_ptr(std::move(e_not_rhs))});
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                v.lower_expr(e_bnot)))
+        auto e_bnot = make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Tilde,
+                                                             .rhs = make_expr_ptr(std::move(e_not_rhs))});
+        if (!std::holds_alternative<curlee::verification::ExprValue>(v.lower_expr(e_bnot)))
         {
             fail("expected lower_expr(~5) to succeed");
         }
         // Unary '~' type mismatch: ~bool errors.
-        auto e_bnot_bad_rhs =
-            make_expr(s, curlee::parser::BoolExpr{.value = true});
+        auto e_bnot_bad_rhs = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto e_bnot_bad =
-            make_expr(s, curlee::parser::UnaryExpr{
-                             .op = TokenKind::Tilde,
-                             .rhs = make_expr_ptr(std::move(e_bnot_bad_rhs))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_bnot_bad)))
+            make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Tilde,
+                                                   .rhs = make_expr_ptr(std::move(e_bnot_bad_rhs))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_bnot_bad)))
         {
             fail("expected lower_expr(~bool) to error");
         }
 
         // Call expressions unsupported.
         curlee::parser::CallExpr call;
-        call.callee =
-            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "f"}));
-        call.args.push_back(
-            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        call.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "f"}));
+        call.args.push_back(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
         auto e_call = make_expr(s, std::move(call));
         auto r_call = v.lower_expr(e_call);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_call))
@@ -1118,8 +977,7 @@ int main()
 
         // GroupExpr should forward to inner.
         curlee::parser::GroupExpr group;
-        group.inner = make_expr_ptr(
-            make_expr(s, curlee::parser::IntExpr{.lexeme = "7"}));
+        group.inner = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "7"}));
         auto e_group = make_expr(s, std::move(group));
         auto r_group = v.lower_expr(e_group);
         if (!std::holds_alternative<curlee::verification::ExprValue>(r_group))
@@ -1129,8 +987,7 @@ int main()
 
         // Unsupported expression kind: MemberExpr.
         curlee::parser::MemberExpr mem;
-        mem.base =
-            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
+        mem.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
         mem.member = "y";
         auto e_mem = make_expr(s, std::move(mem));
         auto r_mem = v.lower_expr(e_mem);
@@ -1139,10 +996,8 @@ int main()
             fail("expected lower_expr(MemberExpr) to error");
         }
 
-        auto e_scoped = make_expr(
-            s, curlee::parser::ScopedNameExpr{.lhs = "m", .rhs = "x"});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_scoped)))
+        auto e_scoped = make_expr(s, curlee::parser::ScopedNameExpr{.lhs = "m", .rhs = "x"});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_scoped)))
         {
             fail("expected lower_expr(ScopedNameExpr) to error");
         }
@@ -1150,19 +1005,16 @@ int main()
         curlee::parser::StructLiteralExpr lit;
         lit.type_name = "T";
         auto e_struct = make_expr(s, std::move(lit));
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(e_struct)))
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e_struct)))
         {
             fail("expected lower_expr(StructLiteralExpr) to error");
         }
         // Unary: propagate Diagnostic from RHS lowering.
         {
-            auto bad_rhs = make_expr(
-                s, curlee::parser::NameExpr{.name = "does_not_exist"});
+            auto bad_rhs = make_expr(s, curlee::parser::NameExpr{.name = "does_not_exist"});
             auto e =
-                make_expr(s, curlee::parser::UnaryExpr{
-                                 .op = TokenKind::Minus,
-                                 .rhs = make_expr_ptr(std::move(bad_rhs))});
+                make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Minus,
+                                                       .rhs = make_expr_ptr(std::move(bad_rhs))});
             auto r = v.lower_expr(e);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
             {
@@ -1172,14 +1024,12 @@ int main()
 
         // Binary: propagate Diagnostic from LHS/RHS lowering.
         {
-            auto lhs_bad =
-                make_expr(s, curlee::parser::NameExpr{.name = "lhs_bad"});
+            auto lhs_bad = make_expr(s, curlee::parser::NameExpr{.name = "lhs_bad"});
             auto rhs_ok = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
             auto e1 =
-                make_expr(s, curlee::parser::BinaryExpr{
-                                 .op = TokenKind::Plus,
-                                 .lhs = make_expr_ptr(std::move(lhs_bad)),
-                                 .rhs = make_expr_ptr(std::move(rhs_ok))});
+                make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Plus,
+                                                        .lhs = make_expr_ptr(std::move(lhs_bad)),
+                                                        .rhs = make_expr_ptr(std::move(rhs_ok))});
             auto r1 = v.lower_expr(e1);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(r1))
             {
@@ -1187,13 +1037,11 @@ int main()
             }
 
             auto lhs_ok = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
-            auto rhs_bad =
-                make_expr(s, curlee::parser::NameExpr{.name = "rhs_bad"});
+            auto rhs_bad = make_expr(s, curlee::parser::NameExpr{.name = "rhs_bad"});
             auto e2 =
-                make_expr(s, curlee::parser::BinaryExpr{
-                                 .op = TokenKind::Plus,
-                                 .lhs = make_expr_ptr(std::move(lhs_ok)),
-                                 .rhs = make_expr_ptr(std::move(rhs_bad))});
+                make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Plus,
+                                                        .lhs = make_expr_ptr(std::move(lhs_ok)),
+                                                        .rhs = make_expr_ptr(std::move(rhs_bad))});
             auto r2 = v.lower_expr(e2);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(r2))
             {
@@ -1205,12 +1053,10 @@ int main()
         {
             auto lhs = make_expr(s, curlee::parser::BoolExpr{.value = true});
             auto rhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
-            auto e = make_expr(s, curlee::parser::BinaryExpr{
-                                      .op = TokenKind::EqualEqual,
-                                      .lhs = make_expr_ptr(std::move(lhs)),
-                                      .rhs = make_expr_ptr(std::move(rhs))});
-            if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                    v.lower_expr(e)))
+            auto e = make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::EqualEqual,
+                                                             .lhs = make_expr_ptr(std::move(lhs)),
+                                                             .rhs = make_expr_ptr(std::move(rhs))});
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e)))
             {
                 fail("expected lower_expr(bool==int) to error");
             }
@@ -1220,12 +1066,10 @@ int main()
         {
             auto lhs = make_expr(s, curlee::parser::BoolExpr{.value = true});
             auto rhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "2"});
-            auto e = make_expr(s, curlee::parser::BinaryExpr{
-                                      .op = TokenKind::Star,
-                                      .lhs = make_expr_ptr(std::move(lhs)),
-                                      .rhs = make_expr_ptr(std::move(rhs))});
-            if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                    v.lower_expr(e)))
+            auto e = make_expr(s, curlee::parser::BinaryExpr{.op = TokenKind::Star,
+                                                             .lhs = make_expr_ptr(std::move(lhs)),
+                                                             .rhs = make_expr_ptr(std::move(rhs))});
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(e)))
             {
                 fail("expected lower_expr(bool*int) to error");
             }
@@ -1239,16 +1083,14 @@ int main()
         // callee not a NameExpr.
         curlee::parser::CallExpr call1;
         curlee::parser::MemberExpr member;
-        member.base = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "obj"}));
+        member.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "obj"}));
         member.member = "m";
         call1.callee = make_expr_ptr(make_expr(s, std::move(member)));
         v.check_call(call1);
 
         // Name callee but no signature.
         curlee::parser::CallExpr call2;
-        call2.callee = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "nope"}));
+        call2.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "nope"}));
         v.check_call(call2);
 
         // Signature present but arg count mismatch.
@@ -1259,14 +1101,12 @@ int main()
         v.functions_.emplace("f", sig);
 
         curlee::parser::CallExpr call3;
-        call3.callee =
-            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "f"}));
+        call3.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "f"}));
         v.check_call(call3);
     }
 
     {
-        // check_call: arg-count mismatch with a non-null decl should hit the
-        // args.size() guard.
+        // check_call: arg-count mismatch with a non-null decl should hit the args.size() guard.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function decl;
         decl.name = "argc_mismatch";
@@ -1284,15 +1124,14 @@ int main()
         v.functions_.insert_or_assign("argc_mismatch", sig);
 
         curlee::parser::CallExpr call;
-        call.callee = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "argc_mismatch"}));
+        call.callee =
+            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "argc_mismatch"}));
         // no args
         v.check_call(call);
     }
 
     {
-        // check_call: non-Int/Bool signature params are ignored by the MVP
-        // verifier.
+        // check_call: non-Int/Bool signature params are ignored by the MVP verifier.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function decl;
         decl.name = "non_scalar_param";
@@ -1300,9 +1139,7 @@ int main()
         decl.params.push_back(curlee::parser::Function::Param{
             .span = s,
             .name = "cap",
-            .type = curlee::parser::TypeName{.span = s,
-                                             .is_capability = true,
-                                             .name = "foo"},
+            .type = curlee::parser::TypeName{.span = s, .is_capability = true, .name = "foo"},
             .refinement = std::nullopt,
         });
 
@@ -1313,10 +1150,9 @@ int main()
         v.functions_.insert_or_assign("non_scalar_param", sig);
 
         curlee::parser::CallExpr call;
-        call.callee = make_expr_ptr(make_expr(
-            s, curlee::parser::NameExpr{.name = "non_scalar_param"}));
-        call.args.push_back(
-            make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+        call.callee =
+            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "non_scalar_param"}));
+        call.args.push_back(make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
         v.check_call(call);
     }
 
@@ -1335,7 +1171,7 @@ int main()
         if (!v.array_meta_.at("a").ingest_bounds.has_value())
         {
             fail("expected the test's own ingest_bounds fact to be set "
-                 "before the call");
+                "before the call");
         }
 
         curlee::parser::Function decl;
@@ -1371,7 +1207,7 @@ int main()
         if (v.array_meta_.at("a").ingest_bounds.has_value())
         {
             fail("expected &mut call to forget the array's ingest_bounds "
-                 "fact");
+                "fact");
         }
         const auto after_id = v.lower_ctx_.array_vars.at("a").id();
         if (after_id == before_id)
@@ -1392,8 +1228,7 @@ int main()
         }
 
         curlee::parser::CallExpr c1;
-        c1.callee =
-            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
+        c1.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
         if (curlee::verification::Verifier::is_python_ffi_call(c1))
         {
             fail("expected is_python_ffi_call(non-member callee) false");
@@ -1412,8 +1247,7 @@ int main()
         // True case.
         curlee::parser::CallExpr c3;
         curlee::parser::MemberExpr m3;
-        m3.base = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
+        m3.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
         m3.member = "call";
         c3.callee = make_expr_ptr(make_expr(s, std::move(m3)));
         if (!curlee::verification::Verifier::is_python_ffi_call(c3))
@@ -1424,8 +1258,7 @@ int main()
         // Base matches but member differs, to cover the second half of the &&.
         curlee::parser::CallExpr c4;
         curlee::parser::MemberExpr m4;
-        m4.base = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
+        m4.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
         m4.member = "not_call";
         c4.callee = make_expr_ptr(make_expr(s, std::move(m4)));
         if (curlee::verification::Verifier::is_python_ffi_call(c4))
@@ -1435,14 +1268,12 @@ int main()
     }
 
     {
-        // check_expr_for_calls: MemberExpr recursion and python_ffi.call skip
-        // path.
+        // check_expr_for_calls: MemberExpr recursion and python_ffi.call skip path.
         const curlee::source::Span s{.start = 0, .end = 1};
 
         // MemberExpr with base present.
         curlee::parser::MemberExpr mem;
-        mem.base =
-            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
+        mem.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
         mem.member = "y";
         auto e_mem = make_expr(s, std::move(mem));
         v.check_expr_for_calls(e_mem);
@@ -1455,27 +1286,24 @@ int main()
 
         // python_ffi.call(...) should not call check_call.
         curlee::parser::MemberExpr ffi_member;
-        ffi_member.base = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
+        ffi_member.base =
+            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
         ffi_member.member = "call";
 
         curlee::parser::CallExpr ffi_call;
         ffi_call.callee = make_expr_ptr(make_expr(s, std::move(ffi_member)));
-        ffi_call.args.push_back(
-            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        ffi_call.args.push_back(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
         auto e_call = make_expr(s, std::move(ffi_call));
         v.check_expr_for_calls(e_call);
     }
 
     {
-        // check_call: full path with requires clauses, including failure and
-        // lowering diagnostics.
+        // check_call: full path with requires clauses, including failure and lowering diagnostics.
         const curlee::source::Span s{.start = 0, .end = 1};
 
         curlee::parser::Function callee;
         callee.name = "g";
-        callee.return_type =
-            curlee::parser::TypeName{.span = s, .name = "Int"};
+        callee.return_type = curlee::parser::TypeName{.span = s, .name = "Int"};
         callee.params.push_back(curlee::parser::Function::Param{
             .span = s,
             .name = "x",
@@ -1487,41 +1315,32 @@ int main()
             .type = curlee::parser::TypeName{.span = s, .name = "Bool"},
             .refinement = std::nullopt});
 
-        // requires: x > 0, and an invalid predicate name to hit the
-        // diagnostic+continue branch.
+        // requires: x > 0, and an invalid predicate name to hit the diagnostic+continue branch.
         callee.requires_clauses.push_back(make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Greater,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "x"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredInt{.lexeme = "0"}))}));
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "x"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))}));
         callee.requires_clauses.push_back(
             make_pred(s, curlee::parser::PredName{.name = "no_such_pred"}));
 
         curlee::verification::FunctionSig sig;
         sig.decl = &callee;
-        sig.params = {curlee::types::TypeKind::Int,
-                      curlee::types::TypeKind::Bool};
+        sig.params = {curlee::types::TypeKind::Int, curlee::types::TypeKind::Bool};
         sig.result = curlee::types::TypeKind::Int;
         v.functions_.insert_or_assign("g", sig);
 
-        // Call g(0, true) should violate x > 0 and produce a requires
-        // diagnostic.
+        // Call g(0, true) should violate x > 0 and produce a requires diagnostic.
         curlee::parser::CallExpr call;
-        call.callee =
-            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "g"}));
-        call.args.push_back(
-            make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
-        call.args.push_back(
-            make_expr(s, curlee::parser::BoolExpr{.value = true}));
+        call.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "g"}));
+        call.args.push_back(make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+        call.args.push_back(make_expr(s, curlee::parser::BoolExpr{.value = true}));
 
         const std::size_t before = v.diags_.size();
         v.check_call(call);
         if (v.diags_.size() == before)
         {
-            fail("expected check_call to emit diagnostics for violated "
-                 "requires");
+            fail("expected check_call to emit diagnostics for violated requires");
         }
     }
 
@@ -1565,8 +1384,7 @@ int main()
         curlee::parser::Function f;
         f.name = "kind_mismatch";
         f.return_type = curlee::parser::TypeName{.span = s, .name = "Int"};
-        f.ensures.push_back(
-            make_pred(s, curlee::parser::PredBool{.value = true}));
+        f.ensures.push_back(make_pred(s, curlee::parser::PredBool{.value = true}));
 
         curlee::verification::FunctionSig sig;
         sig.decl = &f;
@@ -1588,10 +1406,8 @@ int main()
         f.ensures.push_back(make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::EqualEqual,
-                   .lhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredBool{.value = true}))}));
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "result"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredBool{.value = true}))}));
 
         curlee::verification::FunctionSig sig;
         sig.decl = &f;
@@ -1604,13 +1420,11 @@ int main()
         v.check_return(r, curlee::types::TypeKind::Bool);
         if (v.diags_.size() == before)
         {
-            fail("expected ensures failure diagnostic for result==true when "
-                 "returning false");
+            fail("expected ensures failure diagnostic for result==true when returning false");
         }
 
-        // The verifier stores a raw pointer to the function decl. Ensure we
-        // don't keep a dangling pointer to this stack object across later
-        // tests.
+        // The verifier stores a raw pointer to the function decl. Ensure we don't keep a
+        // dangling pointer to this stack object across later tests.
         v.current_function_ = std::nullopt;
     }
 
@@ -1623,8 +1437,7 @@ int main()
         v.add_hint_note(d);
 
         // add_model_note early-return when no SAT model is available.
-        v.add_model_note(d, std::vector<z3::expr>{
-                                v.solver_.context().int_const("x_no_model")});
+        v.add_model_note(d, std::vector<z3::expr>{v.solver_.context().int_const("x_no_model")});
 
         v.solver_.push();
         auto x = v.solver_.context().int_const("x_model");
@@ -1647,10 +1460,8 @@ int main()
         auto pred = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Greater,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "x"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "x"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         z3::expr obligation = ctx.int_vars.at("x") > 0;
         const std::size_t before = v.diags_.size();
         v.check_obligation(pred, ctx, obligation, s, {}, "obligation failed");
@@ -1661,10 +1472,9 @@ int main()
     }
 
     {
-        // check_obligation: attempt to hit the Unknown branch
-        // deterministically via Z3 rlimit. If Z3 still returns Sat/Unsat, we
-        // don't fail the test (to avoid flakiness), but in practice with an
-        // extremely low rlimit and non-linear constraints it should return
+        // check_obligation: attempt to hit the Unknown branch deterministically via Z3 rlimit.
+        // If Z3 still returns Sat/Unsat, we don't fail the test (to avoid flakiness), but
+        // in practice with an extremely low rlimit and non-linear constraints it should return
         // Unknown.
         const curlee::source::Span s{.start = 0, .end = 1};
 
@@ -1686,8 +1496,7 @@ int main()
 
         auto pred = make_pred(s, curlee::parser::PredName{.name = "x"});
         const std::size_t before = v.diags_.size();
-        v.check_obligation(pred, ctx, ctx.int_vars.at("x") > 0, s, extra,
-                           "unknown branch");
+        v.check_obligation(pred, ctx, ctx.int_vars.at("x") > 0, s, extra, "unknown branch");
 
         if (v.diags_.size() > before)
         {
@@ -1697,8 +1506,7 @@ int main()
     }
 
     {
-        // check_stmt_node: LetStmt branches (unknown type w/ refinement,
-        // unsupported type, scalar).
+        // check_stmt_node: LetStmt branches (unknown type w/ refinement, unsupported type, scalar).
         const curlee::source::Span s{.start = 0, .end = 1};
 
         // Unknown type name + refinement -> diagnostic.
@@ -1729,10 +1537,8 @@ int main()
         ls2.refinement = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::GreaterEqual,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "i2"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "i2"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         const std::size_t facts_before = v.facts_.size();
         v.check_stmt_node(ls2, s, curlee::types::TypeKind::Int);
         if (v.facts_.size() == facts_before)
@@ -1754,26 +1560,24 @@ int main()
     }
 
     {
-        // LetStmt: Phys<T> binding with a non-literal address lexeme must
-        // produce the hard "physical address must be a constant literal"
-        // diagnostic (defense-in-depth, issue #253). The front-end normally
-        // rejects these at parse time, but the verifier must not trust the
-        // AST.
+        // LetStmt: Phys<T> binding with a non-literal address lexeme must produce the hard
+        // "physical address must be a constant literal" diagnostic (defense-in-depth, issue
+        // #253). The front-end normally rejects these at parse time, but the verifier must not
+        // trust the AST.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::LetStmt ls_phys;
         ls_phys.name = "fb_bad";
-        ls_phys.type = curlee::parser::TypeName{
-            .span = s, .name = "Phys", .type_arg = std::string_view("U32")};
-        ls_phys.value =
-            make_expr(s, curlee::parser::PhysExpr{.element_kind = "U32",
-                                                  .lexeme = "base + 4"});
+        ls_phys.type = curlee::parser::TypeName{.span = s,
+                                                .name = "Phys",
+                                                .type_arg = std::string_view("U32")};
+        ls_phys.value = make_expr(
+            s, curlee::parser::PhysExpr{.element_kind = "U32", .lexeme = "base + 4"});
         const std::size_t before = v.diags_.size();
         v.check_stmt_node(ls_phys, s, curlee::types::TypeKind::Int);
         bool saw_literal = false;
         for (std::size_t i = before; i < v.diags_.size(); ++i)
         {
-            if (v.diags_[i].message.find(
-                    "physical address must be a constant literal") !=
+            if (v.diags_[i].message.find("physical address must be a constant literal") !=
                 std::string::npos)
             {
                 saw_literal = true;
@@ -1781,39 +1585,32 @@ int main()
         }
         if (!saw_literal)
         {
-            fail("expected non-literal phys address to be rejected by the "
-                 "verifier");
+            fail("expected non-literal phys address to be rejected by the verifier");
         }
 
-        // lower_expr(PhysExpr) with a valid literal address should succeed and
-        // produce a Phys-typed ExprValue.
+        // lower_expr(PhysExpr) with a valid literal address should succeed and produce a
+        // Phys-typed ExprValue.
         curlee::parser::Expr e_phys;
         e_phys.span = s;
-        e_phys.node = curlee::parser::PhysExpr{.element_kind = "U32",
-                                               .lexeme = "0xFD00_0000"};
+        e_phys.node = curlee::parser::PhysExpr{.element_kind = "U32", .lexeme = "0xFD00_0000"};
         auto r_phys = v.lower_expr(e_phys);
         if (!std::holds_alternative<curlee::verification::ExprValue>(r_phys))
         {
-            fail("expected lower_expr(PhysExpr) to succeed for literal "
-                 "address");
+            fail("expected lower_expr(PhysExpr) to succeed for literal address");
         }
-        if (std::get<curlee::verification::ExprValue>(r_phys).kind !=
-            curlee::types::TypeKind::Phys)
+        if (std::get<curlee::verification::ExprValue>(r_phys).kind != curlee::types::TypeKind::Phys)
         {
-            fail(
-                "expected lower_expr(PhysExpr) to produce a Phys-typed value");
+            fail("expected lower_expr(PhysExpr) to produce a Phys-typed value");
         }
 
         // lower_expr(PhysExpr) with a non-literal address should error.
         curlee::parser::Expr e_phys_bad;
         e_phys_bad.span = s;
-        e_phys_bad.node =
-            curlee::parser::PhysExpr{.element_kind = "U32", .lexeme = "base"};
+        e_phys_bad.node = curlee::parser::PhysExpr{.element_kind = "U32", .lexeme = "base"};
         auto r_phys_bad = v.lower_expr(e_phys_bad);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_phys_bad))
         {
-            fail(
-                "expected lower_expr(PhysExpr) to reject non-literal address");
+            fail("expected lower_expr(PhysExpr) to reject non-literal address");
         }
 
         // lower_expr(PhysReadExpr) on an unknown base should error.
@@ -1822,8 +1619,7 @@ int main()
         e_read_base.node = curlee::parser::NameExpr{.name = "no_such_phys"};
         curlee::parser::Expr e_read;
         e_read.span = s;
-        e_read.node = curlee::parser::PhysReadExpr{
-            .base = make_expr_ptr(std::move(e_read_base))};
+        e_read.node = curlee::parser::PhysReadExpr{.base = make_expr_ptr(std::move(e_read_base))};
         auto r_read = v.lower_expr(e_read);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_read))
         {
@@ -1845,12 +1641,11 @@ int main()
         auto r_write = v.lower_expr(e_write);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_write))
         {
-            fail(
-                "expected lower_expr(PhysWriteExpr) on unknown base to error");
+            fail("expected lower_expr(PhysWriteExpr) on unknown base to error");
         }
 
-        // A valid Phys read()/write() pair should lower without diagnostics
-        // once the phys var is registered.
+        // A valid Phys read()/write() pair should lower without diagnostics once the phys var
+        // is registered.
         v.phys_vars_.insert_or_assign("fb_good", std::string_view("U32"));
         curlee::parser::Expr e_good_base;
         e_good_base.span = s;
@@ -1860,11 +1655,9 @@ int main()
         e_read_good.node = curlee::parser::PhysReadExpr{
             .base = make_expr_ptr(std::move(e_good_base))};
         auto r_read_good = v.lower_expr(e_read_good);
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                r_read_good))
+        if (!std::holds_alternative<curlee::verification::ExprValue>(r_read_good))
         {
-            fail("expected lower_expr(PhysReadExpr) on registered phys var to "
-                 "succeed");
+            fail("expected lower_expr(PhysReadExpr) on registered phys var to succeed");
         }
 
         curlee::parser::Expr e_w_base;
@@ -1879,11 +1672,9 @@ int main()
             .base = make_expr_ptr(std::move(e_w_base)),
             .value = make_expr_ptr(std::move(e_w_val))};
         auto r_write_good = v.lower_expr(e_write_good);
-        if (!std::holds_alternative<curlee::verification::ExprValue>(
-                r_write_good))
+        if (!std::holds_alternative<curlee::verification::ExprValue>(r_write_good))
         {
-            fail("expected lower_expr(PhysWriteExpr) on registered phys var "
-                 "to succeed");
+            fail("expected lower_expr(PhysWriteExpr) on registered phys var to succeed");
         }
 
         v.phys_vars_.clear();
@@ -1897,16 +1688,11 @@ int main()
         const curlee::source::Span s{.start = 0, .end = 1};
 
         auto port_lit = [&](std::string_view lexeme)
-        {
-            return make_expr_ptr(make_expr(
-                s, curlee::parser::IntExpr{.lexeme = std::string(lexeme)}));
-        };
+        { return make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = std::string(lexeme)})); };
 
-        auto read_ok = [&](std::string_view op,
-                           std::unique_ptr<curlee::parser::Expr> port)
+        auto read_ok = [&](std::string_view op, std::unique_ptr<curlee::parser::Expr> port)
         {
-            auto e = make_expr(s, curlee::parser::PortIOExpr{
-                                      .op = op, .port = std::move(port)});
+            auto e = make_expr(s, curlee::parser::PortIOExpr{.op = op, .port = std::move(port)});
             auto r = v.lower_expr(e);
             if (!std::holds_alternative<curlee::verification::ExprValue>(r))
             {
@@ -1914,15 +1700,13 @@ int main()
             }
         };
 
-        auto write_ok = [&](std::string_view op,
-                            std::unique_ptr<curlee::parser::Expr> port)
+        auto write_ok = [&](std::string_view op, std::unique_ptr<curlee::parser::Expr> port)
         {
             auto value = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
             auto e =
-                make_expr(s, curlee::parser::PortIOExpr{
-                                 .op = op,
-                                 .port = std::move(port),
-                                 .value = make_expr_ptr(std::move(value))});
+                make_expr(s, curlee::parser::PortIOExpr{.op = op,
+                                                        .port = std::move(port),
+                                                        .value = make_expr_ptr(std::move(value))});
             auto r = v.lower_expr(e);
             if (!std::holds_alternative<curlee::verification::ExprValue>(r))
             {
@@ -1930,8 +1714,7 @@ int main()
             }
         };
 
-        // All three widths for reads and writes (covers port_width_for_op
-        // "b"/"w"/"l").
+        // All three widths for reads and writes (covers port_width_for_op "b"/"w"/"l").
         read_ok("port_inb", port_lit("0x3FD"));
         read_ok("port_inw", port_lit("0x1CF"));
         read_ok("port_inl", port_lit("0xCFC"));
@@ -1939,8 +1722,7 @@ int main()
         write_ok("port_outw", port_lit("0x1CE"));
         write_ok("port_outl", port_lit("0xCF8"));
 
-        // Underscore-separated port: '_' is stripped before handing the lexeme
-        // to Z3.
+        // Underscore-separated port: '_' is stripped before handing the lexeme to Z3.
         read_ok("port_inb", port_lit("0x3F_8"));
 
         // Repeated same-width calls exercise the cached func_decl branch in
@@ -1955,18 +1737,14 @@ int main()
         auto runtime_port_read = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Plus,
-                   .lhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::NameExpr{.name = "io_base"})),
-                   .rhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::IntExpr{.lexeme = "0x0E"}))});
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "io_base"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "0x0E"}))});
         read_ok("port_inw", make_expr_ptr(std::move(runtime_port_read)));
         auto runtime_port_write = make_expr(
             s, curlee::parser::BinaryExpr{
                    .op = TokenKind::Plus,
-                   .lhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::NameExpr{.name = "io_base"})),
-                   .rhs = make_expr_ptr(make_expr(
-                       s, curlee::parser::IntExpr{.lexeme = "0x0E"}))});
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "io_base"})),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "0x0E"}))});
         write_ok("port_outw", make_expr_ptr(std::move(runtime_port_write)));
 
         // Unbound runtime-port name -> the name itself fails to lower (the
@@ -1974,67 +1752,55 @@ int main()
         auto bad_port = make_expr(
             s, curlee::parser::PortIOExpr{
                    .op = "port_inb",
-                   .port = make_expr_ptr(make_expr(
-                       s, curlee::parser::NameExpr{.name = "base"}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bad_port)))
+                   .port = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "base"}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bad_port)))
         {
             fail("expected lower_expr(port read, unknown port name) to error");
         }
 
         // Unknown builtin name (width.empty()) -> hard error.
         auto bad_op =
-            make_expr(s, curlee::parser::PortIOExpr{
-                             .op = "port_inx", .port = port_lit("0x3FD")});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bad_op)))
+            make_expr(s, curlee::parser::PortIOExpr{.op = "port_inx", .port = port_lit("0x3FD")});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bad_op)))
         {
             fail("expected lower_expr(unknown port builtin) to error");
         }
 
         // Write value must be an integer expression.
-        auto bool_value =
-            make_expr(s, curlee::parser::BoolExpr{.value = true});
+        auto bool_value = make_expr(s, curlee::parser::BoolExpr{.value = true});
         auto bad_val =
-            make_expr(s, curlee::parser::PortIOExpr{
-                             .op = "port_outb",
-                             .port = port_lit("0x3F8"),
-                             .value = make_expr_ptr(std::move(bool_value))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bad_val)))
+            make_expr(s, curlee::parser::PortIOExpr{.op = "port_outb",
+                                                    .port = port_lit("0x3F8"),
+                                                    .value = make_expr_ptr(std::move(bool_value))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bad_val)))
         {
-            fail(
-                "expected lower_expr(port write, non-integer value) to error");
+            fail("expected lower_expr(port write, non-integer value) to error");
         }
 
         // A non-Int runtime port expression -> hard error (defense in depth).
         auto bool_port = make_expr(
             s, curlee::parser::PortIOExpr{
                    .op = "port_inb",
-                   .port = make_expr_ptr(make_expr(
-                       s, curlee::parser::BoolExpr{.value = true}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bool_port)))
+                   .port = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bool_port)))
         {
             fail("expected lower_expr(port read, non-Int port) to error");
         }
     }
 
     {
-        // Port I/O reads are opaque (issue #269): a U8 binding initialized
-        // from port_inb marks the name opaque under both MMIO and port
-        // provenance, and the opaque helpers must detect port reads through
-        // group/unary/ binary wrappers and predicates through
-        // call/unary/binary/group shapes.
+        // Port I/O reads are opaque (issue #269): a U8 binding initialized from
+        // port_inb marks the name opaque under both MMIO and port provenance,
+        // and the opaque helpers must detect port reads through group/unary/
+        // binary wrappers and predicates through call/unary/binary/group shapes.
         const curlee::source::Span s{.start = 0, .end = 1};
 
         auto port_read_expr = [&]()
         {
             return make_expr(
-                s, curlee::parser::PortIOExpr{
-                       .op = "port_inb",
-                       .port = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "0x3FD"}))});
+                s, curlee::parser::PortIOExpr{.op = "port_inb",
+                                              .port = make_expr_ptr(make_expr(
+                                                  s, curlee::parser::IntExpr{.lexeme = "0x3FD"}))});
         };
 
         curlee::parser::LetStmt ls;
@@ -2042,8 +1808,7 @@ int main()
         ls.type = curlee::parser::TypeName{.span = s, .name = "U8"};
         ls.value = port_read_expr();
         v.check_stmt_node(ls, s, curlee::types::TypeKind::Unit);
-        if (v.opaque_read_vars_.count("lsr") == 0 ||
-            v.opaque_port_read_vars_.count("lsr") == 0)
+        if (v.opaque_read_vars_.count("lsr") == 0 || v.opaque_port_read_vars_.count("lsr") == 0)
         {
             fail("expected port read binding to be marked opaque");
         }
@@ -2051,8 +1816,7 @@ int main()
         // expr_is_port_opaque_read through GroupExpr.
         auto port_read = port_read_expr();
         auto grouped =
-            make_expr(s, curlee::parser::GroupExpr{
-                             .inner = make_expr_ptr(std::move(port_read))});
+            make_expr(s, curlee::parser::GroupExpr{.inner = make_expr_ptr(std::move(port_read))});
         if (!v.expr_is_port_opaque_read(grouped))
         {
             fail("expected grouped port read to be port-opaque");
@@ -2061,9 +1825,8 @@ int main()
         // expr_is_port_opaque_read through UnaryExpr (rhs).
         auto port_read2 = port_read_expr();
         auto unary =
-            make_expr(s, curlee::parser::UnaryExpr{
-                             .op = TokenKind::Minus,
-                             .rhs = make_expr_ptr(std::move(port_read2))});
+            make_expr(s, curlee::parser::UnaryExpr{.op = TokenKind::Minus,
+                                                   .rhs = make_expr_ptr(std::move(port_read2))});
         if (!v.expr_is_port_opaque_read(unary))
         {
             fail("expected unary-wrapped port read to be port-opaque");
@@ -2071,12 +1834,11 @@ int main()
 
         // expr_is_port_opaque_read through BinaryExpr (lhs).
         auto port_read3 = port_read_expr();
-        auto bin_lhs =
-            make_expr(s, curlee::parser::BinaryExpr{
-                             .op = TokenKind::Plus,
-                             .lhs = make_expr_ptr(std::move(port_read3)),
-                             .rhs = make_expr_ptr(make_expr(
-                                 s, curlee::parser::IntExpr{.lexeme = "1"}))});
+        auto bin_lhs = make_expr(
+            s, curlee::parser::BinaryExpr{
+                   .op = TokenKind::Plus,
+                   .lhs = make_expr_ptr(std::move(port_read3)),
+                   .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
         if (!v.expr_is_port_opaque_read(bin_lhs))
         {
             fail("expected binary port read (lhs) to be port-opaque");
@@ -2084,12 +1846,11 @@ int main()
 
         // expr_is_port_opaque_read through BinaryExpr (rhs).
         auto port_read4 = port_read_expr();
-        auto bin_rhs =
-            make_expr(s, curlee::parser::BinaryExpr{
-                             .op = TokenKind::Plus,
-                             .lhs = make_expr_ptr(make_expr(
-                                 s, curlee::parser::IntExpr{.lexeme = "1"})),
-                             .rhs = make_expr_ptr(std::move(port_read4))});
+        auto bin_rhs = make_expr(
+            s, curlee::parser::BinaryExpr{
+                   .op = TokenKind::Plus,
+                   .lhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})),
+                   .rhs = make_expr_ptr(std::move(port_read4))});
         if (!v.expr_is_port_opaque_read(bin_rhs))
         {
             fail("expected binary port read (rhs) to be port-opaque");
@@ -2097,12 +1858,13 @@ int main()
 
         // pred_mentions_port_opaque_read: PredCall args.
         auto pred_name = [&](std::string_view name)
-        { return make_pred(s, curlee::parser::PredName{.name = name}); };
+        {
+            return make_pred(s, curlee::parser::PredName{.name = name});
+        };
         std::vector<curlee::parser::Pred> p_call_args;
         p_call_args.push_back(std::move(pred_name("lsr")));
-        auto p_call =
-            make_pred(s, curlee::parser::PredCall{
-                             .callee = "f", .args = std::move(p_call_args)});
+        auto p_call = make_pred(
+            s, curlee::parser::PredCall{.callee = "f", .args = std::move(p_call_args)});
         if (!v.pred_mentions_port_opaque_read(p_call))
         {
             fail("expected PredCall arg to be port-opaque");
@@ -2110,42 +1872,38 @@ int main()
 
         // pred_mentions_port_opaque_read: PredUnary rhs.
         auto p_unary = make_pred(
-            s,
-            curlee::parser::PredUnary{.op = TokenKind::Bang,
-                                      .rhs = make_pred_ptr(pred_name("lsr"))});
+            s, curlee::parser::PredUnary{.op = TokenKind::Bang,
+                                         .rhs = make_pred_ptr(pred_name("lsr"))});
         if (!v.pred_mentions_port_opaque_read(p_unary))
         {
             fail("expected PredUnary operand to be port-opaque");
         }
 
         // pred_mentions_port_opaque_read: PredBinary lhs.
-        auto p_binary_lhs =
-            make_pred(s, curlee::parser::PredBinary{
-                             .op = TokenKind::Greater,
-                             .lhs = make_pred_ptr(pred_name("lsr")),
-                             .rhs = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredInt{.lexeme = "0"}))});
+        auto p_binary_lhs = make_pred(
+            s, curlee::parser::PredBinary{
+                   .op = TokenKind::Greater,
+                   .lhs = make_pred_ptr(pred_name("lsr")),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         if (!v.pred_mentions_port_opaque_read(p_binary_lhs))
         {
             fail("expected PredBinary lhs to be port-opaque");
         }
 
         // pred_mentions_port_opaque_read: PredBinary rhs.
-        auto p_binary_rhs =
-            make_pred(s, curlee::parser::PredBinary{
-                             .op = TokenKind::Greater,
-                             .lhs = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredInt{.lexeme = "0"})),
-                             .rhs = make_pred_ptr(pred_name("lsr"))});
+        auto p_binary_rhs = make_pred(
+            s, curlee::parser::PredBinary{
+                   .op = TokenKind::Greater,
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
+                   .rhs = make_pred_ptr(pred_name("lsr"))});
         if (!v.pred_mentions_port_opaque_read(p_binary_rhs))
         {
             fail("expected PredBinary rhs to be port-opaque");
         }
 
         // pred_mentions_port_opaque_read: PredGroup inner.
-        auto p_group =
-            make_pred(s, curlee::parser::PredGroup{
-                             .inner = make_pred_ptr(pred_name("lsr"))});
+        auto p_group = make_pred(
+            s, curlee::parser::PredGroup{.inner = make_pred_ptr(pred_name("lsr"))});
         if (!v.pred_mentions_port_opaque_read(p_group))
         {
             fail("expected PredGroup inner to be port-opaque");
@@ -2156,13 +1914,11 @@ int main()
         const auto wrapped = [&](std::string_view name)
         {
             std::vector<curlee::parser::Pred> shapes;
-            shapes.push_back(
-                make_pred(s, curlee::parser::PredIndex{
-                                 .array = "a",
-                                 .index = make_pred_ptr(pred_name(name))}));
-            shapes.push_back(
-                make_pred(s, curlee::parser::PredOld{
-                                 .inner = make_pred_ptr(pred_name(name))}));
+            shapes.push_back(make_pred(
+                s, curlee::parser::PredIndex{.array = "a",
+                                             .index = make_pred_ptr(pred_name(name))}));
+            shapes.push_back(make_pred(
+                s, curlee::parser::PredOld{.inner = make_pred_ptr(pred_name(name))}));
             for (int position = 0; position < 3; ++position)
             {
                 const auto part = [&](int at)
@@ -2170,43 +1926,37 @@ int main()
                     return at == position
                                ? make_pred_ptr(pred_name(name))
                                : make_pred_ptr(make_pred(
-                                     s,
-                                     curlee::parser::PredInt{.lexeme = "0"}));
+                                     s, curlee::parser::PredInt{.lexeme = "0"}));
                 };
-                shapes.push_back(
-                    make_pred(s, curlee::parser::PredForall{.var = "i",
-                                                            .lo = part(0),
-                                                            .hi = part(1),
-                                                            .body = part(2)}));
+                shapes.push_back(make_pred(
+                    s, curlee::parser::PredForall{.var = "i",
+                                                  .lo = part(0),
+                                                  .hi = part(1),
+                                                  .body = part(2)}));
             }
             return shapes;
         };
         for (const auto& shape : wrapped("lsr"))
         {
-            if (!v.pred_mentions_opaque_read(shape) ||
-                !v.pred_mentions_global(shape) ||
+            if (!v.pred_mentions_opaque_read(shape) || !v.pred_mentions_global(shape) ||
                 !v.pred_mentions_port_opaque_read(shape))
             {
-                fail("expected a name inside an index, old or forall to be "
-                     "found");
+                fail("expected a name inside an index, old or forall to be found");
             }
         }
         for (const auto& shape : wrapped("lsr"))
         {
             const std::unordered_set<std::string_view> names{"lsr"};
-            if (!curlee::verification::CostModel::pred_mentions_name(shape,
-                                                                     names))
+            if (!curlee::verification::CostModel::pred_mentions_name(shape, names))
             {
-                fail("expected the cost model to find a name inside an index, "
-                     "old or forall");
+                fail("expected the cost model to find a name inside an index, old or forall");
             }
         }
         for (const auto& shape : wrapped("result"))
         {
             if (!v.pred_mentions_result(shape))
             {
-                fail("expected result inside an index, old or forall to be "
-                     "found");
+                fail("expected result inside an index, old or forall to be found");
             }
         }
         v.opaque_global_vars_.clear();
@@ -2221,25 +1971,22 @@ int main()
         // builtin lowers to the uninterpreted function phys_read_at_<kind> :
         // Int -> Int with the lowered address term as its argument. All four
         // widths must lower, unknown builtin names and non-integer addresses
-        // must error, and a let binding from a runtime phys read must be
-        // marked opaque (comparison/bit-test only, never contracted on).
+        // must error, and a let binding from a runtime phys read must be marked
+        // opaque (comparison/bit-test only, never contracted on).
         const curlee::source::Span s{.start = 0, .end = 1};
 
-        auto runtime_phys_read_ok =
-            [&](std::string_view op, std::string_view base_name)
+        auto runtime_phys_read_ok = [&](std::string_view op, std::string_view base_name)
         {
             // A runtime address: base + 4 (mutable cursor offset over the
             // boot-stub-captured multiboot2 info base).
             auto addr = make_expr(
                 s, curlee::parser::BinaryExpr{
                        .op = TokenKind::Plus,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::NameExpr{.name = base_name})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "4"}))});
-            auto e = make_expr(
-                s, curlee::parser::RuntimePhysReadExpr{
-                       .op = op, .addr = make_expr_ptr(std::move(addr))});
+                       .lhs = make_expr_ptr(
+                           make_expr(s, curlee::parser::NameExpr{.name = base_name})),
+                       .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "4"}))});
+            auto e = make_expr(s, curlee::parser::RuntimePhysReadExpr{
+                                      .op = op, .addr = make_expr_ptr(std::move(addr))});
             auto r = v.lower_expr(e);
             if (!std::holds_alternative<curlee::verification::ExprValue>(r))
             {
@@ -2259,16 +2006,13 @@ int main()
         runtime_phys_read_ok("phys_read_u32", "mb2_base");
 
         // Unknown builtin name (element kind empty) -> hard error.
-        auto bad_op =
-            make_expr(s, curlee::parser::RuntimePhysReadExpr{
-                             .op = "phys_read_u128",
-                             .addr = make_expr_ptr(make_expr(
-                                 s, curlee::parser::IntExpr{.lexeme = "0"}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bad_op)))
+        auto bad_op = make_expr(
+            s, curlee::parser::RuntimePhysReadExpr{
+                   .op = "phys_read_u128",
+                   .addr = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bad_op)))
         {
-            fail("expected lower_expr(unknown runtime phys read builtin) to "
-                 "error");
+            fail("expected lower_expr(unknown runtime phys read builtin) to error");
         }
 
         // Non-integer address -> hard error (defense in depth; the type
@@ -2276,26 +2020,22 @@ int main()
         auto bool_addr = make_expr(
             s, curlee::parser::RuntimePhysReadExpr{
                    .op = "phys_read_u32",
-                   .addr = make_expr_ptr(make_expr(
-                       s, curlee::parser::BoolExpr{.value = true}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bool_addr)))
+                   .addr = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bool_addr)))
         {
-            fail("expected lower_expr(runtime phys read, Bool address) to "
-                 "error");
+            fail("expected lower_expr(runtime phys read, Bool address) to error");
         }
 
         // A let binding initialized from a runtime phys read is marked opaque
-        // (mirrors the Phys<T>.read()/port_in* rule): comparison/bit-test
-        // only, never contractable.
+        // (mirrors the Phys<T>.read()/port_in* rule): comparison/bit-test only,
+        // never contractable.
         curlee::parser::LetStmt ls;
         ls.name = "ls_rt_phys";
         ls.type = curlee::parser::TypeName{.span = s, .name = "U8"};
         ls.value = make_expr(
             s, curlee::parser::RuntimePhysReadExpr{
                    .op = "phys_read_u8",
-                   .addr = make_expr_ptr(make_expr(
-                       s, curlee::parser::NameExpr{.name = "mb2_base"}))});
+                   .addr = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "mb2_base"}))});
         v.check_stmt_node(ls, s, curlee::types::TypeKind::Unit);
         if (v.opaque_read_vars_.count("ls_rt_phys") == 0)
         {
@@ -2304,36 +2044,33 @@ int main()
     }
 
     {
-        // Runtime-address physical memory writes (issue #285): the address is
-        // a general Int/U64 expression (not a compile-time literal) and the
-        // value is the unsigned width named by the builtin, so the builtin
-        // lowers to the uninterpreted function phys_write_at_<kind> : Int x
-        // Int -> Unit with the lowered address and value terms as arguments.
-        // All four widths must lower, unknown builtin names and non-integer
+        // Runtime-address physical memory writes (issue #285): the address is a
+        // general Int/U64 expression (not a compile-time literal) and the value
+        // is the unsigned width named by the builtin, so the builtin lowers to
+        // the uninterpreted function phys_write_at_<kind> : Int x Int -> Unit
+        // with the lowered address and value terms as arguments. All four
+        // widths must lower, unknown builtin names and non-integer
         // addresses/values must error, and the result must be Unit (a write is
         // a trusted/opaque side effect — nothing to prove).
         const curlee::source::Span s{.start = 0, .end = 1};
 
-        auto runtime_phys_write_ok =
-            [&](std::string_view op, std::string_view base_name)
+        auto runtime_phys_write_ok = [&](std::string_view op, std::string_view base_name)
         {
-            // A runtime address: base + 4 (mutable pixel cursor offset over
-            // the runtime framebuffer base), with an Int literal value (the
+            // A runtime address: base + 4 (mutable pixel cursor offset over the
+            // runtime framebuffer base), with an Int literal value (the
             // literal-adaptation rule, mirroring Phys<U32>.write(0xFF8800)).
             auto addr = make_expr(
                 s, curlee::parser::BinaryExpr{
                        .op = TokenKind::Plus,
-                       .lhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::NameExpr{.name = base_name})),
-                       .rhs = make_expr_ptr(make_expr(
-                           s, curlee::parser::IntExpr{.lexeme = "4"}))});
+                       .lhs = make_expr_ptr(
+                           make_expr(s, curlee::parser::NameExpr{.name = base_name})),
+                       .rhs = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "4"}))});
             auto e = make_expr(
-                s,
-                curlee::parser::RuntimePhysWriteExpr{
-                    .op = op,
-                    .addr = make_expr_ptr(std::move(addr)),
-                    .value = make_expr_ptr(make_expr(
-                        s, curlee::parser::IntExpr{.lexeme = "0xFF8800"}))});
+                s, curlee::parser::RuntimePhysWriteExpr{
+                       .op = op,
+                       .addr = make_expr_ptr(std::move(addr)),
+                       .value = make_expr_ptr(
+                           make_expr(s, curlee::parser::IntExpr{.lexeme = "0xFF8800"}))});
             auto r = v.lower_expr(e);
             if (!std::holds_alternative<curlee::verification::ExprValue>(r))
             {
@@ -2361,15 +2098,11 @@ int main()
         auto bad_op = make_expr(
             s, curlee::parser::RuntimePhysWriteExpr{
                    .op = "phys_write_u128",
-                   .addr = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "0"})),
-                   .value = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bad_op)))
+                   .addr = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "0"})),
+                   .value = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bad_op)))
         {
-            fail("expected lower_expr(unknown runtime phys write builtin) to "
-                 "error");
+            fail("expected lower_expr(unknown runtime phys write builtin) to error");
         }
 
         // Non-integer address -> hard error (defense in depth; the type
@@ -2377,34 +2110,25 @@ int main()
         auto bool_addr = make_expr(
             s, curlee::parser::RuntimePhysWriteExpr{
                    .op = "phys_write_u32",
-                   .addr = make_expr_ptr(
-                       make_expr(s, curlee::parser::BoolExpr{.value = true})),
-                   .value = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bool_addr)))
+                   .addr = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true})),
+                   .value = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bool_addr)))
         {
-            fail("expected lower_expr(runtime phys write, Bool address) to "
-                 "error");
+            fail("expected lower_expr(runtime phys write, Bool address) to error");
         }
 
         // Non-integer value -> hard error (defense in depth).
         auto bool_value = make_expr(
             s, curlee::parser::RuntimePhysWriteExpr{
                    .op = "phys_write_u32",
-                   .addr = make_expr_ptr(
-                       make_expr(s, curlee::parser::IntExpr{.lexeme = "0"})),
-                   .value = make_expr_ptr(make_expr(
-                       s, curlee::parser::BoolExpr{.value = true}))});
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(
-                v.lower_expr(bool_value)))
+                   .addr = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "0"})),
+                   .value = make_expr_ptr(make_expr(s, curlee::parser::BoolExpr{.value = true}))});
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(v.lower_expr(bool_value)))
         {
-            fail("expected lower_expr(runtime phys write, Bool value) to "
-                 "error");
+            fail("expected lower_expr(runtime phys write, Bool value) to error");
         }
 
-        // phys_write_at_fn cache-hit path: calling twice returns the cached
-        // decl.
+        // phys_write_at_fn cache-hit path: calling twice returns the cached decl.
         v.phys_write_at_fns_.clear();
         const auto& pw1 = v.phys_write_at_fn("U32");
         const auto& pw2 = v.phys_write_at_fn("U32");
@@ -2445,8 +2169,7 @@ int main()
         }
         v.phys_sorts_.clear();
 
-        // phys_read_fn cache-hit path (line 464): calling twice returns the
-        // cached decl.
+        // phys_read_fn cache-hit path (line 464): calling twice returns the cached decl.
         v.phys_read_fns_.clear();
         const auto& rf1 = v.phys_read_fn("U32");
         const auto& rf2 = v.phys_read_fn("U32");
@@ -2456,8 +2179,7 @@ int main()
         }
         v.phys_read_fns_.clear();
 
-        // phys_write_fn cache-hit path (line 464): calling twice returns the
-        // cached decl.
+        // phys_write_fn cache-hit path (line 464): calling twice returns the cached decl.
         v.phys_write_fns_.clear();
         const auto& wf1 = v.phys_write_fn("U32");
         const auto& wf2 = v.phys_write_fn("U32");
@@ -2475,25 +2197,22 @@ int main()
     }
 
     {
-        // pred_mentions_opaque_read recursion paths (unary/binary/group with
-        // opaque names).
+        // pred_mentions_opaque_read recursion paths (unary/binary/group with opaque names).
         const curlee::source::Span s{.start = 0, .end = 1};
         v.opaque_read_vars_.insert("op");
 
-        auto p_unary =
-            make_pred(s, curlee::parser::PredUnary{
-                             .op = curlee::lexer::TokenKind::Bang,
-                             .rhs = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredName{.name = "op"}))});
+        auto p_unary = make_pred(
+            s, curlee::parser::PredUnary{
+                   .op = curlee::lexer::TokenKind::Bang,
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "op"}))});
         if (!v.pred_mentions_opaque_read(p_unary))
         {
             fail("expected pred_mentions_opaque_read(!op) to be true");
         }
-        auto p_unary_plain =
-            make_pred(s, curlee::parser::PredUnary{
-                             .op = curlee::lexer::TokenKind::Bang,
-                             .rhs = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredName{.name = "x"}))});
+        auto p_unary_plain = make_pred(
+            s, curlee::parser::PredUnary{
+                   .op = curlee::lexer::TokenKind::Bang,
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "x"}))});
         if (v.pred_mentions_opaque_read(p_unary_plain))
         {
             fail("expected pred_mentions_opaque_read(!x) to be false");
@@ -2501,10 +2220,8 @@ int main()
         auto p_bin_lhs = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "op"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "op"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         if (!v.pred_mentions_opaque_read(p_bin_lhs))
         {
             fail("expected pred_mentions_opaque_read(op > 0) to be true");
@@ -2512,18 +2229,15 @@ int main()
         auto p_bin_rhs = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "op"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "op"}))});
         if (!v.pred_mentions_opaque_read(p_bin_rhs))
         {
             fail("expected pred_mentions_opaque_read(0 < op) to be true");
         }
-        auto p_group =
-            make_pred(s, curlee::parser::PredGroup{
-                             .inner = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredName{.name = "op"}))});
+        auto p_group = make_pred(
+            s, curlee::parser::PredGroup{
+                   .inner = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "op"}))});
         if (!v.pred_mentions_opaque_read(p_group))
         {
             fail("expected pred_mentions_opaque_read((op)) to be true");
@@ -2532,8 +2246,7 @@ int main()
     }
 
     {
-        // base_phys_element_kind paths: NameExpr not a phys var, direct
-        // PhysExpr, and default.
+        // base_phys_element_kind paths: NameExpr not a phys var, direct PhysExpr, and default.
         const curlee::source::Span s{.start = 0, .end = 1};
         v.phys_vars_.insert_or_assign("fb_base", std::string_view("U32"));
 
@@ -2542,8 +2255,7 @@ int main()
         name_ok.node = curlee::parser::NameExpr{.name = "fb_base"};
         if (v.base_phys_element_kind(name_ok) != "U32")
         {
-            fail("expected base_phys_element_kind(NameExpr phys) to return "
-                 "element kind");
+            fail("expected base_phys_element_kind(NameExpr phys) to return element kind");
         }
 
         curlee::parser::Expr name_missing;
@@ -2551,18 +2263,16 @@ int main()
         name_missing.node = curlee::parser::NameExpr{.name = "no_such"};
         if (!v.base_phys_element_kind(name_missing).empty())
         {
-            fail("expected base_phys_element_kind(NameExpr non-phys) to be "
-                 "empty");
+            fail("expected base_phys_element_kind(NameExpr non-phys) to be empty");
         }
 
         curlee::parser::Expr phys_direct;
         phys_direct.span = s;
-        phys_direct.node = curlee::parser::PhysExpr{.element_kind = "U16",
-                                                    .lexeme = "0x1000"};
+        phys_direct.node =
+            curlee::parser::PhysExpr{.element_kind = "U16", .lexeme = "0x1000"};
         if (v.base_phys_element_kind(phys_direct) != "U16")
         {
-            fail("expected base_phys_element_kind(PhysExpr) to return element "
-                 "kind");
+            fail("expected base_phys_element_kind(PhysExpr) to return element kind");
         }
 
         curlee::parser::Expr other;
@@ -2576,13 +2286,12 @@ int main()
     }
 
     {
-        // lower_expr(PhysExpr) with an unsupported element kind (lines
-        // 825-826).
+        // lower_expr(PhysExpr) with an unsupported element kind (lines 825-826).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Expr e_phys_badkind;
         e_phys_badkind.span = s;
-        e_phys_badkind.node = curlee::parser::PhysExpr{
-            .element_kind = "String", .lexeme = "0x1000"};
+        e_phys_badkind.node =
+            curlee::parser::PhysExpr{.element_kind = "String", .lexeme = "0x1000"};
         auto r_badkind = v.lower_expr(e_phys_badkind);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_badkind))
         {
@@ -2604,17 +2313,15 @@ int main()
             fail("expected lower_expr(PhysReadExpr on Int base) to error");
         }
 
-        // lower_expr(PhysReadExpr) where element kind cannot be resolved (line
-        // 857): a GroupExpr wrapping a Phys name lowers to Phys kind, but
-        // base_phys_element_kind cannot extract the element kind through the
-        // group.
+        // lower_expr(PhysReadExpr) where element kind cannot be resolved (line 857): a
+        // GroupExpr wrapping a Phys name lowers to Phys kind, but base_phys_element_kind
+        // cannot extract the element kind through the group.
         curlee::parser::Expr read_g_base;
         read_g_base.span = s;
         read_g_base.node = curlee::parser::NameExpr{.name = "fb_cov"};
         curlee::parser::Expr read_group;
         read_group.span = s;
-        read_group.node = curlee::parser::GroupExpr{
-            .inner = make_expr_ptr(std::move(read_g_base))};
+        read_group.node = curlee::parser::GroupExpr{.inner = make_expr_ptr(std::move(read_g_base))};
         curlee::parser::Expr e_read_unk;
         e_read_unk.span = s;
         e_read_unk.node = curlee::parser::PhysReadExpr{
@@ -2661,16 +2368,14 @@ int main()
             fail("expected lower_expr(PhysWriteExpr bad value) to error");
         }
 
-        // lower_expr(PhysWriteExpr) where element kind cannot be resolved
-        // (line 888): a GroupExpr-wrapped Phys name lowers to Phys kind but
-        // has no resolvable element kind.
+        // lower_expr(PhysWriteExpr) where element kind cannot be resolved (line 888): a
+        // GroupExpr-wrapped Phys name lowers to Phys kind but has no resolvable element kind.
         curlee::parser::Expr write_g_base;
         write_g_base.span = s;
         write_g_base.node = curlee::parser::NameExpr{.name = "fb_cov"};
         curlee::parser::Expr write_group;
         write_group.span = s;
-        write_group.node = curlee::parser::GroupExpr{
-            .inner = make_expr_ptr(std::move(write_g_base))};
+        write_group.node = curlee::parser::GroupExpr{.inner = make_expr_ptr(std::move(write_g_base))};
         curlee::parser::Expr write_val2;
         write_val2.span = s;
         write_val2.node = curlee::parser::IntExpr{.lexeme = "1"};
@@ -2682,8 +2387,7 @@ int main()
         auto r_write_unk = v.lower_expr(e_write_unk);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_write_unk))
         {
-            fail(
-                "expected lower_expr(PhysWriteExpr unresolved kind) to error");
+            fail("expected lower_expr(PhysWriteExpr unresolved kind) to error");
         }
         v.phys_vars_.erase("fb_cov");
     }
@@ -2697,34 +2401,28 @@ int main()
         f.params.push_back(curlee::parser::Function::Param{
             .span = s,
             .name = "fb",
-            .type =
-                curlee::parser::TypeName{.span = s,
-                                         .name = "Phys",
-                                         .type_arg = std::string_view("U32")},
+            .type = curlee::parser::TypeName{.span = s, .name = "Phys", .type_arg = std::string_view("U32")},
             .refinement = std::nullopt});
         curlee::verification::FunctionSig sig;
         sig.decl = &f;
         sig.params = {curlee::types::TypeKind::Phys};
         sig.result = curlee::types::TypeKind::Int;
         v.functions_.insert_or_assign("phys_param_fn", sig);
-        // Exercise check_function's Phys-param registration branch. The scope
-        // is popped on return, so verify the branch ran by checking the
-        // parameter is registered while the body would be processed - here we
-        // just confirm the call does not emit a diagnostic for the Phys param
-        // and completes cleanly.
+        // Exercise check_function's Phys-param registration branch. The scope is popped on
+        // return, so verify the branch ran by checking the parameter is registered while the
+        // body would be processed - here we just confirm the call does not emit a diagnostic
+        // for the Phys param and completes cleanly.
         const std::size_t diags_before = v.diags_.size();
         v.check_function(f);
         if (v.diags_.size() != diags_before)
         {
-            fail("expected check_function with Phys param to complete without "
-                 "diagnostics");
+            fail("expected check_function with Phys param to complete without diagnostics");
         }
         v.functions_.erase("phys_param_fn");
     }
 
     {
-        // Helper coverage: expr_is_opaque_read recursion paths and
-        // pred_mentions_result.
+        // Helper coverage: expr_is_opaque_read recursion paths and pred_mentions_result.
         const curlee::source::Span s{.start = 0, .end = 1};
         v.opaque_read_vars_.insert("opaque_v");
 
@@ -2761,8 +2459,7 @@ int main()
         group_inner.node = curlee::parser::NameExpr{.name = "opaque_v"};
         curlee::parser::Expr group;
         group.span = s;
-        group.node = curlee::parser::GroupExpr{
-            .inner = make_expr_ptr(std::move(group_inner))};
+        group.node = curlee::parser::GroupExpr{.inner = make_expr_ptr(std::move(group_inner))};
         if (!v.expr_is_opaque_read(group))
         {
             fail("expected expr_is_opaque_read(GroupExpr opaque) to be true");
@@ -2783,9 +2480,8 @@ int main()
         unary_inner.node = curlee::parser::NameExpr{.name = "opaque_v"};
         curlee::parser::Expr unary;
         unary.span = s;
-        unary.node = curlee::parser::UnaryExpr{
-            .op = curlee::lexer::TokenKind::Bang,
-            .rhs = make_expr_ptr(std::move(unary_inner))};
+        unary.node = curlee::parser::UnaryExpr{.op = curlee::lexer::TokenKind::Bang,
+                                               .rhs = make_expr_ptr(std::move(unary_inner))};
         if (!v.expr_is_opaque_read(unary))
         {
             fail("expected expr_is_opaque_read(UnaryExpr opaque) to be true");
@@ -2794,8 +2490,8 @@ int main()
         // UnaryExpr with null rhs.
         curlee::parser::Expr unary_null;
         unary_null.span = s;
-        unary_null.node = curlee::parser::UnaryExpr{
-            .op = curlee::lexer::TokenKind::Bang, .rhs = nullptr};
+        unary_null.node = curlee::parser::UnaryExpr{.op = curlee::lexer::TokenKind::Bang,
+                                                    .rhs = nullptr};
         if (v.expr_is_opaque_read(unary_null))
         {
             fail("expected expr_is_opaque_read(UnaryExpr null) to be false");
@@ -2810,14 +2506,12 @@ int main()
         bin_rhs.node = curlee::parser::IntExpr{.lexeme = "1"};
         curlee::parser::Expr bin;
         bin.span = s;
-        bin.node = curlee::parser::BinaryExpr{
-            .op = curlee::lexer::TokenKind::Plus,
-            .lhs = make_expr_ptr(std::move(bin_lhs)),
-            .rhs = make_expr_ptr(std::move(bin_rhs))};
+        bin.node = curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
+                                              .lhs = make_expr_ptr(std::move(bin_lhs)),
+                                              .rhs = make_expr_ptr(std::move(bin_rhs))};
         if (!v.expr_is_opaque_read(bin))
         {
-            fail("expected expr_is_opaque_read(BinaryExpr opaque lhs) to be "
-                 "true");
+            fail("expected expr_is_opaque_read(BinaryExpr opaque lhs) to be true");
         }
 
         // BinaryExpr with plain lhs / opaque rhs.
@@ -2829,14 +2523,12 @@ int main()
         bin2_rhs.node = curlee::parser::NameExpr{.name = "opaque_v"};
         curlee::parser::Expr bin2;
         bin2.span = s;
-        bin2.node = curlee::parser::BinaryExpr{
-            .op = curlee::lexer::TokenKind::Plus,
-            .lhs = make_expr_ptr(std::move(bin2_lhs)),
-            .rhs = make_expr_ptr(std::move(bin2_rhs))};
+        bin2.node = curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
+                                               .lhs = make_expr_ptr(std::move(bin2_lhs)),
+                                               .rhs = make_expr_ptr(std::move(bin2_rhs))};
         if (!v.expr_is_opaque_read(bin2))
         {
-            fail("expected expr_is_opaque_read(BinaryExpr opaque rhs) to be "
-                 "true");
+            fail("expected expr_is_opaque_read(BinaryExpr opaque rhs) to be true");
         }
 
         // BinaryExpr with null lhs.
@@ -2845,24 +2537,20 @@ int main()
         bin3_rhs.node = curlee::parser::IntExpr{.lexeme = "1"};
         curlee::parser::Expr bin3;
         bin3.span = s;
-        bin3.node = curlee::parser::BinaryExpr{
-            .op = curlee::lexer::TokenKind::Plus,
-            .lhs = nullptr,
-            .rhs = make_expr_ptr(std::move(bin3_rhs))};
+        bin3.node = curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
+                                               .lhs = nullptr,
+                                               .rhs = make_expr_ptr(std::move(bin3_rhs))};
         if (v.expr_is_opaque_read(bin3))
         {
-            fail("expected expr_is_opaque_read(BinaryExpr null lhs) to be "
-                 "false");
+            fail("expected expr_is_opaque_read(BinaryExpr null lhs) to be false");
         }
 
         // pred_mentions_result: true for `result > 0`, false for `x > 0`.
         auto p_result = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "result"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         if (!v.pred_mentions_result(p_result))
         {
             fail("expected pred_mentions_result(result > 0) to be true");
@@ -2870,23 +2558,18 @@ int main()
         auto p_x = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "x"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "x"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         if (v.pred_mentions_result(p_x))
         {
             fail("expected pred_mentions_result(x > 0) to be false");
         }
-        // pred_mentions_result: result on the rhs of a binary predicate (line
-        // 558).
+        // pred_mentions_result: result on the rhs of a binary predicate (line 558).
         auto p_result_rhs = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Less,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "result"}))});
         if (!v.pred_mentions_result(p_result_rhs))
         {
             fail("expected pred_mentions_result(0 < result) to be true");
@@ -2895,16 +2578,16 @@ int main()
         auto p_not_result = make_pred(
             s, curlee::parser::PredUnary{
                    .op = curlee::lexer::TokenKind::Bang,
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"}))});
+                   .rhs = make_pred_ptr(
+                       make_pred(s, curlee::parser::PredName{.name = "result"}))});
         if (!v.pred_mentions_result(p_not_result))
         {
             fail("expected pred_mentions_result(!result) to be true");
         }
         auto p_group_result = make_pred(
             s, curlee::parser::PredGroup{
-                   .inner = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"}))});
+                   .inner = make_pred_ptr(
+                       make_pred(s, curlee::parser::PredName{.name = "result"}))});
         if (!v.pred_mentions_result(p_group_result))
         {
             fail("expected pred_mentions_result((result)) to be true");
@@ -2914,15 +2597,13 @@ int main()
     }
 
     {
-        // reject_opaque_read_contract / add_opaque_read_note: emit diagnostic
-        // with the note.
+        // reject_opaque_read_contract / add_opaque_read_note: emit diagnostic with the note.
         const curlee::source::Span s{.start = 0, .end = 1};
         const std::size_t before = v.diags_.size();
         v.reject_opaque_read_contract(s, "cannot prove opaque");
         if (v.diags_.size() != before + 1)
         {
-            fail(
-                "expected reject_opaque_read_contract to emit one diagnostic");
+            fail("expected reject_opaque_read_contract to emit one diagnostic");
         }
         bool saw_note = false;
         for (const auto& n : v.diags_.back().notes)
@@ -2934,31 +2615,27 @@ int main()
         }
         if (!saw_note)
         {
-            fail("expected reject_opaque_read_contract to attach the opaque "
-                 "note");
+            fail("expected reject_opaque_read_contract to attach the opaque note");
         }
     }
 
     {
-        // add_fact: opaque-read mention is rejected unconditionally (before
-        // lowering).
+        // add_fact: opaque-read mention is rejected unconditionally (before lowering).
         const curlee::source::Span s{.start = 0, .end = 1};
         v.opaque_read_vars_.insert("opaque_fact");
         auto pred_opaque = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "opaque_fact"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+                   .lhs = make_pred_ptr(
+                       make_pred(s, curlee::parser::PredName{.name = "opaque_fact"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         const std::size_t before = v.diags_.size();
         v.add_fact(pred_opaque);
         if (v.diags_.size() == before)
         {
             fail("expected add_fact to reject an opaque-read fact");
         }
-        if (v.diags_.back().message.find("opaque MMIO read") ==
-            std::string::npos)
+        if (v.diags_.back().message.find("opaque MMIO read") == std::string::npos)
         {
             fail("expected add_fact opaque diagnostic message");
         }
@@ -2966,8 +2643,8 @@ int main()
     }
 
     {
-        // check_call: opaque argument to a callee with an unsigned param is
-        // rejected before the Int/Bool-only gate (review gap #1).
+        // check_call: opaque argument to a callee with an unsigned param is rejected before
+        // the Int/Bool-only gate (review gap #1).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function decl;
         decl.name = "opaque_consume";
@@ -2987,32 +2664,29 @@ int main()
         arg.span = s;
         arg.node = curlee::parser::PhysReadExpr{.base = nullptr};
         curlee::parser::CallExpr call;
-        call.callee = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "opaque_consume"}));
+        call.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "opaque_consume"}));
         call.args.push_back(std::move(arg));
         const std::size_t before = v.diags_.size();
         v.check_call(call);
         bool saw = false;
         for (std::size_t i = before; i < v.diags_.size(); ++i)
         {
-            if (v.diags_[i].message.find("opaque MMIO read") !=
-                std::string::npos)
+            if (v.diags_[i].message.find("opaque MMIO read") != std::string::npos)
             {
                 saw = true;
             }
         }
         if (!saw)
         {
-            fail("expected check_call to reject opaque read argument on "
-                 "unsigned param");
+            fail("expected check_call to reject opaque read argument on unsigned param");
         }
         v.functions_.erase("opaque_consume");
     }
 
     {
-        // check_call: the requires-loop guard rejects a requires clause that
-        // mentions an opaque read name (line 1071). The callee's requires
-        // references a name that the caller has marked opaque.
+        // check_call: the requires-loop guard rejects a requires clause that mentions an
+        // opaque read name (line 1071). The callee's requires references a name that the
+        // caller has marked opaque.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function decl;
         decl.name = "opaque_req_callee";
@@ -3025,49 +2699,45 @@ int main()
         decl.requires_clauses.push_back(make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "x"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredInt{.lexeme = "0"}))}));
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "x"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))}));
         curlee::verification::FunctionSig sig;
         sig.decl = &decl;
         sig.params = {curlee::types::TypeKind::Int};
         sig.result = curlee::types::TypeKind::Int;
         v.functions_.insert_or_assign("opaque_req_callee", sig);
 
-        // Mark `x` opaque in the caller scope so the requires clause `x > 0`
-        // triggers the unconditional rejection in the requires loop.
+        // Mark `x` opaque in the caller scope so the requires clause `x > 0` triggers the
+        // unconditional rejection in the requires loop.
         v.opaque_read_vars_.insert("x");
         curlee::parser::Expr arg;
         arg.span = s;
         arg.node = curlee::parser::IntExpr{.lexeme = "1"};
         curlee::parser::CallExpr call;
-        call.callee = make_expr_ptr(make_expr(
-            s, curlee::parser::NameExpr{.name = "opaque_req_callee"}));
+        call.callee =
+            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "opaque_req_callee"}));
         call.args.push_back(std::move(arg));
         const std::size_t before = v.diags_.size();
         v.check_call(call);
         bool saw = false;
         for (std::size_t i = before; i < v.diags_.size(); ++i)
         {
-            if (v.diags_[i].message.find("opaque MMIO read") !=
-                std::string::npos)
+            if (v.diags_[i].message.find("opaque MMIO read") != std::string::npos)
             {
                 saw = true;
             }
         }
         if (!saw)
         {
-            fail("expected check_call requires-loop guard to reject "
-                 "opaque-read requires");
+            fail("expected check_call requires-loop guard to reject opaque-read requires");
         }
         v.opaque_read_vars_.erase("x");
         v.functions_.erase("opaque_req_callee");
     }
 
     {
-        // check_return: ensures mentioning `result` is rejected when the
-        // returned value is an opaque read (review gap #2).
+        // check_return: ensures mentioning `result` is rejected when the returned value is an
+        // opaque read (review gap #2).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function f;
         f.name = "opaque_ret";
@@ -3075,41 +2745,35 @@ int main()
         f.ensures.push_back(make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredInt{.lexeme = "0"}))}));
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "result"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))}));
         curlee::verification::FunctionSig sig;
         sig.decl = &f;
         sig.result = curlee::types::TypeKind::U32;
         v.current_function_ = sig;
 
-        // The read() must lower successfully, so register a phys var as its
-        // base.
+        // The read() must lower successfully, so register a phys var as its base.
         v.phys_vars_.insert_or_assign("reg_ret", std::string_view("U32"));
         curlee::parser::Expr read_base;
         read_base.span = s;
         read_base.node = curlee::parser::NameExpr{.name = "reg_ret"};
         curlee::parser::ReturnStmt r;
-        r.value =
-            make_expr(s, curlee::parser::PhysReadExpr{
-                             .base = make_expr_ptr(std::move(read_base))});
+        r.value = make_expr(s, curlee::parser::PhysReadExpr{
+                                  .base = make_expr_ptr(std::move(read_base))});
         const std::size_t before = v.diags_.size();
         v.check_return(r, curlee::types::TypeKind::U32);
         v.phys_vars_.erase("reg_ret");
         bool saw = false;
         for (std::size_t i = before; i < v.diags_.size(); ++i)
         {
-            if (v.diags_[i].message.find("opaque MMIO read") !=
-                std::string::npos)
+            if (v.diags_[i].message.find("opaque MMIO read") != std::string::npos)
             {
                 saw = true;
             }
         }
         if (!saw)
         {
-            fail("expected check_return to reject ensures on opaque read "
-                 "result");
+            fail("expected check_return to reject ensures on opaque read result");
         }
         v.current_function_ = std::nullopt;
     }
@@ -3123,16 +2787,14 @@ int main()
         then_block->stmts.push_back(curlee::parser::Stmt{
             .span = s,
             .node = curlee::parser::ExprStmt{
-                .expr =
-                    make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})}});
+                .expr = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})}});
 
         auto else_block = std::make_unique<curlee::parser::Block>();
         else_block->span = s;
         else_block->stmts.push_back(curlee::parser::Stmt{
             .span = s,
             .node = curlee::parser::ExprStmt{
-                .expr =
-                    make_expr(s, curlee::parser::IntExpr{.lexeme = "2"})}});
+                .expr = make_expr(s, curlee::parser::IntExpr{.lexeme = "2"})}});
 
         curlee::parser::IfStmt ifs;
         ifs.cond = make_expr(s, curlee::parser::BoolExpr{.value = true});
@@ -3147,12 +2809,10 @@ int main()
         ws.body->stmts.push_back(curlee::parser::Stmt{
             .span = s,
             .node = curlee::parser::ExprStmt{
-                .expr =
-                    make_expr(s, curlee::parser::IntExpr{.lexeme = "3"})}});
+                .expr = make_expr(s, curlee::parser::IntExpr{.lexeme = "3"})}});
         v.check_stmt_node(ws, s, curlee::types::TypeKind::Int);
 
-        // Also cover cond_fact unset paths (non-bool ExprValue and Diagnostic
-        // from lowering).
+        // Also cover cond_fact unset paths (non-bool ExprValue and Diagnostic from lowering).
         curlee::parser::IfStmt ifs2;
         ifs2.cond = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
         ifs2.then_block = std::make_unique<curlee::parser::Block>();
@@ -3161,8 +2821,7 @@ int main()
         v.check_stmt_node(ifs2, s, curlee::types::TypeKind::Int);
 
         curlee::parser::IfStmt ifs3;
-        ifs3.cond =
-            make_expr(s, curlee::parser::StringExpr{.lexeme = "\"x\""});
+        ifs3.cond = make_expr(s, curlee::parser::StringExpr{.lexeme = "\"x\""});
         ifs3.then_block = std::make_unique<curlee::parser::Block>();
         ifs3.then_block->span = s;
         ifs3.else_block = std::make_unique<curlee::parser::Block>();
@@ -3177,13 +2836,11 @@ int main()
     }
 
     {
-        // is_phys_address_literal: a char that is not
-        // digit/hex/underscore/hex-marker must return false from inside the
-        // loop (branch coverage for lines 213/215).
+        // is_phys_address_literal: a char that is not digit/hex/underscore/hex-marker must
+        // return false from inside the loop (branch coverage for lines 213/215).
         if (curlee::verification::is_phys_address_literal("0x12z4"))
         {
-            fail("expected is_phys_address_literal(0x12z4) to be false (bad "
-                 "hex char)");
+            fail("expected is_phys_address_literal(0x12z4) to be false (bad hex char)");
         }
         // Decimal digits with underscores.
         if (!curlee::verification::is_phys_address_literal("12_345"))
@@ -3195,39 +2852,31 @@ int main()
         {
             fail("expected is_phys_address_literal(0XFD00) to be true");
         }
-        // Non-hex 'g' after a plain digit run: hits the reject branch for a
-        // non-digit char.
+        // Non-hex 'g' after a plain digit run: hits the reject branch for a non-digit char.
         if (curlee::verification::is_phys_address_literal("4096g"))
         {
             fail("expected is_phys_address_literal(4096g) to be false");
         }
-        // A char below '0' (e.g. '-') hits the `c >= '0'` false arm of
-        // is_digit.
+        // A char below '0' (e.g. '-') hits the `c >= '0'` false arm of is_digit.
         if (curlee::verification::is_phys_address_literal("4-1"))
         {
-            fail("expected is_phys_address_literal(4-1) to be false (punct "
-                 "char)");
+            fail("expected is_phys_address_literal(4-1) to be false (punct char)");
         }
-        // 'x' at i==1 but lexeme[0] != '0' hits the `lexeme[0] == '0'` false
-        // arm.
+        // 'x' at i==1 but lexeme[0] != '0' hits the `lexeme[0] == '0'` false arm.
         if (curlee::verification::is_phys_address_literal("1x2"))
         {
-            fail("expected is_phys_address_literal(1x2) to be false (non-zero "
-                 "prefix)");
+            fail("expected is_phys_address_literal(1x2) to be false (non-zero prefix)");
         }
-        // A second 'x' later in the lexeme hits the `i == 1` false arm of
-        // is_hex_marker.
+        // A second 'x' later in the lexeme hits the `i == 1` false arm of is_hex_marker.
         if (curlee::verification::is_phys_address_literal("0x1x2"))
         {
-            fail("expected is_phys_address_literal(0x1x2) to be false (x at "
-                 "wrong index)");
+            fail("expected is_phys_address_literal(0x1x2) to be false (x at wrong index)");
         }
     }
 
     {
-        // lookup_var: hit the Phys-variable path (returns a Phys ExprValue)
-        // and confirm the int/bool lookups still resolve in the same scope
-        // (branch coverage for 388/392/400).
+        // lookup_var: hit the Phys-variable path (returns a Phys ExprValue) and confirm the
+        // int/bool lookups still resolve in the same scope (branch coverage for 388/392/400).
         v.declare_var("cov_int", curlee::types::TypeKind::Int);
         v.declare_var("cov_bool", curlee::types::TypeKind::Bool);
         v.phys_vars_.insert_or_assign("cov_phys", std::string_view("U32"));
@@ -3252,15 +2901,13 @@ int main()
     }
 
     {
-        // pred_mentions_opaque_read / pred_mentions_result: exercise the
-        // false-arm of the recursion so every short-circuit branch is taken at
-        // least once.
+        // pred_mentions_opaque_read / pred_mentions_result: exercise the false-arm of the
+        // recursion so every short-circuit branch is taken at least once.
         const curlee::source::Span s{.start = 0, .end = 1};
 
         // Unary with a null rhs.
         auto p_unary_null = make_pred(
-            s, curlee::parser::PredUnary{.op = curlee::lexer::TokenKind::Bang,
-                                         .rhs = nullptr});
+            s, curlee::parser::PredUnary{.op = curlee::lexer::TokenKind::Bang, .rhs = nullptr});
         if (v.pred_mentions_opaque_read(p_unary_null))
         {
             fail("expected pred_mentions_opaque_read(null unary) to be false");
@@ -3271,32 +2918,28 @@ int main()
         }
 
         // Binary with a null lhs / null rhs.
-        auto p_bin_null_lhs =
-            make_pred(s, curlee::parser::PredBinary{
-                             .op = curlee::lexer::TokenKind::Greater,
-                             .lhs = nullptr,
-                             .rhs = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredInt{.lexeme = "0"}))});
+        auto p_bin_null_lhs = make_pred(
+            s, curlee::parser::PredBinary{
+                   .op = curlee::lexer::TokenKind::Greater,
+                   .lhs = nullptr,
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
         if (v.pred_mentions_opaque_read(p_bin_null_lhs))
         {
-            fail("expected pred_mentions_opaque_read(null-lhs binary) to be "
-                 "false");
+            fail("expected pred_mentions_opaque_read(null-lhs binary) to be false");
         }
         if (v.pred_mentions_result(p_bin_null_lhs))
         {
             fail("expected pred_mentions_result(null-lhs binary) to be false");
         }
 
-        auto p_bin_null_rhs =
-            make_pred(s, curlee::parser::PredBinary{
-                             .op = curlee::lexer::TokenKind::Greater,
-                             .lhs = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredInt{.lexeme = "0"})),
-                             .rhs = nullptr});
+        auto p_bin_null_rhs = make_pred(
+            s, curlee::parser::PredBinary{
+                   .op = curlee::lexer::TokenKind::Greater,
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
+                   .rhs = nullptr});
         if (v.pred_mentions_opaque_read(p_bin_null_rhs))
         {
-            fail("expected pred_mentions_opaque_read(null-rhs binary) to be "
-                 "false");
+            fail("expected pred_mentions_opaque_read(null-rhs binary) to be false");
         }
         if (v.pred_mentions_result(p_bin_null_rhs))
         {
@@ -3304,8 +2947,8 @@ int main()
         }
 
         // Group with a null inner.
-        auto p_group_null =
-            make_pred(s, curlee::parser::PredGroup{.inner = nullptr});
+        auto p_group_null = make_pred(
+            s, curlee::parser::PredGroup{.inner = nullptr});
         if (v.pred_mentions_opaque_read(p_group_null))
         {
             fail("expected pred_mentions_opaque_read(null group) to be false");
@@ -3317,9 +2960,9 @@ int main()
     }
 
     {
-        // expr_is_opaque_read: GroupExpr with an opaque inner that recurses
-        // into a true result (line 611 hit-branch), and BinaryExpr with opaque
-        // lhs short-circuiting before rhs (line 623).
+        // expr_is_opaque_read: GroupExpr with an opaque inner that recurses into a true
+        // result (line 611 hit-branch), and BinaryExpr with opaque lhs short-circuiting
+        // before rhs (line 623).
         const curlee::source::Span s{.start = 0, .end = 1};
         v.opaque_read_vars_.insert("opg");
 
@@ -3328,15 +2971,13 @@ int main()
         g_inner.node = curlee::parser::NameExpr{.name = "opg"};
         curlee::parser::Expr group_true;
         group_true.span = s;
-        group_true.node = curlee::parser::GroupExpr{
-            .inner = make_expr_ptr(std::move(g_inner))};
+        group_true.node = curlee::parser::GroupExpr{.inner = make_expr_ptr(std::move(g_inner))};
         if (!v.expr_is_opaque_read(group_true))
         {
             fail("expected expr_is_opaque_read(GroupExpr(opg)) to be true");
         }
 
-        // BinaryExpr: opaque lhs -> returns true without evaluating rhs (line
-        // 621).
+        // BinaryExpr: opaque lhs -> returns true without evaluating rhs (line 621).
         curlee::parser::Expr b_lhs;
         b_lhs.span = s;
         b_lhs.node = curlee::parser::NameExpr{.name = "opg"};
@@ -3345,21 +2986,19 @@ int main()
         b_rhs.node = curlee::parser::IntExpr{.lexeme = "1"};
         curlee::parser::Expr bin_true;
         bin_true.span = s;
-        bin_true.node =
-            curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
-                                       .lhs = make_expr_ptr(std::move(b_lhs)),
-                                       .rhs = make_expr_ptr(std::move(b_rhs))};
+        bin_true.node = curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
+                                                   .lhs = make_expr_ptr(std::move(b_lhs)),
+                                                   .rhs = make_expr_ptr(std::move(b_rhs))};
         if (!v.expr_is_opaque_read(bin_true))
         {
-            fail("expected expr_is_opaque_read(BinaryExpr opaque lhs) to be "
-                 "true");
+            fail("expected expr_is_opaque_read(BinaryExpr opaque lhs) to be true");
         }
         v.opaque_read_vars_.erase("opg");
     }
 
     {
-        // check_call: opaque argument with an empty args vector must not crash
-        // on the args[0] fallback (line 1014 branch `call.args.empty()`).
+        // check_call: opaque argument with an empty args vector must not crash on the
+        // args[0] fallback (line 1014 branch `call.args.empty()`).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function decl;
         decl.name = "opaque_noargs";
@@ -3375,26 +3014,23 @@ int main()
         sig.result = curlee::types::TypeKind::Int;
         v.functions_.insert_or_assign("opaque_noargs", sig);
 
-        // A PhysReadExpr argument is opaque but no args exist: the guard fires
-        // with the empty-args span fallback (Span{}).
+        // A PhysReadExpr argument is opaque but no args exist: the guard fires with the
+        // empty-args span fallback (Span{}).
         curlee::parser::CallExpr call;
-        call.callee = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "opaque_noargs"}));
-        // arg is opaque but the call has zero args; expr_is_opaque_read is
-        // only true if the arg itself is a read — use a direct read as a
-        // synthetic arg with no args stored.
+        call.callee =
+            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "opaque_noargs"}));
+        // arg is opaque but the call has zero args; expr_is_opaque_read is only true if the
+        // arg itself is a read — use a direct read as a synthetic arg with no args stored.
         v.check_call(call);
-        // With no args, arg_is_opaque stays false, so no diagnostic is
-        // expected; this just exercises the arg-count guard path (line 1022)
-        // with the empty-args span fallback.
+        // With no args, arg_is_opaque stays false, so no diagnostic is expected; this just
+        // exercises the arg-count guard path (line 1022) with the empty-args span fallback.
         v.functions_.erase("opaque_noargs");
 
-        // Also exercise the arg_count mismatch early-return with an opaque
-        // argument present, which is the path that leads to the empty-args
-        // span fallback being compiled.
+        // Also exercise the arg_count mismatch early-return with an opaque argument present,
+        // which is the path that leads to the empty-args span fallback being compiled.
         curlee::parser::CallExpr call2;
-        call2.callee = make_expr_ptr(
-            make_expr(s, curlee::parser::NameExpr{.name = "opaque_noargs"}));
+        call2.callee =
+            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "opaque_noargs"}));
         curlee::parser::Expr read_arg;
         read_arg.span = s;
         read_arg.node = curlee::parser::PhysReadExpr{.base = nullptr};
@@ -3406,8 +3042,8 @@ int main()
     }
 
     {
-        // check_expr_for_calls: PhysReadExpr/PhysWriteExpr with null
-        // base/value children must not dereference null (line 1148/1155/1159).
+        // check_expr_for_calls: PhysReadExpr/PhysWriteExpr with null base/value children
+        // must not dereference null (line 1148/1155/1159).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Expr read_null;
         read_null.span = s;
@@ -3416,8 +3052,7 @@ int main()
 
         curlee::parser::Expr write_null;
         write_null.span = s;
-        write_null.node =
-            curlee::parser::PhysWriteExpr{.base = nullptr, .value = nullptr};
+        write_null.node = curlee::parser::PhysWriteExpr{.base = nullptr, .value = nullptr};
         v.check_expr_for_calls(write_null);
 
         // And with non-null children (hit the recursion).
@@ -3436,9 +3071,8 @@ int main()
     }
 
     {
-        // check_return: opaque-ensures where the ensures mentions `result` on
-        // the rhs, and the return value kind mismatch branch is avoided via
-        // opaque_unsigned_return.
+        // check_return: opaque-ensures where the ensures mentions `result` on the rhs, and
+        // the return value kind mismatch branch is avoided via opaque_unsigned_return.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function f;
         f.name = "opaque_ret_rhs";
@@ -3446,10 +3080,9 @@ int main()
         f.ensures.push_back(make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Less,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "result"}))}));
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"})),
+                   .rhs = make_pred_ptr(
+                       make_pred(s, curlee::parser::PredName{.name = "result"}))}));
         curlee::verification::FunctionSig sig;
         sig.decl = &f;
         sig.result = curlee::types::TypeKind::U32;
@@ -3460,182 +3093,158 @@ int main()
         read_base.span = s;
         read_base.node = curlee::parser::NameExpr{.name = "reg_rhs"};
         curlee::parser::ReturnStmt r;
-        r.value =
-            make_expr(s, curlee::parser::PhysReadExpr{
-                             .base = make_expr_ptr(std::move(read_base))});
+        r.value = make_expr(s, curlee::parser::PhysReadExpr{
+                                   .base = make_expr_ptr(std::move(read_base))});
         const std::size_t before = v.diags_.size();
         v.check_return(r, curlee::types::TypeKind::U32);
         v.phys_vars_.erase("reg_rhs");
         bool saw = false;
         for (std::size_t i = before; i < v.diags_.size(); ++i)
         {
-            if (v.diags_[i].message.find("opaque MMIO read") !=
-                std::string::npos)
+            if (v.diags_[i].message.find("opaque MMIO read") != std::string::npos)
             {
                 saw = true;
             }
         }
         if (!saw)
         {
-            fail("expected check_return to reject ensures with result on rhs "
-                 "of opaque read");
+            fail("expected check_return to reject ensures with result on rhs of opaque read");
         }
         v.current_function_ = std::nullopt;
     }
 
     {
-        // check_stmt_node LetStmt: Phys binding with a missing type_arg (line
-        // 1272 false arm) and with a value that is not a direct PhysExpr (line
-        // 1278 false arm).
+        // check_stmt_node LetStmt: Phys binding with a missing type_arg (line 1272 false arm)
+        // and with a value that is not a direct PhysExpr (line 1278 false arm).
         const curlee::source::Span s{.start = 0, .end = 1};
 
-        // Phys type without type_arg: the branch `if
-        // (s.type.type_arg.has_value())` is false.
+        // Phys type without type_arg: the branch `if (s.type.type_arg.has_value())` is false.
         curlee::parser::LetStmt ls_no_arg;
         ls_no_arg.name = "phys_no_arg";
         ls_no_arg.type = curlee::parser::TypeName{.span = s, .name = "Phys"};
-        ls_no_arg.value =
-            make_expr(s, curlee::parser::PhysExpr{.element_kind = "U32",
-                                                  .lexeme = "0x1000"});
+        ls_no_arg.value = make_expr(
+            s, curlee::parser::PhysExpr{.element_kind = "U32", .lexeme = "0x1000"});
         v.check_stmt_node(ls_no_arg, s, curlee::types::TypeKind::Int);
 
-        // Phys binding whose value is a NameExpr (not a direct PhysExpr): the
-        // `std::get_if` at line 1278 is false, so no address re-validation is
-        // attempted.
+        // Phys binding whose value is a NameExpr (not a direct PhysExpr): the `std::get_if`
+        // at line 1278 is false, so no address re-validation is attempted.
         curlee::parser::LetStmt ls_name_val;
         ls_name_val.name = "phys_name_val";
-        ls_name_val.type = curlee::parser::TypeName{
-            .span = s, .name = "Phys", .type_arg = std::string_view("U32")};
-        ls_name_val.value =
-            make_expr(s, curlee::parser::NameExpr{.name = "other_phys"});
+        ls_name_val.type = curlee::parser::TypeName{.span = s,
+                                                    .name = "Phys",
+                                                    .type_arg = std::string_view("U32")};
+        ls_name_val.value = make_expr(s, curlee::parser::NameExpr{.name = "other_phys"});
         v.check_stmt_node(ls_name_val, s, curlee::types::TypeKind::Int);
     }
 
     {
-        // check_stmt_node LetStmt: unsigned binding whose value is NOT a read
-        // and has no refinement — exercises the transitive expr_is_opaque_read
-        // false-arm (line 1323).
+        // check_stmt_node LetStmt: unsigned binding whose value is NOT a read and has no
+        // refinement — exercises the transitive expr_is_opaque_read false-arm (line 1323).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::LetStmt ls_u32_plain;
         ls_u32_plain.name = "u32_plain";
-        ls_u32_plain.type = curlee::parser::TypeName{
-            .span = s, .name = "U32", .type_arg = std::string_view("U32")};
-        ls_u32_plain.value =
-            make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
+        ls_u32_plain.type = curlee::parser::TypeName{.span = s,
+                                                     .name = "U32",
+                                                     .type_arg = std::string_view("U32")};
+        ls_u32_plain.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
         v.check_stmt_node(ls_u32_plain, s, curlee::types::TypeKind::Int);
 
-        // Unsigned binding whose refinement does NOT mention an opaque read:
-        // the `pred_mentions_opaque_read` false-arm at line 1330 — no
-        // diagnostic expected.
+        // Unsigned binding whose refinement does NOT mention an opaque read: the
+        // `pred_mentions_opaque_read` false-arm at line 1330 — no diagnostic expected.
         curlee::parser::LetStmt ls_u32_refine_plain;
         ls_u32_refine_plain.name = "u32_refine_plain";
-        ls_u32_refine_plain.type = curlee::parser::TypeName{
-            .span = s, .name = "U32", .type_arg = std::string_view("U32")};
+        ls_u32_refine_plain.type = curlee::parser::TypeName{.span = s,
+                                                            .name = "U32",
+                                                            .type_arg = std::string_view("U32")};
         ls_u32_refine_plain.refinement = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "plain"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
-        ls_u32_refine_plain.value =
-            make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
+                   .lhs = make_pred_ptr(
+                       make_pred(s, curlee::parser::PredName{.name = "plain"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+        ls_u32_refine_plain.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
         const std::size_t before = v.diags_.size();
-        v.check_stmt_node(ls_u32_refine_plain, s,
-                          curlee::types::TypeKind::Int);
+        v.check_stmt_node(ls_u32_refine_plain, s, curlee::types::TypeKind::Int);
         if (v.diags_.size() != before)
         {
-            fail("expected unsigned let refinement on a plain value to emit "
-                 "no diagnostic");
+            fail("expected unsigned let refinement on a plain value to emit no diagnostic");
         }
     }
 
     {
-        // check_stmt_node LetStmt: an unsigned binding with a refinement that
-        // mentions an opaque name must emit the hard diagnostic (line 1329
-        // predicate path), and a binding whose value is a NameExpr (not a
-        // direct read) exercises the transitive-provenance short-circuit in
-        // the same guard.
+        // check_stmt_node LetStmt: an unsigned binding with a refinement that mentions an
+        // opaque name must emit the hard diagnostic (line 1329 predicate path), and a binding
+        // whose value is a NameExpr (not a direct read) exercises the transitive-provenance
+        // short-circuit in the same guard.
         const curlee::source::Span s{.start = 0, .end = 1};
         v.opaque_read_vars_.insert("opaque_let");
         curlee::parser::LetStmt ls_refine;
         ls_refine.name = "u32_refined";
-        ls_refine.type = curlee::parser::TypeName{
-            .span = s, .name = "U32", .type_arg = std::string_view("U32")};
+        ls_refine.type = curlee::parser::TypeName{.span = s,
+                                                  .name = "U32",
+                                                  .type_arg = std::string_view("U32")};
         ls_refine.refinement = make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredName{.name = "opaque_let"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
-        ls_refine.value =
-            make_expr(s, curlee::parser::NameExpr{.name = "opaque_let"});
+                   .lhs = make_pred_ptr(
+                       make_pred(s, curlee::parser::PredName{.name = "opaque_let"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))});
+        ls_refine.value = make_expr(s, curlee::parser::NameExpr{.name = "opaque_let"});
         const std::size_t before = v.diags_.size();
         v.check_stmt_node(ls_refine, s, curlee::types::TypeKind::Int);
         bool saw = false;
         for (std::size_t i = before; i < v.diags_.size(); ++i)
         {
-            if (v.diags_[i].message.find("opaque MMIO read") !=
-                std::string::npos)
+            if (v.diags_[i].message.find("opaque MMIO read") != std::string::npos)
             {
                 saw = true;
             }
         }
         if (!saw)
         {
-            fail("expected unsigned let refinement on opaque value to be "
-                 "rejected");
+            fail("expected unsigned let refinement on opaque value to be rejected");
         }
         v.opaque_read_vars_.erase("opaque_let");
     }
 
     {
-        // pred_mentions_opaque_read / pred_mentions_result /
-        // expr_is_opaque_read: cover the remaining recursion arms that produce
-        // a false result when the child is non-null but does not match (lines
-        // 545/563/611/623).
+        // pred_mentions_opaque_read / pred_mentions_result / expr_is_opaque_read: cover the
+        // remaining recursion arms that produce a false result when the child is non-null but
+        // does not match (lines 545/563/611/623).
         const curlee::source::Span s{.start = 0, .end = 1};
 
-        // Unary with a non-null non-matching child (pred_mentions_result line
-        // 545).
-        auto p_unary_nomatch =
-            make_pred(s, curlee::parser::PredUnary{
-                             .op = curlee::lexer::TokenKind::Bang,
-                             .rhs = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredName{.name = "y"}))});
+        // Unary with a non-null non-matching child (pred_mentions_result line 545).
+        auto p_unary_nomatch = make_pred(
+            s, curlee::parser::PredUnary{
+                   .op = curlee::lexer::TokenKind::Bang,
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "y"}))});
         if (v.pred_mentions_result(p_unary_nomatch))
         {
             fail("expected pred_mentions_result(!y) to be false");
         }
 
-        // Group with a non-null non-matching child (pred_mentions_result line
-        // 563).
-        auto p_group_nomatch =
-            make_pred(s, curlee::parser::PredGroup{
-                             .inner = make_pred_ptr(make_pred(
-                                 s, curlee::parser::PredName{.name = "y"}))});
+        // Group with a non-null non-matching child (pred_mentions_result line 563).
+        auto p_group_nomatch = make_pred(
+            s, curlee::parser::PredGroup{
+                   .inner = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "y"}))});
         if (v.pred_mentions_result(p_group_nomatch))
         {
             fail("expected pred_mentions_result((y)) to be false");
         }
 
-        // GroupExpr with a non-null non-opaque child (expr_is_opaque_read line
-        // 611).
+        // GroupExpr with a non-null non-opaque child (expr_is_opaque_read line 611).
         curlee::parser::Expr g_plain_inner;
         g_plain_inner.span = s;
         g_plain_inner.node = curlee::parser::IntExpr{.lexeme = "1"};
         curlee::parser::Expr g_plain;
         g_plain.span = s;
-        g_plain.node = curlee::parser::GroupExpr{
-            .inner = make_expr_ptr(std::move(g_plain_inner))};
+        g_plain.node = curlee::parser::GroupExpr{.inner = make_expr_ptr(std::move(g_plain_inner))};
         if (v.expr_is_opaque_read(g_plain))
         {
             fail("expected expr_is_opaque_read(GroupExpr plain) to be false");
         }
 
-        // BinaryExpr: plain lhs short-circuits the rhs check
-        // (expr_is_opaque_read line 623).
+        // BinaryExpr: plain lhs short-circuits the rhs check (expr_is_opaque_read line 623).
         curlee::parser::Expr b2_lhs;
         b2_lhs.span = s;
         b2_lhs.node = curlee::parser::IntExpr{.lexeme = "1"};
@@ -3644,39 +3253,34 @@ int main()
         b2_rhs.node = curlee::parser::IntExpr{.lexeme = "2"};
         curlee::parser::Expr b2;
         b2.span = s;
-        b2.node = curlee::parser::BinaryExpr{
-            .op = curlee::lexer::TokenKind::Plus,
-            .lhs = make_expr_ptr(std::move(b2_lhs)),
-            .rhs = make_expr_ptr(std::move(b2_rhs))};
+        b2.node = curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
+                                             .lhs = make_expr_ptr(std::move(b2_lhs)),
+                                             .rhs = make_expr_ptr(std::move(b2_rhs))};
         if (v.expr_is_opaque_read(b2))
         {
-            fail("expected expr_is_opaque_read(BinaryExpr plain lhs) to be "
-                 "false");
+            fail("expected expr_is_opaque_read(BinaryExpr plain lhs) to be false");
         }
 
-        // BinaryExpr with a null rhs: `node.rhs != nullptr` short-circuits to
-        // false without recursing into the rhs (line 623 false-arm).
+        // BinaryExpr with a null rhs: `node.rhs != nullptr` short-circuits to false without
+        // recursing into the rhs (line 623 false-arm).
         curlee::parser::Expr b3_lhs;
         b3_lhs.span = s;
         b3_lhs.node = curlee::parser::IntExpr{.lexeme = "1"};
         curlee::parser::Expr b3;
         b3.span = s;
-        b3.node =
-            curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
-                                       .lhs = make_expr_ptr(std::move(b3_lhs)),
-                                       .rhs = nullptr};
+        b3.node = curlee::parser::BinaryExpr{.op = curlee::lexer::TokenKind::Plus,
+                                             .lhs = make_expr_ptr(std::move(b3_lhs)),
+                                             .rhs = nullptr};
         if (v.expr_is_opaque_read(b3))
         {
-            fail("expected expr_is_opaque_read(BinaryExpr null rhs) to be "
-                 "false");
+            fail("expected expr_is_opaque_read(BinaryExpr null rhs) to be false");
         }
     }
 
     {
-        // check_return: opaque unsigned return whose ensures does NOT mention
-        // `result` (so pred_mentions_result is false at line 1216) — no
-        // diagnostic should be emitted, and the opaque-unsigned-return
-        // acceptance at 1201/1202 is exercised.
+        // check_return: opaque unsigned return whose ensures does NOT mention `result` (so
+        // pred_mentions_result is false at line 1216) — no diagnostic should be emitted, and
+        // the opaque-unsigned-return acceptance at 1201/1202 is exercised.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function f;
         f.name = "opaque_ret_nores";
@@ -3685,10 +3289,8 @@ int main()
         f.ensures.push_back(make_pred(
             s, curlee::parser::PredBinary{
                    .op = curlee::lexer::TokenKind::Greater,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredName{.name = "zzz"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredInt{.lexeme = "0"}))}));
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredName{.name = "zzz"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "0"}))}));
         curlee::verification::FunctionSig sig;
         sig.decl = &f;
         sig.result = curlee::types::TypeKind::U32;
@@ -3699,25 +3301,22 @@ int main()
         read_base.span = s;
         read_base.node = curlee::parser::NameExpr{.name = "reg_nores"};
         curlee::parser::ReturnStmt r;
-        r.value =
-            make_expr(s, curlee::parser::PhysReadExpr{
-                             .base = make_expr_ptr(std::move(read_base))});
+        r.value = make_expr(s, curlee::parser::PhysReadExpr{
+                                   .base = make_expr_ptr(std::move(read_base))});
         const std::size_t before = v.diags_.size();
         v.check_return(r, curlee::types::TypeKind::U32);
         v.phys_vars_.erase("reg_nores");
         if (v.diags_.size() != before)
         {
-            fail("expected check_return with ensures not mentioning result to "
-                 "emit no diag");
+            fail("expected check_return with ensures not mentioning result to emit no diag");
         }
         v.current_function_ = std::nullopt;
     }
 
     {
-        // check_return: an unsigned-returning function returning a plain Int
-        // literal must take the return-type-mismatch early-return
-        // (opaque_unsigned_return is false because the value is not opaque) —
-        // exercises the false-arms of lines 1202/1203.
+        // check_return: an unsigned-returning function returning a plain Int literal must
+        // take the return-type-mismatch early-return (opaque_unsigned_return is false because
+        // the value is not opaque) — exercises the false-arms of lines 1202/1203.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function f2;
         f2.name = "plain_u32_ret";
@@ -3733,17 +3332,15 @@ int main()
         v.check_return(r2, curlee::types::TypeKind::U32);
         if (v.diags_.size() != before2)
         {
-            fail("expected check_return with plain Int for U32 return to emit "
-                 "no diag");
+            fail("expected check_return with plain Int for U32 return to emit no diag");
         }
         v.current_function_ = std::nullopt;
     }
 
     {
-        // check_return: a U32-returning function returning a Bool literal —
-        // value.kind is neither Int nor the expected U32, so
-        // opaque_unsigned_return short-circuits at the `value.kind ==
-        // TypeKind::Int` conjunct (line 1202 false-arm) and the function
+        // check_return: a U32-returning function returning a Bool literal — value.kind is
+        // neither Int nor the expected U32, so opaque_unsigned_return short-circuits at the
+        // `value.kind == TypeKind::Int` conjunct (line 1202 false-arm) and the function
         // returns via the mismatch guard (no diagnostics).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function f3;
@@ -3760,16 +3357,14 @@ int main()
         v.check_return(r3, curlee::types::TypeKind::U32);
         if (v.diags_.size() != before3)
         {
-            fail("expected check_return with Bool for U32 return to emit no "
-                 "diag");
+            fail("expected check_return with Bool for U32 return to emit no diag");
         }
         v.current_function_ = std::nullopt;
     }
 
     {
-        // check_function: a Phys parameter WITHOUT a type_arg exercises the
-        // false-arm of the `param.type.type_arg.has_value()` guard (line
-        // 1495).
+        // check_function: a Phys parameter WITHOUT a type_arg exercises the false-arm of the
+        // `param.type.type_arg.has_value()` guard (line 1495).
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::Function f;
         f.name = "phys_param_no_arg";
@@ -3788,8 +3383,7 @@ int main()
         v.check_function(f);
         if (v.diags_.size() != before)
         {
-            fail("expected check_function with no-arg Phys param to complete "
-                 "without diagnostics");
+            fail("expected check_function with no-arg Phys param to complete without diagnostics");
         }
         v.functions_.erase("phys_param_no_arg");
     }
@@ -3806,10 +3400,8 @@ int main()
         auto p_div = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Slash,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "7"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "2"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "7"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "2"}))});
         if (!std::holds_alternative<z3::expr>(
                 curlee::verification::lower_predicate_int(p_div, lctx)))
         {
@@ -3820,13 +3412,10 @@ int main()
         auto p_div_bad = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Slash,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredBool{.value = true})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "2"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredBool{.value = true})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "2"}))});
         {
-            const auto res =
-                curlee::verification::lower_predicate(p_div_bad, lctx);
+            const auto res = curlee::verification::lower_predicate(p_div_bad, lctx);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
             {
                 fail("expected lower_predicate(bool / int) to error");
@@ -3837,10 +3426,8 @@ int main()
         auto p_mod = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Percent,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "17"})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "5"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "17"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "5"}))});
         if (!std::holds_alternative<z3::expr>(
                 curlee::verification::lower_predicate_int(p_mod, lctx)))
         {
@@ -3851,13 +3438,10 @@ int main()
         auto p_mod_bad = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Percent,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "17"})),
-                   .rhs = make_pred_ptr(make_pred(
-                       s, curlee::parser::PredBool{.value = true}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "17"})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredBool{.value = true}))});
         {
-            const auto res =
-                curlee::verification::lower_predicate(p_mod_bad, lctx);
+            const auto res = curlee::verification::lower_predicate(p_mod_bad, lctx);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
             {
                 fail("expected lower_predicate(int % bool) to error");
@@ -3866,17 +3450,14 @@ int main()
 
         // Bitwise '&', '|', '^', '<<', '>>': Int operands lower via the
         // 64-bit bit-vector model.
-        for (const auto op :
-             {TokenKind::Amp, TokenKind::Pipe, TokenKind::Caret,
-              TokenKind::ShiftLeft, TokenKind::ShiftRight})
+        for (const auto op : {TokenKind::Amp, TokenKind::Pipe, TokenKind::Caret,
+                              TokenKind::ShiftLeft, TokenKind::ShiftRight})
         {
             auto p_bit = make_pred(
                 s, curlee::parser::PredBinary{
                        .op = op,
-                       .lhs = make_pred_ptr(make_pred(
-                           s, curlee::parser::PredInt{.lexeme = "15"})),
-                       .rhs = make_pred_ptr(make_pred(
-                           s, curlee::parser::PredInt{.lexeme = "3"}))});
+                       .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "15"})),
+                       .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "3"}))});
             if (!std::holds_alternative<z3::expr>(
                     curlee::verification::lower_predicate_int(p_bit, lctx)))
             {
@@ -3888,13 +3469,10 @@ int main()
         auto p_bit_bad = make_pred(
             s, curlee::parser::PredBinary{
                    .op = TokenKind::Amp,
-                   .lhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredBool{.value = true})),
-                   .rhs = make_pred_ptr(
-                       make_pred(s, curlee::parser::PredInt{.lexeme = "3"}))});
+                   .lhs = make_pred_ptr(make_pred(s, curlee::parser::PredBool{.value = true})),
+                   .rhs = make_pred_ptr(make_pred(s, curlee::parser::PredInt{.lexeme = "3"}))});
         {
-            const auto res =
-                curlee::verification::lower_predicate(p_bit_bad, lctx);
+            const auto res = curlee::verification::lower_predicate(p_bit_bad, lctx);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
             {
                 fail("expected lower_predicate(bool & int) to error");
@@ -3903,10 +3481,9 @@ int main()
 
         // Unary '~': Int operand lowers to -x - 1.
         auto p_not_rhs = make_pred(s, curlee::parser::PredInt{.lexeme = "5"});
-        auto p_bnot =
-            make_pred(s, curlee::parser::PredUnary{
-                             .op = TokenKind::Tilde,
-                             .rhs = make_pred_ptr(std::move(p_not_rhs))});
+        auto p_bnot = make_pred(s, curlee::parser::PredUnary{
+                                       .op = TokenKind::Tilde,
+                                       .rhs = make_pred_ptr(std::move(p_not_rhs))});
         if (!std::holds_alternative<z3::expr>(
                 curlee::verification::lower_predicate_int(p_bnot, lctx)))
         {
@@ -3914,15 +3491,12 @@ int main()
         }
 
         // Unary '~': Bool operand rejected.
-        auto p_bnot_bad_rhs =
-            make_pred(s, curlee::parser::PredBool{.value = true});
-        auto p_bnot_bad =
-            make_pred(s, curlee::parser::PredUnary{
-                             .op = TokenKind::Tilde,
-                             .rhs = make_pred_ptr(std::move(p_bnot_bad_rhs))});
+        auto p_bnot_bad_rhs = make_pred(s, curlee::parser::PredBool{.value = true});
+        auto p_bnot_bad = make_pred(
+            s, curlee::parser::PredUnary{.op = TokenKind::Tilde,
+                                         .rhs = make_pred_ptr(std::move(p_bnot_bad_rhs))});
         {
-            const auto res =
-                curlee::verification::lower_predicate(p_bnot_bad, lctx);
+            const auto res = curlee::verification::lower_predicate(p_bnot_bad, lctx);
             if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
             {
                 fail("expected lower_predicate(~bool) to error");
