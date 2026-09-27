@@ -41,7 +41,7 @@ oversized unit.
 |---|---|
 | File (`.cpp` / `.h` / `.hpp`) | 500 |
 | Class / struct | 400 |
-| Function / method | 40 |
+| Function / method | 60 |
 | Line width (characters) | 79 |
 
 - **79 columns is hard.** `.clang-format` already enforces it; never
@@ -59,7 +59,7 @@ oversized unit.
 - **Readable over dense.** No nested ternaries, no multiple effects per
   line, no clever one-liners, no unnamed magic numbers. Prefer a named
   constant and an early return over a deeply nested block.
-- **Delegate.** A function near 40 lines should already be calling named
+- **Delegate.** A function near 60 lines should already be calling named
   operations; a class near 400 lines should be decomposed before it
   gains another role; a file near 500 lines should be split around one
   responsibility.
