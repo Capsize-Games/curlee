@@ -117,8 +117,7 @@ static void read_into(int fd, std::string& out, bool& eof)
     }
 }
 
-static ProcResult run_proc(const std::string& exe_path,
-                           const std::string& stdin_data)
+static ProcResult run_proc(const std::string& exe_path, const std::string& stdin_data)
 {
     int in_pipe[2] = {-1, -1};
     int out_pipe[2] = {-1, -1};
@@ -227,8 +226,8 @@ static ProcResult run_proc(const std::string& exe_path,
     return result;
 }
 
-static std::optional<std::string>
-extract_json_string_value(const std::string& payload, const std::string& key)
+static std::optional<std::string> extract_json_string_value(const std::string& payload,
+                                                            const std::string& key)
 {
     const std::string marker = "\"" + key + "\":";
     const std::size_t start = payload.find(marker);
@@ -297,8 +296,7 @@ struct HoverRange
 };
 
 static bool read_number_after(const std::string& payload, std::size_t from,
-                              const std::string& marker, double& out,
-                              std::size_t& next)
+                              const std::string& marker, double& out, std::size_t& next)
 {
     const std::size_t pos = payload.find(marker, from);
     if (pos == std::string::npos)
@@ -317,8 +315,7 @@ static bool read_number_after(const std::string& payload, std::size_t from,
     return true;
 }
 
-static std::optional<HoverRange>
-extract_hover_range(const std::string& payload)
+static std::optional<HoverRange> extract_hover_range(const std::string& payload)
 {
     const std::size_t range_pos = payload.find("\"range\"");
     if (range_pos == std::string::npos)
@@ -340,8 +337,7 @@ extract_hover_range(const std::string& payload)
             return std::nullopt;
         }
 
-        const std::string obj =
-            payload.substr(brace_open, (brace_close - brace_open) + 1);
+        const std::string obj = payload.substr(brace_open, (brace_close - brace_open) + 1);
         double line = 0;
         double character = 0;
         std::size_t tmp = 0;
@@ -395,9 +391,9 @@ static std::vector<std::string> split_lsp_frames(const std::string& out)
         {
             break;
         }
-        const std::string len_str = out.substr(
-            header + std::string("Content-Length:").size(),
-            line_end - (header + std::string("Content-Length:").size()));
+        const std::string len_str =
+            out.substr(header + std::string("Content-Length:").size(),
+                       line_end - (header + std::string("Content-Length:").size()));
         std::size_t content_length = 0;
         try
         {
@@ -424,8 +420,8 @@ static std::vector<std::string> split_lsp_frames(const std::string& out)
     return payloads;
 }
 
-static void compute_line_col(const std::string& text, std::size_t offset,
-                             std::size_t& line, std::size_t& col)
+static void compute_line_col(const std::string& text, std::size_t offset, std::size_t& line,
+                             std::size_t& col)
 {
     line = 0;
     col = 0;
@@ -443,8 +439,7 @@ static void compute_line_col(const std::string& text, std::size_t offset,
     }
 }
 
-static std::size_t count_substring(std::string_view haystack,
-                                   std::string_view needle)
+static std::size_t count_substring(std::string_view haystack, std::string_view needle)
 {
     if (needle.empty())
     {
@@ -468,12 +463,10 @@ static std::size_t count_substring(std::string_view haystack,
 static bool run_initialize_capabilities_golden_case(const fs::path& data_dir,
                                                     const std::string& lsp_exe)
 {
-    const std::string expected =
-        slurp(data_dir / "initialize_capabilities.expected");
+    const std::string expected = slurp(data_dir / "initialize_capabilities.expected");
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":{}}";
     const std::string exit = "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}";
@@ -487,8 +480,7 @@ static bool run_initialize_capabilities_golden_case(const fs::path& data_dir,
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -511,34 +503,25 @@ static bool run_initialize_capabilities_golden_case(const fs::path& data_dir,
 
     std::string got;
     got += "textDocumentSync=";
-    got += (init_response->find("\"textDocumentSync\":1") != std::string::npos)
-               ? "1"
-               : "<missing>";
+    got += (init_response->find("\"textDocumentSync\":1") != std::string::npos) ? "1" : "<missing>";
     got += "\n";
 
     got += "definitionProvider=";
-    got += (init_response->find("\"definitionProvider\":true") !=
-            std::string::npos)
+    got += (init_response->find("\"definitionProvider\":true") != std::string::npos)
                ? "true"
                : "<missing>";
     got += "\n";
 
     got += "hoverProvider=";
-    got += (init_response->find("\"hoverProvider\":true") != std::string::npos)
-               ? "true"
-               : "<missing>";
+    got += (init_response->find("\"hoverProvider\":true") != std::string::npos) ? "true" : "<missing>";
     got += "\n";
 
     got += "completionProvider=";
-    got += (init_response->find("\"completionProvider\"") != std::string::npos)
-               ? "present"
-               : "absent";
+    got += (init_response->find("\"completionProvider\"") != std::string::npos) ? "present" : "absent";
     got += "\n";
 
     got += "renameProvider=";
-    got += (init_response->find("\"renameProvider\"") != std::string::npos)
-               ? "present"
-               : "absent";
+    got += (init_response->find("\"renameProvider\"") != std::string::npos) ? "present" : "absent";
     got += "\n";
 
     if (got != expected)
@@ -552,17 +535,14 @@ static bool run_initialize_capabilities_golden_case(const fs::path& data_dir,
     return true;
 }
 
-static bool run_hover_call_case(const fs::path& data_dir,
-                                const std::string& lsp_exe)
+static bool run_hover_call_case(const fs::path& data_dir, const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_call.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_call.curlee");
     const std::string text = slurp(fixture_path);
 
     const std::string expected = slurp(data_dir / "hover_call.expected");
 
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::size_t call_pos = text.find("take_nonzero(y)");
     if (call_pos == std::string::npos)
@@ -571,14 +551,12 @@ static bool run_hover_call_case(const fs::path& data_dir,
     }
 
     const std::size_t callee_start = call_pos;
-    const std::size_t callee_end =
-        call_pos + std::string("take_nonzero").size();
+    const std::size_t callee_end = call_pos + std::string("take_nonzero").size();
     std::size_t expected_start_line = 0;
     std::size_t expected_start_col = 0;
     std::size_t expected_end_line = 0;
     std::size_t expected_end_col = 0;
-    compute_line_col(text, callee_start, expected_start_line,
-                     expected_start_col);
+    compute_line_col(text, callee_start, expected_start_line, expected_start_col);
     compute_line_col(text, callee_end, expected_end_line, expected_end_col);
 
     std::size_t line = 0;
@@ -586,21 +564,19 @@ static bool run_hover_call_case(const fs::path& data_dir,
     compute_line_col(text, call_pos + 2, line, col); // hover inside identifier
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     std::ostringstream hover;
     hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
              "hover\",\"params\":{\"textDocument\":{\"uri\":\""
-          << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-          << ",\"character\":" << col << "}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+          << "}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -618,8 +594,7 @@ static bool run_hover_call_case(const fs::path& data_dir,
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -650,17 +625,13 @@ static bool run_hover_call_case(const fs::path& data_dir,
 
     if (got_range->start_line != expected_start_line ||
         got_range->start_character != expected_start_col ||
-        got_range->end_line != expected_end_line ||
-        got_range->end_character != expected_end_col)
+        got_range->end_line != expected_end_line || got_range->end_character != expected_end_col)
     {
         std::cerr << "RANGE MISMATCH for hover call\n";
-        std::cerr << "expected start(" << expected_start_line << ","
-                  << expected_start_col << ") end(" << expected_end_line << ","
-                  << expected_end_col << ")\n";
-        std::cerr << "got start(" << got_range->start_line << ","
-                  << got_range->start_character << ") end("
-                  << got_range->end_line << "," << got_range->end_character
-                  << ")\n";
+        std::cerr << "expected start(" << expected_start_line << "," << expected_start_col
+                  << ") end(" << expected_end_line << "," << expected_end_col << ")\n";
+        std::cerr << "got start(" << got_range->start_line << "," << got_range->start_character
+                  << ") end(" << got_range->end_line << "," << got_range->end_character << ")\n";
         return false;
     }
 
@@ -675,17 +646,14 @@ static bool run_hover_call_case(const fs::path& data_dir,
     return true;
 }
 
-static bool run_hover_expr_case(const fs::path& data_dir,
-                                const std::string& lsp_exe)
+static bool run_hover_expr_case(const fs::path& data_dir, const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_expr.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_expr.curlee");
     const std::string text = slurp(fixture_path);
 
     const std::string expected = slurp(data_dir / "hover_expr.expected");
 
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::size_t ret_pos = text.find("return y;");
     if (ret_pos == std::string::npos)
@@ -695,25 +663,22 @@ static bool run_hover_expr_case(const fs::path& data_dir,
 
     std::size_t line = 0;
     std::size_t col = 0;
-    compute_line_col(text, ret_pos + std::string("return ").size(), line,
-                     col); // hover on the 'y'
+    compute_line_col(text, ret_pos + std::string("return ").size(), line, col); // hover on the 'y'
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     std::ostringstream hover;
     hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
              "hover\",\"params\":{\"textDocument\":{\"uri\":\""
-          << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-          << ",\"character\":" << col << "}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+          << "}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -730,8 +695,7 @@ static bool run_hover_expr_case(const fs::path& data_dir,
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -765,11 +729,9 @@ static bool run_hover_expr_case(const fs::path& data_dir,
 
 static bool run_hover_member_expr_type_case(const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_ast_traversal.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_ast_traversal.curlee");
     const std::string text = slurp(fixture_path);
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::size_t expr_pos = text.find("p.x;");
     if (expr_pos == std::string::npos)
@@ -782,24 +744,22 @@ static bool run_hover_member_expr_type_case(const std::string& lsp_exe)
     compute_line_col(text, expr_pos + 2, line, col); // hover inside the 'x'
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     std::ostringstream hover;
     hover << "{\"jsonrpc\":\"2.0\",\"id\":20,\"method\":\"textDocument/"
              "hover\",\"params\":{\"textDocument\":{\"uri\":\""
-          << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-          << ",\"character\":" << col << "}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+          << "}}}";
 
-    const std::string shutdown = "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":"
-                                 "\"shutdown\",\"params\":{}}";
+    const std::string shutdown =
+        "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"shutdown\",\"params\":{}}";
     const std::string exit = "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}";
 
     std::string stdin_data;
@@ -813,8 +773,7 @@ static bool run_hover_member_expr_type_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -845,22 +804,18 @@ static bool run_hover_member_expr_type_case(const std::string& lsp_exe)
 
 static bool run_publish_diagnostics_nonempty_case(const std::string& lsp_exe)
 {
-    const std::string bad_text =
-        "fn main() -> Int { let x: Int = ; return 0; }";
+    const std::string bad_text = "fn main() -> Int { let x: Int = ; return 0; }";
     const std::string uri =
-        "file://" +
-        (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
+        "file://" + (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(bad_text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(bad_text) + "\"}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":{}}";
@@ -876,16 +831,14 @@ static bool run_publish_diagnostics_nonempty_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
     bool saw_diag = false;
     for (const auto& p : payloads)
     {
-        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") ==
-            std::string::npos)
+        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") == std::string::npos)
         {
             continue;
         }
@@ -899,35 +852,28 @@ static bool run_publish_diagnostics_nonempty_case(const std::string& lsp_exe)
     if (!saw_diag)
     {
         std::cerr << "LSP stdout:\n" << result.out << "\n";
-        fail("expected a non-empty publishDiagnostics diagnostics array for "
-             "invalid source");
+        fail("expected a non-empty publishDiagnostics diagnostics array for invalid source");
     }
 
     return true;
 }
 
-static bool
-run_publish_diagnostics_message_golden_case(const fs::path& data_dir,
-                                            const std::string& lsp_exe)
+static bool run_publish_diagnostics_message_golden_case(const fs::path& data_dir,
+                                                        const std::string& lsp_exe)
 {
-    const std::string bad_text =
-        "fn main() -> Int { let x: Int = ; return 0; }";
-    const std::string expected =
-        slurp(data_dir / "publish_diagnostics_message.expected");
+    const std::string bad_text = "fn main() -> Int { let x: Int = ; return 0; }";
+    const std::string expected = slurp(data_dir / "publish_diagnostics_message.expected");
     const std::string uri =
-        "file://" +
-        (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
+        "file://" + (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(bad_text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(bad_text) + "\"}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":{}}";
@@ -943,16 +889,14 @@ run_publish_diagnostics_message_golden_case(const fs::path& data_dir,
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
     std::optional<std::string> message;
     for (const auto& p : payloads)
     {
-        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") ==
-            std::string::npos)
+        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") == std::string::npos)
         {
             continue;
         }
@@ -981,29 +925,24 @@ run_publish_diagnostics_message_golden_case(const fs::path& data_dir,
     return true;
 }
 
-static bool run_publish_diagnostics_escape_uri_and_multi_diags_case(
-    const std::string& lsp_exe)
+static bool run_publish_diagnostics_escape_uri_and_multi_diags_case(const std::string& lsp_exe)
 {
-    // Intentionally produce multiple parse diagnostics so the server must
-    // serialize multiple entries (commas in the diagnostics array), and use a
-    // URI containing characters that must be escaped in JSON output.
-    const std::string bad_text =
-        "fn a() -> Int { let x: Int = ; return 0; }\n"
-        "fn b() -> Int { let y: Int = ; return 0; }\n";
+    // Intentionally produce multiple parse diagnostics so the server must serialize
+    // multiple entries (commas in the diagnostics array), and use a URI containing
+    // characters that must be escaped in JSON output.
+    const std::string bad_text = "fn a() -> Int { let x: Int = ; return 0; }\n"
+                                 "fn b() -> Int { let y: Int = ; return 0; }\n";
 
-    const std::string uri =
-        std::string("file:///tmp/a\tb\nc\rd\"\\\\e.curlee");
+    const std::string uri = std::string("file:///tmp/a\tb\nc\rd\"\\\\e.curlee");
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(bad_text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(bad_text) + "\"}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":{}}";
@@ -1019,8 +958,7 @@ static bool run_publish_diagnostics_escape_uri_and_multi_diags_case(
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1028,20 +966,16 @@ static bool run_publish_diagnostics_escape_uri_and_multi_diags_case(
     bool saw_uri_escapes = false;
     for (const auto& p : payloads)
     {
-        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") ==
-            std::string::npos)
+        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") == std::string::npos)
         {
             continue;
         }
-        if (p.find("\"diagnostics\":[{") != std::string::npos &&
-            p.find("},{") != std::string::npos)
+        if (p.find("\"diagnostics\":[{") != std::string::npos && p.find("},{") != std::string::npos)
         {
             saw_diag_multi = true;
         }
-        if (p.find("\\t") != std::string::npos &&
-            p.find("\\n") != std::string::npos &&
-            p.find("\\r") != std::string::npos &&
-            p.find("\\\"") != std::string::npos &&
+        if (p.find("\\t") != std::string::npos && p.find("\\n") != std::string::npos &&
+            p.find("\\r") != std::string::npos && p.find("\\\"") != std::string::npos &&
             p.find("\\\\") != std::string::npos)
         {
             saw_uri_escapes = true;
@@ -1062,16 +996,14 @@ static bool run_publish_diagnostics_escape_uri_and_multi_diags_case(
     return true;
 }
 
-static bool run_hover_call_pred_bool_unary_and_missing_refinement_case(
-    const std::string& lsp_exe)
+static bool run_hover_call_pred_bool_unary_and_missing_refinement_case(const std::string& lsp_exe)
 {
-    const std::string text = "fn g(x: Int where true, y: Int) -> Int [ "
-                             "requires !false; ] { return 0; }\n"
-                             "fn main() -> Int { return g(0, 0); }\n";
+    const std::string text =
+        "fn g(x: Int where true, y: Int) -> Int [ requires !false; ] { return 0; }\n"
+        "fn main() -> Int { return g(0, 0); }\n";
 
-    const std::string uri = "file://" + (fs::current_path() / "tests" /
-                                         "fixtures" / "pred_bool_unary.curlee")
-                                            .string();
+    const std::string uri =
+        "file://" + (fs::current_path() / "tests" / "fixtures" / "pred_bool_unary.curlee").string();
 
     const std::size_t call_pos = text.find("g(0, 0)");
     if (call_pos == std::string::npos)
@@ -1084,22 +1016,19 @@ static bool run_hover_call_pred_bool_unary_and_missing_refinement_case(
     compute_line_col(text, call_pos + 1, line, col);
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     std::ostringstream hover;
-    hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
-             "hover\",\"params\":{"
+    hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{"
              "\"textDocument\":{\"uri\":\""
-          << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-          << ",\"character\":" << col << "}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+          << "}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1116,8 +1045,7 @@ static bool run_hover_call_pred_bool_unary_and_missing_refinement_case(
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1138,20 +1066,17 @@ static bool run_hover_call_pred_bool_unary_and_missing_refinement_case(
         fail("did not find hover response (id=2) with a contents.value");
     }
 
-    if (got->find("fn g") == std::string::npos ||
-        got->find("obligations:") == std::string::npos)
+    if (got->find("fn g") == std::string::npos || got->find("obligations:") == std::string::npos)
     {
         std::cerr << "LSP hover value:\n" << *got << "\n";
         fail("expected hover to include function signature and obligations");
     }
-    if (got->find("true") == std::string::npos ||
-        got->find("!false") == std::string::npos)
+    if (got->find("true") == std::string::npos || got->find("!false") == std::string::npos)
     {
         std::cerr << "LSP hover value:\n" << *got << "\n";
         fail("expected hover obligations to include true and !false");
     }
-    if (got->find("x: Int") == std::string::npos ||
-        got->find("y: Int") == std::string::npos)
+    if (got->find("x: Int") == std::string::npos || got->find("y: Int") == std::string::npos)
     {
         std::cerr << "LSP hover value:\n" << *got << "\n";
         fail("expected hover signature to include both parameters");
@@ -1163,18 +1088,15 @@ static bool run_hover_call_pred_bool_unary_and_missing_refinement_case(
 static bool run_hover_without_open_case(const std::string& lsp_exe)
 {
     const std::string uri =
-        "file://" +
-        (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
+        "file://" + (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
     std::ostringstream hover;
     hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
              "hover\",\"params\":{\"textDocument\":{\"uri\":\""
-          << json_escape(uri)
-          << "\"},\"position\":{\"line\":0,\"character\":0}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":0,\"character\":0}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1190,8 +1112,7 @@ static bool run_hover_without_open_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1210,18 +1131,15 @@ static bool run_hover_without_open_case(const std::string& lsp_exe)
 static bool run_definition_without_open_case(const std::string& lsp_exe)
 {
     const std::string uri =
-        "file://" +
-        (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
+        "file://" + (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
     std::ostringstream def;
     def << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
            "definition\",\"params\":{\"textDocument\":{\"uri\":\""
-        << json_escape(uri)
-        << "\"},\"position\":{\"line\":0,\"character\":0}}}";
+        << json_escape(uri) << "\"},\"position\":{\"line\":0,\"character\":0}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1237,8 +1155,7 @@ static bool run_definition_without_open_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1247,8 +1164,7 @@ static bool run_definition_without_open_case(const std::string& lsp_exe)
         if (p.find("\"id\":2") != std::string::npos)
         {
             std::cerr << "LSP stdout:\n" << result.out << "\n";
-            fail(
-                "unexpected definition response for unopened document (id=2)");
+            fail("unexpected definition response for unopened document (id=2)");
         }
     }
 
@@ -1257,28 +1173,24 @@ static bool run_definition_without_open_case(const std::string& lsp_exe)
 
 static bool run_hover_negative_line_case(const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_call.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_call.curlee");
     const std::string text = slurp(fixture_path);
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     // Negative line number should not produce any response.
-    const std::string hover_neg =
-        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
-        "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) + "\"},\"position\":{\"line\":-1,\"character\":0}}}";
+    const std::string hover_neg = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
+                                  "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                  json_escape(uri) +
+                                  "\"},\"position\":{\"line\":-1,\"character\":0}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1295,8 +1207,7 @@ static bool run_hover_negative_line_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1312,32 +1223,26 @@ static bool run_hover_negative_line_case(const std::string& lsp_exe)
     return true;
 }
 
-static bool
-run_hover_out_of_range_line_no_response_case(const std::string& lsp_exe)
+static bool run_hover_out_of_range_line_no_response_case(const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_call.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_call.curlee");
     const std::string text = slurp(fixture_path);
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     // Out-of-range line number should not produce any response.
-    const std::string hover_oob =
-        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
-        "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\"},\"position\":{\"line\":999999,\"character\":0}}}";
+    const std::string hover_oob = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
+                                  "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                  json_escape(uri) +
+                                  "\"},\"position\":{\"line\":999999,\"character\":0}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1354,8 +1259,7 @@ run_hover_out_of_range_line_no_response_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1371,30 +1275,24 @@ run_hover_out_of_range_line_no_response_case(const std::string& lsp_exe)
     return true;
 }
 
-static bool
-run_hover_invalid_document_no_response_case(const std::string& lsp_exe)
+static bool run_hover_invalid_document_no_response_case(const std::string& lsp_exe)
 {
-    const std::string bad_text =
-        "fn main() -> Int { let x: Int = ; return 0; }";
+    const std::string bad_text = "fn main() -> Int { let x: Int = ; return 0; }";
     const std::string uri =
-        "file://" +
-        (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
+        "file://" + (fs::current_path() / "tests/fixtures" / "hello.curlee").string();
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(bad_text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(bad_text) + "\"}}}";
 
-    const std::string hover =
-        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
-        "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) + "\"},\"position\":{\"line\":0,\"character\":0}}}";
+    const std::string hover = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
+                              "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                              json_escape(uri) + "\"},\"position\":{\"line\":0,\"character\":0}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1411,8 +1309,7 @@ run_hover_invalid_document_no_response_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1430,11 +1327,9 @@ run_hover_invalid_document_no_response_case(const std::string& lsp_exe)
 
 static bool run_hover_call_dedup_obligations_case(const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_dedup.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_dedup.curlee");
     const std::string text = slurp(fixture_path);
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::size_t call_pos = text.find("dup(1)");
     if (call_pos == std::string::npos)
@@ -1449,8 +1344,7 @@ static bool run_hover_call_dedup_obligations_case(const std::string& lsp_exe)
     std::size_t expected_start_col = 0;
     std::size_t expected_end_line = 0;
     std::size_t expected_end_col = 0;
-    compute_line_col(text, callee_start, expected_start_line,
-                     expected_start_col);
+    compute_line_col(text, callee_start, expected_start_line, expected_start_col);
     compute_line_col(text, callee_end, expected_end_line, expected_end_col);
 
     std::size_t line = 0;
@@ -1458,21 +1352,19 @@ static bool run_hover_call_dedup_obligations_case(const std::string& lsp_exe)
     compute_line_col(text, call_pos + 1, line, col);
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     std::ostringstream hover;
     hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
              "hover\",\"params\":{\"textDocument\":{\"uri\":\""
-          << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-          << ",\"character\":" << col << "}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+          << "}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1489,8 +1381,7 @@ static bool run_hover_call_dedup_obligations_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1521,17 +1412,13 @@ static bool run_hover_call_dedup_obligations_case(const std::string& lsp_exe)
 
     if (got_range->start_line != expected_start_line ||
         got_range->start_character != expected_start_col ||
-        got_range->end_line != expected_end_line ||
-        got_range->end_character != expected_end_col)
+        got_range->end_line != expected_end_line || got_range->end_character != expected_end_col)
     {
         std::cerr << "RANGE MISMATCH for hover call (dedup fixture)\n";
-        std::cerr << "expected start(" << expected_start_line << ","
-                  << expected_start_col << ") end(" << expected_end_line << ","
-                  << expected_end_col << ")\n";
-        std::cerr << "got start(" << got_range->start_line << ","
-                  << got_range->start_character << ") end("
-                  << got_range->end_line << "," << got_range->end_character
-                  << ")\n";
+        std::cerr << "expected start(" << expected_start_line << "," << expected_start_col
+                  << ") end(" << expected_end_line << "," << expected_end_col << ")\n";
+        std::cerr << "got start(" << got_range->start_line << "," << got_range->start_character
+                  << ") end(" << got_range->end_line << "," << got_range->end_character << ")\n";
         return false;
     }
 
@@ -1550,21 +1437,17 @@ static bool run_hover_call_dedup_obligations_case(const std::string& lsp_exe)
 
     const std::size_t line_start = obligations_pos + 1;
     const std::size_t line_end = got->find('\n', line_start);
-    const std::size_t end =
-        (line_end == std::string::npos) ? got->size() : line_end;
+    const std::size_t end = (line_end == std::string::npos) ? got->size() : line_end;
 
     const std::string_view obligations_line(*got);
-    const std::string_view line_view =
-        obligations_line.substr(line_start, end - line_start);
+    const std::string_view line_view = obligations_line.substr(line_start, end - line_start);
 
-    // The function requires x > 0 and also refines x with x > 0. These are
-    // intentionally duplicates; the hover's obligations list should
-    // deduplicate them.
+    // The function requires x > 0 and also refines x with x > 0. These are intentionally
+    // duplicates; the hover's obligations list should deduplicate them.
     if (count_substring(line_view, "> 0") != 1)
     {
         std::cerr << "obligations line:\n" << std::string(line_view) << "\n";
-        fail("expected obligations line to contain exactly one '> 0' "
-             "occurrence");
+        fail("expected obligations line to contain exactly one '> 0' occurrence");
     }
 
     return true;
@@ -1572,11 +1455,9 @@ static bool run_hover_call_dedup_obligations_case(const std::string& lsp_exe)
 
 static bool run_hover_call_operator_rendering_case(const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_ops.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_ops.curlee");
     const std::string text = slurp(fixture_path);
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::size_t call_pos = text.find("ops(0)");
     if (call_pos == std::string::npos)
@@ -1589,21 +1470,19 @@ static bool run_hover_call_operator_rendering_case(const std::string& lsp_exe)
     compute_line_col(text, call_pos + 1, line, col);
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     std::ostringstream hover;
     hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
              "hover\",\"params\":{\"textDocument\":{\"uri\":\""
-          << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-          << ",\"character\":" << col << "}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+          << "}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1620,8 +1499,7 @@ static bool run_hover_call_operator_rendering_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1667,8 +1545,7 @@ static bool run_hover_call_operator_rendering_case(const std::string& lsp_exe)
         std::cerr << "LSP hover value:\n" << *got << "\n";
         fail("expected hover text to include unary '!' operator");
     }
-    if (got->find("true") == std::string::npos ||
-        got->find("false") == std::string::npos)
+    if (got->find("true") == std::string::npos || got->find("false") == std::string::npos)
     {
         std::cerr << "LSP hover value:\n" << *got << "\n";
         fail("expected hover text to include boolean literals");
@@ -1677,14 +1554,11 @@ static bool run_hover_call_operator_rendering_case(const std::string& lsp_exe)
     return true;
 }
 
-static bool
-run_hover_call_more_operator_rendering_case(const std::string& lsp_exe)
+static bool run_hover_call_more_operator_rendering_case(const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_ops2.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_ops2.curlee");
     const std::string text = slurp(fixture_path);
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::size_t call_pos = text.find("ops2(0)");
     if (call_pos == std::string::npos)
@@ -1697,21 +1571,19 @@ run_hover_call_more_operator_rendering_case(const std::string& lsp_exe)
     compute_line_col(text, call_pos + 1, line, col);
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     std::ostringstream hover;
     hover << "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/"
              "hover\",\"params\":{\"textDocument\":{\"uri\":\""
-          << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-          << ",\"character\":" << col << "}}}";
+          << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+          << "}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":{}}";
@@ -1728,8 +1600,7 @@ run_hover_call_more_operator_rendering_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1771,17 +1642,14 @@ run_hover_call_more_operator_rendering_case(const std::string& lsp_exe)
     return true;
 }
 
-static bool run_definition_call_case(const fs::path& data_dir,
-                                     const std::string& lsp_exe)
+static bool run_definition_call_case(const fs::path& data_dir, const std::string& lsp_exe)
 {
     (void)data_dir;
 
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_call.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_call.curlee");
     const std::string text = slurp(fixture_path);
 
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
     const std::size_t call_pos = text.find("take_nonzero(y)");
     if (call_pos == std::string::npos)
@@ -1800,46 +1668,40 @@ static bool run_definition_call_case(const fs::path& data_dir,
     {
         fail("failed to find function name in fixture");
     }
-    const std::size_t name_end =
-        name_start + std::string("take_nonzero").size();
+    const std::size_t name_end = name_start + std::string("take_nonzero").size();
 
     std::size_t expected_start_line = 0;
     std::size_t expected_start_col = 0;
     std::size_t expected_end_line = 0;
     std::size_t expected_end_col = 0;
-    compute_line_col(text, name_start, expected_start_line,
-                     expected_start_col);
+    compute_line_col(text, name_start, expected_start_line, expected_start_col);
     compute_line_col(text, name_end, expected_end_line, expected_end_col);
 
     std::size_t line = 0;
     std::size_t col = 0;
-    compute_line_col(text, call_pos + 2, line,
-                     col); // position inside identifier
+    compute_line_col(text, call_pos + 2, line, col); // position inside identifier
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     // Exercise didChange + array parsing path (contentChanges is an array).
-    const std::string did_change =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didChange\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"version\":2},\"contentChanges\":[{\"text\":\"" +
-        json_escape(text) + "\"}]}}";
+    const std::string did_change = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                   "didChange\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                   json_escape(uri) +
+                                   "\",\"version\":2},\"contentChanges\":[{\"text\":\"" +
+                                   json_escape(text) + "\"}]}}";
 
     std::ostringstream def;
     def << "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/"
            "definition\",\"params\":{\"textDocument\":{\"uri\":\""
-        << json_escape(uri) << "\"},\"position\":{\"line\":" << line
-        << ",\"character\":" << col << "}}}";
+        << json_escape(uri) << "\"},\"position\":{\"line\":" << line << ",\"character\":" << col
+        << "}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\",\"params\":{}}";
@@ -1857,8 +1719,7 @@ static bool run_definition_call_case(const fs::path& data_dir,
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1891,17 +1752,13 @@ static bool run_definition_call_case(const fs::path& data_dir,
 
     if (got_range->start_line != expected_start_line ||
         got_range->start_character != expected_start_col ||
-        got_range->end_line != expected_end_line ||
-        got_range->end_character != expected_end_col)
+        got_range->end_line != expected_end_line || got_range->end_character != expected_end_col)
     {
         std::cerr << "RANGE MISMATCH for definition\n";
-        std::cerr << "expected start(" << expected_start_line << ","
-                  << expected_start_col << ") end(" << expected_end_line << ","
-                  << expected_end_col << ")\n";
-        std::cerr << "got start(" << got_range->start_line << ","
-                  << got_range->start_character << ") end("
-                  << got_range->end_line << "," << got_range->end_character
-                  << ")\n";
+        std::cerr << "expected start(" << expected_start_line << "," << expected_start_col
+                  << ") end(" << expected_end_line << "," << expected_end_col << ")\n";
+        std::cerr << "got start(" << got_range->start_line << "," << got_range->start_character
+                  << ") end(" << got_range->end_line << "," << got_range->end_character << ")\n";
         return false;
     }
 
@@ -1910,8 +1767,8 @@ static bool run_definition_call_case(const fs::path& data_dir,
 
 static bool run_initialize_without_id_case(const std::string& lsp_exe)
 {
-    const std::string init = "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\","
-                             "\"params\":{\"capabilities\":{}}}";
+    const std::string init =
+        "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
     const std::string exit = "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}";
 
     std::string stdin_data;
@@ -1922,8 +1779,7 @@ static bool run_initialize_without_id_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1943,8 +1799,7 @@ static bool run_initialize_without_id_case(const std::string& lsp_exe)
         if (p.find("\"id\"") != std::string::npos)
         {
             std::cerr << "LSP stdout:\n" << result.out << "\n";
-            fail("expected initialize response to omit id when request omits "
-                 "id");
+            fail("expected initialize response to omit id when request omits id");
         }
         break;
     }
@@ -1959,8 +1814,7 @@ static bool run_initialize_without_id_case(const std::string& lsp_exe)
 
 static bool run_shutdown_without_id_case(const std::string& lsp_exe)
 {
-    const std::string shutdown =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\",\"params\":{}}";
+    const std::string shutdown = "{\"jsonrpc\":\"2.0\",\"method\":\"shutdown\",\"params\":{}}";
     const std::string exit = "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}";
 
     std::string stdin_data;
@@ -1971,8 +1825,7 @@ static bool run_shutdown_without_id_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -1987,8 +1840,7 @@ static bool run_shutdown_without_id_case(const std::string& lsp_exe)
         if (p.find("\"id\"") != std::string::npos)
         {
             std::cerr << "LSP stdout:\n" << result.out << "\n";
-            fail(
-                "expected shutdown response to omit id when request omits id");
+            fail("expected shutdown response to omit id when request omits id");
         }
         break;
     }
@@ -2003,14 +1855,13 @@ static bool run_shutdown_without_id_case(const std::string& lsp_exe)
 
 static bool run_lsp_missing_content_length_case(const std::string& lsp_exe)
 {
-    // No Content-Length header: read_lsp_message() should return false and the
-    // server should exit cleanly without emitting any responses.
+    // No Content-Length header: read_lsp_message() should return false and the server should exit
+    // cleanly without emitting any responses.
     const ProcResult result = run_proc(lsp_exe, "{}");
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
     if (!result.out.empty())
     {
@@ -2022,15 +1873,14 @@ static bool run_lsp_missing_content_length_case(const std::string& lsp_exe)
 
 static bool run_lsp_truncated_payload_case(const std::string& lsp_exe)
 {
-    // Content-Length exceeds available payload bytes: read_lsp_message()
-    // should fail and the server should exit cleanly.
+    // Content-Length exceeds available payload bytes: read_lsp_message() should fail and the
+    // server should exit cleanly.
     const std::string stdin_data = "Content-Length: 10\r\n\r\n{}";
     const ProcResult result = run_proc(lsp_exe, stdin_data);
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
     if (!result.out.empty())
     {
@@ -2046,15 +1896,13 @@ static bool run_lsp_uri_percent_decoding_case(const std::string& lsp_exe)
     const std::string text = "fn main() -> Int { return 0; }\n";
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":{}}";
@@ -2070,16 +1918,14 @@ static bool run_lsp_uri_percent_decoding_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
     bool saw_diag_for_uri = false;
     for (const auto& p : payloads)
     {
-        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") ==
-            std::string::npos)
+        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") == std::string::npos)
         {
             continue;
         }
@@ -2104,15 +1950,13 @@ static bool run_lsp_uri_no_prefix_case(const std::string& lsp_exe)
     const std::string text = "fn main() -> Int { return 0; }\n";
 
     const std::string init =
-        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{}}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}";
 
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
     const std::string shutdown =
         "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"shutdown\",\"params\":{}}";
@@ -2128,16 +1972,14 @@ static bool run_lsp_uri_no_prefix_case(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
     bool saw_diag_for_uri = false;
     for (const auto& p : payloads)
     {
-        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") ==
-            std::string::npos)
+        if (p.find("\"method\":\"textDocument/publishDiagnostics\"") == std::string::npos)
         {
             continue;
         }
@@ -2158,32 +2000,26 @@ static bool run_lsp_uri_no_prefix_case(const std::string& lsp_exe)
 
 static bool run_lsp_robustness_cases(const std::string& lsp_exe)
 {
-    const fs::path fixture_path =
-        fs::path("tests/fixtures/lsp_hover_call.curlee");
+    const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_call.curlee");
     const std::string text = slurp(fixture_path);
-    const std::string uri =
-        "file://" + (fs::current_path() / fixture_path).string();
+    const std::string uri = "file://" + (fs::current_path() / fixture_path).string();
 
-    // Intentionally malformed JSON: parser should reject and the server should
-    // continue.
+    // Intentionally malformed JSON: parser should reject and the server should continue.
     const std::string bad_json = "{";
 
     // Invalid string escape in JSON: parser should reject.
-    const std::string bad_escape =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{"
-        "\"capabilities\":{\"x\":\"\\q\"}}}";
+    const std::string bad_escape = "{\"jsonrpc\":\"2.0\",\"method\":\"initialize\",\"params\":{"
+                                   "\"capabilities\":{\"x\":\"\\q\"}}}";
 
     // Missing method.
     const std::string missing_method = "{\"jsonrpc\":\"2.0\",\"id\":1}";
 
     // Method is not a string.
-    const std::string non_string_method =
-        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":123}";
+    const std::string non_string_method = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":123}";
 
     // Unknown method should be ignored.
     const std::string unknown_method =
-        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"unknown/"
-        "method\",\"params\":{}}";
+        "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"unknown/method\",\"params\":{}}";
 
     // Exercise JSON parser value kinds at the top-level (non-object payloads).
     const std::string json_null = "null";
@@ -2199,9 +2035,8 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
     const std::string json_empty_object = "{}";
 
     // Exercise string escapes handled by JsonParser (\b, \f, \/).
-    const std::string escape_variants =
-        "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"unknown/"
-        "method\",\"params\":{\"x\":\"\\b\\f\\/\"}}";
+    const std::string escape_variants = "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"unknown/"
+                                        "method\",\"params\":{\"x\":\"\\b\\f\\/\"}}";
 
     // Force skip_ws() to consume whitespace and still parse a valid message.
     const std::string ws_initialize =
@@ -2210,11 +2045,9 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
         "\"obj\":{\"k\":\"v\"}}}}";
 
     // Trailing garbage after a valid JSON value => parse_json should fail.
-    const std::string trailing_garbage =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"unknown/method\"}x";
+    const std::string trailing_garbage = "{\"jsonrpc\":\"2.0\",\"method\":\"unknown/method\"}x";
 
-    // Malformed string ending with a trailing backslash => parse_string should
-    // fail.
+    // Malformed string ending with a trailing backslash => parse_string should fail.
     const std::string string_trailing_backslash = "\"abc\\";
 
     // Malformed number => parse_number should fail.
@@ -2232,16 +2065,16 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
         "\"params\":{\"s\":\"\\\"\\\\\\r\\t\\n\"}}";
 
     // didOpen missing text.
-    const std::string did_open_missing_text =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) + "\",\"languageId\":\"curlee\",\"version\":1}}}";
+    const std::string did_open_missing_text = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                              "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                              json_escape(uri) +
+                                              "\",\"languageId\":\"curlee\",\"version\":1}}}";
 
     // didChange empty contentChanges.
-    const std::string did_change_empty =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didChange\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) + "\",\"version\":2},\"contentChanges\":[]}}";
+    const std::string did_change_empty = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                         "didChange\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                         json_escape(uri) +
+                                         "\",\"version\":2},\"contentChanges\":[]}}";
 
     // didChange contentChanges[0] is not an object.
     const std::string did_change_non_object =
@@ -2250,13 +2083,11 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
         json_escape(uri) + "\",\"version\":3},\"contentChanges\":[1]}}";
 
     // didChange contentChanges is not an array.
-    // didChange contentChanges[0] is an object but missing the required text
-    // field.
+    // didChange contentChanges[0] is an object but missing the required text field.
     const std::string did_change_missing_text =
         "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
         "didChange\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"version\":5},\"contentChanges\":[{\"range\":null}]}}";
+        json_escape(uri) + "\",\"version\":5},\"contentChanges\":[{\"range\":null}]}}";
 
     const std::string did_change_not_array =
         "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
@@ -2268,48 +2099,41 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
         "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/hover\"}";
 
     // hover with out-of-range position should be ignored.
-    const std::string hover_oob =
-        "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"textDocument/"
-        "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\"},\"position\":{\"line\":9999,\"character\":0}}}";
+    const std::string hover_oob = "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"textDocument/"
+                                  "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                  json_escape(uri) +
+                                  "\"},\"position\":{\"line\":9999,\"character\":0}}}";
 
-    // hover with position types that do not parse as numbers should be
-    // ignored.
+    // hover with position types that do not parse as numbers should be ignored.
     const std::string hover_bad_position_types =
         "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"textDocument/"
         "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\"},\"position\":{\"line\":\"0\",\"character\":0}}}";
+        json_escape(uri) + "\"},\"position\":{\"line\":\"0\",\"character\":0}}}";
 
     // Now open the document successfully.
-    const std::string did_open =
-        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
-        "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) +
-        "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
-        json_escape(text) + "\"}}}";
+    const std::string did_open = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+                                 "didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                 json_escape(uri) +
+                                 "\",\"languageId\":\"curlee\",\"version\":1,\"text\":\"" +
+                                 json_escape(text) + "\"}}}";
 
-    // definition at a position that should not resolve to any symbol =>
-    // result:null.
+    // definition at a position that should not resolve to any symbol => result:null.
     const std::string definition_no_target =
         "{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"textDocument/"
         "definition\",\"params\":{\"textDocument\":{\"uri\":\"" +
         json_escape(uri) + "\"},\"position\":{\"line\":0,\"character\":0}}}";
 
     // hover at a position that should not map to an expression => result:null.
-    const std::string hover_no_expr =
-        "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"textDocument/"
-        "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-        json_escape(uri) + "\"},\"position\":{\"line\":0,\"character\":0}}}";
+    const std::string hover_no_expr = "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"textDocument/"
+                                      "hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                                      json_escape(uri) +
+                                      "\"},\"position\":{\"line\":0,\"character\":0}}}";
 
-    // Sanity: send a valid initialize at the end and confirm the server still
-    // responds.
-    const std::string init_ok =
-        "{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"initialize\","
-        "\"params\":{\"capabilities\":{}}}";
-    const std::string shutdown = "{\"jsonrpc\":\"2.0\",\"id\":100,\"method\":"
-                                 "\"shutdown\",\"params\":{}}";
+    // Sanity: send a valid initialize at the end and confirm the server still responds.
+    const std::string init_ok = "{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"initialize\","
+                                "\"params\":{\"capabilities\":{}}}";
+    const std::string shutdown =
+        "{\"jsonrpc\":\"2.0\",\"id\":100,\"method\":\"shutdown\",\"params\":{}}";
     const std::string exit = "{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}";
 
     std::string stdin_data;
@@ -2357,8 +2181,7 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
     if (result.exit_code != 0)
     {
         std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
-        fail("curlee_lsp exited non-zero: " +
-             std::to_string(result.exit_code));
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
     }
 
     const auto payloads = split_lsp_frames(result.out);
@@ -2411,8 +2234,7 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
     if (!saw_init_5)
     {
         std::cerr << "LSP stdout:\n" << result.out << "\n";
-        fail("expected initialize response for whitespace-prefixed request "
-             "(id=5)");
+        fail("expected initialize response for whitespace-prefixed request (id=5)");
     }
     if (saw_hover_14)
     {
@@ -2427,8 +2249,7 @@ int main(int argc, char** argv)
 {
     if (argc != 3)
     {
-        std::cerr << "usage: curlee_lsp_hover_golden_tests <data_dir> "
-                     "<curlee_lsp_path>\n";
+        std::cerr << "usage: curlee_lsp_hover_golden_tests <data_dir> <curlee_lsp_path>\n";
         return 2;
     }
 
