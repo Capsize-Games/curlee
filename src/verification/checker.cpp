@@ -6786,6 +6786,63 @@ class Verifier
 
     void check_stmt_node(const ExprStmt& s, Span, TypeKind) { check_expr_for_calls(s.expr); }
 
+    // Model `x = rhs;` for a tracked Int/Bool binding: rebind `x` to a fresh
+    // symbol constrained to the RHS value, or to the call's result symbol when
+    // the RHS is a direct modelled call. A direct unmodelled call leaves the
+    // binding unconstrained; any other unmodellable RHS fails closed only when
+    // a float-signature call caused it (FU-2).
+    void check_scalar_assignment(std::string_view name, TypeKind kind,
+                                 const Expr& rhs,
+                                 const std::optional<z3::expr>& call_result,
+                                 bool rhs_has_float_call)
+    {
+        if (call_result.has_value())
+        {
+            assign_var(name, kind, *call_result);
+            return;
+        }
+        if (is_handled_direct_call(rhs))
+        {
+            return;
+        }
+        auto lowered = lower_expr(rhs);
+        if (std::holds_alternative<ExprValue>(lowered))
+        {
+            assign_var(name, kind,
+                       std::get<ExprValue>(std::move(lowered)).expr);
+        }
+        else if (rhs_has_float_call)
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+        }
+    }
+
+    // Rebind a float assignment target's carrier to the RHS value, mirroring
+    // the Int/Bool path: a value with an `(r, e)` term becomes a float term, a
+    // bare value becomes a float variable. The initializer's call-site
+    // requires and array-bounds obligations were discharged by the argument
+    // walk inside check_expr_for_calls.
+    void check_float_assignment(const AssignStmt& s)
+    {
+        auto lowered = lower_expr(s.value);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+            return;
+        }
+        auto value = std::get<ExprValue>(std::move(lowered));
+        if (value.fterm.has_value())
+        {
+            lower_ctx_.float_terms.insert_or_assign(s.name, *value.fterm);
+            lower_ctx_.float_vars.erase(s.name);
+        }
+        else
+        {
+            lower_ctx_.float_terms.erase(s.name);
+            lower_ctx_.float_vars.insert(s.name);
+        }
+    }
+
     void check_stmt_node(const AssignStmt& s, Span span, TypeKind)
     {
         // `x = expr;` reassigns an existing local binding. The type checker
@@ -6804,76 +6861,26 @@ class Verifier
 
         // Non-scalar bindings (structs/Phys/Unit) are not modeled in the
         // solver fragment; nothing to do beyond the call scan above.
-        if (auto it = lower_ctx_.int_vars.find(s.name); it != lower_ctx_.int_vars.end())
+        if (lower_ctx_.int_vars.contains(s.name))
         {
-            if (rhs_call_result.has_value())
-            {
-                assign_var(s.name, TypeKind::Int, *rhs_call_result);
-            }
-            else if (!is_handled_direct_call(s.value))
-            {
-                // FU-2: the same rule as the `let` initializer — a direct
-                // un-needed unmodelled call leaves the binding unconstrained,
-                // while any other RHS that cannot be lowered must fail closed.
-                auto lowered = lower_expr(s.value);
-                if (std::holds_alternative<ExprValue>(lowered))
-                {
-                    assign_var(s.name, TypeKind::Int,
-                               std::get<ExprValue>(std::move(lowered)).expr);
-                }
-                else if (rhs_has_float_call)
-                {
-                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
-                }
-            }
+            check_scalar_assignment(s.name, TypeKind::Int, s.value,
+                                    rhs_call_result, rhs_has_float_call);
             return;
         }
-        if (auto itb = lower_ctx_.bool_vars.find(s.name); itb != lower_ctx_.bool_vars.end())
+        if (lower_ctx_.bool_vars.contains(s.name))
         {
-            if (rhs_call_result.has_value())
-            {
-                assign_var(s.name, TypeKind::Bool, *rhs_call_result);
-            }
-            else if (!is_handled_direct_call(s.value))
-            {
-                // FU-2: as above, for Bool bindings.
-                auto lowered = lower_expr(s.value);
-                if (std::holds_alternative<ExprValue>(lowered))
-                {
-                    assign_var(s.name, TypeKind::Bool,
-                               std::get<ExprValue>(std::move(lowered)).expr);
-                }
-                else if (rhs_has_float_call)
-                {
-                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
-                }
-            }
+            check_scalar_assignment(s.name, TypeKind::Bool, s.value,
+                                    rhs_call_result, rhs_has_float_call);
             return;
         }
-        // Floating-point assignment targets (issue #305 F3): rebind the carrier
-        // to the RHS value, mirroring the Int/Bool assignment path. The
-        // initializer's call-site requires and array-bounds obligations are
-        // discharged by the argument walk inside check_expr_for_calls.
+        // Floating-point assignment targets (issue #305 F3): rebind the
+        // carrier to the RHS value, mirroring the Int/Bool assignment path.
+        // The initializer's call-site requires and array-bounds obligations
+        // are discharged by the argument walk inside check_expr_for_calls.
         if (lower_ctx_.float_vars.contains(s.name) ||
             lower_ctx_.float_terms.contains(s.name))
         {
-            auto lowered = lower_expr(s.value);
-            if (std::holds_alternative<Diagnostic>(lowered))
-            {
-                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
-                return;
-            }
-            auto value = std::get<ExprValue>(std::move(lowered));
-            if (value.fterm.has_value())
-            {
-                lower_ctx_.float_terms.insert_or_assign(s.name, *value.fterm);
-                lower_ctx_.float_vars.erase(s.name);
-            }
-            else
-            {
-                lower_ctx_.float_terms.erase(s.name);
-                lower_ctx_.float_vars.insert(s.name);
-            }
+            check_float_assignment(s);
             return;
         }
         retrack_struct_assignment(s);
@@ -6895,11 +6902,75 @@ class Verifier
             s.value, lit != nullptr ? lit->type_name : std::string_view{});
         if (fields.has_value())
         {
-            lower_ctx_.struct_field_vars.insert_or_assign(
-                s.name, std::move(*fields));
+            lower_ctx_.struct_field_vars.insert_or_assign(s.name,
+                                                          std::move(*fields));
             return;
         }
         lower_ctx_.struct_field_vars.erase(s.name);
+    }
+
+    // Reject a store into an ingested or `const` array (defense in depth: the
+    // type checker already rejects one via `immutable_globals_`). A bound
+    // array carries `ingest_bounds`/`const_values` only when it came from one
+    // (declare_array_var via collect_globals), so admitting the store would
+    // both violate the array's advertised immutability and invalidate the
+    // min/max or exact-value fact every read of it assumes. Reports whether
+    // the store was rejected.
+    bool reject_immutable_array_store(const IndexAssignStmt& s, Span span,
+                                      const ArrayMeta& meta)
+    {
+        if (!meta.ingest_bounds.has_value() && !meta.const_values.has_value())
+        {
+            return false;
+        }
+        diags_.push_back(error_at(span, "cannot assign to '" +
+                                            std::string(s.name) +
+                                            "': this array is immutable "
+                                            "(ingested or 'const')"));
+        return true;
+    }
+
+    // Lower an `arr[i] = v;` store's index and value, discharging the bounds
+    // (and, for an unsigned element, the narrowing) obligation, then rebind
+    // the array to `store(arr, i, v)`. A failure to lower pushes its
+    // diagnostic and leaves the array unmodified.
+    void store_array_element(const IndexAssignStmt& s, Span span,
+                             const ArrayMeta& meta, const z3::expr& arr)
+    {
+        auto idx_res = lower_expr(s.index);
+        if (std::holds_alternative<Diagnostic>(idx_res))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(idx_res)));
+            return;
+        }
+        auto idx = std::get<ExprValue>(std::move(idx_res));
+        if (idx.kind != TypeKind::Int)
+        {
+            return;
+        }
+        check_array_index_bounds(span, s.name, idx.expr, meta.len);
+
+        auto val_res = lower_expr(s.value);
+        if (std::holds_alternative<Diagnostic>(val_res))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(val_res)));
+            return;
+        }
+        auto val = std::get<ExprValue>(std::move(val_res));
+        if (val.kind != TypeKind::Int && val.kind != TypeKind::Bool)
+        {
+            return;
+        }
+        // A value stored into an unsigned element must fit that element's
+        // width — `t[i] = v;` on `t: [U8; N]` otherwise truncates at
+        // runtime with no proof (the type checker widens ANY Int here, not
+        // just an in-range literal).
+        if (val.kind == TypeKind::Int && is_widening_unsigned(meta.elem_kind))
+        {
+            check_narrowing_store(span, s.name, val.expr, meta.elem_kind);
+        }
+        lower_ctx_.array_vars.insert_or_assign(
+            s.name, z3::store(arr, idx.expr, val.expr));
     }
 
     void check_stmt_node(const IndexAssignStmt& s, Span span, TypeKind)
@@ -6922,21 +6993,8 @@ class Verifier
             (void)span;
             return;
         }
-
-        // Defense in depth: the type checker already rejects a store into
-        // an ingested or `const` array (`immutable_globals_`); a bound
-        // array only carries `ingest_bounds`/`const_values` when it came
-        // from one (declare_array_var via collect_globals), so a store
-        // reaching here regardless would otherwise both violate the
-        // array's advertised immutability AND invalidate the min/max or
-        // exact-value fact every read of it assumes.
-        if (meta_it->second.ingest_bounds.has_value() ||
-            meta_it->second.const_values.has_value())
+        if (reject_immutable_array_store(s, span, meta_it->second))
         {
-            diags_.push_back(error_at(
-                span, "cannot assign to '" + std::string(s.name) +
-                          "': this array is immutable (ingested or "
-                          "'const')"));
             return;
         }
         if (meta_it->second.elem_kind == TypeKind::Struct)
@@ -6951,44 +7009,7 @@ class Verifier
             (void)span;
             return;
         }
-
-        auto idx_res = lower_expr(s.index);
-        if (std::holds_alternative<Diagnostic>(idx_res))
-        {
-            diags_.push_back(std::get<Diagnostic>(std::move(idx_res)));
-            return;
-        }
-        auto idx = std::get<ExprValue>(std::move(idx_res));
-        if (idx.kind != TypeKind::Int)
-        {
-            return;
-        }
-        check_array_index_bounds(span, s.name, idx.expr, meta_it->second.len);
-
-        auto val_res = lower_expr(s.value);
-        if (std::holds_alternative<Diagnostic>(val_res))
-        {
-            diags_.push_back(std::get<Diagnostic>(std::move(val_res)));
-            return;
-        }
-        auto val = std::get<ExprValue>(std::move(val_res));
-        if (val.kind != TypeKind::Int && val.kind != TypeKind::Bool)
-        {
-            (void)span;
-            return;
-        }
-        // A value stored into an unsigned element must fit that element's
-        // width — `t[i] = v;` on `t: [U8; N]` otherwise truncates at
-        // runtime with no proof (the type checker widens ANY Int here, not
-        // just an in-range literal).
-        const TypeKind elem_kind = meta_it->second.elem_kind;
-        if (val.kind == TypeKind::Int && is_widening_unsigned(elem_kind))
-        {
-            check_narrowing_store(span, s.name, val.expr, elem_kind);
-        }
-
-        const z3::expr updated = z3::store(*arr, idx.expr, val.expr);
-        lower_ctx_.array_vars.insert_or_assign(s.name, updated);
+        store_array_element(s, span, meta_it->second, *arr);
     }
 
     // Lowers `value_expr`, pushing any diagnostic. Returns nullopt with NO
