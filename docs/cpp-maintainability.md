@@ -26,6 +26,12 @@ Commit-time enforcement ratchets against the base revision:
 or line metrics (`--staged` from the pre-commit hook, `--base <rev>` in CI).
 It reuses the auditor's measurements rather than re-implementing them.
 
+Reformatting is not a regression: Allman brace reflow adds lines the auditor
+counts, so reflowing an already-over-limit file would look like growth. Leave
+the content of such a file untouched until it is decomposed. `*.ipp` fragments
+are compiled C++, so `scripts/format.sh` covers them and new or split files are
+formatted; legacy over-limit fragments keep their pre-format content.
+
 Coverage is ratcheted the same way. `scripts/coverage_gate.py` runs
 `scripts/coverage.sh`, reads the summary JSON it writes, and rejects a change
 whose uncovered line, function, or branch count rises above
