@@ -44,7 +44,8 @@ bool parse_document_text(const Json::Object& root, const std::string& method,
     {
         return false;
     }
-    const auto text_doc = json_get_object(*params->as_object(), "textDocument");
+    const auto text_doc =
+        json_get_object(*params->as_object(), "textDocument");
     if (!text_doc.has_value())
     {
         return false;
@@ -57,7 +58,8 @@ bool parse_document_text(const Json::Object& root, const std::string& method,
     uri = *uri_opt;
     if (method == "textDocument/didOpen")
     {
-        const auto text_value = json_get_string(*text_doc->as_object(), "text");
+        const auto text_value =
+            json_get_string(*text_doc->as_object(), "text");
         if (!text_value.has_value())
         {
             return false;
@@ -65,7 +67,8 @@ bool parse_document_text(const Json::Object& root, const std::string& method,
         text = *text_value;
         return true;
     }
-    const auto changes = json_get_array(*params->as_object(), "contentChanges");
+    const auto changes =
+        json_get_array(*params->as_object(), "contentChanges");
     if (!changes.has_value() || changes->as_array()->empty())
     {
         return false;
@@ -104,22 +107,25 @@ void handle_document_sync(const Json::Object& root, const std::string& method,
     const auto diagnostics = collect_diagnostics(file);
 
     std::ostringstream oss;
-    oss << "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",";
+    oss << "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
+           "publishDiagnostics\",";
     oss << "\"params\":{\"uri\":\"" << json_escape(uri) << "\",";
     oss << "\"diagnostics\":" << diagnostics_to_json(diagnostics, map) << "}}";
     write_lsp_message(oss.str());
 }
 
-bool locate_request_target(const Json::Object& root,
-                           std::unordered_map<std::string, Document>& documents,
-                           std::string& uri, std::size_t& offset)
+bool locate_request_target(
+    const Json::Object& root,
+    std::unordered_map<std::string, Document>& documents, std::string& uri,
+    std::size_t& offset)
 {
     const auto params = json_get_object(root, "params");
     if (!params.has_value())
     {
         return false;
     }
-    const auto text_doc = json_get_object(*params->as_object(), "textDocument");
+    const auto text_doc =
+        json_get_object(*params->as_object(), "textDocument");
     const auto position = json_get_object(*params->as_object(), "position");
     if (!text_doc.has_value() || !position.has_value())
     {
@@ -131,7 +137,8 @@ bool locate_request_target(const Json::Object& root,
         return false;
     }
     const auto line = json_get_number(*position->as_object(), "line");
-    const auto character = json_get_number(*position->as_object(), "character");
+    const auto character =
+        json_get_number(*position->as_object(), "character");
     if (!line.has_value() || !character.has_value())
     {
         return false;
@@ -163,7 +170,8 @@ find_definition_span(const Analysis& analysis, const std::string& text,
         if (span_contains(use.span, offset))
         {
             const auto sym_index = static_cast<std::size_t>(use.target.value);
-            assert(sym_index < analysis.resolution.symbols.size()); // GCOVR_EXCL_LINE
+            assert(sym_index <
+                   analysis.resolution.symbols.size()); // GCOVR_EXCL_LINE
             const auto& sym = analysis.resolution.symbols[sym_index];
             return identifier_span_in_definition(sym, text).value_or(sym.span);
         }
@@ -309,7 +317,8 @@ std::optional<Json> build_expr_hover(const Analysis& analysis,
     }
     Json::Object contents;
     contents["kind"] = Json{std::string("plaintext")};
-    contents["value"] = Json{std::string(curlee::types::to_string(it->second))};
+    contents["value"] =
+        Json{std::string(curlee::types::to_string(it->second))};
     Json::Object hover;
     hover["contents"] = Json{contents};
     return Json{hover};
@@ -372,4 +381,3 @@ void handle_definition_or_hover(
     response["result"] = Json{std::nullptr_t{}};
     write_lsp_message(json_serialize(Json{response}));
 }
-

@@ -10,7 +10,7 @@ if ! command -v clang-format >/dev/null 2>&1; then
 fi
 
 # Format C/C++ sources tracked by git.
-files=$(git ls-files '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp' '*.hxx')
+files=$(git ls-files '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp' '*.hxx' '*.ipp')
 
 if [[ -z "${files}" ]]; then
   echo "no C/C++ files found to format"
