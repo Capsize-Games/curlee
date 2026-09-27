@@ -2017,94 +2017,147 @@ class Verifier
         return std::nullopt;
     }
 
-    bool pred_mentions_opaque_read(const curlee::parser::Pred& pred) const
+    // Visit `*child` when it is set. The uniform null rule shared by every
+    // single-child predicate kind.
+    template <typename F>
+    static void
+    visit_pred_child_if_set(const std::unique_ptr<curlee::parser::Pred>& child,
+                            F& visit)
     {
-        bool found = false;
+        if (child != nullptr)
+        {
+            visit(*child);
+        }
+    }
+
+    // Visit the children of the multi-child kinds — a call's args (left to
+    // right), a binary's lhs/rhs, a forall's lo/hi/body — and report whether
+    // `pred` was one of them. A forall's operands are dereferenced
+    // unconditionally, exactly as the historical visitors did.
+    template <typename F>
+    bool for_each_multi_pred_child(const curlee::parser::Pred& pred,
+                                   F& visit) const
+    {
+        bool handled = true;
         std::visit(
             [&](const auto& node)
             {
                 using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
-                {
-                    if (opaque_read_vars_.count(node.name) != 0)
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
+                if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
                 {
                     for (const auto& arg : node.args)
                     {
-                        if (pred_mentions_opaque_read(arg))
-                        {
-                            found = true;
-                        }
+                        visit(arg);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredBinary>)
                 {
-                    if (node.rhs != nullptr && pred_mentions_opaque_read(*node.rhs))
+                    if (node.lhs != nullptr)
                     {
-                        found = true;
+                        visit(*node.lhs);
                     }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
-                {
-                    if (node.lhs != nullptr && pred_mentions_opaque_read(*node.lhs))
+                    if (node.rhs != nullptr)
                     {
-                        found = true;
-                    }
-                    if (node.rhs != nullptr && pred_mentions_opaque_read(*node.rhs))
-                    {
-                        found = true;
+                        visit(*node.rhs);
                     }
                 }
                 else if constexpr (std::is_same_v<Node,
                                                   curlee::parser::PredForall>)
                 {
-                    if (pred_mentions_opaque_read(*node.lo) ||
-                        pred_mentions_opaque_read(*node.hi) ||
-                        pred_mentions_opaque_read(*node.body))
-                    {
-                        found = true;
-                    }
+                    visit(*node.lo);
+                    visit(*node.hi);
+                    visit(*node.body);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
+                else
                 {
-                    if (node.inner != nullptr && pred_mentions_opaque_read(*node.inner))
-                    {
-                        found = true;
-                    }
+                    handled = false;
+                }
+            },
+            pred.node);
+        return handled;
+    }
+
+    // Visit the child of the single-child kinds (unary, group, index, old,
+    // member), skipping a null child. Reports whether `pred` was one of them.
+    // Split out from for_each_pred_child to keep each visitor within the
+    // function-length limit.
+    template <typename F>
+    bool for_each_single_pred_child(const curlee::parser::Pred& pred,
+                                    F& visit) const
+    {
+        bool handled = true;
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
+                {
+                    visit_pred_child_if_set(node.rhs, visit);
+                }
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::PredGroup>)
+                {
+                    visit_pred_child_if_set(node.inner, visit);
                 }
                 else if constexpr (std::is_same_v<Node,
                                                   curlee::parser::PredIndex>)
                 {
-                    if (node.index != nullptr &&
-                        pred_mentions_opaque_read(*node.index))
-                    {
-                        found = true;
-                    }
+                    visit_pred_child_if_set(node.index, visit);
                 }
                 else if constexpr (std::is_same_v<Node,
                                                   curlee::parser::PredOld>)
                 {
-                    if (node.inner != nullptr &&
-                        pred_mentions_opaque_read(*node.inner))
-                    {
-                        found = true;
-                    }
+                    visit_pred_child_if_set(node.inner, visit);
                 }
                 else if constexpr (std::is_same_v<Node, PredMember>)
                 {
-                    if (node.base != nullptr &&
-                        pred_mentions_opaque_read(*node.base))
-                    {
-                        found = true;
-                    }
+                    visit_pred_child_if_set(node.base, visit);
+                }
+                else
+                {
+                    handled = false;
                 }
             },
             pred.node);
+        return handled;
+    }
+
+    // Visit each immediate sub-predicate of `pred`, in the order the four
+    // provenance visitors historically recursed: call args left to right,
+    // then the unary/binary/forall/group/index/old/member children.
+    template <typename F>
+    void for_each_pred_child(const curlee::parser::Pred& pred, F&& visit) const
+    {
+        if (!for_each_multi_pred_child(pred, visit))
+        {
+            (void)for_each_single_pred_child(pred, visit);
+        }
+    }
+
+    // True if any name `hit` accepts occurs anywhere in `pred`. The four
+    // `pred_mentions_*` walks below are the same tree traversal with a
+    // different leaf test, so they share this one walker (previously four
+    // near-identical 89-line visitors); the wrappers and their call sites
+    // are unchanged.
+    template <typename Hit>
+    bool pred_walk_find(const curlee::parser::Pred& pred, const Hit& hit) const
+    {
+        if (const auto* name =
+                std::get_if<curlee::parser::PredName>(&pred.node))
+        {
+            return hit(name->name);
+        }
+        bool found = false;
+        for_each_pred_child(pred, [&](const curlee::parser::Pred& child)
+                            { found = found || pred_walk_find(child, hit); });
         return found;
+    }
+
+    bool pred_mentions_opaque_read(const curlee::parser::Pred& pred) const
+    {
+        return pred_walk_find(pred, [&](std::string_view name)
+                              { return opaque_read_vars_.count(name) != 0; });
     }
 
     // Like pred_mentions_opaque_read, but only for module-level mutable state
@@ -2112,275 +2165,25 @@ class Verifier
     // kind of value.
     bool pred_mentions_global(const curlee::parser::Pred& pred) const
     {
-        bool found = false;
-        std::visit(
-            [&](const auto& node)
-            {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
-                {
-                    if (opaque_global_vars_.count(node.name) != 0)
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
-                {
-                    for (const auto& arg : node.args)
-                    {
-                        if (pred_mentions_global(arg))
-                        {
-                            found = true;
-                        }
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
-                {
-                    if (node.rhs != nullptr && pred_mentions_global(*node.rhs))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
-                {
-                    if (node.lhs != nullptr && pred_mentions_global(*node.lhs))
-                    {
-                        found = true;
-                    }
-                    if (node.rhs != nullptr && pred_mentions_global(*node.rhs))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredForall>)
-                {
-                    if (pred_mentions_global(*node.lo) ||
-                        pred_mentions_global(*node.hi) ||
-                        pred_mentions_global(*node.body))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
-                {
-                    if (node.inner != nullptr && pred_mentions_global(*node.inner))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredIndex>)
-                {
-                    if (node.index != nullptr &&
-                        pred_mentions_global(*node.index))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredOld>)
-                {
-                    if (node.inner != nullptr &&
-                        pred_mentions_global(*node.inner))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, PredMember>)
-                {
-                    if (node.base != nullptr &&
-                        pred_mentions_global(*node.base))
-                    {
-                        found = true;
-                    }
-                }
-            },
-            pred.node);
-        return found;
+        return pred_walk_find(
+            pred, [&](std::string_view name)
+            { return opaque_global_vars_.count(name) != 0; });
     }
 
     // Like pred_mentions_opaque_read, but only for port_in* provenance, so the
     // opaque diagnostic can name the right access kind.
     bool pred_mentions_port_opaque_read(const curlee::parser::Pred& pred) const
     {
-        bool found = false;
-        std::visit(
-            [&](const auto& node)
-            {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
-                {
-                    if (opaque_port_read_vars_.count(node.name) != 0)
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
-                {
-                    for (const auto& arg : node.args)
-                    {
-                        if (pred_mentions_port_opaque_read(arg))
-                        {
-                            found = true;
-                        }
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
-                {
-                    if (node.rhs != nullptr && pred_mentions_port_opaque_read(*node.rhs))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
-                {
-                    if (node.lhs != nullptr && pred_mentions_port_opaque_read(*node.lhs))
-                    {
-                        found = true;
-                    }
-                    if (node.rhs != nullptr && pred_mentions_port_opaque_read(*node.rhs))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredForall>)
-                {
-                    if (pred_mentions_port_opaque_read(*node.lo) ||
-                        pred_mentions_port_opaque_read(*node.hi) ||
-                        pred_mentions_port_opaque_read(*node.body))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
-                {
-                    if (node.inner != nullptr && pred_mentions_port_opaque_read(*node.inner))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredIndex>)
-                {
-                    if (node.index != nullptr &&
-                        pred_mentions_port_opaque_read(*node.index))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredOld>)
-                {
-                    if (node.inner != nullptr &&
-                        pred_mentions_port_opaque_read(*node.inner))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, PredMember>)
-                {
-                    if (node.base != nullptr &&
-                        pred_mentions_port_opaque_read(*node.base))
-                    {
-                        found = true;
-                    }
-                }
-            },
-            pred.node);
-        return found;
+        return pred_walk_find(
+            pred, [&](std::string_view name)
+            { return opaque_port_read_vars_.count(name) != 0; });
     }
 
     // True if a predicate mentions the special `result` symbol.
     bool pred_mentions_result(const curlee::parser::Pred& pred) const
     {
-        bool found = false;
-        std::visit(
-            [&](const auto& node)
-            {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
-                {
-                    if (node.name == "result")
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
-                {
-                    for (const auto& arg : node.args)
-                    {
-                        if (pred_mentions_result(arg))
-                        {
-                            found = true;
-                        }
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
-                {
-                    if (node.rhs != nullptr && pred_mentions_result(*node.rhs))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
-                {
-                    if (node.lhs != nullptr && pred_mentions_result(*node.lhs))
-                    {
-                        found = true;
-                    }
-                    if (node.rhs != nullptr && pred_mentions_result(*node.rhs))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredForall>)
-                {
-                    if (pred_mentions_result(*node.lo) ||
-                        pred_mentions_result(*node.hi) ||
-                        pred_mentions_result(*node.body))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
-                {
-                    if (node.inner != nullptr && pred_mentions_result(*node.inner))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredIndex>)
-                {
-                    if (node.index != nullptr &&
-                        pred_mentions_result(*node.index))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node,
-                                                  curlee::parser::PredOld>)
-                {
-                    if (node.inner != nullptr &&
-                        pred_mentions_result(*node.inner))
-                    {
-                        found = true;
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, PredMember>)
-                {
-                    if (node.base != nullptr &&
-                        pred_mentions_result(*node.base))
-                    {
-                        found = true;
-                    }
-                }
-            },
-            pred.node);
-        return found;
+        return pred_walk_find(pred, [](std::string_view name)
+                              { return name == "result"; });
     }
 
     // Resolve the element kind name of a Phys base expression: either a NameExpr bound to a
