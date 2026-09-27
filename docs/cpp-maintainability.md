@@ -3,15 +3,15 @@
 CURLEE's preferred production-code limits are:
 
 - at most 79 columns;
-- at most 200 code lines per file;
-- at most 20 code lines per function;
-- at most 150 code lines per class;
+- at most 500 code lines per file;
+- at most 40 code lines per function;
+- at most 400 code lines per class;
 - no tracked source that is not compiled, included, generated, or documented.
 
 These are design constraints, not a request to compress readable code. A file
-approaching 200 lines should normally be split around one responsibility. A
-function approaching 20 lines should normally delegate named operations. A
-class approaching 150 lines should be decomposed before gaining another role.
+approaching 500 lines should normally be split around one responsibility. A
+function approaching 40 lines should normally delegate named operations. A
+class approaching 400 lines should be decomposed before gaining another role.
 
 ## Enforcement and migration
 
@@ -20,6 +20,19 @@ four size limits, complexity, duplication, trailing whitespace, and stale
 comment markers. Existing size and 80–120-column debt is warning-level so the
 repository can be improved incrementally; lines beyond 120 columns remain a
 blocking error in CI.
+
+Commit-time enforcement ratchets against the base revision:
+`scripts/quality_gate.py` blocks a change only when it worsens a file's size
+or line metrics (`--staged` from the pre-commit hook, `--base <rev>` in CI).
+It reuses the auditor's measurements rather than re-implementing them.
+
+Coverage is ratcheted the same way. `scripts/coverage_gate.py` runs
+`scripts/coverage.sh`, reads the summary JSON it writes, and rejects a change
+whose line, function, or branch percentage falls below
+`scripts/quality/coverage_baseline.json`. Raise the baseline deliberately with
+`python3 scripts/coverage_gate.py --update-baseline`. The pre-commit hook runs
+it when `src/`, `include/`, `tests/`, or a CMake preset changes (bypass once
+with `CURLEE_SKIP_COVERAGE=1`); the CI workflow is authoritative.
 
 The first cleanup removed twelve unreferenced `*_impl.ipp` snapshots: five
 production copies and seven test copies. The active implementation includes

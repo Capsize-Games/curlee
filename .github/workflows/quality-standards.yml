@@ -1,0 +1,37 @@
+name: Quality standards
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  cpp-quality-ratchet:
+    name: C++ quality ratchet
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute base revision
+        id: base
+        run: |
+          set -euo pipefail
+          base="${{ github.event.pull_request.base.sha || github.event.before }}"
+          if [ -n "$base" ] && git cat-file -e "${base}^{commit}" 2>/dev/null; then
+            base="$(git merge-base "$base" HEAD || printf '%s' "$base")"
+          fi
+          zero="0000000000000000000000000000000000000000"
+          if [ -z "$base" ] || [ "$base" = "$zero" ]; then
+            base="$(git rev-parse HEAD~1 2>/dev/null || true)"
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+
+      - name: Enforce C++ quality standards
+        run: |
+          set -euo pipefail
+          python3 scripts/quality_gate.py --base "${{ steps.base.outputs.base }}"

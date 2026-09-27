@@ -6,8 +6,9 @@ These load for every mode regardless of slug. Mode-specific rules
 For repo workflow policy (issue gating, branching, coverage gate, C++23
 style, debugging discipline) see `.github/copilot-instructions.md` — that
 file is NOT auto-loaded into the session prompt, so re-read it directly
-when doing compiler-internals work. This file's job is narrower: give any
-session enough of the **Curlee language syntax** up front that it doesn't
+when doing compiler-internals work. This file is narrower: it carries the
+repo's **C++ code standards** (size limits and quality expectations) plus
+enough of the **Curlee language syntax** up front that a session doesn't
 have to rediscover it by grepping test fixtures every time.
 
 ---
@@ -25,6 +26,51 @@ that must be syntactically and semantically valid Curlee.
 > prove declared contracts within a small, decidable scope (Z3). The
 > supported fragment is intentionally small; unsupported constructs are
 > **hard errors**, never silently ignored or downgraded.
+
+---
+
+## C++ code standards (apply to all C++ work)
+
+These load for every mode, so they are in force whenever you touch a
+`.cpp`, `.h`, `.hpp`, or `CMakeLists.txt`. They are hard limits, not
+aspirations: if a change would breach one, split the work first (extract
+a function, a class, or a translation unit) instead of shipping an
+oversized unit.
+
+| Unit | Max lines |
+|---|---|
+| File (`.cpp` / `.h` / `.hpp`) | 500 |
+| Class / struct | 400 |
+| Function / method | 40 |
+| Line width (characters) | 79 |
+
+- **79 columns is hard.** `.clang-format` already enforces it; never
+  hand-wrap in a way that fights the formatter.
+- **Follow the C++23 guide** in `docs/cpp23-best-practices.md`: value
+  semantics, explicit ownership, non-owning views, `std::expected`-style
+  error returns over exceptions and out-params, ranges over raw loops
+  when that is clearer.
+- **DRY.** No copy-pasted logic and no duplicated constants; extract a
+  named helper instead of a second copy, and derive a value from a
+  single source of truth.
+- **Extensible.** Depend on interfaces and value types; add a new case
+  by adding a unit, not by widening an `if`/`else` ladder, a `switch`,
+  or a god-object.
+- **Readable over dense.** No nested ternaries, no multiple effects per
+  line, no clever one-liners, no unnamed magic numbers. Prefer a named
+  constant and an early return over a deeply nested block.
+- **Delegate.** A function near 40 lines should already be calling named
+  operations; a class near 400 lines should be decomposed before it
+  gains another role; a file near 500 lines should be split around one
+  responsibility.
+- **Header hygiene.** Use `#pragma once`, keep headers self-contained
+  with minimal includes (forward-declare where possible), and keep each
+  translation unit focused on one responsibility.
+
+Never grow a file that is already over limit — shrink or split the part
+you are editing. This project also gates on issue gating and 100%
+line/function/branch coverage; see `.github/copilot-instructions.md` for
+those workflow rules.
 
 ---
 
