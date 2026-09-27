@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "emitter_helpers.h"
 #include <curlee/compiler/emitter.h>
 #include <curlee/lexer/token.h>
 #include <curlee/types/type.h>
@@ -49,20 +50,11 @@ using curlee::source::Span;
 using curlee::vm::Chunk;
 using curlee::vm::OpCode;
 using curlee::vm::Value;
+using emitter_detail::collect_member_chain;
+using emitter_detail::error_at;
+using emitter_detail::join_path;
+using emitter_detail::strip_float_underscores;
 
-static std::string join_path(const std::vector<std::string_view>& parts)
-{
-    std::string out;
-    for (std::size_t i = 0; i < parts.size(); ++i)
-    {
-        out += std::string(parts[i]);
-        if (i + 1 < parts.size())
-        {
-            out += '.';
-        }
-    }
-    return out;
-} // GCOVR_EXCL_LINE
 
 static bool is_reserved_builtin_name(std::string_view name)
 {
@@ -77,55 +69,8 @@ static bool is_reserved_builtin_name(std::string_view name)
     return reserved.contains(name);
 }
 
-static bool collect_member_chain(const Expr& expr, std::vector<std::string_view>& out)
-{
-    if (const auto* name = std::get_if<NameExpr>(&expr.node))
-    {
-        out.push_back(name->name);
-        return true;
-    }
 
-    if (const auto* mem = std::get_if<MemberExpr>(&expr.node))
-    {
-        if (mem->base == nullptr)
-        {
-            return false;
-        }
-        if (!collect_member_chain(*mem->base, out))
-        {
-            return false;
-        }
-        out.push_back(mem->member);
-        return true;
-    }
 
-    return false;
-}
-
-Diagnostic error_at(Span span, std::string message)
-{
-    Diagnostic d;
-    d.severity = Severity::Error;
-    d.message = std::move(message);
-    d.span = span;
-    return d;
-}
-
-// Strips the `_` digit separators the float lexeme tolerates (issue #305 §5.2)
-// so the text handed to strtof/strtod is plain decimal.
-static std::string strip_float_underscores(std::string_view lexeme)
-{
-    std::string out;
-    out.reserve(lexeme.size());
-    for (const char c : lexeme)
-    {
-        if (c != '_')
-        {
-            out.push_back(c);
-        }
-    }
-    return out;
-}
 
 class Emitter
 {
