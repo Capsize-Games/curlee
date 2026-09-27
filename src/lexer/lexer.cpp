@@ -323,125 +323,48 @@ class Lexer
 
     static TokenKind keyword_or_ident(std::string_view lexeme)
     {
-        if (lexeme == "fn")
+        static constexpr struct
         {
-            return TokenKind::KwFn;
-        }
-        if (lexeme == "extern")
+            std::string_view name;
+            TokenKind kind;
+        } kKeywords[] = {
+            {"fn", TokenKind::KwFn},
+            {"extern", TokenKind::KwExtern},
+            {"let", TokenKind::KwLet},
+            {"if", TokenKind::KwIf},
+            {"else", TokenKind::KwElse},
+            {"while", TokenKind::KwWhile},
+            {"for", TokenKind::KwFor},
+            {"in", TokenKind::KwIn},
+            {"return", TokenKind::KwReturn},
+            {"true", TokenKind::KwTrue},
+            {"false", TokenKind::KwFalse},
+            {"requires", TokenKind::KwRequires},
+            {"ensures", TokenKind::KwEnsures},
+            {"where", TokenKind::KwWhere},
+            {"ghost", TokenKind::KwGhost},
+            {"invariant", TokenKind::KwInvariant},
+            {"decreases", TokenKind::KwDecreases},
+            {"fuel", TokenKind::KwFuel},
+            {"unsafe", TokenKind::KwUnsafe},
+            {"cap", TokenKind::KwCap},
+            {"import", TokenKind::KwImport},
+            {"as", TokenKind::KwAs},
+            {"struct", TokenKind::KwStruct},
+            {"enum", TokenKind::KwEnum},
+            {"match", TokenKind::KwMatch},
+            {"static", TokenKind::KwStatic},
+            {"const", TokenKind::KwConst},
+            {"break", TokenKind::KwBreak},
+            {"continue", TokenKind::KwContinue},
+            {"phys", TokenKind::KwPhys},
+        };
+        for (const auto& kw : kKeywords)
         {
-            return TokenKind::KwExtern;
-        }
-        if (lexeme == "let")
-        {
-            return TokenKind::KwLet;
-        }
-        if (lexeme == "if")
-        {
-            return TokenKind::KwIf;
-        }
-        if (lexeme == "else")
-        {
-            return TokenKind::KwElse;
-        }
-        if (lexeme == "while")
-        {
-            return TokenKind::KwWhile;
-        }
-        if (lexeme == "for")
-        {
-            return TokenKind::KwFor;
-        }
-        if (lexeme == "in")
-        {
-            return TokenKind::KwIn;
-        }
-        if (lexeme == "return")
-        {
-            return TokenKind::KwReturn;
-        }
-        if (lexeme == "true")
-        {
-            return TokenKind::KwTrue;
-        }
-        if (lexeme == "false")
-        {
-            return TokenKind::KwFalse;
-        }
-        if (lexeme == "requires")
-        {
-            return TokenKind::KwRequires;
-        }
-        if (lexeme == "ensures")
-        {
-            return TokenKind::KwEnsures;
-        }
-        if (lexeme == "where")
-        {
-            return TokenKind::KwWhere;
-        }
-        if (lexeme == "ghost")
-        {
-            return TokenKind::KwGhost;
-        }
-        if (lexeme == "invariant")
-        {
-            return TokenKind::KwInvariant;
-        }
-        if (lexeme == "decreases")
-        {
-            return TokenKind::KwDecreases;
-        }
-        if (lexeme == "fuel")
-        {
-            return TokenKind::KwFuel;
-        }
-        if (lexeme == "unsafe")
-        {
-            return TokenKind::KwUnsafe;
-        }
-        if (lexeme == "cap")
-        {
-            return TokenKind::KwCap;
-        }
-        if (lexeme == "import")
-        {
-            return TokenKind::KwImport;
-        }
-        if (lexeme == "as")
-        {
-            return TokenKind::KwAs;
-        }
-        if (lexeme == "struct")
-        {
-            return TokenKind::KwStruct;
-        }
-        if (lexeme == "enum")
-        {
-            return TokenKind::KwEnum;
-        }
-        if (lexeme == "match")
-        {
-            return TokenKind::KwMatch;
-        }
-        if (lexeme == "static")
-        {
-            return TokenKind::KwStatic;
-        }
-        if (lexeme == "const")
-        {
-            return TokenKind::KwConst;
-        }
-        if (lexeme == "break")
-        {
-            return TokenKind::KwBreak;
-        }
-        if (lexeme == "continue")
-        {
-            return TokenKind::KwContinue;
-        }
-        if (lexeme == "phys")
-        {
-            return TokenKind::KwPhys;
+            if (lexeme == kw.name)
+            {
+                return kw.kind;
+            }
         }
         return TokenKind::Identifier;
     }
