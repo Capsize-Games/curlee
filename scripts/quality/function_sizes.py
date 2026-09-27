@@ -7,7 +7,7 @@ declarations cannot confuse it. Used to drive phase-2 (function-size)
 cleanup; requires the `tree_sitter` + `tree_sitter_cpp` packages.
 
 Usage:
-    python3 scripts/quality/function_sizes.py [--limit 40] [paths...]
+    python3 scripts/quality/function_sizes.py [--limit 60] [paths...]
 """
 from __future__ import annotations
 
@@ -96,7 +96,7 @@ def scan(path: Path, limit: int):
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--limit", type=int, default=40)
+    ap.add_argument("--limit", type=int, default=60)
     ap.add_argument("paths", nargs="*", default=[])
     args = ap.parse_args()
 

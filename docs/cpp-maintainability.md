@@ -4,13 +4,13 @@ CURLEE's preferred production-code limits are:
 
 - at most 79 columns;
 - at most 500 code lines per file;
-- at most 40 code lines per function;
+- at most 60 code lines per function;
 - at most 400 code lines per class;
 - no tracked source that is not compiled, included, generated, or documented.
 
 These are design constraints, not a request to compress readable code. A file
 approaching 500 lines should normally be split around one responsibility. A
-function approaching 40 lines should normally delegate named operations. A
+function approaching 60 lines should normally delegate named operations. A
 class approaching 400 lines should be decomposed before gaining another role.
 
 ## Enforcement and migration

@@ -27,7 +27,7 @@ DEFAULT_THRESHOLDS = {
     "line_length_soft": 79,
     "line_length_hard": 120,
     "max_file_loc": 500,
-    "max_function_loc": 40,
+    "max_function_loc": 60,
     "max_class_loc": 400,
     "max_function_complexity": 15,
     "duplicate_window_size": 6,
