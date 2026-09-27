@@ -127,81 +127,90 @@ std::string token_to_string(curlee::lexer::TokenKind kind)
     return "<op>";
 }
 
+std::string pred_to_string(const curlee::parser::Pred& pred);
+
+// Renders one predicate node to source-ish text. One overload per variant
+// alternative keeps each formatting rule its own small function (the former
+// single 70-line visitor is what put pred_to_string over the length limit).
+struct PredFormatter
+{
+    std::string operator()(const curlee::parser::PredInt& n) const
+    {
+        return n.lexeme;
+    }
+
+    std::string operator()(const curlee::parser::PredFloat& n) const
+    {
+        return std::string(n.lexeme);
+    }
+
+    std::string operator()(const curlee::parser::PredBool& n) const
+    {
+        return n.value ? "true" : "false";
+    }
+
+    std::string operator()(const curlee::parser::PredName& n) const
+    {
+        return std::string(n.name);
+    }
+
+    std::string operator()(const curlee::parser::PredCall& n) const
+    {
+        std::string out = std::string(n.callee) + "(";
+        for (std::size_t i = 0; i < n.args.size(); ++i)
+        {
+            if (i > 0)
+            {
+                out += ", ";
+            }
+            out += pred_to_string(n.args[i]);
+        }
+        out += ")";
+        return out;
+    }
+
+    std::string operator()(const curlee::parser::PredUnary& n) const
+    {
+        return token_to_string(n.op) + pred_to_string(*n.rhs);
+    }
+
+    std::string operator()(const curlee::parser::PredBinary& n) const
+    {
+        return "(" + pred_to_string(*n.lhs) + " " + token_to_string(n.op) +
+               " " + pred_to_string(*n.rhs) + ")";
+    }
+
+    std::string operator()(const curlee::parser::PredGroup& n) const
+    {
+        return "(" + pred_to_string(*n.inner) + ")";
+    }
+
+    std::string operator()(const curlee::parser::PredIndex& n) const
+    {
+        return std::string(n.array) + "[" + pred_to_string(*n.index) + "]";
+    }
+
+    std::string operator()(const curlee::parser::PredOld& n) const
+    {
+        return "old(" + pred_to_string(*n.inner) + ")";
+    }
+
+    std::string operator()(const curlee::parser::PredForall& n) const
+    {
+        return "forall " + std::string(n.var) + " in " +
+               pred_to_string(*n.lo) + ".." + pred_to_string(*n.hi) + ": " +
+               pred_to_string(*n.body);
+    }
+
+    std::string operator()(const curlee::parser::PredMember& n) const
+    {
+        return pred_to_string(*n.base) + "." + std::string(n.field);
+    }
+};
+
 std::string pred_to_string(const curlee::parser::Pred& pred)
 {
-    return std::visit(
-        [&](const auto& node) -> std::string
-        {
-            using Node = std::decay_t<decltype(node)>;
-            if constexpr (std::is_same_v<Node, curlee::parser::PredInt>)
-            {
-                return std::string(node.lexeme);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredFloat>)
-            {
-                return std::string(node.lexeme);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredBool>)
-            {
-                return node.value ? "true" : "false";
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
-            {
-                return std::string(node.name);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
-            {
-                std::string out = std::string(node.callee) + "(";
-                for (std::size_t i = 0; i < node.args.size(); ++i)
-                {
-                    if (i > 0)
-                    {
-                        out += ", ";
-                    }
-                    out += pred_to_string(node.args[i]);
-                }
-                out += ")";
-                return out;
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
-            {
-                return token_to_string(node.op) + pred_to_string(*node.rhs);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
-            {
-                return "(" + pred_to_string(*node.lhs) + " " + token_to_string(node.op) + " " +
-                       pred_to_string(*node.rhs) + ")";
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
-            {
-                return "(" + pred_to_string(*node.inner) + ")";
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
-            {
-                return std::string(node.array) + "[" +
-                       pred_to_string(*node.index) + "]";
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
-            {
-                return "old(" + pred_to_string(*node.inner) + ")";
-            }
-            else if constexpr (std::is_same_v<Node,
-                                              curlee::parser::PredForall>)
-            {
-                return "forall " + std::string(node.var) + " in " +
-                       pred_to_string(*node.lo) + ".." +
-                       pred_to_string(*node.hi) + ": " +
-                       pred_to_string(*node.body);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
-            {
-                return pred_to_string(*node.base) + "." +
-                       std::string(node.field);
-            }
-
-            return "<pred>";
-        },
-        pred.node);
+    return std::visit(PredFormatter{}, pred.node);
 }
 
 void collect_pred_names(const curlee::parser::Pred& pred,
