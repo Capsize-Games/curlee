@@ -1170,6 +1170,68 @@ class Verifier
         }
     }
 
+    // Fills `sig.params` and `sig.param_array_info` from the declared
+    // parameters, returning false as soon as one is unsupported (or a
+    // by-reference parameter is not a supported array reference); the caller
+    // then does not register the function's clauses.
+    bool collect_param_types(const Function& f, FunctionSig& sig)
+    {
+        for (const auto& p : f.params)
+        {
+            auto param_t = supported_type(p.type);
+            if (!param_t.has_value())
+            {
+                return false;
+            }
+            sig.params.push_back(*param_t);
+            sig.param_array_info.push_back(ref_array_info(p.type));
+            if (p.type.is_ref && !sig.param_array_info.back().has_value())
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Populate the call-graph fuel table: a function is costable when it
+    // declares a `fuel` bound. Extern functions must declare a trusted cost
+    // (their bodies are opaque). Functions without a declared bound are simply
+    // absent from the table; a call to them fails closed when the caller's
+    // static fuel cost is computed.
+    void register_fuel_entry(const Function& f)
+    {
+        if (!f.fuel_bound.has_value())
+        {
+            return;
+        }
+        CostModel::FuelEntry entry;
+        entry.declared_bound = &*f.fuel_bound;
+        entry.decl = &f;
+        entry.is_extern = f.is_extern;
+        fuel_table_.emplace(f.name, std::move(entry));
+    }
+
+    // Ghost functions are additionally exposed to predicate lowering as
+    // uninterpreted functions so they can be called from requires/ensures
+    // clauses (issue #260, M1 part A).
+    void register_ghost_fn(const Function& f, TypeKind result,
+                           const GhostBodyTable& unfoldable)
+    {
+        GhostFnSig ghost_sig;
+        ghost_sig.result = result;
+        for (const auto& p : f.params)
+        {
+            auto param_t = supported_type(p.type);
+            if (!param_t.has_value())
+            {
+                return;
+            }
+            ghost_sig.params.push_back(*param_t);
+        }
+        attach_ghost_body(f, ghost_sig, unfoldable);
+        ghost_fns_.emplace(f.name, std::move(ghost_sig));
+    }
+
     void collect_signatures(const curlee::parser::Program& program)
     {
         const GhostBodyTable unfoldable = unfoldable_ghost_bodies(program);
@@ -1189,24 +1251,7 @@ class Verifier
             FunctionSig sig;
             sig.decl = &f;
             sig.result = *result;
-
-            bool ok = true;
-            for (const auto& p : f.params)
-            {
-                auto param_t = supported_type(p.type);
-                if (!param_t.has_value())
-                {
-                    ok = false;
-                    break;
-                }
-                sig.params.push_back(*param_t);
-                sig.param_array_info.push_back(ref_array_info(p.type));
-                if (p.type.is_ref && !sig.param_array_info.back().has_value())
-                {
-                    ok = false;
-                    break;
-                }
-            }
+            const bool ok = collect_param_types(f, sig);
 
             // A float-bearing signature is accepted (see supported_type). Its own
             // clauses cannot be modelled yet, so every requires/ensures is
@@ -1231,42 +1276,10 @@ class Verifier
                 functions_.emplace(f.name, std::move(sig));
             }
 
-            // Populate the call-graph fuel table: a function is costable when it
-            // declares a `fuel` bound. Extern functions must declare a trusted
-            // cost (their bodies are opaque). Functions without a declared bound
-            // are simply absent from the table; a call to them fails closed when
-            // the caller's static fuel cost is computed.
-            if (f.fuel_bound.has_value())
+            register_fuel_entry(f);
+            if (f.is_ghost && ok)
             {
-                CostModel::FuelEntry entry;
-                entry.declared_bound = &*f.fuel_bound;
-                entry.decl = &f;
-                entry.is_extern = f.is_extern;
-                fuel_table_.emplace(f.name, std::move(entry));
-            }
-
-            // Ghost functions are additionally exposed to predicate lowering as
-            // uninterpreted functions so they can be called from requires/ensures
-            // clauses (issue #260, M1 part A).
-            if (f.is_ghost)
-            {
-                GhostFnSig ghost_sig;
-                ghost_sig.result = *result;
-                for (const auto& p : f.params)
-                {
-                    auto param_t = supported_type(p.type);
-                    if (!param_t.has_value())
-                    {
-                        ok = false;
-                        break;
-                    }
-                    ghost_sig.params.push_back(*param_t);
-                }
-                if (ok)
-                {
-                    attach_ghost_body(f, ghost_sig, unfoldable);
-                    ghost_fns_.emplace(f.name, std::move(ghost_sig));
-                }
+                register_ghost_fn(f, *result, unfoldable);
             }
         }
     }
