@@ -104,6 +104,18 @@ endif()
 # Minimal placeholder target so the build system is usable immediately.
 # (You can later rename this to a richer CLI target.)
 
+# parser.cpp's pretty-printer lives in separate translation units, so any
+# target that compiles the parser must carry these too. Declared once here.
+set(CURLEE_PARSER_DUMPER_SOURCES
+  src/parser/parser_dumper_expr.cpp
+  src/parser/parser_dumper_stmt.cpp
+)
+
+set(CURLEE_PARSER_SOURCES
+  src/parser/parser.cpp
+  ${CURLEE_PARSER_DUMPER_SOURCES}
+)
+
 set(CURLEE_COMPILER_SOURCES
   src/cli/cli.cpp
   src/codegen/codegen.cpp
@@ -112,7 +124,7 @@ set(CURLEE_COMPILER_SOURCES
   src/diag/render.cpp
   src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
   src/resolver/ingest.cpp
@@ -149,7 +161,7 @@ install(TARGETS curlee
 add_executable(curlee_lsp
   src/lsp/lsp.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
   src/source/line_map.cpp
@@ -368,7 +380,7 @@ if(CURLEE_ENABLE_FUZZING)
   add_executable(curlee_parser_fuzz
     tests/parser_fuzz.cpp
     src/lexer/lexer.cpp
-    src/parser/parser.cpp
+    ${CURLEE_PARSER_SOURCES}
   )
   target_include_directories(curlee_parser_fuzz PRIVATE include)
 
@@ -415,7 +427,7 @@ endif()
 add_executable(curlee_parser_tests
   tests/parser_tests.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
 )
 target_include_directories(curlee_parser_tests PRIVATE include)
 
@@ -434,7 +446,7 @@ set_tests_properties(curlee_lsp_hover_golden_tests PROPERTIES WORKING_DIRECTORY 
 add_executable(curlee_lsp_internal_tests
   tests/lsp_internal_tests.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
   src/source/line_map.cpp
@@ -449,7 +461,7 @@ add_executable(curlee_fuzz_regression_tests
   tests/fuzz_regression_tests.cpp
   src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/compiler/emitter.cpp
   src/types/type_check.cpp
   src/verification/checker.cpp
@@ -487,7 +499,7 @@ add_test(
 add_executable(curlee_resolver_tests
   tests/resolver_tests.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
   src/source/source_file.cpp
@@ -507,7 +519,7 @@ add_test(NAME curlee_module_loader_tests COMMAND curlee_module_loader_tests)
 add_executable(curlee_types_tests
   tests/types_tests.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
 )
 target_include_directories(curlee_types_tests PRIVATE include)
@@ -515,6 +527,7 @@ target_include_directories(curlee_types_tests PRIVATE include)
 
 add_executable(curlee_parser_internal_tests
   tests/parser_internal_tests.cpp
+  ${CURLEE_PARSER_DUMPER_SOURCES}
 )
 target_include_directories(curlee_parser_internal_tests PRIVATE include)
 add_test(NAME curlee_parser_internal_tests COMMAND curlee_parser_internal_tests)
@@ -523,7 +536,7 @@ add_test(NAME curlee_types_tests COMMAND curlee_types_tests)
 add_executable(curlee_types_extra_tests
   tests/types_extra_tests.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
 )
 target_include_directories(curlee_types_extra_tests PRIVATE include)
@@ -926,7 +939,7 @@ add_executable(curlee_e2e_tests
   src/compiler/emitter.cpp
   src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
   src/resolver/ingest.cpp
@@ -959,7 +972,7 @@ add_executable(curlee_compiler_tests
   tests/compiler_tests.cpp
   src/compiler/emitter.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
 )
 target_include_directories(curlee_compiler_tests PRIVATE include)
@@ -1023,7 +1036,7 @@ add_test(
 add_executable(curlee_verification_checker_tests
   tests/verification_checker_tests.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
   src/verification/checker.cpp
   src/verification/cost_model.cpp
@@ -1045,7 +1058,7 @@ add_test(NAME curlee_verification_checker_tests COMMAND curlee_verification_chec
 add_executable(curlee_verification_checker_internal_tests
   tests/verification_checker_internal_tests.cpp
   src/lexer/lexer.cpp
-  src/parser/parser.cpp
+  ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
   src/verification/cost_model.cpp
   src/verification/ghost_unfold.cpp
