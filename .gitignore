@@ -38,6 +38,10 @@ Thumbs.db
 compile_commands.json
 .cache/
 
+# Python bytecode caches (generated; never commit)
+__pycache__/
+*.pyc
+
 # headlesscode orchestrator worktrees / state (never source, never commit)
 /.worktrees/
 # headlesscode orchestrator auto-generated per-worker task files
