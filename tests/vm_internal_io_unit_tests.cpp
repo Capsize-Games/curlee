@@ -18,8 +18,6 @@ static void fail(const std::string& msg)
 // White-box include to reach internal helpers in src/vm/vm.cpp.
 #include "../src/vm/vm.cpp"
 
-using namespace curlee::vm::vm_detail;
-
 static void set_nonblocking_should_ignore_invalid_fd()
 {
     // Should not crash.
@@ -137,32 +135,32 @@ static void read_into_should_set_eof_on_bad_fd()
 static void vm_internal_helpers_should_cover_path_and_escape_branches()
 {
     // Path helper success/false branches.
-    if (!is_valid_fs_path("ok/file.txt"))
+    if (!curlee::vm::is_valid_fs_path("ok/file.txt"))
     {
         fail("expected simple relative fs path to be valid");
     }
-    if (is_valid_fs_path(".."))
+    if (curlee::vm::is_valid_fs_path(".."))
     {
         fail("expected parent path to be invalid");
     }
-    if (is_valid_fs_path("a/./b"))
+    if (curlee::vm::is_valid_fs_path("a/./b"))
     {
         fail("expected dot path component to be invalid");
     }
 
     // Status error-code branches should conservatively allow (helper returns true).
     const std::filesystem::path too_long(std::string(8192, 'a'));
-    if (!has_owner_read_permission(too_long))
+    if (!curlee::vm::has_owner_read_permission(too_long))
     {
         fail("expected read permission helper to allow on status error");
     }
-    if (!has_owner_write_permission(too_long))
+    if (!curlee::vm::has_owner_write_permission(too_long))
     {
         fail("expected write permission helper to allow on status error");
     }
 
     // Escape helper should quote backslashes and quotes only.
-    const std::string escaped = escape_tty_text("a\\\"b");
+    const std::string escaped = curlee::vm::escape_tty_text("a\\\"b");
     if (escaped != "a\\\\\\\"b")
     {
         fail("expected deterministic tty text escaping");
