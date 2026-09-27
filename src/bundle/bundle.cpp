@@ -291,6 +291,90 @@ BundleError write_bundle(const std::string& path, const Bundle& bundle)
     return BundleError{""};
 }
 
+namespace
+{
+
+struct ManifestParse
+{
+    Manifest manifest;
+    bool saw_format_version = false;
+    std::string manifest_hash;
+    std::string bytecode_b64;
+};
+
+std::optional<BundleError> apply_manifest_line(const std::string& line,
+                                               ManifestParse& state)
+{
+    if (line.empty())
+    {
+        return std::nullopt;
+    }
+    const auto eq = line.find('=');
+    if (eq == std::string::npos)
+    {
+        return std::nullopt;
+    }
+    const std::string key = line.substr(0, eq);
+    const std::string value = line.substr(eq + 1);
+
+    if (key == "format_version" || key == "version")
+    {
+        const auto parsed = parse_int(value);
+        if (!parsed.has_value())
+        {
+            return BundleError{"invalid bundle format version"};
+        }
+        state.manifest.format_version = *parsed;
+        state.saw_format_version = true;
+    }
+    else if (key == "bytecode_hash")
+    {
+        state.manifest.bytecode_hash = value;
+    }
+    else if (key == "manifest_hash")
+    {
+        state.manifest_hash = value;
+    }
+    else if (key == "capabilities")
+    {
+        state.manifest.capabilities = split(value, ',');
+    }
+    else if (key == "imports")
+    {
+        const auto entries = split(value, ',');
+        for (const auto& entry : entries)
+        {
+            const auto pos = entry.find(':');
+            if (pos == std::string::npos)
+            {
+                return BundleError{"invalid import pin"};
+            }
+            if (pos == 0 || pos + 1 >= entry.size())
+            {
+                return BundleError{"invalid import pin"};
+            }
+            const auto path = entry.substr(0, pos);
+            const auto hash = entry.substr(pos + 1);
+            state.manifest.imports.push_back(
+                ImportPin{.path = path, .hash = hash}); // GCOVR_EXCL_LINE
+        }
+    }
+    else if (key == "proof")
+    {
+        if (!value.empty())
+        {
+            state.manifest.proof = value;
+        }
+    }
+    else if (key == "bytecode")
+    {
+        state.bytecode_b64 = value;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
 BundleResult read_bundle(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -310,87 +394,23 @@ BundleResult read_bundle(const std::string& path)
         return BundleError{"invalid bundle header"};
     }
 
-    Manifest manifest;
-    bool saw_format_version = false;
-    std::string bytecode_b64;
-    std::string manifest_hash;
-
+    ManifestParse state;
     if (legacy_v1_header)
     {
-        manifest.format_version = 1;
-        saw_format_version = true;
+        state.manifest.format_version = 1;
+        state.saw_format_version = true;
     }
 
     while (std::getline(in, line))
     {
-        if (line.empty())
+        if (auto err = apply_manifest_line(line, state))
         {
-            continue;
-        }
-        const auto eq = line.find('=');
-        if (eq == std::string::npos)
-        {
-            continue;
-        }
-        const std::string key = line.substr(0, eq);
-        const std::string value = line.substr(eq + 1);
-
-        if (key == "format_version" || key == "version")
-        {
-            const auto parsed = parse_int(value);
-            if (!parsed.has_value())
-            {
-                return BundleError{"invalid bundle format version"};
-            }
-            manifest.format_version = *parsed;
-            saw_format_version = true;
-        }
-        else if (key == "bytecode_hash")
-        {
-            manifest.bytecode_hash = value;
-        }
-        else if (key == "manifest_hash")
-        {
-            manifest_hash = value;
-        }
-        else if (key == "capabilities")
-        {
-            manifest.capabilities = split(value, ',');
-        }
-        else if (key == "imports")
-        {
-            const auto entries = split(value, ',');
-            for (const auto& entry : entries)
-            {
-                const auto pos = entry.find(':');
-                if (pos == std::string::npos)
-                {
-                    return BundleError{"invalid import pin"};
-                }
-                if (pos == 0 || pos + 1 >= entry.size())
-                {
-                    return BundleError{"invalid import pin"};
-                }
-                const auto path = entry.substr(0, pos);
-                const auto hash = entry.substr(pos + 1);
-                manifest.imports.push_back(
-                    ImportPin{.path = path, .hash = hash}); // GCOVR_EXCL_LINE
-            }
-        }
-        else if (key == "proof")
-        {
-            if (!value.empty())
-            {
-                manifest.proof = value;
-            }
-        }
-        else if (key == "bytecode")
-        {
-            bytecode_b64 = value;
+            return *err;
         }
     }
 
-    if (!saw_format_version)
+    Manifest& manifest = state.manifest;
+    if (!state.saw_format_version)
     {
         return BundleError{"missing bundle format version"};
     }
@@ -404,12 +424,12 @@ BundleResult read_bundle(const std::string& path)
     {
         return BundleError{"missing bytecode_hash"};
     }
-    if (bytecode_b64.empty())
+    if (state.bytecode_b64.empty())
     {
         return BundleError{"missing bytecode"};
     }
 
-    auto decoded = base64_decode(bytecode_b64);
+    auto decoded = base64_decode(state.bytecode_b64);
     if (!decoded.has_value())
     {
         return BundleError{"invalid base64 bytecode"};
@@ -421,11 +441,10 @@ BundleResult read_bundle(const std::string& path)
         return BundleError{"bytecode hash mismatch"};
     }
 
-    // Optional manifest integrity check (bundles produced by current tooling include it).
-    if (!manifest_hash.empty())
+    if (!state.manifest_hash.empty())
     {
         const std::string expected = compute_manifest_hash(manifest);
-        if (expected != manifest_hash)
+        if (expected != state.manifest_hash)
         {
             return BundleError{"manifest hash mismatch"};
         }
