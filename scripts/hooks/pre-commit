@@ -5,8 +5,10 @@
 here=$(dirname "$0")
 root=$(git rev-parse --show-toplevel) || exit 1
 cd "$root" || exit 1
-case "$(git diff --cached --name-only --diff-filter=ACMR)" in
-  *.curlee* | *.c | *.h | *.py | *Makefile* | *quality.toml*) ;;
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+case "$staged" in
+  *.curlee* | *.c | *.cc | *.cpp | *.cxx | *.h | *.hh | *.hpp | *.hxx \
+  | *.ipp | *.py | *Makefile* | *quality.toml*) ;;
   *) exit 0 ;;
 esac
 curlee=$(sh "$here/curlee-root.sh" "$root")
@@ -18,3 +20,25 @@ python3 "$curlee/scripts/curlee_quality/check.py" all --root "$root" \
     "never add to one to pass." >&2
   exit 1
 }
+if [ -f "$curlee/scripts/quality_gate.py" ]; then
+  python3 "$curlee/scripts/quality_gate.py" --staged || {
+    echo "pre-commit: C++ quality standards regressed (see above)" >&2
+    exit 1
+  }
+fi
+# Coverage ratchet, only for the repo that owns the coverage setup and
+# only when production/test code changed. Set CURLEE_SKIP_COVERAGE=1 to
+# bypass it for a work-in-progress commit (the CI workflow still runs it).
+if [ -f "$root/scripts/coverage_gate.py" ] &&
+  [ -f "$root/scripts/coverage.sh" ] &&
+  [ -z "${CURLEE_SKIP_COVERAGE:-}" ]; then
+  case "$staged" in
+    *src/* | *include/* | *tests/* | *CMakeLists.txt* | *CMakePresets.json*)
+      python3 "$root/scripts/coverage_gate.py" || {
+        echo "pre-commit: coverage decreased (see above)" >&2
+        echo "Add tests to keep coverage level, or set" \
+          "CURLEE_SKIP_COVERAGE=1 to bypass once." >&2
+        exit 1
+      } ;;
+  esac
+fi

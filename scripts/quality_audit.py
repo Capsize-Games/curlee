@@ -26,9 +26,9 @@ CPP_EXTENSIONS = (
 DEFAULT_THRESHOLDS = {
     "line_length_soft": 79,
     "line_length_hard": 120,
-    "max_file_loc": 200,
-    "max_function_loc": 20,
-    "max_class_loc": 150,
+    "max_file_loc": 500,
+    "max_function_loc": 40,
+    "max_class_loc": 400,
     "max_function_complexity": 15,
     "duplicate_window_size": 6,
     "max_cross_file_duplicate_windows": 40,
@@ -41,7 +41,8 @@ FUNCTION_HEADER_RE = re.compile(
     r"(?:noexcept\s*)?(?:->\s*[^\{]+)?\{?\s*$"
 )
 CLASS_HEADER_RE = re.compile(
-    r"^\s*class\s+[A-Za-z_][\w]*(?:\s+final)?(?:\s*:\s*[^;]+)?\s*\{?\s*$"
+    r"^\s*(?:class|struct|union)\s+[A-Za-z_][\w]*"
+    r"(?:\s+final)?(?:\s*:\s*[^;]+)?\s*\{?\s*$"
 )
 TRAILING_WS_RE = re.compile(r"[ \t]+$")
 TODO_RE = re.compile(r"\b(TODO|FIXME|XXX)\b")

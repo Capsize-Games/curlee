@@ -1,0 +1,31 @@
+name: Coverage ratchet
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  coverage-ratchet:
+    name: Coverage ratchet
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ gcovr libz3-dev pkg-config ripgrep
+
+      - name: Enforce coverage ratchet
+        run: python3 scripts/coverage_gate.py --require-baseline
+
+      - name: Upload coverage summary
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-summary
+          path: build/coverage/coverage-summary.json

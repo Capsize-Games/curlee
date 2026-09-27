@@ -134,6 +134,7 @@ if command -v gcovr >/dev/null 2>&1; then
     --print-summary
     --txt
     --txt-metric branch
+    --json-summary "$out_dir/coverage-summary.json"
     --output "$out_dir/coverage.txt"
     --html-details "$out_dir/coverage.html"
   )
@@ -176,12 +177,16 @@ if command -v lcov >/dev/null 2>&1 && command -v genhtml >/dev/null 2>&1; then
 
   lcov --summary "$out_dir/coverage.filtered.info" | tee "$out_dir/coverage.txt"
 
-  if [[ $no_fail -eq 0 ]]; then
-    # Extract summary percentages and compare.
-    line_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'lines\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
-    func_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'functions\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
-    branch_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'branches\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
+  # Extract summary percentages once, for both the gate and the JSON below.
+  line_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'lines\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
+  func_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'functions\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
+  branch_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'branches\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
 
+  printf '{"line_percent": %s, "function_percent": %s, "branch_percent": %s}\n' \
+    "${line_pct:-null}" "${func_pct:-null}" "${branch_pct:-null}" \
+    > "$out_dir/coverage-summary.json"
+
+  if [[ $no_fail -eq 0 ]]; then
     if [[ -n "$line_pct" ]]; then
       awk -v pct="$line_pct" -v min="$fail_under" 'BEGIN { exit !(pct+0 >= min+0) }' || {
         echo "FAIL: line coverage ${line_pct}% < ${fail_under}%" >&2
