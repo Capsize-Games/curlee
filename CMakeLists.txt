@@ -103,8 +103,8 @@ endif()
 
 # Minimal placeholder target so the build system is usable immediately.
 # (You can later rename this to a richer CLI target.)
-add_executable(curlee
-  src/main.cpp
+
+set(CURLEE_COMPILER_SOURCES
   src/cli/cli.cpp
   src/codegen/codegen.cpp
   src/bundle/bundle.cpp
@@ -132,6 +132,10 @@ add_executable(curlee
   src/verification/solver.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
+)
+add_executable(curlee
+  src/main.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 
 target_include_directories(curlee PRIVATE include)
@@ -248,33 +252,7 @@ add_test(NAME curlee_chunk_codec_tests COMMAND curlee_chunk_codec_tests)
 
 add_executable(curlee_cli_diagnostics_golden_tests
   tests/cli_diagnostics_golden_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/interop/npy_reader.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/resolver/ingest.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_diagnostics_golden_tests PRIVATE include)
 target_link_libraries(curlee_cli_diagnostics_golden_tests PRIVATE Z3::Z3)
@@ -289,33 +267,7 @@ find_package(Threads REQUIRED)
 
 add_executable(curlee_ingest_robustness_tests
   tests/ingest_robustness_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/interop/npy_reader.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/resolver/ingest.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_ingest_robustness_tests PRIVATE include)
 target_link_libraries(curlee_ingest_robustness_tests PRIVATE Z3::Z3 Threads::Threads)
@@ -588,33 +540,7 @@ add_test(
 
 add_executable(curlee_cli_fmt_tests
   tests/cli_fmt_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_fmt_tests PRIVATE include)
 target_link_libraries(curlee_cli_fmt_tests PRIVATE Z3::Z3)
@@ -624,33 +550,7 @@ add_test(NAME curlee_cli_fmt_tests COMMAND curlee_cli_fmt_tests)
 
 add_executable(curlee_cli_bundle_tests
   tests/cli_bundle_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_bundle_tests PRIVATE include)
 target_link_libraries(curlee_cli_bundle_tests PRIVATE Z3::Z3)
@@ -658,33 +558,7 @@ curlee_add_build_info(curlee_cli_bundle_tests)
 
 add_executable(curlee_cli_deps_lock_tests
   tests/cli_deps_lock_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_deps_lock_tests PRIVATE include)
 target_link_libraries(curlee_cli_deps_lock_tests PRIVATE Z3::Z3)
@@ -692,33 +566,7 @@ curlee_add_build_info(curlee_cli_deps_lock_tests)
 
 add_executable(curlee_cli_bundle_golden_tests
   tests/cli_bundle_golden_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_bundle_golden_tests PRIVATE include)
 target_link_libraries(curlee_cli_bundle_golden_tests PRIVATE Z3::Z3)
@@ -726,33 +574,7 @@ curlee_add_build_info(curlee_cli_bundle_golden_tests)
 
 add_executable(curlee_cli_version_tests
   tests/cli_version_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_version_tests PRIVATE include)
 target_link_libraries(curlee_cli_version_tests PRIVATE Z3::Z3)
@@ -762,33 +584,7 @@ add_test(NAME curlee_cli_version_tests COMMAND curlee_cli_version_tests)
 
 add_executable(curlee_cli_bad_args_tests
   tests/cli_bad_args_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_bad_args_tests PRIVATE include)
 target_link_libraries(curlee_cli_bad_args_tests PRIVATE Z3::Z3)
@@ -798,33 +594,7 @@ add_test(NAME curlee_cli_bad_args_tests COMMAND curlee_cli_bad_args_tests)
 
 add_executable(curlee_cli_lex_parse_error_tests
   tests/cli_lex_parse_error_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_lex_parse_error_tests PRIVATE include)
 target_link_libraries(curlee_cli_lex_parse_error_tests PRIVATE Z3::Z3)
@@ -834,33 +604,7 @@ add_test(NAME curlee_cli_lex_parse_error_tests COMMAND curlee_cli_lex_parse_erro
 
 add_executable(curlee_cli_check_import_error_tests
   tests/cli_check_import_error_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_import_error_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_import_error_tests PRIVATE Z3::Z3)
@@ -870,33 +614,7 @@ add_test(NAME curlee_cli_check_import_error_tests COMMAND curlee_cli_check_impor
 
 add_executable(curlee_cli_check_import_cycle_tests
   tests/cli_check_import_cycle_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_import_cycle_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_import_cycle_tests PRIVATE Z3::Z3)
@@ -906,33 +624,7 @@ add_test(NAME curlee_cli_check_import_cycle_tests COMMAND curlee_cli_check_impor
 
 add_executable(curlee_cli_check_import_depth_tests
   tests/cli_check_import_depth_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_import_depth_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_import_depth_tests PRIVATE Z3::Z3)
@@ -942,33 +634,7 @@ add_test(NAME curlee_cli_check_import_depth_tests COMMAND curlee_cli_check_impor
 
 add_executable(curlee_cli_check_imported_main_tests
   tests/cli_check_imported_main_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_imported_main_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_imported_main_tests PRIVATE Z3::Z3)
@@ -978,33 +644,7 @@ add_test(NAME curlee_cli_check_imported_main_tests COMMAND curlee_cli_check_impo
 
 add_executable(curlee_cli_check_duplicate_function_tests
   tests/cli_check_duplicate_function_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_duplicate_function_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_duplicate_function_tests PRIVATE Z3::Z3)
@@ -1014,33 +654,7 @@ add_test(NAME curlee_cli_check_duplicate_function_tests COMMAND curlee_cli_check
 
 add_executable(curlee_cli_check_strict_loops_tests
   tests/cli_check_strict_loops_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_strict_loops_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_strict_loops_tests PRIVATE Z3::Z3)
@@ -1050,33 +664,7 @@ add_test(NAME curlee_cli_check_strict_loops_tests COMMAND curlee_cli_check_stric
 
 add_executable(curlee_cli_check_strict_loops_condition_tests
   tests/cli_check_strict_loops_condition_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_strict_loops_condition_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_strict_loops_condition_tests PRIVATE Z3::Z3)
@@ -1087,33 +675,7 @@ add_test(NAME curlee_cli_check_strict_loops_condition_tests
 
 add_executable(curlee_cli_check_trunc_divmod_tests
   tests/cli_check_trunc_divmod_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_trunc_divmod_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_trunc_divmod_tests PRIVATE Z3::Z3)
@@ -1124,33 +686,7 @@ add_test(NAME curlee_cli_check_trunc_divmod_tests
 
 add_executable(curlee_cli_check_narrowing_tests
   tests/cli_check_narrowing_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_narrowing_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_narrowing_tests PRIVATE Z3::Z3)
@@ -1161,33 +697,7 @@ add_test(NAME curlee_cli_check_narrowing_tests
 
 add_executable(curlee_cli_check_narrowing_u64_tests
   tests/cli_check_narrowing_u64_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_narrowing_u64_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_narrowing_u64_tests PRIVATE Z3::Z3)
@@ -1198,33 +708,7 @@ add_test(NAME curlee_cli_check_narrowing_u64_tests
 
 add_executable(curlee_cli_check_narrowing_strict_loops_tests
   tests/cli_check_narrowing_strict_loops_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_narrowing_strict_loops_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_narrowing_strict_loops_tests PRIVATE Z3::Z3)
@@ -1235,33 +719,7 @@ add_test(NAME curlee_cli_check_narrowing_strict_loops_tests
 
 add_executable(curlee_cli_check_narrowing_strict_loops_u64_tests
   tests/cli_check_narrowing_strict_loops_u64_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_narrowing_strict_loops_u64_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_narrowing_strict_loops_u64_tests PRIVATE Z3::Z3)
@@ -1272,33 +730,7 @@ add_test(NAME curlee_cli_check_narrowing_strict_loops_u64_tests
 
 add_executable(curlee_cli_check_widening_tests
   tests/cli_check_widening_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_widening_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_widening_tests PRIVATE Z3::Z3)
@@ -1309,33 +741,7 @@ add_test(NAME curlee_cli_check_widening_tests
 
 add_executable(curlee_cli_check_widening_range_facts_tests
   tests/cli_check_widening_range_facts_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_widening_range_facts_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_widening_range_facts_tests PRIVATE Z3::Z3)
@@ -1346,33 +752,7 @@ add_test(NAME curlee_cli_check_widening_range_facts_tests
 
 add_executable(curlee_cli_check_ingest_immutable_tests
   tests/cli_check_ingest_immutable_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_ingest_immutable_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_ingest_immutable_tests PRIVATE Z3::Z3)
@@ -1383,33 +763,7 @@ add_test(NAME curlee_cli_check_ingest_immutable_tests
 
 add_executable(curlee_cli_check_ingest_bounds_tests
   tests/cli_check_ingest_bounds_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_ingest_bounds_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_ingest_bounds_tests PRIVATE Z3::Z3)
@@ -1420,33 +774,7 @@ add_test(NAME curlee_cli_check_ingest_bounds_tests
 
 add_executable(curlee_cli_check_const_scalar_tests
   tests/cli_check_const_scalar_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_const_scalar_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_const_scalar_tests PRIVATE Z3::Z3)
@@ -1457,33 +785,7 @@ add_test(NAME curlee_cli_check_const_scalar_tests
 
 add_executable(curlee_cli_check_const_array_tests
   tests/cli_check_const_array_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_const_array_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_const_array_tests PRIVATE Z3::Z3)
@@ -1494,33 +796,7 @@ add_test(NAME curlee_cli_check_const_array_tests
 
 add_executable(curlee_contract_fixtures_tests
   tests/contract_fixtures_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_contract_fixtures_tests PRIVATE include)
 target_link_libraries(curlee_contract_fixtures_tests PRIVATE Z3::Z3)
@@ -1533,33 +809,7 @@ add_test(NAME curlee_contract_fixtures_tests
 
 add_executable(curlee_cli_check_import_order_tests
   tests/cli_check_import_order_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_import_order_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_import_order_tests PRIVATE Z3::Z3)
@@ -1569,33 +819,7 @@ add_test(NAME curlee_cli_check_import_order_tests COMMAND curlee_cli_check_impor
 
 add_executable(curlee_cli_check_import_path_tests
   tests/cli_check_import_path_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_check_import_path_tests PRIVATE include)
 target_link_libraries(curlee_cli_check_import_path_tests PRIVATE Z3::Z3)
@@ -1614,33 +838,7 @@ set_tests_properties(curlee_cli_bundle_golden_tests PROPERTIES WORKING_DIRECTORY
 
 add_executable(curlee_cli_fuel_tests
   tests/cli_fuel_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_fuel_tests PRIVATE include)
 target_link_libraries(curlee_cli_fuel_tests PRIVATE Z3::Z3)
@@ -1650,33 +848,7 @@ add_test(NAME curlee_cli_fuel_tests COMMAND curlee_cli_fuel_tests)
 
 add_executable(curlee_cli_profile_tests
   tests/cli_profile_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_profile_tests PRIVATE include)
 target_link_libraries(curlee_cli_profile_tests PRIVATE Z3::Z3)
@@ -1903,33 +1075,7 @@ add_test(NAME curlee_expected_tests COMMAND curlee_expected_tests)
 
 add_executable(curlee_codegen_tests
   tests/codegen_tests.cpp
-  src/bundle/bundle.cpp
-  src/cli/cli.cpp
-  src/interop/npy_reader.cpp
-  src/resolver/ingest.cpp
-  src/codegen/codegen.cpp
-  src/compiler/emitter.cpp
-  src/diag/render.cpp
-  src/lexer/lexer.cpp
-  src/parser/parser.cpp
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_codegen_tests PRIVATE include)
 target_link_libraries(curlee_codegen_tests PRIVATE Z3::Z3)
