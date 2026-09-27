@@ -175,16 +175,48 @@ if command -v lcov >/dev/null 2>&1 && command -v genhtml >/dev/null 2>&1; then
   lcov --remove "$out_dir/coverage.info" "/usr/*" "$repo_root/build/*" --output-file "$out_dir/coverage.filtered.info" >/dev/null
   genhtml "$out_dir/coverage.filtered.info" --output-directory "$out_dir/html" >/dev/null
 
-  lcov --summary "$out_dir/coverage.filtered.info" | tee "$out_dir/coverage.txt"
+  # Take one summary pass and reuse it for the JSON and the thresholds
+  # below. lcov prints one row per metric, e.g.
+  # "lines......: 91.8% (18418 of 20053 lines)".
+  summary="$(lcov --summary "$out_dir/coverage.filtered.info")"
+  printf '%s\n' "$summary" | tee "$out_dir/coverage.txt"
 
-  # Extract summary percentages once, for both the gate and the JSON below.
-  line_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'lines\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
-  func_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'functions\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
-  branch_pct=$(lcov --summary "$out_dir/coverage.filtered.info" | rg -o 'branches\.+: ([0-9]+\.[0-9]+)%' -r '$1' | head -n1 || true)
+  line_pct="" line_covered="" line_total=""
+  func_pct="" func_covered="" func_total=""
+  branch_pct="" branch_covered="" branch_total=""
 
-  printf '{"line_percent": %s, "function_percent": %s, "branch_percent": %s}\n' \
-    "${line_pct:-null}" "${func_pct:-null}" "${branch_pct:-null}" \
-    > "$out_dir/coverage-summary.json"
+  # Row shape: "label....: PCT% (COVERED of TOTAL unit)".
+  metric_re='^[[:space:]]*(lines|functions|branches)\.+:[[:space:]]*'
+  metric_re+='([0-9]+(\.[0-9]+)?)%'
+  metric_re+='[[:space:]]*\(([0-9]+)[[:space:]]+of[[:space:]]+([0-9]+)'
+
+  while IFS= read -r row; do
+    if [[ "$row" =~ $metric_re ]]; then
+      case "${BASH_REMATCH[1]}" in
+        lines) prefix=line ;;
+        functions) prefix=func ;;
+        branches) prefix=branch ;;
+      esac
+      printf -v "${prefix}_pct" '%s' "${BASH_REMATCH[2]}"
+      printf -v "${prefix}_covered" '%s' "${BASH_REMATCH[4]}"
+      printf -v "${prefix}_total" '%s' "${BASH_REMATCH[5]}"
+    fi
+  done <<<"$summary"
+
+  # Same key set the gcovr branch writes, so the ratchet reads either tool.
+  cat > "$out_dir/coverage-summary.json" <<EOF
+{
+  "line_covered": ${line_covered:-null},
+  "line_total": ${line_total:-null},
+  "line_percent": ${line_pct:-null},
+  "function_covered": ${func_covered:-null},
+  "function_total": ${func_total:-null},
+  "function_percent": ${func_pct:-null},
+  "branch_covered": ${branch_covered:-null},
+  "branch_total": ${branch_total:-null},
+  "branch_percent": ${branch_pct:-null}
+}
+EOF
 
   if [[ $no_fail -eq 0 ]]; then
     if [[ -n "$line_pct" ]]; then
