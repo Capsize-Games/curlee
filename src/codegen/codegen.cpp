@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "codegen_helpers.h"
 #include <curlee/base/float_format.h>
 #include <curlee/codegen/codegen.h>
 #include <curlee/lexer/token.h>
@@ -69,67 +70,15 @@ using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
+using codegen_detail::c_type_for_core;
+using codegen_detail::c_type_for_phys_element;
+using codegen_detail::error_at;
+using codegen_detail::error_at_function;
+using codegen_detail::mangle_name;
+using codegen_detail::mangle_type_name;
+using codegen_detail::mangle_variant_name;
+using codegen_detail::strip_underscores;
 
-Diagnostic error_at(Span span, std::string message)
-{
-    Diagnostic d;
-    d.severity = Severity::Error;
-    d.message = std::move(message);
-    d.span = span;
-    return d;
-}
-
-// A diagnostic produced while emitting the current function. Attaches the
-// function name so the CLI can resolve the owning source file for spans that
-// collide across imported files (spans are per-file byte offsets).
-Diagnostic error_at_function(std::string_view function_name, Span span, std::string message)
-{
-    Diagnostic d = error_at(span, std::move(message));
-    d.function_name = std::string(function_name);
-    return d;
-}
-
-// ---------------------------------------------------------------------------
-// Name mangling
-// ---------------------------------------------------------------------------
-
-// Top-level Curlee names are prefixed with `curlee_` so they cannot collide
-// with runtime/ABI symbols (the freestanding runtime and crt0). The `main`
-// entry point is emitted as `curlee_main`.
-std::string mangle_name(std::string_view name)
-{
-    return "curlee_" + std::string(name);
-}
-
-std::string mangle_type_name(std::string_view name)
-{
-    return "curlee_" + std::string(name);
-}
-
-std::string mangle_variant_name(std::string_view enum_name, std::string_view variant_name)
-{
-    return "curlee_" + std::string(enum_name) + "_" + std::string(variant_name);
-}
-
-// Phys address literals are lexed with underscores preserved (e.g. 0xFD00_0000),
-// but underscores are not valid in integer literals until C23. Strip them for
-// the emitted C, which targets C11/C17 freestanding. This applies to any
-// integer lexeme that may carry underscores (phys addresses and phys write
-// values wrapped as IntExpr by the parser); ordinary decimal Int literals have
-// no underscores, so stripping is a no-op for them.
-std::string strip_underscores(std::string_view lexeme)
-{
-    std::string out;
-    out.reserve(lexeme.size());
-    for (const char ch : lexeme)
-    {
-        if (ch != '_')
-        {
-            out.push_back(ch);
-        }
-    }
-    return out;
-}
 
 // ---------------------------------------------------------------------------
 // Port I/O usage scan
@@ -353,76 +302,6 @@ bool program_uses_port_io(const curlee::parser::Program& program)
     return false;
 }
 
-// ---------------------------------------------------------------------------
-// Type mapping
-// ---------------------------------------------------------------------------
-
-std::optional<std::string_view> c_type_for_core(std::string_view name)
-{
-    if (name == "Int")
-    {
-        return std::string_view("int64_t");
-    }
-    if (name == "Bool")
-    {
-        return std::string_view("_Bool");
-    }
-    // Floating point (issue #305 phase F2). The x86_64 target (SSE2, default
-    // round-to-nearest-even) maps F32/F64 onto the matching C type so the
-    // emitted C performs the same single-rounded IEEE arithmetic the VM does.
-    // The i386 target rejects these types before this mapping is reached.
-    if (name == "F32")
-    {
-        return std::string_view("float");
-    }
-    if (name == "F64")
-    {
-        return std::string_view("double");
-    }
-    if (name == "U8")
-    {
-        return std::string_view("uint8_t");
-    }
-    if (name == "U16")
-    {
-        return std::string_view("uint16_t");
-    }
-    if (name == "U32")
-    {
-        return std::string_view("uint32_t");
-    }
-    if (name == "U64")
-    {
-        return std::string_view("uint64_t");
-    }
-    if (name == "Unit")
-    {
-        return std::string_view("void");
-    }
-    return std::nullopt;
-}
-
-std::string_view c_type_for_phys_element(std::string_view element_kind)
-{
-    if (element_kind == "U8")
-    {
-        return std::string_view("uint8_t");
-    }
-    if (element_kind == "U16")
-    {
-        return std::string_view("uint16_t");
-    }
-    if (element_kind == "U32")
-    {
-        return std::string_view("uint32_t");
-    }
-    if (element_kind == "U64")
-    {
-        return std::string_view("uint64_t");
-    }
-    // Defensive fallback (the front-end restricts to U8/U16/U32/U64).
-    return std::string_view("uint32_t");
-}
 
 // ---------------------------------------------------------------------------
 // Output buffer with indentation
