@@ -2940,6 +2940,75 @@ class Verifier
             e.node);
     }
 
+    // The `!A` case of lower_condition_facts. Only `!` is a supported unary
+    // operator here; the three roles compose as documented below.
+    bool lower_negated_condition_facts(const Expr& rhs,
+                                       std::optional<BranchFacts>& out)
+    {
+        std::optional<BranchFacts> inner;
+        if (!lower_condition_facts(rhs, inner) || !inner.has_value())
+        {
+            return false;
+        }
+        // Negation role composition, mirroring the predicate lowering site
+        // (predicate_lowering.cpp):
+        //   assume(!A) = deny(A)      `!A => deny(A)`
+        //   prove(!A)  = !assume(A)   contrapositive of `A => assume(A)`
+        //   deny(!A)   = assume(A)    `!!A = A` and `A => assume(A)`
+        // `deny(A)` is only necessary for `!A`, never sufficient, so it must
+        // not stand in for `prove(!A)`.
+        out = BranchFacts{inner->deny, !inner->assume, inner->assume};
+        return true;
+    }
+
+    // The `A && B` / `A || B` case of lower_condition_facts: assume and prove
+    // combine conjunctively for `&&` and disjunctively for `||`, and deny is
+    // the dual.
+    bool combine_junction_condition_facts(const Expr& lhs_expr,
+                                         const Expr& rhs_expr, bool is_and,
+                                         std::optional<BranchFacts>& out)
+    {
+        std::optional<BranchFacts> lhs;
+        std::optional<BranchFacts> rhs;
+        if (!lower_condition_facts(lhs_expr, lhs) ||
+            !lower_condition_facts(rhs_expr, rhs) || !lhs.has_value() ||
+            !rhs.has_value())
+        {
+            return false;
+        }
+        out = is_and ? BranchFacts{lhs->assume && rhs->assume,
+                                   lhs->prove && rhs->prove,
+                                   lhs->deny || rhs->deny}
+                     : BranchFacts{lhs->assume || rhs->assume,
+                                   lhs->prove || rhs->prove,
+                                   lhs->deny && rhs->deny};
+        return true;
+    }
+
+    // The fallback case of lower_condition_facts: a non-float leaf lowers to
+    // an exact Bool term, so assume == prove == value and deny == !value.
+    bool lower_leaf_condition_facts(const Expr& e,
+                                    std::optional<BranchFacts>& out)
+    {
+        auto lowered = lower_expr(e);
+        if (!std::holds_alternative<ExprValue>(lowered))
+        {
+            return false;
+        }
+        auto value = std::get<ExprValue>(std::move(lowered));
+        if (value.facts.has_value())
+        {
+            out = *value.facts;
+            return true;
+        }
+        if (value.kind != TypeKind::Bool)
+        {
+            return false;
+        }
+        out = BranchFacts{value.expr, value.expr, !value.expr};
+        return true;
+    }
+
     // Build the §4.3 step-6 branch facts of a condition. Non-float sub-formulas
     // contribute their exact term (assume == prove == value, deny == !value);
     // `&&`/`||`/`!` combine them, which is what makes a *mixed* condition like
@@ -2962,63 +3031,19 @@ class Verifier
                     {
                         return false;
                     }
-                    std::optional<BranchFacts> inner;
-                    if (!lower_condition_facts(*node.rhs, inner) || !inner.has_value())
-                    {
-                        return false;
-                    }
-                    // Negation role composition, mirroring the predicate
-                    // lowering site (predicate_lowering.cpp):
-                    //   assume(!A) = deny(A)      `!A => deny(A)`
-                    //   prove(!A)  = !assume(A)   contrapositive of
-                    //                             `A => assume(A)`
-                    //   deny(!A)   = assume(A)    `!!A = A` and `A => assume(A)`
-                    // `deny(A)` is only necessary for `!A`, never sufficient,
-                    // so it must not stand in for `prove(!A)`.
-                    out = BranchFacts{inner->deny, !inner->assume, inner->assume};
-                    return true;
+                    return lower_negated_condition_facts(*node.rhs, out);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::BinaryExpr>)
                 {
                     const bool is_and = node.op == TokenKind::AndAnd;
-                    const bool is_or = node.op == TokenKind::OrOr;
-                    if (is_and || is_or)
+                    if (is_and || node.op == TokenKind::OrOr)
                     {
-                        std::optional<BranchFacts> lhs;
-                        std::optional<BranchFacts> rhs;
-                        if (!lower_condition_facts(*node.lhs, lhs) ||
-                            !lower_condition_facts(*node.rhs, rhs) || !lhs.has_value() ||
-                            !rhs.has_value())
-                        {
-                            return false;
-                        }
-                        out = is_and
-                                  ? BranchFacts{lhs->assume && rhs->assume,
-                                                lhs->prove && rhs->prove,
-                                                lhs->deny || rhs->deny}
-                                  : BranchFacts{lhs->assume || rhs->assume,
-                                                lhs->prove || rhs->prove,
-                                                lhs->deny && rhs->deny};
-                        return true;
+                        return combine_junction_condition_facts(
+                            *node.lhs, *node.rhs, is_and, out);
                     }
                 }
-                auto lowered = lower_expr(e);
-                if (!std::holds_alternative<ExprValue>(lowered))
-                {
-                    return false;
-                }
-                auto value = std::get<ExprValue>(std::move(lowered));
-                if (value.facts.has_value())
-                {
-                    out = *value.facts;
-                    return true;
-                }
-                if (value.kind != TypeKind::Bool)
-                {
-                    return false;
-                }
-                out = BranchFacts{value.expr, value.expr, !value.expr};
-                return true;
+                return lower_leaf_condition_facts(e, out);
             },
             e.node);
     }
