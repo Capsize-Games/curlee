@@ -10,7 +10,8 @@ struct ProcResult
 constexpr int kPythonRunnerTimeoutMs = 500;
 constexpr std::size_t kPythonRunnerMaxOutputBytes = 1 * 1024 * 1024;
 
-ProcResult run_process_argv(const std::vector<const char*>& argv, const std::string& exe_path,
+ProcResult run_process_argv(const std::vector<const char*>& argv,
+                            const std::string& exe_path,
                             const std::string& stdin_data, int timeout_ms,
                             std::size_t max_output_bytes);
 
@@ -42,7 +43,8 @@ void read_into(int fd, std::string& out, bool& eof, std::size_t& total_bytes,
             }
 
             const std::size_t remaining = max_total_bytes - total_bytes;
-            const std::size_t to_append = (count <= remaining) ? count : remaining;
+            const std::size_t to_append =
+                (count <= remaining) ? count : remaining;
             out.append(buf, to_append);
             total_bytes += to_append;
             if (to_append < count)
@@ -72,7 +74,8 @@ void read_into(int fd, std::string& out, bool& eof, std::size_t& total_bytes,
     }
 }
 
-ProcResult run_process(const std::string& exe_path, const std::string& stdin_data, int timeout_ms,
+ProcResult run_process(const std::string& exe_path,
+                       const std::string& stdin_data, int timeout_ms,
                        std::size_t max_output_bytes)
 {
     std::vector<std::string> argv_storage;
@@ -86,10 +89,12 @@ ProcResult run_process(const std::string& exe_path, const std::string& stdin_dat
     }
     argv.push_back(nullptr);
 
-    return run_process_argv(argv, exe_path, stdin_data, timeout_ms, max_output_bytes);
+    return run_process_argv(argv, exe_path, stdin_data, timeout_ms,
+                            max_output_bytes);
 }
 
-ProcResult run_process_argv(const std::vector<const char*>& argv, const std::string& exe_path,
+ProcResult run_process_argv(const std::vector<const char*>& argv,
+                            const std::string& exe_path,
                             const std::string& stdin_data, int timeout_ms,
                             std::size_t max_output_bytes)
 {
@@ -122,19 +127,23 @@ ProcResult run_process_argv(const std::vector<const char*>& argv, const std::str
     }
     if (parent_ld_library_path != nullptr)
     {
-        env_storage.emplace_back(std::string("LD_LIBRARY_PATH=") + parent_ld_library_path);
+        env_storage.emplace_back(std::string("LD_LIBRARY_PATH=") +
+                                 parent_ld_library_path);
     }
     if (parent_asan_options != nullptr)
     {
-        env_storage.emplace_back(std::string("ASAN_OPTIONS=") + parent_asan_options);
+        env_storage.emplace_back(std::string("ASAN_OPTIONS=") +
+                                 parent_asan_options);
     }
     if (parent_ubsan_options != nullptr)
     {
-        env_storage.emplace_back(std::string("UBSAN_OPTIONS=") + parent_ubsan_options);
+        env_storage.emplace_back(std::string("UBSAN_OPTIONS=") +
+                                 parent_ubsan_options);
     }
     if (parent_lsan_options != nullptr)
     {
-        env_storage.emplace_back(std::string("LSAN_OPTIONS=") + parent_lsan_options);
+        env_storage.emplace_back(std::string("LSAN_OPTIONS=") +
+                                 parent_lsan_options);
     }
 
     std::vector<char*> envp;
@@ -187,10 +196,12 @@ ProcResult run_process_argv(const std::vector<const char*>& argv, const std::str
         close(err_pipe[0]); // GCOVR_EXCL_LINE
         close(err_pipe[1]); // GCOVR_EXCL_LINE
 
-        execve(exe_path.c_str(), argv_mut.data(), envp.data());         // GCOVR_EXCL_LINE
-        std::cerr << "execve failed: " << std::strerror(errno) << "\n"; // GCOVR_EXCL_LINE
-        std::cerr.flush();                                              // GCOVR_EXCL_LINE
-        _exit(127);                                                     // GCOVR_EXCL_LINE
+        execve(exe_path.c_str(), argv_mut.data(),
+               envp.data()); // GCOVR_EXCL_LINE
+        std::cerr << "execve failed: " << std::strerror(errno)
+                  << "\n"; // GCOVR_EXCL_LINE
+        std::cerr.flush(); // GCOVR_EXCL_LINE
+        _exit(127);        // GCOVR_EXCL_LINE
     }
 
     close(in_pipe[0]);
@@ -242,7 +253,8 @@ ProcResult run_process_argv(const std::vector<const char*>& argv, const std::str
     {
         const auto now = std::chrono::steady_clock::now();
         const auto elapsed_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(now - start).count();
+            std::chrono::duration_cast<std::chrono::milliseconds>(now - start)
+                .count();
         if (elapsed_ms > timeout_ms)
         {
             result.timed_out = true;
@@ -260,11 +272,13 @@ ProcResult run_process_argv(const std::vector<const char*>& argv, const std::str
 
         if (!out_eof)
         {
-            read_into(out_pipe[0], result.out, out_eof, total_bytes, max_output_bytes, limit_hit);
+            read_into(out_pipe[0], result.out, out_eof, total_bytes,
+                      max_output_bytes, limit_hit);
         }
         if (!err_eof)
         {
-            read_into(err_pipe[0], result.err, err_eof, total_bytes, max_output_bytes, limit_hit);
+            read_into(err_pipe[0], result.err, err_eof, total_bytes,
+                      max_output_bytes, limit_hit);
         }
 
         if (limit_hit)
@@ -298,7 +312,6 @@ ProcResult run_process_argv(const std::vector<const char*>& argv, const std::str
     }
     return result;
 }
-
 
 std::optional<std::string> extract_error_message(std::string_view json)
 {
@@ -347,5 +360,3 @@ std::optional<std::string> extract_error_message(std::string_view json)
     }
     return std::nullopt;
 }
-
-
