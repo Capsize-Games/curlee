@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MIT
+#include "predicate_lowering_float.h"
 #include <curlee/verification/predicate_lowering.h>
 
 #include <algorithm>
@@ -10,6 +11,10 @@
 
 namespace curlee::verification
 {
+using float_detail::is_exact_zero;
+using float_detail::real_abs;
+using float_detail::real_pow2;
+
 namespace
 {
 
@@ -69,36 +74,6 @@ curlee::diag::Diagnostic error_at(curlee::source::Span span, std::string message
 
 using TypedResult = std::variant<TypedExpr, curlee::diag::Diagnostic>;
 
-z3::expr real_abs(const z3::expr& x)
-{
-    return z3::ite(x >= 0, x, -x);
-}
-
-/// `2^k` as an exact Real numeral (k may be negative), built by folding
-/// constant doubling/halving so the result stays a numeral — never a symbolic
-/// power term (which would leave the linear fragment).
-z3::expr real_pow2(z3::context& ctx, int k)
-{
-    z3::expr value = ctx.real_val(1);
-    for (int i = 0; i < (k < 0 ? -k : k); ++i)
-    {
-        // `simplify()` keeps the running value a numeral: Z3's `mk_mul` does not
-        // fold numerals on construction, and a symbolic power term would leave
-        // the linear fragment.
-        value = ((k >= 0) ? (value * 2) : (value / 2)).simplify();
-    }
-    return value;
-}
-
-bool is_exact_zero(const z3::expr& e)
-{
-    if (!e.is_numeral())
-    {
-        return false;
-    }
-    const std::string text = e.to_string();
-    return text == "0" || text == "0.0";
-}
 
 /// Register a float term for the per-term magnitude obligation (§4.3 step 4).
 void log_float_term(const LoweringContext& ctx, const FloatTerm& term)
@@ -253,11 +228,13 @@ bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::stri
 
 } // namespace
 
+
 z3::expr float_exact_int_limit(z3::context& ctx, TypeKind kind)
 {
-    // 2^24 (F32) / 2^53 (F64): the largest integer magnitude an `Int -> F32/F64`
-    // conversion represents exactly. Above it the conversion rounds, so the
-    // lowering raises it as an obligation rather than assuming exactness.
+    // 2^24 (F32) / 2^53 (F64): the largest integer magnitude an Int ->
+    // F32/F64 conversion represents exactly. Above it the conversion
+    // rounds, so the lowering raises it as an obligation rather than
+    // assuming exactness.
     return real_pow2(ctx, kind == TypeKind::F32 ? 24 : 53);
 }
 
@@ -272,8 +249,9 @@ z3::expr float_abs(const z3::expr& x) { return real_abs(x); }
 
 z3::expr float_unit_roundoff(z3::context& ctx, TypeKind kind)
 {
-    // 2^-24 for F32, 2^-53 for F64: the RNE unit roundoff. Written directly as
-    // exact rationals (2^24 = 16777216, 2^53 = 9007199254740992).
+    // 2^-24 for F32, 2^-53 for F64: the RNE unit roundoff. Written
+    // directly as exact rationals (2^24 = 16777216,
+    // 2^53 = 9007199254740992).
     if (kind == TypeKind::F32)
     {
         return ctx.real_val("1/16777216");
@@ -284,12 +262,13 @@ z3::expr float_unit_roundoff(z3::context& ctx, TypeKind kind)
 z3::expr float_max_finite(z3::context& ctx, TypeKind kind)
 {
     // MAX(F) = (2^(p-1) - 1) * 2^(emax - (p-1) + 1): 2^104 for F32
-    // (p = 24), 2^971 for F64 (p = 53). Both are built as exact numerals.
+    // (p = 24), 2^971 for F64 (p = 53). Both built as exact numerals.
     if (kind == TypeKind::F32)
     {
         return (ctx.real_val(16777215) * real_pow2(ctx, 104)).simplify();
     }
-    return (ctx.real_val("9007199254740991") * real_pow2(ctx, 971)).simplify();
+    return (ctx.real_val("9007199254740991") * real_pow2(ctx, 971))
+        .simplify();
 }
 
 z3::expr float_min_normal(z3::context& ctx, TypeKind kind)
@@ -300,6 +279,7 @@ z3::expr float_min_normal(z3::context& ctx, TypeKind kind)
     }
     return ctx.real_val(1) / real_pow2(ctx, 1022);
 }
+
 
 z3::expr trunc_div(const z3::expr& a, const z3::expr& b)
 {
