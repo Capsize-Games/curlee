@@ -1080,6 +1080,8 @@ std::string diagnostics_to_json(const std::vector<curlee::diag::Diagnostic>& dia
     return out;
 } // GCOVR_EXCL_LINE
 
+#include "lsp_handlers.ipp"
+
 } // namespace
 
 int main()
@@ -1097,354 +1099,33 @@ int main()
 
         const auto& root = *parsed->as_object();
         const auto method = json_get_string(root, "method");
-        const auto id_it = root.find("id");
-
         if (!method.has_value())
         {
             continue;
         }
 
+        const auto id_it = root.find("id");
         if (*method == "initialize")
         {
-            Json::Object capabilities;
-            capabilities["textDocumentSync"] = Json{1.0};
-            capabilities["definitionProvider"] = Json{true};
-            capabilities["hoverProvider"] = Json{true};
-
-            Json::Object result;
-            result["capabilities"] = Json{capabilities};
-
-            Json::Object response;
-            response["jsonrpc"] = Json{std::string("2.0")};
-            if (id_it != root.end())
-            {
-                response["id"] = id_it->second;
-            }
-            response["result"] = Json{result};
-
-            write_lsp_message(json_serialize(Json{response}));
-            continue;
+            handle_initialize(root, id_it);
         }
-
-        if (*method == "shutdown")
+        else if (*method == "shutdown")
         {
-            Json::Object response;
-            response["jsonrpc"] = Json{std::string("2.0")};
-            if (id_it != root.end())
-            {
-                response["id"] = id_it->second;
-            }
-            response["result"] = Json{std::nullptr_t{}};
-            write_lsp_message(json_serialize(Json{response}));
-            continue;
+            handle_shutdown(root, id_it);
         }
-
-        if (*method == "exit")
+        else if (*method == "exit")
         {
             return 0;
         }
-
-        if (*method == "textDocument/didOpen" || *method == "textDocument/didChange")
+        else if (*method == "textDocument/didOpen" ||
+                 *method == "textDocument/didChange")
         {
-            const auto params = json_get_object(root, "params");
-            if (!params.has_value())
-            {
-                continue;
-            }
-
-            const auto text_doc = json_get_object(*params->as_object(), "textDocument");
-            if (!text_doc.has_value())
-            {
-                continue;
-            }
-
-            const auto uri = json_get_string(*text_doc->as_object(), "uri");
-            if (!uri.has_value())
-            {
-                continue;
-            }
-
-            std::string text;
-            if (*method == "textDocument/didOpen")
-            {
-                const auto text_value = json_get_string(*text_doc->as_object(), "text");
-                if (!text_value.has_value())
-                {
-                    continue;
-                }
-                text = *text_value;
-            }
-            else
-            {
-                const auto changes = json_get_array(*params->as_object(), "contentChanges");
-                if (!changes.has_value() || changes->as_array()->empty())
-                {
-                    continue;
-                }
-                const auto& first = changes->as_array()->front();
-                if (!first.is_object())
-                {
-                    continue;
-                }
-                const auto new_text = json_get_string(*first.as_object(), "text");
-                if (!new_text.has_value())
-                {
-                    continue;
-                }
-                text = *new_text;
-            }
-
-            auto& doc = documents[*uri];
-            doc.uri = *uri;
-            doc.text = text;
-
-            curlee::source::SourceFile file;
-            file.path = uri_to_path(*uri);
-            file.contents = text;
-            curlee::source::LineMap map(text);
-            const auto diagnostics = collect_diagnostics(file);
-
-            std::ostringstream oss;
-            oss << "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",";
-            oss << "\"params\":{\"uri\":\"" << json_escape(*uri) << "\",";
-            oss << "\"diagnostics\":" << diagnostics_to_json(diagnostics, map) << "}}";
-            write_lsp_message(oss.str());
-            continue;
+            handle_document_sync(root, *method, documents);
         }
-
-        if (*method == "textDocument/definition" || *method == "textDocument/hover")
+        else if (*method == "textDocument/definition" ||
+                 *method == "textDocument/hover")
         {
-            const auto params = json_get_object(root, "params");
-            if (!params.has_value())
-            {
-                continue;
-            }
-            const auto text_doc = json_get_object(*params->as_object(), "textDocument");
-            const auto position = json_get_object(*params->as_object(), "position");
-            if (!text_doc.has_value() || !position.has_value())
-            {
-                continue;
-            }
-
-            const auto uri = json_get_string(*text_doc->as_object(), "uri");
-            if (!uri.has_value())
-            {
-                continue;
-            }
-            const auto line = json_get_number(*position->as_object(), "line");
-            const auto character = json_get_number(*position->as_object(), "character");
-            if (!line.has_value() || !character.has_value())
-            {
-                continue;
-            }
-
-            const auto doc_it = documents.find(*uri);
-            if (doc_it == documents.end())
-            {
-                continue;
-            }
-            const auto& doc = doc_it->second;
-            curlee::source::LineMap map(doc.text);
-            const auto offset_opt =
-                offset_from_position(map, LspPosition{static_cast<std::size_t>(*line),
-                                                      static_cast<std::size_t>(*character)});
-            if (!offset_opt.has_value())
-            {
-                continue;
-            }
-
-            curlee::source::SourceFile file;
-            file.path = uri_to_path(*uri);
-            file.contents = doc.text;
-            const auto analysis = analyze(file);
-            if (!analysis.has_value())
-            {
-                continue;
-            }
-
-            if (*method == "textDocument/definition")
-            {
-                std::optional<curlee::source::Span> target_span;
-                for (const auto& use : analysis->resolution.uses)
-                {
-                    if (span_contains(use.span, *offset_opt))
-                    {
-                        const auto sym_index = static_cast<std::size_t>(use.target.value);
-                        assert(sym_index < analysis->resolution.symbols.size()); // GCOVR_EXCL_LINE
-                        const auto& sym = analysis->resolution.symbols[sym_index];
-                        target_span =
-                            identifier_span_in_definition(sym, doc.text).value_or(sym.span);
-                        break;
-                    }
-                }
-
-                Json::Object response;
-                response["jsonrpc"] = Json{std::string("2.0")};
-                if (id_it != root.end())
-                {
-                    response["id"] = id_it->second;
-                }
-                if (target_span)
-                {
-                    const auto range = to_lsp_range(*target_span, map);
-
-                    Json::Object result;
-                    result["uri"] = Json{*uri};
-                    result["range"] = lsp_range_json(range);
-                    response["result"] = Json{result};
-                }
-                else
-                {
-                    response["result"] = Json{std::nullptr_t{}};
-                }
-                write_lsp_message(json_serialize(Json{response}));
-                continue;
-            }
-
-            const curlee::parser::Expr* best_call = nullptr;
-            for (const auto& func : analysis->program.functions)
-            {
-                for (const auto& stmt : func.body.stmts)
-                {
-                    find_call_exprs_in_stmt(stmt, *offset_opt, best_call);
-                }
-            }
-
-            const curlee::parser::Expr* best_expr = nullptr;
-            for (const auto& func : analysis->program.functions)
-            {
-                for (const auto& stmt : func.body.stmts)
-                {
-                    find_exprs_in_stmt(stmt, *offset_opt, best_expr);
-                }
-            }
-            // Module-level static initializers are ordinary expressions
-            // (issue #287): make them reachable for hover/type inspection too.
-            for (const auto& stat : analysis->program.statics)
-            {
-                best_expr = find_expr_at(stat.value, *offset_opt, best_expr);
-            }
-
-            Json::Object response;
-            response["jsonrpc"] = Json{std::string("2.0")};
-            if (id_it != root.end())
-            {
-                response["id"] = id_it->second;
-            }
-
-            if (best_call)
-            {
-                const auto* call = std::get_if<curlee::parser::CallExpr>(&best_call->node);
-                assert(call->callee != nullptr); // GCOVR_EXCL_LINE
-                {
-                    const auto* callee_name =
-                        std::get_if<curlee::parser::NameExpr>(&call->callee->node);
-                    if (callee_name != nullptr)
-                    {
-                        const auto* f = find_function_by_name(analysis->program, callee_name->name);
-                        assert(f != nullptr); // GCOVR_EXCL_LINE
-                        {
-                            std::unordered_map<std::string, std::string> substitutions;
-                            const std::size_t n = std::min(f->params.size(), call->args.size());
-                            substitutions.reserve(n);
-                            for (std::size_t i = 0; i < n; ++i)
-                            {
-                                substitutions.emplace(
-                                    std::string(f->params[i].name),
-                                    slice_span_text(doc.text, call->args[i].span));
-                            }
-
-                            std::vector<std::string> obligations;
-                            obligations.reserve(f->requires_clauses.size() + f->params.size());
-                            std::unordered_set<std::string> seen;
-
-                            for (const auto& req : f->requires_clauses)
-                            {
-                                const auto s = pred_to_string_with_subst(req, substitutions);
-                                if (seen.insert(s).second)
-                                {
-                                    obligations.push_back(s);
-                                }
-                            }
-                            for (const auto& p : f->params)
-                            {
-                                if (!p.refinement.has_value())
-                                {
-                                    continue;
-                                }
-                                const auto s =
-                                    pred_to_string_with_subst(*p.refinement, substitutions);
-                                if (seen.insert(s).second)
-                                {
-                                    obligations.push_back(s);
-                                }
-                            }
-
-                            std::ostringstream body;
-                            body << function_signature_to_string(*f);
-                            for (const auto& req : f->requires_clauses)
-                            {
-                                body << "\nrequires "
-                                     << pred_to_string_with_subst(req, substitutions);
-                            }
-                            for (const auto& p : f->params)
-                            {
-                                if (p.refinement.has_value())
-                                {
-                                    body << "\nrefines " << p.name << ": "
-                                         << pred_to_string_with_subst(*p.refinement, substitutions);
-                                }
-                            }
-                            if (!obligations.empty())
-                            {
-                                body << "\nobligations: ";
-                                for (std::size_t i = 0; i < obligations.size(); ++i)
-                                {
-                                    if (i > 0)
-                                    {
-                                        body << ", ";
-                                    }
-                                    body << obligations[i];
-                                }
-                            }
-
-                            Json::Object contents;
-                            contents["kind"] = Json{std::string("plaintext")};
-                            contents["value"] = Json{body.str()};
-
-                            const auto range = to_lsp_range(call->callee->span, map);
-                            Json::Object hover;
-                            hover["contents"] = Json{contents};
-                            hover["range"] = lsp_range_json(range);
-
-                            response["result"] = Json{hover};
-                            write_lsp_message(json_serialize(Json{response}));
-                            continue;
-                        }
-                    }
-                }
-            }
-
-            if (best_expr)
-            {
-                const auto it = analysis->type_info.expr_types.find(best_expr->id);
-                if (it != analysis->type_info.expr_types.end())
-                {
-                    const auto type_name = std::string(curlee::types::to_string(it->second));
-                    Json::Object contents;
-                    contents["kind"] = Json{std::string("plaintext")};
-                    contents["value"] = Json{type_name};
-                    Json::Object hover;
-                    hover["contents"] = Json{contents};
-                    response["result"] = Json{hover};
-                    write_lsp_message(json_serialize(Json{response}));
-                    continue;
-                }
-            }
-
-            response["result"] = Json{std::nullptr_t{}};
-            write_lsp_message(json_serialize(Json{response}));
-            continue;
+            handle_definition_or_hover(root, *method, id_it, documents);
         }
     }
 
