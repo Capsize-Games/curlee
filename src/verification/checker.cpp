@@ -4463,160 +4463,201 @@ class Verifier
         return true;
     }
 
-    // Walk an expression purely for the verifier obligations that live inside
-    // it, without requiring the expression itself to lower to an Int/Bool value
-    // (its kind may be unmodelled, e.g. Phys or a struct). Obligations are
-    // attached to `IndexExpr` nodes (array-index bounds); calls are handled
-    // separately by check_call / check_expr_for_calls. This is what lets a call
-    // argument — including one passed to a callee the verifier does not model,
-    // such as a float-signature or non-Int/Bool-parameter callee — still have
-    // its bounds obligations discharged (blocker 2). It never lowers an
-    // unmodelled (or float) expression as Int.
-    //
-    // Every node that OWNS sub-expressions is visited — the aggregate literal
-    // forms (array repeat, struct literal) included, so an obligation inside an
-    // element/field value is never silently skipped (F3 cleanup of FU-4, whose
-    // comment previously claimed a completeness the walker did not have). A
-    // `CallExpr` is the one boundary: check_call walks its arguments itself.
-    void walk_expr_for_obligations(const Expr& e)
+    // Visit `*child` when set; the uniform null rule for optional operands.
+    template <typename F>
+    static void visit_expr_if_set(const std::unique_ptr<Expr>& child, F& visit)
     {
+        if (child != nullptr)
+        {
+            visit(*child);
+        }
+    }
+
+    // Visit the children of the structural kinds — binary/unary/group and the
+    // aggregate literals — and report whether `e` was one of them.
+    template <typename F>
+    bool for_each_structural_expr_child(const Expr& e, F& visit) const
+    {
+        bool handled = true;
         std::visit(
             [&](const auto& node)
             {
                 using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, IndexExpr>)
+                if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
                 {
-                    // lower_expr walks the index and discharges the bounds
-                    // obligation for this access.
-                    auto lowered = lower_expr(e);
-                    if (std::holds_alternative<Diagnostic>(lowered))
-                    {
-                        diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
-                    }
+                    visit(*node.lhs);
+                    visit(*node.rhs);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::UnaryExpr>)
                 {
-                    walk_expr_for_obligations(*node.lhs);
-                    walk_expr_for_obligations(*node.rhs);
+                    visit(*node.rhs);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                else if constexpr (std::is_same_v<Node,
+                                                  curlee::parser::GroupExpr>)
                 {
-                    walk_expr_for_obligations(*node.rhs);
+                    visit(*node.inner);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                else if constexpr (std::is_same_v<
+                                       Node, curlee::parser::ArrayLiteralExpr>)
                 {
-                    walk_expr_for_obligations(*node.inner);
-                }
-                else if constexpr (std::is_same_v<Node, MemberExpr>)
-                {
-                    if (node.base == nullptr)
-                    {
-                        return;
-                    }
-                    // `a[i].x` on an array of structs: the base IndexExpr's
-                    // bounds obligation still needs discharging, but NOT via
-                    // the generic IndexExpr branch above, which assumes a
-                    // scalar array's single whole-array Z3 term — a struct
-                    // array has none (see array_field_vars). lower_expr's
-                    // own MemberExpr case, called on the WHOLE expression
-                    // here (not just the base), composes the bounds check
-                    // with the field lookup correctly for a struct array.
-                    const auto* idx = std::get_if<IndexExpr>(&node.base->node);
-                    if (idx != nullptr && idx->base != nullptr)
-                    {
-                        const auto* arr_name =
-                            std::get_if<NameExpr>(&idx->base->node);
-                        const auto meta_it =
-                            arr_name != nullptr
-                                ? array_meta_.find(arr_name->name)
-                                : array_meta_.end();
-                        if (meta_it != array_meta_.end() &&
-                            meta_it->second.elem_kind == TypeKind::Struct)
-                        {
-                            auto lowered = lower_expr(e);
-                            if (std::holds_alternative<Diagnostic>(lowered))
-                            {
-                                diags_.push_back(
-                                    std::get<Diagnostic>(std::move(lowered)));
-                            }
-                            return;
-                        }
-                    }
-                    walk_expr_for_obligations(*node.base);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::ArrayLiteralExpr>)
-                {
-                    if (node.value != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.value);
-                    }
+                    visit_expr_if_set(node.value, visit);
                     for (const auto& el : node.list_elements)
                     {
-                        walk_expr_for_obligations(el);
+                        visit(el);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::StructLiteralExpr>)
+                else if constexpr (std::is_same_v<
+                                       Node,
+                                       curlee::parser::StructLiteralExpr>)
                 {
                     for (const auto& field : node.fields)
                     {
-                        if (field.value != nullptr)
-                        {
-                            walk_expr_for_obligations(*field.value);
-                        }
+                        visit_expr_if_set(field.value, visit);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PhysReadExpr>)
+                else
                 {
-                    if (node.base != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.base);
-                    }
+                    handled = false;
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::PhysWriteExpr>)
+            },
+            e.node);
+        return handled;
+    }
+
+    // Visit the children of the builtin kinds — phys read/write, port I/O and
+    // the runtime phys read/write — and report whether `e` was one of them.
+    template <typename F>
+    bool for_each_builtin_expr_child(const Expr& e, F& visit) const
+    {
+        bool handled = true;
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node,
+                                             curlee::parser::PhysReadExpr>)
                 {
-                    if (node.base != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.base);
-                    }
-                    if (node.value != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.value);
-                    }
+                    visit_expr_if_set(node.base, visit);
+                }
+                else if constexpr (std::is_same_v<
+                                       Node, curlee::parser::PhysWriteExpr>)
+                {
+                    visit_expr_if_set(node.base, visit);
+                    visit_expr_if_set(node.value, visit);
                 }
                 else if constexpr (std::is_same_v<Node, PortIOExpr>)
                 {
-                    if (node.port != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.port);
-                    }
-                    if (node.value != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.value);
-                    }
+                    visit_expr_if_set(node.port, visit);
+                    visit_expr_if_set(node.value, visit);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::RuntimePhysReadExpr>)
+                else if constexpr (std::is_same_v<
+                                       Node,
+                                       curlee::parser::RuntimePhysReadExpr>)
                 {
-                    if (node.addr != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.addr);
-                    }
+                    visit_expr_if_set(node.addr, visit);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::RuntimePhysWriteExpr>)
+                else if constexpr (std::is_same_v<
+                                       Node,
+                                       curlee::parser::RuntimePhysWriteExpr>)
                 {
-                    if (node.addr != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.addr);
-                    }
-                    if (node.value != nullptr)
-                    {
-                        walk_expr_for_obligations(*node.value);
-                    }
+                    visit_expr_if_set(node.addr, visit);
+                    visit_expr_if_set(node.value, visit);
                 }
-                // CallExpr and every leaf are boundaries: calls are handled by
-                // check_call and leaves carry no obligation.
-                (void)node;
+                else
+                {
+                    handled = false;
+                }
             },
             e.node);
+        return handled;
+    }
+
+    // Lower an `arr[i]` access purely to discharge its bounds obligation:
+    // lower_expr walks the index and raises the proof obligation.
+    void discharge_index_obligation(const Expr& e)
+    {
+        auto lowered = lower_expr(e);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+        }
+    }
+
+    // Discharge a `a[i].x` obligation on an array of structs, reporting
+    // whether `member` had that shape. Such a base IndexExpr still needs its
+    // bounds obligation discharged, but NOT as a scalar array's single
+    // whole-array Z3 term — a struct array has none (see array_field_vars).
+    // lower_expr's own MemberExpr case, called on the WHOLE expression here
+    // (not just the base), composes the bounds check with the field lookup
+    // correctly for a struct array.
+    bool discharge_struct_array_member(const Expr& e, const MemberExpr& member)
+    {
+        const auto* idx = std::get_if<IndexExpr>(&member.base->node);
+        if (idx == nullptr || idx->base == nullptr)
+        {
+            return false;
+        }
+        const auto* arr_name = std::get_if<NameExpr>(&idx->base->node);
+        const auto meta_it = arr_name != nullptr
+                                 ? array_meta_.find(arr_name->name)
+                                 : array_meta_.end();
+        if (meta_it == array_meta_.end() ||
+            meta_it->second.elem_kind != TypeKind::Struct)
+        {
+            return false;
+        }
+        auto lowered = lower_expr(e);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+        }
+        return true;
+    }
+
+    // Walk an expression purely for the verifier obligations that live inside
+    // it, without requiring the expression itself to lower to an Int/Bool
+    // value (its kind may be unmodelled, e.g. Phys or a struct). Obligations
+    // are attached to `IndexExpr` nodes (array-index bounds); calls are
+    // handled separately by check_call / check_expr_for_calls. This is what
+    // lets a call argument — including one passed to a callee the verifier
+    // does not model, such as a float-signature or non-Int/Bool-parameter
+    // callee — still have its bounds obligations discharged (blocker 2). It
+    // never lowers an unmodelled (or float) expression as Int.
+    //
+    // Every node that OWNS sub-expressions is visited — the aggregate literal
+    // forms (array repeat, struct literal) included, so an obligation inside
+    // an element/field value is never silently skipped (F3 cleanup of FU-4,
+    // whose comment previously claimed a completeness the walker did not
+    // have). A `CallExpr` is the one boundary: check_call walks its arguments
+    // itself; a leaf carries no obligation of its own.
+    void walk_expr_for_obligations(const Expr& e)
+    {
+        if (std::holds_alternative<IndexExpr>(e.node))
+        {
+            discharge_index_obligation(e);
+            return;
+        }
+        if (const auto* member = std::get_if<MemberExpr>(&e.node);
+            member != nullptr)
+        {
+            if (member->base == nullptr)
+            {
+                return;
+            }
+            if (discharge_struct_array_member(e, *member))
+            {
+                return;
+            }
+            walk_expr_for_obligations(*member->base);
+            return;
+        }
+        auto visit = [&](const Expr& child) { walk_expr_for_obligations(child); };
+        if (for_each_structural_expr_child(e, visit))
+        {
+            return;
+        }
+        (void)for_each_builtin_expr_child(e, visit);
     }
 
     void walk_call_args_for_obligations(const CallExpr& call)
