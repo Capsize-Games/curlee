@@ -32,23 +32,13 @@ class Lexer
             }
 
             const char c = peek();
+            const char next = peek_next();
 
-            const auto next = peek_next();
-
-            // Identifiers / keywords
             if (is_ident_start(c))
             {
-                advance();
-                while (!is_at_end() && is_ident_continue(peek()))
-                {
-                    advance();
-                }
-                const std::string_view lexeme = input_.substr(start, pos_ - start);
-                tokens.push_back(make_token(keyword_or_ident(lexeme), start, pos_));
+                lex_identifier(tokens, start);
                 continue;
             }
-
-            // Numbers (integer, physical-address and floating-point literals)
             if (std::isdigit(static_cast<unsigned char>(c)) != 0)
             {
                 if (auto err = lex_number(start, tokens))
@@ -57,207 +47,137 @@ class Lexer
                 }
                 continue;
             }
-
-            // Strings (MVP: double-quoted, basic escapes; no interpolation)
             if (c == '"')
             {
-                advance();
-                while (!is_at_end())
+                if (auto err = lex_string(tokens, start))
                 {
-                    const char ch = peek();
-                    if (ch == '"')
-                    {
-                        advance();
-                        tokens.push_back(make_token(TokenKind::StringLiteral, start, pos_));
-                        break;
-                    }
-
-                    if (ch == '\n' || ch == '\r')
-                    {
-                        return make_error(start, pos_, "unterminated string literal");
-                    }
-
-                    if (ch == '\\')
-                    {
-                        // Escape sequence: consume backslash + one char if present.
-                        advance();
-                        if (is_at_end())
-                        {
-                            return make_error(start, pos_, "unterminated string literal");
-                        }
-                        advance();
-                        continue;
-                    }
-
-                    advance();
+                    return *err;
                 }
-
-                if (is_at_end())
-                {
-                    return make_error(start, pos_, "unterminated string literal");
-                }
-
                 continue;
             }
-
-            // Two-character operators
-            if (c == '-' && next == '>')
+            if (lex_two_char_operator(c, next, tokens, start))
             {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::Arrow, start, pos_));
                 continue;
             }
-
-            if (c == '=' && next == '=')
+            if (auto err = lex_single_char_operator(c, tokens, start))
             {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::EqualEqual, start, pos_));
-                continue;
-            }
-
-            if (c == '!' && next == '=')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::BangEqual, start, pos_));
-                continue;
-            }
-
-            if (c == '<' && next == '=')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::LessEqual, start, pos_));
-                continue;
-            }
-
-            if (c == '>' && next == '=')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::GreaterEqual, start, pos_));
-                continue;
-            }
-
-            if (c == '&' && next == '&')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::AndAnd, start, pos_));
-                continue;
-            }
-
-            if (c == '|' && next == '|')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::OrOr, start, pos_));
-                continue;
-            }
-
-            if (c == '<' && next == '<')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::ShiftLeft, start, pos_));
-                continue;
-            }
-
-            if (c == '>' && next == '>')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::ShiftRight, start, pos_));
-                continue;
-            }
-
-            if (c == ':' && next == ':')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::ColonColon, start, pos_));
-                continue;
-            }
-
-            if (c == '.' && next == '.')
-            {
-                pos_ += 2;
-                tokens.push_back(make_token(TokenKind::DotDot, start, pos_));
-                continue;
-            }
-
-            // Single-character tokens
-            advance();
-            switch (c)
-            {
-            case '(':
-                tokens.push_back(make_token(TokenKind::LParen, start, pos_));
-                break;
-            case ')':
-                tokens.push_back(make_token(TokenKind::RParen, start, pos_));
-                break;
-            case '{':
-                tokens.push_back(make_token(TokenKind::LBrace, start, pos_));
-                break;
-            case '}':
-                tokens.push_back(make_token(TokenKind::RBrace, start, pos_));
-                break;
-            case '[':
-                tokens.push_back(make_token(TokenKind::LBracket, start, pos_));
-                break;
-            case ']':
-                tokens.push_back(make_token(TokenKind::RBracket, start, pos_));
-                break;
-            case ';':
-                tokens.push_back(make_token(TokenKind::Semicolon, start, pos_));
-                break;
-            case ',':
-                tokens.push_back(make_token(TokenKind::Comma, start, pos_));
-                break;
-            case ':':
-                tokens.push_back(make_token(TokenKind::Colon, start, pos_));
-                break;
-            case '.':
-                tokens.push_back(make_token(TokenKind::Dot, start, pos_));
-                break;
-            case '+':
-                tokens.push_back(make_token(TokenKind::Plus, start, pos_));
-                break;
-            case '-':
-                tokens.push_back(make_token(TokenKind::Minus, start, pos_));
-                break;
-            case '*':
-                tokens.push_back(make_token(TokenKind::Star, start, pos_));
-                break;
-            case '/':
-                tokens.push_back(make_token(TokenKind::Slash, start, pos_));
-                break;
-            case '=':
-                tokens.push_back(make_token(TokenKind::Equal, start, pos_));
-                break;
-            case '!':
-                tokens.push_back(make_token(TokenKind::Bang, start, pos_));
-                break;
-            case '<':
-                tokens.push_back(make_token(TokenKind::Less, start, pos_));
-                break;
-            case '>':
-                tokens.push_back(make_token(TokenKind::Greater, start, pos_));
-                break;
-            case '&':
-                tokens.push_back(make_token(TokenKind::Amp, start, pos_));
-                break;
-            case '|':
-                tokens.push_back(make_token(TokenKind::Pipe, start, pos_));
-                break;
-            case '^':
-                tokens.push_back(make_token(TokenKind::Caret, start, pos_));
-                break;
-            case '~':
-                tokens.push_back(make_token(TokenKind::Tilde, start, pos_));
-                break;
-            case '%':
-                tokens.push_back(make_token(TokenKind::Percent, start, pos_));
-                break;
-            default:
-                return make_error(start, pos_, "invalid character");
+                return *err;
             }
         }
     }
 
   private:
+
+    void lex_identifier(std::vector<Token>& tokens, std::size_t start)
+    {
+        advance();
+        while (!is_at_end() && is_ident_continue(peek()))
+        {
+            advance();
+        }
+        const std::string_view lexeme = input_.substr(start, pos_ - start);
+        tokens.push_back(make_token(keyword_or_ident(lexeme), start, pos_));
+    }
+
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    lex_string(std::vector<Token>& tokens, std::size_t start)
+    {
+        advance();
+        while (!is_at_end())
+        {
+            const char ch = peek();
+            if (ch == '"')
+            {
+                advance();
+                tokens.push_back(make_token(TokenKind::StringLiteral, start, pos_));
+                return std::nullopt;
+            }
+            if (ch == '\n' || ch == '\r')
+            {
+                return make_error(start, pos_, "unterminated string literal");
+            }
+            if (ch == '\\')
+            {
+                advance();
+                if (is_at_end())
+                {
+                    return make_error(start, pos_, "unterminated string literal");
+                }
+                advance();
+                continue;
+            }
+            advance();
+        }
+        return make_error(start, pos_, "unterminated string literal");
+    }
+
+    bool lex_two_char_operator(char c, char next, std::vector<Token>& tokens,
+                               std::size_t start)
+    {
+        static constexpr struct
+        {
+            char first;
+            char second;
+            TokenKind kind;
+        } kTwoChar[] = {
+            {'-', '>', TokenKind::Arrow},
+            {'=', '=', TokenKind::EqualEqual},
+            {'!', '=', TokenKind::BangEqual},
+            {'<', '=', TokenKind::LessEqual},
+            {'>', '=', TokenKind::GreaterEqual},
+            {'&', '&', TokenKind::AndAnd},
+            {'|', '|', TokenKind::OrOr},
+            {'<', '<', TokenKind::ShiftLeft},
+            {'>', '>', TokenKind::ShiftRight},
+            {':', ':', TokenKind::ColonColon},
+            {'.', '.', TokenKind::DotDot},
+        };
+        for (const auto& op : kTwoChar)
+        {
+            if (c == op.first && next == op.second)
+            {
+                pos_ += 2;
+                tokens.push_back(make_token(op.kind, start, pos_));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic>
+    lex_single_char_operator(char c, std::vector<Token>& tokens,
+                             std::size_t start)
+    {
+        static constexpr struct
+        {
+            char ch;
+            TokenKind kind;
+        } kSingle[] = {
+            {'(', TokenKind::LParen},    {')', TokenKind::RParen},
+            {'{', TokenKind::LBrace},    {'}', TokenKind::RBrace},
+            {'[', TokenKind::LBracket},  {']', TokenKind::RBracket},
+            {';', TokenKind::Semicolon}, {',', TokenKind::Comma},
+            {':', TokenKind::Colon},     {'.', TokenKind::Dot},
+            {'+', TokenKind::Plus},      {'-', TokenKind::Minus},
+            {'*', TokenKind::Star},      {'/', TokenKind::Slash},
+            {'=', TokenKind::Equal},     {'!', TokenKind::Bang},
+            {'<', TokenKind::Less},      {'>', TokenKind::Greater},
+            {'&', TokenKind::Amp},       {'|', TokenKind::Pipe},
+            {'^', TokenKind::Caret},     {'~', TokenKind::Tilde},
+            {'%', TokenKind::Percent},
+        };
+        for (const auto& op : kSingle)
+        {
+            if (c == op.ch)
+            {
+                advance();
+                tokens.push_back(make_token(op.kind, start, pos_));
+                return std::nullopt;
+            }
+        }
+        advance();
+        return make_error(start, pos_, "invalid character");
+    }
     std::string_view input_;
     std::size_t pos_ = 0;
 
