@@ -18,6 +18,8 @@ static void fail(const std::string& msg)
 // White-box include to reach internal helpers in src/vm/vm.cpp.
 #include "../src/vm/vm.cpp"
 
+using namespace curlee::vm::vm_detail;
+
 static void set_nonblocking_should_ignore_invalid_fd()
 {
     // Should not crash.
