@@ -7140,178 +7140,176 @@ class Verifier
         check_scoped_block(*s.body, expected_return);
     }
 
+    // The condition's *sound* taken/not-taken facts (§4.3 step 6). A float
+    // condition installs the margin-carrying pair — the exact relation is
+    // never asserted in either branch (B2); everything else keeps the exact
+    // pre-F3 lowering byte for byte.
+    struct IfConditionFacts
+    {
+        std::optional<z3::expr> fact;
+        std::optional<z3::expr> deny;
+    };
+
+    IfConditionFacts lower_if_condition_facts(const Expr& cond)
+    {
+        IfConditionFacts out;
+        if (expr_has_float_comparison(cond))
+        {
+            std::optional<BranchFacts> facts;
+            if (lower_condition_facts(cond, facts) && facts.has_value())
+            {
+                out.fact = facts->assume;
+                out.deny = facts->deny;
+            }
+            return out;
+        }
+        auto lowered = lower_expr(cond);
+        if (std::holds_alternative<ExprValue>(lowered))
+        {
+            auto value = std::get<ExprValue>(std::move(lowered));
+            if (value.kind == TypeKind::Bool)
+            {
+                out.fact = std::move(value.expr);
+            }
+        }
+        return out;
+    }
+
+    // The post-branch state one `if` arm leaves behind: the bindings it wrote,
+    // the float carriers it touched, the facts it established (its own
+    // condition included) and whether it diverged.
+    struct BranchOutcome
+    {
+        bool diverged = false;
+        std::unordered_map<std::string_view, z3::expr> int_vars;
+        std::unordered_map<std::string_view, z3::expr> bool_vars;
+        std::unordered_map<std::string_view, z3::expr> array_vars;
+        std::unordered_map<std::string_view, FloatState> float_vars;
+        std::vector<z3::expr> facts;
+    };
+
+    // Check one `if` arm in a fresh scope, assuming `assume` for its whole
+    // body and snapshotting the post-state before the scope is popped. Whether
+    // the arm diverges (an unconditional break/continue, possibly nested
+    // inside further if/block/unsafe wrappers) is recorded, since a diverging
+    // arm's post-state must not reach the join. control_diverged_ is reset
+    // before and after the arm so one arm's divergence cannot leak into the
+    // other's check.
+    BranchOutcome
+    run_branch(const std::vector<Stmt>& stmts, TypeKind expected_return,
+               const std::optional<z3::expr>& assume,
+               const std::unordered_set<std::string_view>& assigned)
+    {
+        BranchOutcome out;
+        push_scope();
+        const std::size_t facts_start = facts_.size();
+        if (assume.has_value())
+        {
+            facts_.push_back(*assume);
+        }
+        control_diverged_ = false;
+        out.diverged = check_stmts(stmts, expected_return);
+        control_diverged_ = false;
+        out.int_vars = lower_ctx_.int_vars;
+        out.bool_vars = lower_ctx_.bool_vars;
+        out.array_vars = lower_ctx_.array_vars;
+        out.float_vars = snapshot_float_states(assigned);
+        out.facts.assign(facts_.begin() +
+                             static_cast<std::ptrdiff_t>(facts_start),
+                         facts_.end());
+        pop_scope();
+        return out;
+    }
+
+    // Names reassigned in either branch (transitively through nested
+    // blocks/ifs/whiles/matches/unsafe) and names SHADOWED by a `let` in a
+    // branch. A shadowed name's assignments target the branch-local shadow, so
+    // it must NOT be joined: the outer binding is restored by pop_scope and
+    // stays unchanged.
+    void collect_branch_names(const IfStmt& s,
+                              std::unordered_set<std::string_view>& assigned,
+                              std::unordered_set<std::string_view>& shadowed)
+    {
+        collect_assigned_names(*s.then_block, assigned);
+        collect_declared_names(*s.then_block, shadowed);
+        if (s.else_block != nullptr)
+        {
+            collect_assigned_names(*s.else_block, assigned);
+            collect_declared_names(*s.else_block, shadowed);
+        }
+    }
+
     void check_stmt_node(const IfStmt& s, Span, TypeKind expected_return)
     {
         check_expr_for_calls(s.cond);
-
-        // The condition's *sound* taken/not-taken facts (§4.3 step 6). A float
-        // condition installs the margin-carrying pair — the exact relation is
-        // never asserted in either branch (B2); everything else keeps the exact
-        // pre-F3 lowering byte for byte.
-        std::optional<z3::expr> cond_fact;
-        std::optional<z3::expr> cond_deny;
-        if (expr_has_float_comparison(s.cond))
-        {
-            std::optional<BranchFacts> facts;
-            if (lower_condition_facts(s.cond, facts) && facts.has_value())
-            {
-                cond_fact = facts->assume;
-                cond_deny = facts->deny;
-            }
-        }
-        else
-        {
-            auto lowered = lower_expr(s.cond);
-            if (std::holds_alternative<ExprValue>(lowered))
-            {
-                auto value = std::get<ExprValue>(std::move(lowered));
-                if (value.kind == TypeKind::Bool)
-                {
-                    cond_fact = std::move(value.expr);
-                }
-            }
-        }
+        const IfConditionFacts cond = lower_if_condition_facts(s.cond);
 
         // Pre-branch bindings: names the branches reassign are JOINED into the
         // continuation below, so snapshot the entry bindings to fall back to
         // the pre-branch value for a branch that leaves a name untouched (and
-        // for the if's not-taken path).
+        // for the if's not-taken path). The pre-branch float carriers are the
+        // same fallback for a branch that leaves a float binding untouched
+        // (issue #305 F3).
         const auto pre_int = lower_ctx_.int_vars;
         const auto pre_bool = lower_ctx_.bool_vars;
-
-        // Names reassigned in either branch (transitively through nested
-        // blocks/ifs/whiles/matches/unsafe) and names SHADOWED by a `let` in a
-        // branch. A shadowed name's assignments target the branch-local
-        // shadow, so it must NOT be joined: the outer binding is restored by
-        // pop_scope and stays unchanged.
         std::unordered_set<std::string_view> assigned_names;
         std::unordered_set<std::string_view> shadowed_names;
-        collect_assigned_names(*s.then_block, assigned_names);
-        collect_declared_names(*s.then_block, shadowed_names);
-        if (s.else_block != nullptr)
-        {
-            collect_assigned_names(*s.else_block, assigned_names);
-            collect_declared_names(*s.else_block, shadowed_names);
-        }
-
-        // Pre-branch carrier state of the assigned names (issue #305 F3
-        // blocker): the fallback for a branch (or the not-taken path) that
-        // leaves a float binding untouched.
+        collect_branch_names(s, assigned_names, shadowed_names);
         const auto pre_float = snapshot_float_states(assigned_names);
 
-        // Post-branch bindings and the facts each branch contributes to the
-        // continuation (everything the branch learned EXCEPT its condition
-        // assumption, which must not escape: the continuation cannot assume
-        // the branch was taken).
-        std::unordered_map<std::string_view, z3::expr> post_then_int;
-        std::unordered_map<std::string_view, z3::expr> post_then_bool;
-        std::unordered_map<std::string_view, z3::expr> post_else_int;
-        std::unordered_map<std::string_view, z3::expr> post_else_bool;
-        std::unordered_map<std::string_view, z3::expr> post_then_array;
-        std::unordered_map<std::string_view, z3::expr> post_else_array;
-        std::unordered_map<std::string_view, FloatState> post_then_float;
-        std::unordered_map<std::string_view, FloatState> post_else_float;
-        // Everything each path established, its own condition included:
-        // the join asserts these only together with the path they belong
-        // to (see join_branch_states).
-        std::vector<z3::expr> then_facts;
-        std::vector<z3::expr> else_facts;
+        const BranchOutcome then_state = run_branch(
+            s.then_block->stmts, expected_return, cond.fact, assigned_names);
 
-        // Whether each branch diverges (an unconditional break/continue,
-        // possibly nested inside further if/block/unsafe wrappers) — a
-        // diverging branch's post-state must not be joined into the
-        // continuation, since control never reaches "after the if" along
-        // that path. control_diverged_ is reset before each branch so one
-        // branch's divergence cannot leak into the other's check.
-        bool then_diverged = false;
-        {
-            push_scope();
-            const std::size_t branch_facts_start = facts_.size();
-            if (cond_fact.has_value())
-            {
-                facts_.push_back(*cond_fact);
-            }
-            control_diverged_ = false;
-            then_diverged = check_stmts(s.then_block->stmts, expected_return);
-            control_diverged_ = false;
-            post_then_int = lower_ctx_.int_vars;
-            post_then_bool = lower_ctx_.bool_vars;
-            post_then_array = lower_ctx_.array_vars;
-            post_then_float = snapshot_float_states(assigned_names);
-            then_facts.assign(
-                facts_.begin() + static_cast<std::ptrdiff_t>(branch_facts_start),
-                facts_.end());
-            pop_scope();
-        }
-
-        bool else_diverged = false;
+        BranchOutcome else_state;
         if (s.else_block != nullptr)
         {
-            push_scope();
-            const std::size_t branch_facts_start = facts_.size();
             const std::optional<z3::expr> neg_cond =
-                cond_deny.has_value() ? cond_deny
-                                      : (cond_fact.has_value()
-                                             ? std::optional<z3::expr>(!*cond_fact)
-                                             : std::nullopt);
-            if (neg_cond.has_value())
-            {
-                facts_.push_back(*neg_cond);
-            }
-            control_diverged_ = false;
-            else_diverged = check_stmts(s.else_block->stmts, expected_return);
-            control_diverged_ = false;
-            post_else_int = lower_ctx_.int_vars;
-            post_else_bool = lower_ctx_.bool_vars;
-            post_else_array = lower_ctx_.array_vars;
-            post_else_float = snapshot_float_states(assigned_names);
-            else_facts.assign(
-                facts_.begin() + static_cast<std::ptrdiff_t>(branch_facts_start),
-                facts_.end());
-            pop_scope();
+                cond.deny.has_value()
+                    ? cond.deny
+                    : (cond.fact.has_value()
+                           ? std::optional<z3::expr>(!*cond.fact)
+                           : std::nullopt);
+            else_state = run_branch(s.else_block->stmts, expected_return,
+                                    neg_cond, assigned_names);
         }
-        else if (cond_fact.has_value())
+        else if (cond.fact.has_value())
         {
             // The not-taken path of an `if` with no else: only its
             // condition is known.
-            else_facts.push_back(cond_deny.has_value() ? *cond_deny
-                                                       : !*cond_fact);
+            else_state.facts.push_back(cond.deny.has_value() ? *cond.deny
+                                                             : !*cond.fact);
         }
 
         // Join: rebind each assigned name to a fresh join symbol, and
         // assert each path's facts only together with that path (see
-        // join_branch_states). The empty post_else maps model the if's
+        // join_branch_states). An empty else-side map models the if's
         // not-taken path (the value stays at pre), so `if (c) { x = 1; }`
-        // joins to `(c && x' == x_then) || (!c && x' == x_pre)`. A
-        // diverging branch contributes no candidate at all (its own
-        // post-state is discarded, per the comment above), leaving just
-        // the surviving branch(es) — see build_branch_candidates.
+        // joins to `(c && x' == x_then) || (!c && x' == x_pre)`. A diverging
+        // branch contributes no candidate at all (its own post-state is
+        // discarded, per run_branch), leaving just the surviving branch(es) —
+        // see build_branch_candidates.
         const bool has_else = s.else_block != nullptr;
-        const bool else_side_diverged = has_else && else_diverged;
+        const bool else_side_diverged = has_else && else_state.diverged;
         join_branch_states(
             pre_int, pre_bool,
-            build_branch_candidates(
-                then_diverged, post_then_int,
-                else_side_diverged, post_else_int),
-            build_branch_candidates(
-                then_diverged, post_then_bool,
-                else_side_diverged, post_else_bool),
-            build_branch_candidates(
-                then_diverged, post_then_array,
-                else_side_diverged, post_else_array),
+            build_branch_candidates(then_state.diverged, then_state.int_vars,
+                                    else_side_diverged, else_state.int_vars),
+            build_branch_candidates(then_state.diverged, then_state.bool_vars,
+                                    else_side_diverged, else_state.bool_vars),
+            build_branch_candidates(then_state.diverged, then_state.array_vars,
+                                    else_side_diverged, else_state.array_vars),
             pre_float,
-            build_branch_candidates(
-                then_diverged, post_then_float,
-                else_side_diverged, post_else_float),
-            build_branch_candidates(then_diverged, then_facts,
-                                    else_side_diverged, else_facts),
+            build_branch_candidates(then_state.diverged, then_state.float_vars,
+                                    else_side_diverged, else_state.float_vars),
+            build_branch_candidates(then_state.diverged, then_state.facts,
+                                    else_side_diverged, else_state.facts),
             assigned_names, shadowed_names);
         havoc_construct_state(assigned_names, shadowed_names);
 
         // The if statement as a whole diverges only when EVERY path does:
         // the then-branch, and (if present) the else-branch too. With no
         // else, the not-taken path always continues normally.
-        control_diverged_ = then_diverged && else_side_diverged;
+        control_diverged_ = then_state.diverged && else_side_diverged;
     }
 
     // Builds the candidate-post-state vector join_branch_states expects,
@@ -7319,9 +7317,9 @@ class Verifier
     // check_stmt_node(IfStmt) above) instead of joining its now-stale
     // post-state as if control could still reach the continuation via it.
     template <typename MapT>
-    [[nodiscard]] static std::vector<MapT> build_branch_candidates(
-        bool then_diverged, const MapT& post_then, bool else_diverged,
-        const MapT& post_else)
+    [[nodiscard]] static std::vector<MapT>
+    build_branch_candidates(bool then_diverged, const MapT& post_then,
+                            bool else_diverged, const MapT& post_else)
     {
         std::vector<MapT> candidates;
         if (!then_diverged)
