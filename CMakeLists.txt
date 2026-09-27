@@ -111,6 +111,13 @@ set(CURLEE_PARSER_DUMPER_SOURCES
   src/parser/parser_dumper_stmt.cpp
 )
 
+# lsp_json.h declares the LSP JSON layer; its definitions live in separate
+# translation units, so any target compiling the LSP code must carry these.
+set(CURLEE_LSP_JSON_SOURCES
+  src/lsp/lsp_json.cpp
+  src/lsp/lsp_json_writer.cpp
+)
+
 set(CURLEE_PARSER_SOURCES
   src/parser/parser.cpp
   ${CURLEE_PARSER_DUMPER_SOURCES}
@@ -160,6 +167,7 @@ install(TARGETS curlee
 
 add_executable(curlee_lsp
   src/lsp/lsp.cpp
+  ${CURLEE_LSP_JSON_SOURCES}
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
@@ -445,6 +453,7 @@ set_tests_properties(curlee_lsp_hover_golden_tests PROPERTIES WORKING_DIRECTORY 
 
 add_executable(curlee_lsp_internal_tests
   tests/lsp_internal_tests.cpp
+  ${CURLEE_LSP_JSON_SOURCES}
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
