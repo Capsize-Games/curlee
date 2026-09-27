@@ -28,8 +28,10 @@ It reuses the auditor's measurements rather than re-implementing them.
 
 Coverage is ratcheted the same way. `scripts/coverage_gate.py` runs
 `scripts/coverage.sh`, reads the summary JSON it writes, and rejects a change
-whose line, function, or branch percentage falls below
-`scripts/quality/coverage_baseline.json`. Raise the baseline deliberately with
+whose uncovered line, function, or branch count rises above
+`scripts/quality/coverage_baseline.json`. Counting uncovered code rather than
+a percentage keeps the gate stable when a refactor moves covered code between
+files. Raise the baseline deliberately with
 `python3 scripts/coverage_gate.py --update-baseline`. The pre-commit hook runs
 it when `src/`, `include/`, `tests/`, or a CMake preset changes (bypass once
 with `CURLEE_SKIP_COVERAGE=1`); the CI workflow is authoritative.

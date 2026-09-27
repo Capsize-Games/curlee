@@ -1,5 +1,11 @@
 {
+  "branch_covered": 19352,
   "branch_percent": 84.5,
+  "branch_total": 22913,
+  "function_covered": 1944,
   "function_percent": 89.1,
-  "line_percent": 91.9
+  "function_total": 2182,
+  "line_covered": 18418,
+  "line_percent": 91.8,
+  "line_total": 20053
 }
