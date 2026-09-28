@@ -170,6 +170,39 @@ static void check_large_integer_array_literal()
     }
 }
 
+static void check_large_control_flow_targets()
+{
+    const fs::path fixture = fs::temp_directory_path() /
+        ("curlee_long_targets_" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".curlee");
+    {
+        std::ofstream source(fixture, std::ios::binary);
+        if (!source)
+        {
+            fail("failed to create long control-flow regression source");
+        }
+        source << "fn main() -> Int {\n  pad();\n  return target();\n}\n"
+                  "fn pad() -> Unit {\n  if (false) {\n";
+        for (std::size_t i = 0; i < 7000; ++i)
+        {
+            source << "    let value" << i << ": Int = " << i << ";\n";
+        }
+        source << "  }\n  return;\n}\n"
+                  "fn target() -> Int {\n  return 77;\n}\n";
+    }
+
+    std::string out;
+    std::string err;
+    const int rc = run_cli({"curlee", "run", fixture.string()}, out, err);
+    std::error_code ignored;
+    fs::remove(fixture, ignored);
+    if (rc != 0 || out.find("result 77") == std::string::npos)
+    {
+        fail("control-flow and call targets above 64 KiB must run; output:\n" +
+             out + err);
+    }
+}
+
 // An `else if` chain (else_if_chain.curlee) and its hand-nested twin
 // (else_if_chain_nested.curlee) must emit identical C.
 // Each already matches its own golden via the loop in main(); this checks
@@ -817,6 +850,7 @@ int main(int argc, char** argv)
     const fs::path fixtures_dir = argv[1];
 
     check_large_integer_array_literal();
+    check_large_control_flow_targets();
 
     // Imported functions may be called through either their alias or their
     // full module path in the generated freestanding translation unit.

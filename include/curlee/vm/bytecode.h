@@ -118,6 +118,12 @@ enum class OpCode : std::uint8_t
     // Build an Int array from a packed byte-string constant. This keeps large
     // constant list literals from expanding past the VM's short branch range.
     ArrayFromPacked,
+
+    // 32-bit absolute control-flow targets for programs whose combined
+    // bytecode exceeds the legacy 16-bit address space.
+    JumpLong,
+    JumpIfFalseLong,
+    CallLong,
 };
 
 /** @brief A compiled chunk of bytecode, constants and span map. */
@@ -146,6 +152,15 @@ struct Chunk
         code.push_back(static_cast<std::uint8_t>((value >> 8) & 0xFF));
         spans.push_back(span);
         spans.push_back(span);
+    }
+
+    void emit_u32(std::uint32_t value, curlee::source::Span span = {})
+    {
+        for (unsigned byte = 0; byte < sizeof(value); ++byte)
+        {
+            code.push_back(static_cast<std::uint8_t>(value >> (byte * 8)));
+            spans.push_back(span);
+        }
     }
 
     void emit_constant(Value value, curlee::source::Span span = {})

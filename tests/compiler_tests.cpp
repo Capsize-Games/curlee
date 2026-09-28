@@ -73,6 +73,12 @@ static std::vector<curlee::vm::OpCode> decode_ops(const curlee::vm::Chunk& chunk
         case OpCode::ArrayNew:
             ip += 2;
             break;
+        case OpCode::JumpLong:
+        case OpCode::JumpIfFalseLong:
+        case OpCode::CallLong:
+        case OpCode::ArrayFromPacked:
+            ip += 4;
+            break;
         case OpCode::Add:
         case OpCode::Sub:
         case OpCode::Mul:
