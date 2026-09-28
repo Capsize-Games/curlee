@@ -79,6 +79,26 @@ using codegen_detail::mangle_type_name;
 using codegen_detail::mangle_variant_name;
 using codegen_detail::strip_underscores;
 
+bool collect_member_chain(const Expr& expr,
+                          std::vector<std::string_view>& parts)
+{
+    if (const auto* name = std::get_if<NameExpr>(&expr.node); name != nullptr)
+    {
+        parts.push_back(name->name);
+        return true;
+    }
+    if (const auto* member = std::get_if<MemberExpr>(&expr.node);
+        member != nullptr && member->base != nullptr)
+    {
+        if (!collect_member_chain(*member->base, parts))
+        {
+            return false;
+        }
+        parts.push_back(member->member);
+        return true;
+    }
+    return false;
+}
 
 // ---------------------------------------------------------------------------
 // Port I/O usage scan
@@ -783,6 +803,26 @@ class CEmitter
         {
             function_names_.insert(f.name);
         }
+    }
+
+    bool
+    is_import_qualifier(const std::vector<std::string_view>& qualifier) const
+    {
+        for (const auto& import : program_->imports)
+        {
+            if (import.alias.has_value() && qualifier.size() == 1 &&
+                qualifier.front() == *import.alias)
+            {
+                return true;
+            }
+            if (qualifier.size() == import.path.size() &&
+                std::equal(qualifier.begin(), qualifier.end(),
+                           import.path.begin()))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     static const Function* find_main(const Program& program)
@@ -2855,8 +2895,34 @@ class CEmitter
         }
         else
         {
-            push_error(span, "only name calls are supported in freestanding target");
-            return "0";
+            std::vector<std::string_view> parts;
+            if (!collect_member_chain(*expr.callee, parts) || parts.size() < 2)
+            {
+                push_error(
+                    span,
+                    "only name calls and module-qualified calls are supported "
+                    "in freestanding target");
+                return "0";
+            }
+            const std::vector<std::string_view> qualifier(parts.begin(),
+                                                          parts.end() - 1);
+            if (!is_import_qualifier(qualifier))
+            {
+                std::string name;
+                for (const auto part : qualifier)
+                {
+                    if (!name.empty())
+                    {
+                        name += ".";
+                    }
+                    name += part;
+                }
+                push_error(span,
+                           "unknown module qualifier in freestanding call: '" +
+                               name + "'");
+                return "0";
+            }
+            callee_fn_name = parts.back();
         }
 
         if (!function_names_.contains(callee_fn_name))
