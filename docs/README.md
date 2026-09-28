@@ -16,6 +16,7 @@ truth while Curlee is in "production-readiness stabilization":
 | File | Purpose |
 | --- | --- |
 | [`../README.md`](../README.md) | Project overview, build & run instructions |
+| [`modules.md`](modules.md) | Import resolution, merged visibility, and module linking |
 | [`cpp23-best-practices.md`](cpp23-best-practices.md) | C++23 reference for LLM agents contributing code |
 | [`loop-contracts.md`](loop-contracts.md) | Loop invariants and `decreases` variant clauses (issue #261) |
 | [`contract-language.md`](contract-language.md) | What `requires`/`ensures` can state: ghost functions, array reads, static invariants, `modifies` |
