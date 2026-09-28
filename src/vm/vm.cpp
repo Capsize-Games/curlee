@@ -1357,6 +1357,53 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             push(Value::array_v(elem_name, std::move(items)));
             break;
         }
+        case OpCode::ArrayFromPacked:
+        {
+            if (ip + 3 >= chunk.code.size())
+            {
+                return err_result("truncated packed array operands", span);
+            }
+            const auto type_idx = static_cast<std::uint16_t>(
+                chunk.code[ip] | (chunk.code[ip + 1] << 8));
+            const auto data_idx = static_cast<std::uint16_t>(
+                chunk.code[ip + 2] | (chunk.code[ip + 3] << 8));
+            ip += 4;
+            if (type_idx >= chunk.constants.size() ||
+                chunk.constants[type_idx].kind != ValueKind::String)
+            {
+                return err_result("packed array element type index out of range", span);
+            }
+            if (data_idx >= chunk.constants.size() ||
+                chunk.constants[data_idx].kind != ValueKind::String)
+            {
+                return err_result("packed array data index out of range", span);
+            }
+
+            const auto& packed = chunk.constants[data_idx].string_value;
+            if (packed.size() % sizeof(std::int64_t) != 0)
+            {
+                return err_result("packed array data has invalid length", span);
+            }
+            std::vector<Value> items;
+            items.reserve(packed.size() / sizeof(std::int64_t));
+            for (std::size_t offset = 0; offset < packed.size();
+                 offset += sizeof(std::int64_t))
+            {
+                std::uint64_t bits = 0;
+                for (unsigned byte = 0; byte < sizeof(bits); ++byte)
+                {
+                    bits |= static_cast<std::uint64_t>(
+                                static_cast<unsigned char>(packed[offset + byte]))
+                            << (byte * 8);
+                }
+                std::int64_t value = 0;
+                std::memcpy(&value, &bits, sizeof(value));
+                items.push_back(Value::int_v(value));
+            }
+            push(Value::array_v(chunk.constants[type_idx].string_value,
+                                std::move(items)));
+            break;
+        }
         case OpCode::ArrayGet:
         {
             auto index = pop();

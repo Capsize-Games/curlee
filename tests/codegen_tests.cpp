@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 #include <curlee/cli/cli.h>
 #include <cstdlib>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -130,6 +131,42 @@ static void run_negative_case(const fs::path& fixture, const std::string& expect
     {
         fail("expected stderr to contain '" + expected_diag + "' for " +
              fixture.string() + ":\n" + err);
+    }
+}
+
+static void check_large_integer_array_literal()
+{
+    const fs::path fixture = fs::temp_directory_path() /
+        ("curlee_issue65_" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".curlee");
+    {
+        std::ofstream source(fixture, std::ios::binary);
+        if (!source)
+        {
+            fail("failed to create large integer array regression source");
+        }
+        source << "fn main() -> Int {\n  let values: [Int; 8192] = [";
+        for (std::size_t i = 0; i < 8192; ++i)
+        {
+            if (i != 0)
+            {
+                source << ',';
+            }
+            source << i;
+        }
+        source << "];\n  return values[8191];\n}\n";
+    }
+
+    std::string out;
+    std::string err;
+    const int rc = run_cli({"curlee", "run", "--fuel", "100000000",
+                            fixture.string()}, out, err);
+    std::error_code ignored;
+    fs::remove(fixture, ignored);
+    if (rc != 0 || out.find("result 8191") == std::string::npos)
+    {
+        fail("8,192-element integer literal must run without bytecode branch "
+             "wraparound; output:\n" + out + err);
     }
 }
 
@@ -778,6 +815,8 @@ int main(int argc, char** argv)
     }
 
     const fs::path fixtures_dir = argv[1];
+
+    check_large_integer_array_literal();
 
     // Imported functions may be called through either their alias or their
     // full module path in the generated freestanding translation unit.
