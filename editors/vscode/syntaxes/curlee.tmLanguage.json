@@ -1,0 +1,211 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Curlee",
+  "scopeName": "source.curlee",
+  "fileTypes": [
+    "curlee"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#contracts"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#builtins"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.curlee",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.curlee",
+          "begin": "/\\*",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.begin.curlee"
+            }
+          },
+          "end": "\\*/",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.comment.end.curlee"
+            }
+          }
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.curlee",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.curlee"
+            }
+          },
+          "end": "\"",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.curlee"
+            }
+          },
+          "patterns": [
+            {
+              "name": "constant.character.escape.curlee",
+              "match": "\\\\."
+            }
+          ]
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.curlee",
+          "match": "\\b(?:[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9][0-9_]*)?|[0-9][0-9_]*[eE][+-]?[0-9][0-9_]*)\\b"
+        },
+        {
+          "name": "constant.numeric.hex.curlee",
+          "match": "\\b0[xX][0-9A-Fa-f](?:[0-9A-Fa-f_]*[0-9A-Fa-f])?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.curlee",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.function.curlee"
+            },
+            "2": {
+              "name": "entity.name.function.curlee"
+            }
+          }
+        },
+        {
+          "match": "\\b(struct|enum)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.type.curlee"
+            },
+            "2": {
+              "name": "entity.name.type.curlee"
+            }
+          }
+        },
+        {
+          "match": "\\b(let|static|const)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.modifier.curlee"
+            },
+            "2": {
+              "name": "variable.other.definition.curlee"
+            }
+          }
+        }
+      ]
+    },
+    "contracts": {
+      "patterns": [
+        {
+          "name": "keyword.other.contract.curlee",
+          "match": "\\b(?:requires|ensures|where|invariant|decreases|fuel|modifies|forall)\\b"
+        },
+        {
+          "name": "support.function.contract.curlee",
+          "match": "\\b(?:old)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "variable.language.result.curlee",
+          "match": "\\bresult\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.curlee",
+          "match": "\\b(?:if|else|while|for|in|return|match|break|continue)\\b"
+        },
+        {
+          "name": "keyword.declaration.curlee",
+          "match": "\\b(?:fn|extern|let|struct|enum|static|const|import|as|ghost)\\b"
+        },
+        {
+          "name": "storage.modifier.curlee",
+          "match": "\\b(?:unsafe|cap|mut)\\b"
+        },
+        {
+          "name": "keyword.other.phys.curlee",
+          "match": "\\bphys\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.curlee",
+          "match": "\\b(?:Int|Bool|Unit|U8|U16|U32|U64|F32|F64|String)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.curlee",
+          "match": "\\b(?:true|false)\\b"
+        }
+      ]
+    },
+    "builtins": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.curlee",
+          "match": "\\b(?:ingest|f32|f64|variant_is|variant_unwrap|addr_of|phys_read_u8|phys_read_u16|phys_read_u32|phys_read_u64|phys_write_u8|phys_write_u16|phys_write_u32|phys_write_u64|port_inb|port_inw|port_inl|port_outb|port_outw|port_outl)\\b(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.curlee",
+          "match": "->|::|\\.\\.|==|!=|<=|>=|&&|\\|\\||<<|>>|[+\\-*/%=&|^~!<>]"
+        }
+      ]
+    }
+  }
+}
