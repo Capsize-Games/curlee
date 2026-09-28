@@ -229,9 +229,21 @@ void assign_expr_ids_program(curlee::parser::Program& program)
 class Parser
 {
   public:
-    explicit Parser(std::span<const Token> tokens, std::span<const BuildDefine> defines = {})
+    explicit Parser(std::span<const Token> tokens, std::span<const BuildDefine> defines = {},
+                    std::span<const ImportedConstant> imported_constants = {})
         : tokens_(tokens), defines_(defines.begin(), defines.end())
     {
+        for (const auto& value : imported_constants)
+        {
+            consts_.emplace(value.name, ConstScalar{.is_bool = value.is_bool,
+                                                     .bool_value = value.bool_value,
+                                                     .int_value = value.value});
+        }
+    }
+
+    [[nodiscard]] const std::vector<ImportedConstant>& exported_constants() const
+    {
+        return declared_constants_;
     }
 
     [[nodiscard]] ParseResult parse_program()
@@ -453,6 +465,7 @@ class Parser
         std::uint64_t int_value = 0;
     };
     std::unordered_map<std::string, ConstScalar> consts_;
+    std::vector<ImportedConstant> declared_constants_;
 
     [[nodiscard]] bool is_at_end() const { return peek().kind == TokenKind::Eof; }
 
@@ -1520,7 +1533,12 @@ class Parser
             return *semi_err;
         }
 
-        consts_.emplace(std::string(name.lexeme), scalar);
+        const std::string name_text(name.lexeme);
+        consts_.emplace(name_text, scalar);
+        declared_constants_.push_back(ImportedConstant{.name = name_text,
+                                                        .is_bool = scalar.is_bool,
+                                                        .bool_value = scalar.bool_value,
+                                                        .value = scalar.int_value});
         return std::optional<StaticVarDecl>{std::nullopt};
     }
 
@@ -4949,12 +4967,19 @@ class Parser
 } // namespace
 
 ParseResult parse(std::span<const curlee::lexer::Token> tokens,
-                  std::span<const BuildDefine> defines)
+                  std::span<const BuildDefine> defines,
+                  std::span<const ImportedConstant> imported_constants,
+                  std::vector<ImportedConstant>* exported_constants)
 {
-    auto result = Parser(tokens, defines).parse_program();
+    Parser parser(tokens, defines, imported_constants);
+    auto result = parser.parse_program();
     if (auto* program = std::get_if<Program>(&result))
     {
         assign_expr_ids_program(*program);
+        if (exported_constants != nullptr)
+        {
+            *exported_constants = parser.exported_constants();
+        }
     }
     return result;
 } // GCOVR_EXCL_LINE

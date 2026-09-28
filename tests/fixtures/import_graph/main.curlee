@@ -1,0 +1,6 @@
+import game.logic as logic;
+
+fn main() -> Int {
+    let b: Box = Box { value: 39 };
+    return logic.sum(b.value) + count;
+}

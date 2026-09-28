@@ -865,6 +865,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
     std::unordered_map<std::string, std::size_t> imported_file_by_path;
     std::vector<parser::Program> imported_programs;
     std::unordered_map<std::string, std::size_t> imported_by_path;
+    std::unordered_map<std::string, std::vector<parser::ImportedConstant>>
+        module_constants_by_path;
     std::unordered_map<std::string, std::string> dependency_id_by_path;
 
     std::optional<types::TypeInfo> last_type_info;
@@ -911,6 +913,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         imported_file_by_path.clear();
         imported_programs.clear();
         imported_by_path.clear();
+        module_constants_by_path.clear();
         dependency_id_by_path.clear();
 
         std::unordered_set<std::string> visiting;
@@ -920,6 +923,83 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         auto render_diags = [&](const std::vector<diag::Diagnostic>& ds,
                                 const source::SourceFile& f) -> void
         { emit_diagnostics(std::cerr, ds, f, diag_format); };
+
+        auto collect_imported_constants =
+            [&](const source::SourceFile& importing_file,
+                const std::vector<parser::ImportedConstant>& local_constants,
+                std::vector<parser::ImportedConstant>& out) -> bool
+        {
+            std::vector<std::string> paths;
+            paths.reserve(module_constants_by_path.size());
+            for (const auto& [path, _] : module_constants_by_path)
+            {
+                paths.push_back(path);
+            }
+            std::sort(paths.begin(), paths.end());
+
+            std::unordered_map<std::string, std::string> owner_by_name;
+            std::unordered_map<std::string, parser::ImportedConstant> constant_by_name;
+            auto report_duplicate = [&](const std::string& name,
+                                        const std::string& first_path,
+                                        const std::string& second_path) -> bool
+            {
+                diag::Diagnostic d;
+                d.severity = diag::Severity::Error;
+                d.message = "duplicate const across modules: '" + name + "'";
+                d.notes.push_back(diag::Related{.message = "first declared in " + first_path,
+                                                .span = std::nullopt});
+                d.notes.push_back(diag::Related{.message = "also declared in " + second_path,
+                                                .span = std::nullopt});
+                emit_diagnostic(std::cerr, d, importing_file, diag_format);
+                return false;
+            };
+
+            for (const auto& path : paths)
+            {
+                for (const auto& constant : module_constants_by_path.at(path))
+                {
+                    const auto [owner, inserted] = owner_by_name.emplace(constant.name, path);
+                    if (!inserted && owner->second != path)
+                    {
+                        return report_duplicate(constant.name, owner->second, path);
+                    }
+                    constant_by_name.emplace(constant.name, constant);
+                }
+            }
+            for (const auto& constant : local_constants)
+            {
+                if (const auto owner = owner_by_name.find(constant.name);
+                    owner != owner_by_name.end())
+                {
+                    return report_duplicate(constant.name, owner->second,
+                                            importing_file.path);
+                }
+            }
+            for (const auto& define : defines)
+            {
+                if (const auto owner = owner_by_name.find(define.name);
+                    owner != owner_by_name.end())
+                {
+                    return report_duplicate(define.name, owner->second,
+                                            "--define build input");
+                }
+            }
+
+            out.clear();
+            out.reserve(constant_by_name.size());
+            for (const auto& path : paths)
+            {
+                for (const auto& constant : module_constants_by_path.at(path))
+                {
+                    if (constant_by_name.contains(constant.name))
+                    {
+                        out.push_back(constant_by_name.at(constant.name));
+                        constant_by_name.erase(constant.name);
+                    }
+                }
+            }
+            return true;
+        };
 
         struct ImportLoadResult
         {
@@ -1050,7 +1130,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             }
 
             const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
-            auto parsed = parser::parse(toks, defines);
+            std::vector<parser::ImportedConstant> module_constants;
+            auto parsed = parser::parse(toks, defines, {}, &module_constants);
             if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
             {
                 render_diags(std::get<std::vector<diag::Diagnostic>>(parsed), stable_file);
@@ -1120,6 +1201,28 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 }
             }
 
+            std::vector<parser::ImportedConstant> imported_constants;
+            if (!collect_imported_constants(stable_file, module_constants,
+                                            imported_constants))
+            {
+                visiting.erase(key);
+                return false;
+            }
+            if (!imported_constants.empty())
+            {
+                auto reparsed = parser::parse(toks, defines, imported_constants,
+                                              &module_constants);
+                if (std::holds_alternative<std::vector<diag::Diagnostic>>(reparsed))
+                {
+                    render_diags(std::get<std::vector<diag::Diagnostic>>(reparsed),
+                                 stable_file);
+                    visiting.erase(key);
+                    return false;
+                }
+                mod_program =
+                    std::move(std::get<parser::Program>(reparsed));
+            }
+
             const auto resolved =
                 resolver::resolve(mod_program, stable_file, std::optional{entry_dir}, stdlib_roots,
                                   defines);
@@ -1142,6 +1245,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             // downstream type checking / verification / emission.
             imported_programs.push_back(std::move(mod_program));
             imported_by_path.emplace(key, imported_programs.size() - 1);
+            module_constants_by_path.emplace(key, std::move(module_constants));
             merge_order.push_back(key);
 
             visiting.erase(key);
@@ -1157,7 +1261,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         }
 
         const auto& toks = std::get<std::vector<lexer::Token>>(lexed);
-        auto parsed = parser::parse(toks, defines);
+        std::vector<parser::ImportedConstant> entry_constants;
+        auto parsed = parser::parse(toks, defines, {}, &entry_constants);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
         {
             render_diags(std::get<std::vector<diag::Diagnostic>>(parsed), file);
@@ -1209,6 +1314,23 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         }
         visiting.erase(normalize_path(file.path));
 
+        std::vector<parser::ImportedConstant> imported_constants;
+        if (!collect_imported_constants(file, entry_constants, imported_constants))
+        {
+            return false;
+        }
+        if (!imported_constants.empty())
+        {
+            auto reparsed = parser::parse(toks, defines, imported_constants,
+                                          &entry_constants);
+            if (std::holds_alternative<std::vector<diag::Diagnostic>>(reparsed))
+            {
+                render_diags(std::get<std::vector<diag::Diagnostic>>(reparsed), file);
+                return false;
+            }
+            program = std::move(std::get<parser::Program>(reparsed));
+        }
+
         // Merge imported module functions into the main program so callers can reference them.
         // Imports have already been checked/verified above, so we expect no new errors.
         {
@@ -1227,6 +1349,21 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             {
                 seen.insert(std::string(f.name));
             }
+            std::unordered_set<std::string> seen_structs;
+            for (const auto& decl : program.structs)
+            {
+                seen_structs.insert(std::string(decl.name));
+            }
+            std::unordered_set<std::string> seen_enums;
+            for (const auto& decl : program.enums)
+            {
+                seen_enums.insert(std::string(decl.name));
+            }
+            std::unordered_set<std::string> seen_statics;
+            for (const auto& decl : program.statics)
+            {
+                seen_statics.insert(std::string(decl.name));
+            }
 
             // Deterministic merge order: lexicographic by normalized file path.
             std::vector<std::string> keys;
@@ -1241,6 +1378,54 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             {
                 const std::size_t idx = imported_by_path.at(key);
                 auto& mod_program = imported_programs[idx];
+                for (auto& decl : mod_program.structs)
+                {
+                    const std::string name(decl.name);
+                    if (!seen_structs.insert(name).second)
+                    {
+                        diag::Diagnostic d;
+                        d.severity = diag::Severity::Error;
+                        d.message = "duplicate struct across modules: '" + name + "'";
+                        d.span = decl.span;
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                                                        .span = std::nullopt});
+                        emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
+                        return false;
+                    }
+                    program.structs.push_back(std::move(decl));
+                }
+                for (auto& decl : mod_program.enums)
+                {
+                    const std::string name(decl.name);
+                    if (!seen_enums.insert(name).second)
+                    {
+                        diag::Diagnostic d;
+                        d.severity = diag::Severity::Error;
+                        d.message = "duplicate enum across modules: '" + name + "'";
+                        d.span = decl.span;
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                                                        .span = std::nullopt});
+                        emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
+                        return false;
+                    }
+                    program.enums.push_back(std::move(decl));
+                }
+                for (auto& decl : mod_program.statics)
+                {
+                    const std::string name(decl.name);
+                    if (!seen_statics.insert(name).second)
+                    {
+                        diag::Diagnostic d;
+                        d.severity = diag::Severity::Error;
+                        d.message = "duplicate static across modules: '" + name + "'";
+                        d.span = decl.span;
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                                                        .span = std::nullopt});
+                        emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
+                        return false;
+                    }
+                    program.statics.push_back(std::move(decl));
+                }
                 for (auto& f : mod_program.functions)
                 {
                     const std::string name(f.name);
@@ -1325,6 +1510,25 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             emit_diagnostics(std::cerr, verify_notes, file, diag_format);
         }
 
+        // Runtime and codegen need every module's qualifier table after the
+        // entry program has passed resolution. Do not expose nested imports
+        // to the entry resolver: their paths are relative to their own files.
+        for (const auto& mod_program : imported_programs)
+        {
+            for (const auto& imp : mod_program.imports)
+            {
+                const bool already_present = std::any_of(
+                    program.imports.begin(), program.imports.end(),
+                    [&](const parser::ImportDecl& existing)
+                    {
+                        return existing.path == imp.path && existing.alias == imp.alias;
+                    });
+                if (!already_present)
+                {
+                    program.imports.push_back(imp);
+                }
+            }
+        }
         return true;
     };
 
