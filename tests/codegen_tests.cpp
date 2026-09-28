@@ -808,6 +808,50 @@ int main(int argc, char** argv)
         }
     }
 
+    // A three-module import graph shares a struct, scalar const and mutable
+    // static through check, VM execution and freestanding C generation.
+    {
+        const fs::path fixture = fixtures_dir.parent_path() / "fixtures" /
+                                 "import_graph" / "main.curlee";
+        std::string out;
+        std::string err;
+        if (run_cli({"curlee", "check", fixture.string()}, out, err) != 0)
+        {
+            fail("expected the three-module import graph to check:\n" + err);
+        }
+        if (run_cli({"curlee", "run", fixture.string()}, out, err) != 0 ||
+            out.find("result 43") == std::string::npos)
+        {
+            fail("expected the three-module import graph to run with result 43:\n" +
+                 out + err);
+        }
+        if (run_cli({"curlee", "build", "-o", "-", fixture.string()}, out, err) != 0)
+        {
+            fail("expected the three-module import graph to build:\n" + err);
+        }
+        if (out.find("curlee_Box") == std::string::npos ||
+            out.find("static int64_t count") == std::string::npos ||
+            out.find("curlee_sum(") == std::string::npos)
+        {
+            fail("expected imported struct, static and function in generated C");
+        }
+    }
+
+    // Scalar constants are part of the merged module namespace even though
+    // the parser folds their references before type checking.
+    {
+        const fs::path fixture = fixtures_dir.parent_path() / "fixtures" /
+                                 "import_conflict" / "main.curlee";
+        std::string out;
+        std::string err;
+        if (run_cli({"curlee", "check", fixture.string()}, out, err) == 0 ||
+            err.find("duplicate const across modules: 'DUPLICATE'") ==
+                std::string::npos)
+        {
+            fail("expected duplicate imported constants to be rejected:\n" + err);
+        }
+    }
+
     // Positive golden cases: emitted C text must match the .expected files.
     // The golden files (tests/codegen/<name>.expected, listed explicitly for
     // the orphan-golden audit) are: arith.expected, control_flow.expected,

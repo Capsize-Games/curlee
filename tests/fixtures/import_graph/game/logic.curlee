@@ -1,0 +1,8 @@
+import types;
+
+static count: Int = 0;
+
+fn sum(x: Int) -> Int {
+    count = count + 1;
+    return x + EXTRA + count;
+}

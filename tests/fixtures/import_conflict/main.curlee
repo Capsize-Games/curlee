@@ -1,0 +1,6 @@
+import left;
+import right;
+
+fn main() -> Int {
+    return 0;
+}

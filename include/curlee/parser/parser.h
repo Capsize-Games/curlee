@@ -41,6 +41,15 @@ struct BuildDefine
     std::uint64_t value;
 };
 
+/** @brief Scalar constant exported by a parsed module for its importers. */
+struct ImportedConstant
+{
+    std::string name;
+    bool is_bool = false;
+    bool bool_value = false;
+    std::uint64_t value = 0;
+};
+
 /** @brief Result of parsing: either a Program or diagnostics. */
 using ParseResult = std::variant<Program, std::vector<curlee::diag::Diagnostic>>;
 
@@ -53,7 +62,9 @@ using ParseResult = std::variant<Program, std::vector<curlee::diag::Diagnostic>>
  *                primary-expression positions (issue #296). Empty by default.
  */
 [[nodiscard]] ParseResult parse(std::span<const curlee::lexer::Token> tokens,
-                                std::span<const BuildDefine> defines = {});
+                                std::span<const BuildDefine> defines = {},
+                                std::span<const ImportedConstant> imported_constants = {},
+                                std::vector<ImportedConstant>* exported_constants = nullptr);
 /** @brief Dump a Program to a human-readable string (for debugging/tests). */
 [[nodiscard]] std::string dump(const Program& program);
 
