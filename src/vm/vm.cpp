@@ -741,6 +741,63 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             ip = static_cast<std::size_t>(target);
             break;
         }
+        case OpCode::JumpLong:
+        case OpCode::JumpIfFalseLong:
+        {
+            if (ip + 3 >= chunk.code.size())
+            {
+                return err_result("truncated long jump target", span);
+            }
+            std::uint32_t target = 0;
+            for (unsigned byte = 0; byte < sizeof(target); ++byte)
+            {
+                target |= static_cast<std::uint32_t>(chunk.code[ip++])
+                          << (byte * 8);
+            }
+            bool should_jump = true;
+            if (op == OpCode::JumpIfFalseLong)
+            {
+                auto cond = pop();
+                if (!cond.has_value())
+                {
+                    return err_result("stack underflow", span);
+                }
+                if (cond->kind != ValueKind::Bool)
+                {
+                    return err_result("jump-if-false expects Bool", span);
+                }
+                should_jump = !cond->bool_value;
+            }
+            if (should_jump)
+            {
+                if (static_cast<std::size_t>(target) >= chunk.code.size())
+                {
+                    return err_result("jump target out of range", span);
+                }
+                ip = static_cast<std::size_t>(target);
+            }
+            break;
+        }
+        case OpCode::CallLong:
+        {
+            if (ip + 3 >= chunk.code.size())
+            {
+                return err_result("truncated long call target", span);
+            }
+            std::uint32_t target = 0;
+            for (unsigned byte = 0; byte < sizeof(target); ++byte)
+            {
+                target |= static_cast<std::uint32_t>(chunk.code[ip++])
+                          << (byte * 8);
+            }
+            if (static_cast<std::size_t>(target) >= chunk.code.size())
+            {
+                return err_result("call target out of range", span);
+            }
+            call_stack.push_back(ip);
+            ip = static_cast<std::size_t>(target);
+            break;
+        }
         case OpCode::Ret:
         {
             if (call_stack.empty())

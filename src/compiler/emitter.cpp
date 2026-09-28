@@ -259,6 +259,12 @@ class Emitter
             return diags_;
         }
 
+        if (chunk_.code.size() > std::numeric_limits<std::uint32_t>::max())
+        {
+            diags_.push_back(error_at({}, "runnable bytecode exceeds the 32-bit address space"));
+            return diags_;
+        }
+
         for (const auto& [name, patches] : pending_calls_)
         {
             auto it = function_addrs_.find(name);
@@ -271,16 +277,15 @@ class Emitter
             // GCOVR_EXCL_STOP
             const auto addr = it->second;
             // GCOVR_EXCL_START
-            if (addr > std::numeric_limits<std::uint16_t>::max())
+            if (addr > std::numeric_limits<std::uint32_t>::max())
             {
-                diags_.push_back(error_at({}, "function too large for 16-bit address '" +
+                diags_.push_back(error_at({}, "function too large for 32-bit address '" +
                                                   std::string(name) + "'"));
                 continue;
             }
-            // GCOVR_EXCL_STOP
             for (const auto pos : patches)
             {
-                patch_u16(pos, static_cast<std::uint16_t>(addr));
+                patch_u32(pos, static_cast<std::uint32_t>(addr));
             }
         }
 
@@ -356,17 +361,19 @@ class Emitter
 
     std::size_t ip() const { return chunk_.code.size(); }
 
-    std::size_t emit_u16_placeholder(Span span)
+    std::size_t emit_u32_placeholder(Span span)
     {
         const auto pos = chunk_.code.size();
-        chunk_.emit_u16(0, span);
+        chunk_.emit_u32(0, span);
         return pos;
     }
 
-    void patch_u16(std::size_t pos, std::uint16_t value)
+    void patch_u32(std::size_t pos, std::uint32_t value)
     {
-        chunk_.code[pos] = static_cast<std::uint8_t>(value & 0xFF);
-        chunk_.code[pos + 1] = static_cast<std::uint8_t>((value >> 8) & 0xFF);
+        for (unsigned byte = 0; byte < sizeof(value); ++byte)
+        {
+            chunk_.code[pos + byte] = static_cast<std::uint8_t>(value >> (byte * 8));
+        }
     }
 
     std::uint16_t emit_string_constant(std::string_view value, Span span,
@@ -824,8 +831,8 @@ class Emitter
             return;
         }
 
-        chunk_.emit(OpCode::JumpIfFalse, stmt.cond.span);
-        const auto else_patch = emit_u16_placeholder(stmt.cond.span);
+        chunk_.emit(OpCode::JumpIfFalseLong, stmt.cond.span);
+        const auto else_patch = emit_u32_placeholder(stmt.cond.span);
 
         emit_scoped_block(*stmt.then_block);
         if (!diags_.empty())
@@ -835,20 +842,20 @@ class Emitter
 
         if (stmt.else_block != nullptr)
         {
-            chunk_.emit(OpCode::Jump, stmt.cond.span);
-            const auto end_patch = emit_u16_placeholder(stmt.cond.span);
+            chunk_.emit(OpCode::JumpLong, stmt.cond.span);
+            const auto end_patch = emit_u32_placeholder(stmt.cond.span);
 
-            patch_u16(else_patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(else_patch, static_cast<std::uint32_t>(ip()));
             emit_scoped_block(*stmt.else_block);
             if (!diags_.empty())
             {
                 return;
             }
-            patch_u16(end_patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(end_patch, static_cast<std::uint32_t>(ip()));
         }
         else
         {
-            patch_u16(else_patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(else_patch, static_cast<std::uint32_t>(ip()));
         }
     }
 
@@ -862,8 +869,8 @@ class Emitter
             return;
         }
 
-        chunk_.emit(OpCode::JumpIfFalse, stmt.cond.span);
-        const auto exit_patch = emit_u16_placeholder(stmt.cond.span);
+        chunk_.emit(OpCode::JumpIfFalseLong, stmt.cond.span);
+        const auto exit_patch = emit_u32_placeholder(stmt.cond.span);
 
         loop_stack_.push_back(LoopCtx{});
         emit_scoped_block(*stmt.body);
@@ -881,16 +888,16 @@ class Emitter
         loop_stack_.pop_back();
         for (const auto patch : ctx.continue_patches)
         {
-            patch_u16(patch, static_cast<std::uint16_t>(continue_target));
+            patch_u32(patch, static_cast<std::uint32_t>(continue_target));
         }
 
-        chunk_.emit(OpCode::Jump, stmt.cond.span);
-        chunk_.emit_u16(static_cast<std::uint16_t>(loop_start), stmt.cond.span);
-        const auto exit_target = static_cast<std::uint16_t>(ip());
-        patch_u16(exit_patch, exit_target);
+        chunk_.emit(OpCode::JumpLong, stmt.cond.span);
+        chunk_.emit_u32(static_cast<std::uint32_t>(loop_start), stmt.cond.span);
+        const auto exit_target = static_cast<std::uint32_t>(ip());
+        patch_u32(exit_patch, exit_target);
         for (const auto patch : ctx.break_patches)
         {
-            patch_u16(patch, exit_target);
+            patch_u32(patch, exit_target);
         }
     }
 
@@ -914,15 +921,15 @@ class Emitter
 
     void emit_stmt_node(const BreakStmt&, Span span)
     {
-        chunk_.emit(OpCode::Jump, span);
-        loop_stack_.back().break_patches.push_back(emit_u16_placeholder(span));
+        chunk_.emit(OpCode::JumpLong, span);
+        loop_stack_.back().break_patches.push_back(emit_u32_placeholder(span));
     }
 
     void emit_stmt_node(const ContinueStmt&, Span span)
     {
-        chunk_.emit(OpCode::Jump, span);
+        chunk_.emit(OpCode::JumpLong, span);
         loop_stack_.back().continue_patches.push_back(
-            emit_u16_placeholder(span));
+            emit_u32_placeholder(span));
     }
 
     void emit_stmt_node(const MatchStmt& stmt, Span)
@@ -961,8 +968,8 @@ class Emitter
             chunk_.emit_u16(enum_idx, arm.pattern.span);
             chunk_.emit_u16(variant_idx, arm.pattern.span);
 
-            chunk_.emit(OpCode::JumpIfFalse, arm.pattern.span);
-            const auto next_arm_patch = emit_u16_placeholder(arm.pattern.span);
+            chunk_.emit(OpCode::JumpIfFalseLong, arm.pattern.span);
+            const auto next_arm_patch = emit_u32_placeholder(arm.pattern.span);
 
             if (arm.pattern.payload_name.has_value())
             {
@@ -999,15 +1006,15 @@ class Emitter
                 }
             }
 
-            chunk_.emit(OpCode::Jump, arm.span);
-            end_patches.push_back(emit_u16_placeholder(arm.span));
-            patch_u16(next_arm_patch, static_cast<std::uint16_t>(ip()));
+            chunk_.emit(OpCode::JumpLong, arm.span);
+            end_patches.push_back(emit_u32_placeholder(arm.span));
+            patch_u32(next_arm_patch, static_cast<std::uint32_t>(ip()));
         }
 
         locals_ = locals_before_match;
         for (const auto patch : end_patches)
         {
-            patch_u16(patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(patch, static_cast<std::uint32_t>(ip()));
         }
     }
 
@@ -1637,8 +1644,8 @@ class Emitter
                 return;
             }
 
-            chunk_.emit(OpCode::JumpIfFalse, span);
-            const auto false_patch = emit_u16_placeholder(span);
+            chunk_.emit(OpCode::JumpIfFalseLong, span);
+            const auto false_patch = emit_u32_placeholder(span);
 
             emit_expr(*expr.rhs);
             if (!diags_.empty())
@@ -1646,12 +1653,12 @@ class Emitter
                 return;
             }
 
-            chunk_.emit(OpCode::Jump, span);
-            const auto end_patch = emit_u16_placeholder(span);
+            chunk_.emit(OpCode::JumpLong, span);
+            const auto end_patch = emit_u32_placeholder(span);
 
-            patch_u16(false_patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(false_patch, static_cast<std::uint32_t>(ip()));
             chunk_.emit_constant(Value::bool_v(false), span);
-            patch_u16(end_patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(end_patch, static_cast<std::uint32_t>(ip()));
             return;
         }
 
@@ -1665,8 +1672,8 @@ class Emitter
             }
 
             chunk_.emit(OpCode::Not, span);
-            chunk_.emit(OpCode::JumpIfFalse, span);
-            const auto true_patch = emit_u16_placeholder(span);
+            chunk_.emit(OpCode::JumpIfFalseLong, span);
+            const auto true_patch = emit_u32_placeholder(span);
 
             emit_expr(*expr.rhs);
             if (!diags_.empty())
@@ -1674,12 +1681,12 @@ class Emitter
                 return;
             }
 
-            chunk_.emit(OpCode::Jump, span);
-            const auto end_patch = emit_u16_placeholder(span);
+            chunk_.emit(OpCode::JumpLong, span);
+            const auto end_patch = emit_u32_placeholder(span);
 
-            patch_u16(true_patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(true_patch, static_cast<std::uint32_t>(ip()));
             chunk_.emit_constant(Value::bool_v(true), span);
-            patch_u16(end_patch, static_cast<std::uint16_t>(ip()));
+            patch_u32(end_patch, static_cast<std::uint32_t>(ip()));
             return;
         }
 
@@ -1791,8 +1798,8 @@ class Emitter
 
     void emit_call(std::string_view callee, Span span)
     {
-        chunk_.emit(OpCode::Call, span);
-        const auto pos = emit_u16_placeholder(span);
+        chunk_.emit(OpCode::CallLong, span);
+        const auto pos = emit_u32_placeholder(span);
         pending_calls_[callee].push_back(pos);
     }
 
