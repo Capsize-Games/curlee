@@ -151,7 +151,7 @@ The supported fragment evolves quickly; the **wiki is the source of truth**:
 
 At a high level:
 
-- `curlee check` supports imports (including aliasing and module-qualified calls) and function parameters, and verifies contracts within the MVP scope.
+- `curlee check` supports imports, shared top-level declarations across the import graph, aliasing, module-qualified function calls, and function parameters; it verifies contracts within the MVP scope. See [`docs/modules.md`](docs/modules.md) for import and visibility rules.
 - `curlee run` executes a conservative, deterministic subset on the VM after successful verification (see the wiki for the exact runnable subset).
 
 > **Python interop status:** `python_ffi` is currently **stubbed** — `python_ffi.call` is not yet implemented.
@@ -275,8 +275,9 @@ bootable kernel ELF:
   rejected with a hard diagnostic — the honest answer for state that persists across
   independent entry points; within one function, assignment rebinds the name (the #268 path),
   giving read-over-write coherence, and a call to a function that may write a static leaves it
-  unknown. A contract can read an element of a static array (`docs/contract-language.md`). Statics are module-private (no cross-module extern
-  mechanism). Scalar statics run on the VM (persistent low locals slots); array statics are
+  unknown. A contract can read an element of a static array (`docs/contract-language.md`).
+  Statics share the merged import graph namespace; see [`docs/modules.md`](docs/modules.md).
+  Scalar statics run on the VM (persistent low locals slots); array statics are
   freestanding-only, and global array element accesses are still bounds-checked like local
   arrays.
 - **Externally-linkable module state** `extern static name: Type = expr;` (issue #297): the
