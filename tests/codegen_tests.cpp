@@ -779,6 +779,35 @@ int main(int argc, char** argv)
 
     const fs::path fixtures_dir = argv[1];
 
+    // Imported functions may be called through either their alias or their
+    // full module path in the generated freestanding translation unit.
+    {
+        std::string out;
+        std::string err;
+        const fs::path fixture = fixtures_dir.parent_path() / "fixtures" /
+                                 "qualified_call" / "main.curlee";
+        const int rc = run_cli(
+            {"curlee", "build", "-o", "-", fixture.string()}, out, err);
+        if (rc != 0)
+        {
+            fail("expected qualified imported calls to build as freestanding "
+                 "C:\n" +
+                 err);
+        }
+        std::size_t calls = 0;
+        for (std::size_t pos = 0;
+             (pos = out.find("curlee_add1(", pos)) != std::string::npos;
+             pos += std::string_view("curlee_add1(").size())
+        {
+            ++calls;
+        }
+        if (calls != 4)
+        {
+            fail("expected the declaration, definition, and both qualified "
+                 "calls for imported add1 in generated C");
+        }
+    }
+
     // Positive golden cases: emitted C text must match the .expected files.
     // The golden files (tests/codegen/<name>.expected, listed explicitly for
     // the orphan-golden audit) are: arith.expected, control_flow.expected,
