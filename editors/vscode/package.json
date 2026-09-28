@@ -1,0 +1,48 @@
+{
+  "name": "curlee-language-support",
+  "displayName": "Curlee Language Support",
+  "description": "Syntax highlighting and editor configuration for the Curlee programming language.",
+  "version": "0.1.0",
+  "publisher": "w4ffl35",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "curlee",
+    "language",
+    "syntax",
+    "verification",
+    "programming-language"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/w4ffl35/curlee.git",
+    "directory": "editors/vscode"
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "curlee",
+        "aliases": [
+          "Curlee",
+          "curlee"
+        ],
+        "extensions": [
+          ".curlee"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "curlee",
+        "scopeName": "source.curlee",
+        "path": "./syntaxes/curlee.tmLanguage.json"
+      }
+    ]
+  }
+}
