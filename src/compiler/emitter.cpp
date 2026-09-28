@@ -1156,6 +1156,50 @@ class Emitter
                                      const ArrayLiteralExpr& arr,
                                      std::uint16_t slot)
     {
+        std::vector<std::int64_t> literal_values;
+        literal_values.reserve(arr.list_elements.size());
+        bool all_integer_literals = true;
+        for (const auto& element : arr.list_elements)
+        {
+            const auto* integer = std::get_if<curlee::parser::IntExpr>(&element.node);
+            const auto value = integer == nullptr
+                                   ? std::nullopt
+                                   : int_literal_value(integer->lexeme);
+            if (!value.has_value())
+            {
+                all_integer_literals = false;
+                break;
+            }
+            literal_values.push_back(static_cast<std::int64_t>(*value));
+        }
+
+        if (all_integer_literals)
+        {
+            std::string packed;
+            packed.reserve(literal_values.size() * sizeof(std::int64_t));
+            for (const auto value : literal_values)
+            {
+                const auto bits = static_cast<std::uint64_t>(value);
+                for (unsigned byte = 0; byte < sizeof(value); ++byte)
+                {
+                    packed.push_back(static_cast<char>(bits >> (byte * 8)));
+                }
+            }
+            const auto type_idx = emit_string_constant(type.name, span,
+                                                       "array element type");
+            const auto packed_idx = emit_string_constant(packed, span,
+                                                         "array literal data");
+            if (!diags_.empty())
+            {
+                return;
+            }
+            chunk_.emit(OpCode::ArrayFromPacked, span);
+            chunk_.emit_u16(type_idx, span);
+            chunk_.emit_u16(packed_idx, span);
+            chunk_.emit_local(OpCode::StoreLocal, slot, span);
+            return;
+        }
+
         constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
         const std::uint64_t count = arr.list_elements.size();
         if (count > kVmConstantCeiling)

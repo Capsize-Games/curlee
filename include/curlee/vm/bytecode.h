@@ -114,6 +114,10 @@ enum class OpCode : std::uint8_t
     GreaterEqualFloat,
     ToF32,
     ToF64,
+
+    // Build an Int array from a packed byte-string constant. This keeps large
+    // constant list literals from expanding past the VM's short branch range.
+    ArrayFromPacked,
 };
 
 /** @brief A compiled chunk of bytecode, constants and span map. */
