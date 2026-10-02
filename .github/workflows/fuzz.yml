@@ -9,16 +9,21 @@ on:
 jobs:
   fuzz-linux:
     name: Bounded fuzz (linux-debug)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build clang libz3-dev pkg-config
+          set -euo pipefail
+          for tool in cmake ninja clang clang++ pkg-config; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
 
       - name: Configure (Clang + fuzz targets)
         env:

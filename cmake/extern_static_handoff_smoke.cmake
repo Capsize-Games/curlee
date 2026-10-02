@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 # Issue #297 external-linkage handoff smoke test.
 #
 # Usage:

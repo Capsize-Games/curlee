@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 5: bitwise pack/unpack of a 32-bit value
 // into 4 big-endian bytes and back, plus PCI config address assembly

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <algorithm>
 #include <cstdint>
 #include <curlee/compiler/emitter.h>

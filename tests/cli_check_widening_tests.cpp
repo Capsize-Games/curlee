@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // U8/U16/U32 widen implicitly to Int in a `let` initializer, an
 // assignment, a call argument, a return value, and an array index — the

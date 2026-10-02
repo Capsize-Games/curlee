@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F2 (issue #305): a float program now RUNS. `main` returns the computed F64
 // value, which `curlee run` reports as `curlee run: result <value>` — the
 // observable proof that float + -/conversion values compute end to end.

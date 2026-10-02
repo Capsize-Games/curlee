@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 # Freestanding compile-smoke test for the curlee runtime (runtime/rt.c).
 #
 # Usage:

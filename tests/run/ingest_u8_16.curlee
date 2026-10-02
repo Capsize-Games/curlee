@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311: supplementary "it executes" fixture for constant-array ingestion.
 // The blob `ingest_u8_16.npy` (a `|u1` vector of 0..15) sits next to this file

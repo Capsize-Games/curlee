@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #
 # The real use case for `const` array list literals: the NES 2C02G NTSC
 # master palette (64 RGB triples, flattened to 192 U8 values), written

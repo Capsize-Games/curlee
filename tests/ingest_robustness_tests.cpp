@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 phase I-A robustness tests. Every `ingest(...)` failure must be a
 // span-precise diagnostic with a non-zero exit — never a process abort. The
@@ -108,7 +108,7 @@ std::string u8_blob(std::size_t count)
 CapturedRun check_ingest(const fs::path& dir, const std::string& ingest_path)
 {
     write_file(dir / "check.curlee",
-               "// SPDX-License-Identifier: MIT\nstatic w: [U8; 4] = ingest(\"" + ingest_path +
+               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\nstatic w: [U8; 4] = ingest(\"" + ingest_path +
                    "\");\n");
     return run_cli({"curlee", "check", (dir / "check.curlee").string()});
 }
@@ -296,7 +296,7 @@ void test_toctou_race_is_refused()
     const std::string inside = u8_blob(4);
     write_file(base / "w.npy", inside);
     write_file(base / "check.curlee",
-               "// SPDX-License-Identifier: MIT\nstatic w: [U8; 4] = ingest(\"w.npy\");\n");
+               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\nstatic w: [U8; 4] = ingest(\"w.npy\");\n");
 
     const fs::path target = base / "w.npy";
     std::atomic<bool> stop{false};
@@ -346,7 +346,7 @@ void test_nul_path()
     fs::remove_all(base, ec);
     fs::create_directories(base, ec);
     // A raw NUL byte inside the string literal (not the two-character `\0`).
-    std::string src = "// SPDX-License-Identifier: MIT\nstatic w: [U8; 4] = ingest(\"inside";
+    std::string src = "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\nstatic w: [U8; 4] = ingest(\"inside";
     src.push_back('\0');
     src += ".npy\");\n";
     write_file(base / "check.curlee", src);

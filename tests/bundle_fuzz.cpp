@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Fuzz target for the bundle parser (read_bundle). Bundles are untrusted input
 // by design (agents exchange bundles), so the decoder must be robust against

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Every read of an ingested array assumes `min <= a[j] <= max` from the
 // actual decoded data, not just the declared element kind's own width —

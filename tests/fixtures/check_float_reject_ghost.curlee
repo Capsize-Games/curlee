@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F1 (issue #305): a ghost snapshot of a floating-point value cannot be lowered
 // (the verifier has no float carrier until F3), so it is a hard error with a
 // precise span rather than a silently dropped pre-state snapshot.

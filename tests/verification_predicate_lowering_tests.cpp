@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cstdlib>
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>

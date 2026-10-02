@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Issue #305 phase F3 positive controls for the negation-role fix: the fix must
 // REJECT the false negated clauses (the `boundary_*` and `repro` fixtures) but
 // must NOT weaken or over-reject the legitimately provable negated fragment, nor

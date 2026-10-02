@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 4b: does a `let`-bound value that is
 // never reassigned count as "constant" to the port-I/O verifier?

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 # i386 link-boot smoke test for `curlee build --link --arch i386` (issue #288).
 #
 # Usage:

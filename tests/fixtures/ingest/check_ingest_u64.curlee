@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311: a `[U64; N]` array ingests the largest value the `Int` -> `U64`
 // gate admits (4294967295 == 2^32 - 1). This case checks cleanly; the emitted C

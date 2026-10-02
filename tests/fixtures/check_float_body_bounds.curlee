@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Regression (issue #305 review): a float-bearing signature must not remove the
 // function from the verifier's signature table. The body still has to be
 // lowered, so an array-index obligation that does not depend on any float value

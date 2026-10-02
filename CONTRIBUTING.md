@@ -93,9 +93,9 @@ the invariant is reachable from untrusted input.
 
 ## License
 
-By contributing, you agree that your contributions are licensed under the MIT
-License (see `LICENSE`). Please include a sign-off note in the PR body if you
-are not the sole author of the project.
+This is a private repository. Contributions require authorization from
+Capsize LLC and a separate written agreement covering their use. See
+`LICENSE` and `LICENSE_SCOPE.md`.
 
 ## Repository administration
 

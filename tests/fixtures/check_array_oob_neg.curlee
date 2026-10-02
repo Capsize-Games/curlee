@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #278 expected-fail: a constant NEGATIVE index is always out of bounds
 // (the type checker's constant gate rejects it before the verifier runs).
