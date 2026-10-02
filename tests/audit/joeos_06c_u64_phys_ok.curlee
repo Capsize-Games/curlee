@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 6c: does U64 exist as a type at all
 // outside Phys<T>/port I/O contexts? (Probe: the only construction path the

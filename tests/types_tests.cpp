@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/ast.h>

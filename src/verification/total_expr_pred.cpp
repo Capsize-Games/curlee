@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "total_expr_totality.h"
 
 #include <curlee/lexer/token.h>

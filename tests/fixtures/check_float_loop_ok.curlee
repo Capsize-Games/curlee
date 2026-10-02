@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #305 phase F3 positive controls for the loop-carried float fix. The
 // fix must REJECT the false postconditions in `check_float_loop_poststate` but

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "type_check_helpers.h"
 #include <cassert>
 #include <charconv>

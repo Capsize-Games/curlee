@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F2 (issue #305): the six float comparisons execute in the VM and push Bool.
 // They appear as expression statements because a float comparison in an
 // `if`/`while` condition is still a verifier hard error until phase F3 (see

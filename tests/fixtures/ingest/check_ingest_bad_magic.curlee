@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 §4.3: byte 0 of the magic is 0x94 instead of 0x93.
 //   ingest format: not a .npy file (bad magic)

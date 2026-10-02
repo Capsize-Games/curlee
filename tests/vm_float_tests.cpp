@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Focused VM coverage for the F32/F64 opcodes (issue #305 phase F2). The F2
 // verification review found that the committed suite never exercised F32 `-`,

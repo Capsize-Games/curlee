@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #
 # Language features used together: `for`, `break`/`continue`, `else if`,
 # `const` tables, by-reference array parameters (scalar and struct

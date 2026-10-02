@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 13 (issue #286): the full virtio_net.c
 // DMA-descriptor-filling + virtqueue-setup shape, including the 4096-byte

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 8b(i): how would mb2.c's packed
 // `struct mb2_fb_tag` (u64 addr + 3 x u32 + 2 x u8 at fixed byte offsets) be

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // An ingested array's content is fixed at compile time (the resolver's
 // ingestion pass is its only writer, and it runs once, before

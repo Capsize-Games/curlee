@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // U64's narrowing-store obligation checks `v >= 0` only — never an upper
 // bound. Split out from cli_check_narrowing_tests.cpp (U8's obligation)

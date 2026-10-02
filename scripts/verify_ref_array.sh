@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #
 # By-reference array parameters (this ticket): `fn clear(buf: &mut [U8; N],
 # c: U8)` fills a static framebuffer-sized array via a `while` loop with an

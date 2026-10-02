@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311: freestanding codegen for an ingested static array must emit a REAL
 // braced initializer list (`static uint8_t w[16] = {0, 1, ..., 15};`) rather than

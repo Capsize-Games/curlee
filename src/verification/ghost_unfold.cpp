@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <curlee/types/type.h>
 #include <curlee/verification/ghost_unfold.h>
 #include <curlee/verification/total_expr_pred.h>

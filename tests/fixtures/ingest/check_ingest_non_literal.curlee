@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 §4.3: the ingest argument must be a string literal (no defines, no
 // concatenation, no variables):

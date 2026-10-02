@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F2 follow-up (issue #305, found by the F2 verification review): a float
 // program whose signatures are all Int/Unit still needs SSE-register
 // arithmetic. The x86_64 `build --link` path compiles the kernel with

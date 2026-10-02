@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #
 # Narrowing-store cross-check: for a table of proven-in-range values at
 # each unsigned array element width's boundary, `curlee run` (the VM) and

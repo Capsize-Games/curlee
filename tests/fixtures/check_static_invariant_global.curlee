@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #287: loop invariants get the same treatment as requires/ensures —
 // an invariant mentioning module-level mutable state is unprovable (the
