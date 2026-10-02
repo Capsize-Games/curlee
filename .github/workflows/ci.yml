@@ -18,10 +18,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libz3-dev pkg-config clang-format ripgrep
+          set -euo pipefail
+          for tool in cmake ninja g++ clang-format clang clang++ pkg-config rg; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
 
       - name: Configure
         run: cmake --preset ${{ matrix.preset }}
@@ -54,14 +59,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ gcc libz3-dev pkg-config binutils
-          # qemu is only needed for the optional boot smoke; its absence must not
-          # fail the job (the boot step skips visibly). Installing when available
-          # means the CI runner exercises it.
-          sudo apt-get install -y qemu-system-x86 || echo "::warning::qemu-system-x86 unavailable; boot smoke will be skipped"
+          set -euo pipefail
+          for tool in cmake ninja g++ gcc pkg-config ld qemu-system-x86_64; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
 
       - name: Configure (linux-debug)
         run: cmake --preset linux-debug
@@ -87,10 +93,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ pkg-config
+          set -euo pipefail
+          for tool in cmake ninja g++ pkg-config; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
 
       - name: Configure (force vendored Z3)
         run: cmake --preset linux-debug -DCURLEE_USE_SYSTEM_Z3=OFF
@@ -110,10 +119,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ gcovr libz3-dev pkg-config ripgrep
+          set -euo pipefail
+          for tool in cmake ninja g++ gcovr pkg-config rg; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
 
       - name: Coverage
         run: |

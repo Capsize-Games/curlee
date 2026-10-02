@@ -15,10 +15,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ gcovr libz3-dev pkg-config ripgrep
+          set -euo pipefail
+          for tool in cmake ninja g++ gcovr pkg-config rg; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
 
       - name: Enforce coverage ratchet
         run: python3 scripts/coverage_gate.py --require-baseline
