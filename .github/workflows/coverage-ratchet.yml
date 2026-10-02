@@ -10,7 +10,7 @@ permissions:
 jobs:
   coverage-ratchet:
     name: Coverage ratchet
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
     steps:
       - name: Checkout
         uses: actions/checkout@v4

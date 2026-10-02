@@ -8,7 +8,7 @@ on:
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.preset }})
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
     strategy:
       fail-fast: false
       matrix:
@@ -48,7 +48,7 @@ jobs:
     # build curlee -> codegen -> gcc -ffreestanding -fno-builtin -nostdlib -c ->
     # link -> (qemu boot when available, skipped visibly otherwise).
     name: Freestanding target (codegen + link + boot)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
@@ -78,7 +78,7 @@ jobs:
 
   vendored-z3-build:
     name: Vendored Z3 build (no system Z3)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     # The FetchContent fallback path is what new contributors hit when they do
     # NOT have libz3-dev installed. CI must prove that path works, otherwise it
@@ -103,7 +103,7 @@ jobs:
 
   coverage-gate:
     name: Coverage Gate (linux-debug-coverage)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
     if: github.event_name == 'pull_request'
 
     steps:
@@ -121,7 +121,7 @@ jobs:
 
   release-workflow-contract:
     name: Release workflow contract
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
@@ -144,7 +144,7 @@ jobs:
 
   compatibility-policy-contract:
     name: Compatibility policy contract
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
@@ -204,7 +204,7 @@ jobs:
 
   quality-audit:
     name: Quality audit gate
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
@@ -252,7 +252,7 @@ jobs:
 
   quality-audit-contract:
     name: Quality audit contract
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
@@ -301,7 +301,7 @@ jobs:
 
   orphan-golden-check:
     name: Orphan golden check
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
@@ -314,7 +314,7 @@ jobs:
 
   quality-checks:
     name: Curlee quality checks
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
