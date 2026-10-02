@@ -20,10 +20,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ gcovr libz3-dev pkg-config clang-format ripgrep
+          set -euo pipefail
+          for tool in cmake ninja g++ clang-format clang clang++ gcovr pkg-config rg; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
 
       - name: Configure (linux-debug)
         run: cmake --preset linux-debug
@@ -49,10 +54,15 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Install dependencies
+      - name: Verify provisioned workstation tools
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ libz3-dev pkg-config clang-format ripgrep
+          set -euo pipefail
+          for tool in cmake ninja g++ clang-format clang clang++ pkg-config rg; do
+            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
 
       - name: Configure (linux-release)
         run: cmake --preset linux-release
@@ -102,7 +112,7 @@ jobs:
 
           ## Artifacts
 
-          Built from the CMake preset `linux-release` on GitHub Actions (ubuntu-latest).
+          Built from the CMake preset `linux-release` on the repository-scoped workstation runner (Linux x86_64).
 
           ### Checksums (SHA-256)
 
