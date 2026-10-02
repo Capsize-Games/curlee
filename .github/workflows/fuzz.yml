@@ -9,7 +9,7 @@ on:
 jobs:
   fuzz-linux:
     name: Bounded fuzz (linux-debug)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout

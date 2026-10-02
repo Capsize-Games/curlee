@@ -14,7 +14,7 @@ permissions:
 jobs:
   release-preflight:
     name: Release preflight (debug test + smoke + coverage)
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
 
     steps:
       - name: Checkout
@@ -42,7 +42,7 @@ jobs:
 
   linux-release-artifacts:
     name: Build linux-release artifacts
-    runs-on: ubuntu-latest
+    runs-on: [self-hosted, Linux, X64, curlee-ci]
     needs: [release-preflight]
 
     steps:
