@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "parser_dumper.h"
 
 #include <cstddef>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // curlee 32-bit boot stub (crt0_i386.S)
 //

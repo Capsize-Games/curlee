@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 §3.2: the element kind must match EXACTLY. A matched-width but
 // wrong-kind blob (`<u4` declared as `[U64; N]`) is a hard error, never a silent

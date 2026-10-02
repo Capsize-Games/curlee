@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Regression for issue #313: a returned array access must discharge its
 // bounds obligation even when the function has no `ensures` clause.
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #305 phase F3 soundness blocker: a loop-carried F32/F64 binding must
 // not leak its pre-loop `let` fact past the loop. A loop WITHOUT a contract

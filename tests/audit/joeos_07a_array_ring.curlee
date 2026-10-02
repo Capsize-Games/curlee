@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 7a: a fixed-size mutable array used as a
 // ring buffer (push at a head index, pop at a tail index, modulo wraparound).

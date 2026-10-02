@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #300: module-level (static) arrays run in the VM (curlee run), the
 // exact repro from the issue body — `static buf: [Int; 4] = [0; 4]; ... buf[0]

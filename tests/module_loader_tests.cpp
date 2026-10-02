@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <curlee/resolver/module_loader.h>
 #include <filesystem>
 #include <fstream>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 phase I-A robustness: an ingest path that resolves to a DIRECTORY
 // must be a span-precise hard error, never a process abort. `std::ifstream`

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // A store into an unsigned array element (`U8`/`U16`/`U32`/`U64`) is a
 // proof obligation: `0 <= v` (and, except for U64, `v <= max`). This

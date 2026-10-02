@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F1 (issue #305): a float-bearing function signature is accepted (so a
 // program that merely computes with floats passes `check`), but a contract on
 // it cannot be modelled yet — the verifier has no float carrier, so every

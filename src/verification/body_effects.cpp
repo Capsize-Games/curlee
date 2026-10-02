@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "effect_recorder.h"
 
 #include <curlee/verification/body_effects.h>

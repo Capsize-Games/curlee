@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #pragma once
 
 // Internal VM helpers extracted from vm.cpp to keep that translation unit

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #pragma once
 
 // Internal codegen helpers extracted from codegen.cpp to keep that

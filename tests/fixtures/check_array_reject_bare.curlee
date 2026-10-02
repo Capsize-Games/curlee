@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #278 expected-fail: an array is not a first-class value in the MVP; a
 // bare array name must be indexed to produce an element value. Expected error:

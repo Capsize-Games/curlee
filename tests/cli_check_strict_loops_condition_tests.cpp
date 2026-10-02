@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // `curlee check --strict-loops` / `curlee build`'s runtime bounds guard:
 // read-access and nested-loop shapes, plus loop-CONDITION shapes (an

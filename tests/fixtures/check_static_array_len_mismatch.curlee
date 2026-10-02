@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #287: a fixed-size array static's repeat-literal count must match the
 // declared length (same rule as array `let`s). Expected error:

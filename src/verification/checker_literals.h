@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #pragma once
 
 // Internal Int-literal helpers for the verifier (issues #276, #278).

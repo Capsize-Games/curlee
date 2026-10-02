@@ -1471,7 +1471,7 @@ reproducible, **no float reproducer exists** (float programs fail closed at
 `run`/`build` before this path matters, and float contracts are F3):
 
 ```curlee
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Pre-existing at HEAD (not float-related, present before F1): a bare
 // `return q[i];` in a function WITHOUT an `ensures` clause is never bounds-checked.
 fn pick(i: Int) -> Int {

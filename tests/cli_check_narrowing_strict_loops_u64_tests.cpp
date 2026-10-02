@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // `curlee build`'s runtime narrowing guard for a loop-carried U64 store:
 // curlee_nonneg_guard, not curlee_bounds_guard (U64's obligation has no

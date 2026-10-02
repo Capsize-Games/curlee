@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #
 # Truncating `/`/`%` cross-check: for a table of Int sign/magnitude
 # combinations, the verifier's proof (an `ensures` on the exact result),

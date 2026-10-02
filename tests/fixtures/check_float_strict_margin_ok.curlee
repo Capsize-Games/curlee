@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Positive control for the strict-margin fix (issue #305 phase F3): a STRICT
 // comparison with a genuine margin still verifies. `v` is pinned to [5,6], so
 // the strict prove margins `r_a - e_a > r_b + e_b` (for `> 0.0`) and

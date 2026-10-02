@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Regression (issue #305 F1 review, blocker 1): the twin of
 // check_float_body_bounds.curlee with the binding type changed from Int to F64.
 // The float-typed initializer `f64(q[i])` must still discharge the bounds

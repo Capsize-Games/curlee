@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 7b: the EXPRESSIBLE half of the ring
 // buffer — the head/count/index bookkeeping arithmetic with modulo wraparound

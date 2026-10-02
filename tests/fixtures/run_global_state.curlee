@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #287: module-level mutable state persists across SEPARATE function
 // calls in the VM. The scalar statics live in the low region of the VM's

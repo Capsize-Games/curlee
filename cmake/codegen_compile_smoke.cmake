@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 # Compile-smoke test for the freestanding C codegen target.
 #
 # Usage:

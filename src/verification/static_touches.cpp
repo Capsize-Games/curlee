@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "static_effects_detail.h"
 
 #include <curlee/verification/contract_static_mentions.h>

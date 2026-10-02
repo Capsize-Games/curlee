@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F1 (issue #305): a `where` refinement over a floating-point binding is a
 // contract over floats, so the verifier rejects it rather than ignoring the
 // refinement (the binding itself is not modelled until F3).
