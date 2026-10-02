@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // `const NAME: T = <constant expression>;` at module level, for Int,
 // Bool, U8, U16, and U32: the parser evaluates the expression once and

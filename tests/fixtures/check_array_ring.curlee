@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #278: fixed-size mutable arrays ([T; N] + indexed access) for ring
 // buffers / driver state.

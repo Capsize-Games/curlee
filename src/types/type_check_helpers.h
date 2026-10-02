@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #pragma once
 
 // Internal literal/type-widening helpers for the type checker, extracted

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #278 expected-fail: multi-dimensional indexing is out of the MVP
 // scope (a flat [T; N] is the supported form; rx_buf[NET_RX_BUFS][NET_BUF_BYTES]

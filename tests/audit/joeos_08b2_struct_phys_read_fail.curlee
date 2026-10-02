@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 8b(ii): can a struct be read directly
 // from a raw physical address (the mb2.c pattern:

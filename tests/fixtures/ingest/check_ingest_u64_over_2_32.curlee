@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 §3.2: ingested `<u8` payloads are held to the existing
 // `Int` -> `U64` construction gate (`0 <= value < 2^32`), with the existing

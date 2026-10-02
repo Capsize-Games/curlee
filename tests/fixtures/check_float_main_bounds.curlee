@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Regression (issue #305 review): the same un-registration defect at the entry
 // point. `main` itself carries a float parameter, so its body must still be
 // verified — a float-typed entry point may not un-verify the whole program.

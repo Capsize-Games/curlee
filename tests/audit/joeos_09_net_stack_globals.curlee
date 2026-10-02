@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // JOE OS port-readiness audit — item 9: the net_stack.c shim's exact shape in
 // pure Curlee (issue #287). The 119-line C shim (gh issue #12) exists only

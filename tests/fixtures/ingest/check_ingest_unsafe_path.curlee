@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 §4.1: blob paths resolve like import root #1 (the declaring
 // source file's directory). `..` escapes that root, so it is rejected:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cstdint>
 #include <cstdlib>
 #include <curlee/compiler/tensor_backend.h>

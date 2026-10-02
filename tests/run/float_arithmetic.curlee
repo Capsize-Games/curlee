@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F2 (issue #305): float arithmetic executes in the VM. `main` returns the
 // computed F64 value; the harness asserts the run succeeds (the exact value is
 // pinned by tests/cli_diagnostics/run_float_value.stdout.golden).

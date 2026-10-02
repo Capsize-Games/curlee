@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F1 (issue #305): a float literal in a contract is a hard error — predicates
 // lower to Int/Bool only until F3 adds the real + error-term abstraction, and a
 // silently ignored clause would drop an obligation.

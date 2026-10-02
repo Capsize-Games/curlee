@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cstdlib>
 #include <curlee/interop/python_ffi.h>
 #include <iostream>

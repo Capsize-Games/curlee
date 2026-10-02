@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Every U8/U16/U32 value carries its width's range fact (`0 <= v <= 2^k -
 // 1`) the moment it is produced: an array element read, a function

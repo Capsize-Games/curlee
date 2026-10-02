@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: MIT
+# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #
 # Freestanding CI flow (issue #257): exercises the whole freestanding path
 # end-to-end the way the `freestanding` CI job does:

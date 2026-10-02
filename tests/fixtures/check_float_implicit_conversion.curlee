@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Floating-point front end (issue #305): there are no implicit numeric
 // conversions, including between the two float widths. An F64 value cannot
 // initialize an F32 binding (or vice versa) — f32()/f64() must be written

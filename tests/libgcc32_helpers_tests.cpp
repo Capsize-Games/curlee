@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Host unit tests for the bundled 32-bit libgcc-ABI helpers
 // (runtime/libgcc32_helpers.c, issue #288).

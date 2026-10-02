@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Regression (issue #305 F1 follow-up FU-1): expressions inside an `unsafe`
 // block must be given expression ids like every other compound statement, so
 // TypeInfo can report their types. Before the fix every expression in an

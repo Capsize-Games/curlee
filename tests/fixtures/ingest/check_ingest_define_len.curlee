@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 §4.2: `N` may be a `--define`-folded constant (issue #296) exactly
 // as today — the blob's element count must equal the FOLDED value. Checked with

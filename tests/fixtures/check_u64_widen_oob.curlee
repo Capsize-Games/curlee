@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #277 expected-fail: an Int literal at or above 2^32 cannot widen to
 // U64 (negative literals are rejected the same way). The MVP models U64 as its

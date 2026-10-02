@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Regression (issue #305 F1 review, blocker 2): the assignment variant of the
 // float-signature callee argument case. `x = h(q[i]);` must discharge the
 // bounds obligation on `q[i]` (rc 0 before the fix).

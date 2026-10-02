@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // List literals `[e0, e1, ..., eN]` for `let` arrays and for immutable
 // module-level `const` arrays: the literal's length must equal the

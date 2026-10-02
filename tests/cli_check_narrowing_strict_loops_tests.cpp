@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // `curlee check --strict-loops` / `curlee build`'s runtime narrowing
 // guard for U8: a loop-carried value stored into an unsigned array

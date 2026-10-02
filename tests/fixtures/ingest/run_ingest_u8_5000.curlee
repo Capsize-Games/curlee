@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311: ingestion is deliberately NOT subject to the 4096-element
 // repeat-list cap enforced by the `[v; N]` codegen path

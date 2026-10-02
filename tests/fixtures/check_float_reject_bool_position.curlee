@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // F1 (issue #305 §4.3 step 6): a float comparison produces a Bool the verifier
 // cannot reason about yet (F3 supplies the margin-carrying branch facts), so
 // every position that consumes it as a value — an if/while condition, a Bool

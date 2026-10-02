@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Positive control for the strict-margin fix (issue #305 phase F3): the
 // NON-strict `>=` / `<=` margins are unchanged by the correction, so a contract
 // that verified before still verifies. Any change here would mean the

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 // Regression (issue #305 F1 review, blocker 2): a call to a float-signature
 // callee must still lower its arguments so the array-bounds obligation on
 // `q[i]` is discharged. Before the fix check_call returned on the

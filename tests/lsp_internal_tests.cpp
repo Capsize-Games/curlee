@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cassert>
 #include <curlee/diag/diagnostic.h>
 #include <curlee/lexer/token.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // `/`/`%` truncate toward zero (C11 6.5.5), matching the VM and codegen —
 // not Z3's own Euclidean div/mod. The sign-combination table cross-checking

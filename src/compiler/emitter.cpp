@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "emitter_helpers.h"
 #include <curlee/compiler/emitter.h>
 #include <curlee/lexer/token.h>

@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: MIT
+/* SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
  *
  * curlee x86-64 kernel linker script (linker.ld)
  *

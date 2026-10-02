@@ -388,8 +388,8 @@ static points: [Point; 4] = [Point{ x: 0, y: 0 }; 4];
 ### Comments
 
 - `//` line comments only (no `/* */`).
-- Files start with an SPDX header: `// SPDX-License-Identifier: MIT`
-  (Curlee itself is MIT-licensed; downstream consumers may use their own).
+- Files start with an SPDX header: `// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary`
+  (current Capsize-owned source uses the proprietary notice in LICENSE).
 
 ---
 

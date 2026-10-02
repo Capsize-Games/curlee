@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #311 §4.3: `.npy` 2.0 uses a u32 header length and is rejected with a
 // version-specific diagnostic naming the accepted version:

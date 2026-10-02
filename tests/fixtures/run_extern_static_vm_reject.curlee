@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
 // Issue #297: `run` (VM bytecode) must reject extern statics exactly like
 // extern functions and array statics — the VM has no external code/linker, so
