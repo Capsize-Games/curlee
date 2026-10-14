@@ -827,6 +827,17 @@ curlee_add_build_info(curlee_cli_check_static_list_tests)
 add_test(NAME curlee_cli_check_static_list_tests
         COMMAND curlee_cli_check_static_list_tests)
 
+add_executable(curlee_llm_few_shot_tests
+  tests/cli_llm_few_shot_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_llm_few_shot_tests PRIVATE include)
+target_link_libraries(curlee_llm_few_shot_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_llm_few_shot_tests)
+
+add_test(NAME curlee_llm_few_shot_tests
+        COMMAND curlee_llm_few_shot_tests ${CMAKE_SOURCE_DIR}/examples/llm-few-shot)
+
 add_executable(curlee_contract_fixtures_tests
   tests/contract_fixtures_tests.cpp
   ${CURLEE_COMPILER_SOURCES}

@@ -10,7 +10,9 @@ fn init_weekdays() -> Unit {
   weekdays[6] = 6;
 }
 
-fn weekday_at(i: Int) -> Int {
+fn weekday_at(i: Int) -> Int
+  [ requires 0 <= i && i < 7; ]
+{
   return weekdays[i];
 }
 
