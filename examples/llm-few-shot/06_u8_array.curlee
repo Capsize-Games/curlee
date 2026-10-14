@@ -1,4 +1,5 @@
-static crc_table: [U8; 4] = [0; 4];
+const CRC_LEN: Int = 4;
+static crc_table: [U8; CRC_LEN] = [0; CRC_LEN];
 
 fn init_crc() -> Unit {
   crc_table[0] = 0x00;
@@ -8,7 +9,7 @@ fn init_crc() -> Unit {
 }
 
 fn crc_at(i: Int) -> U8
-  [ requires 0 <= i && i < 4; ]
+  [ requires 0 <= i && i < CRC_LEN; ]
 {
   return crc_table[i];
 }
