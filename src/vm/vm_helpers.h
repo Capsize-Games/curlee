@@ -4,8 +4,10 @@
 // Internal VM helpers extracted from vm.cpp to keep that translation unit
 // focused. Not a public interface.
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <sys/types.h>
@@ -14,7 +16,30 @@
 
 #include <curlee/vm/vm.h>
 
-namespace curlee::vm::vm_detail
+namespace curlee::vm
+{
+
+// Integer-division guards (issue #326): `INT64_MIN / -1` (and `%`) is
+// undefined behavior in C++ and traps as SIGFPE on x86, and a zero
+// divisor traps the freestanding target the same way. Both backends
+// reject them as runtime errors instead. Returns the diagnostic for a
+// bad divisor, or nullptr when `lhs / rhs` (`lhs % rhs`) is safe.
+inline const char* div_error(bool is_mod, std::int64_t lhs,
+                             std::int64_t rhs)
+{
+    if (rhs == 0)
+    {
+        return is_mod ? "modulo by zero" : "divide by zero";
+    }
+    if (lhs == std::numeric_limits<std::int64_t>::min() && rhs == -1)
+    {
+        return is_mod ? "integer modulo overflow"
+                      : "integer division overflow";
+    }
+    return nullptr;
+}
+
+namespace vm_detail
 {
 
 inline const VM::Capabilities kEmptyCaps{};
@@ -143,4 +168,6 @@ inline const VM::Capabilities& empty_caps()
     return kEmptyCaps;
 }
 
-} // namespace curlee::vm::vm_detail
+} // namespace vm_detail
+
+} // namespace curlee::vm
