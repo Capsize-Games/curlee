@@ -1,4 +1,5 @@
-static weekdays: [Int; 7] = [0; 7];
+const DAY_COUNT: Int = 7;
+static weekdays: [Int; DAY_COUNT] = [0; DAY_COUNT];
 
 fn init_weekdays() -> Unit {
   weekdays[0] = 0;
@@ -11,7 +12,7 @@ fn init_weekdays() -> Unit {
 }
 
 fn weekday_at(i: Int) -> Int
-  [ requires 0 <= i && i < 7; ]
+  [ requires 0 <= i && i < DAY_COUNT; ]
 {
   return weekdays[i];
 }
