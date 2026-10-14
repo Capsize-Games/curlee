@@ -37,7 +37,16 @@ fi
 cat > "$outdir/harness.c" <<'HARNESS'
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 extern int64_t curlee_main(void);
+// Emitted C guards every `/`/`%` with curlee_divmod_guard (issue #326),
+// which panics instead of trapping; the table never divides by zero,
+// so reaching it is a test failure.
+_Noreturn void curlee_panic(const char* msg)
+{
+    fprintf(stderr, "unexpected curlee_panic: %s\n", msg);
+    abort();
+}
 int main(void) { printf("%ld\n", (long)curlee_main()); return 0; }
 HARNESS
 

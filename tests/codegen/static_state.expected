@@ -3,6 +3,17 @@
 
 #include <stdint.h>
 
+extern _Noreturn void curlee_panic(const char* msg);
+static inline int64_t curlee_divmod_guard(int64_t lhs,
+    int64_t rhs, const char* msg, int is_mod)
+{
+    if (rhs == 0 || (lhs == INT64_MIN && rhs == -1))
+    {
+        curlee_panic(msg);
+    }
+    return is_mod ? lhs % rhs : lhs / rhs;
+}
+
 static int64_t fb_addr = 0;
 static int64_t fb_pitch = 0;
 static int64_t fb_width = 0;
@@ -65,15 +76,15 @@ static int64_t curlee_ns_poll(void)
 
 static void curlee_tool_push(int64_t v)
 {
-    tool_queue[(((((tool_head % 8)) + 8)) % 8)] = v;
-    tool_head = (((tool_head + 1)) % 8);
+    tool_queue[curlee_divmod_guard((((curlee_divmod_guard(tool_head, 8, "integer modulo by zero or overflow in 'tool_push' (byte 2716)", 1)) + 8)), 8, "integer modulo by zero or overflow in 'tool_push' (byte 2714)", 1)] = v;
+    tool_head = curlee_divmod_guard(((tool_head + 1)), 8, "integer modulo by zero or overflow in 'tool_push' (byte 2760)", 1);
     tool_count = (tool_count + 1);
     return;
 }
 
 static int64_t curlee_tool_pop(void)
 {
-    int64_t idx = ((((((((tool_head + 8) - tool_count)) % 8)) + 8)) % 8);
+    int64_t idx = curlee_divmod_guard((((curlee_divmod_guard((((tool_head + 8) - tool_count)), 8, "integer modulo by zero or overflow in 'tool_pop' (byte 2867)", 1)) + 8)), 8, "integer modulo by zero or overflow in 'tool_pop' (byte 2865)", 1);
     int64_t v = (tool_queue)[idx];
     tool_count = (tool_count - 1);
     return v;
