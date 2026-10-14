@@ -816,6 +816,17 @@ curlee_add_build_info(curlee_cli_check_const_array_tests)
 add_test(NAME curlee_cli_check_const_array_tests
         COMMAND curlee_cli_check_const_array_tests)
 
+add_executable(curlee_cli_check_static_list_tests
+  tests/cli_check_static_list_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_static_list_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_static_list_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_static_list_tests)
+
+add_test(NAME curlee_cli_check_static_list_tests
+        COMMAND curlee_cli_check_static_list_tests)
+
 add_executable(curlee_contract_fixtures_tests
   tests/contract_fixtures_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
