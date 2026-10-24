@@ -173,46 +173,98 @@ static void check_large_integer_array_literal()
 
 static void check_port_io_freestanding_positions()
 {
-    // Port reads scattered through let/struct-literal/repeat/array/condition
-    // positions must reach freestanding C generation: the port-I/O usage
-    // walkers only take their true branches on programs like this.
-    const fs::path fixture = fs::temp_directory_path() /
-        ("curlee_port_io_positions_" + std::to_string(
-            std::chrono::steady_clock::now().time_since_epoch().count()) + ".curlee");
+    // The port-I/O usage walkers short-circuit on the first port hit, so
+    // each position below gets its own program whose FIRST port read sits
+    // in that position; otherwise only the earliest site flips its branch.
+    const struct
     {
-        std::ofstream source(fixture, std::ios::binary);
-        if (!source)
+        const char* name;
+        const char* helper;
+        const char* prelude;
+        const char* ret;
+        const char* body;
+    } cases[] = {
+        {"let_init", "inw", "", "U16",
+         "let v: U16 = port_inw(0x3FD);\n    return v;\n"},
+        {"struct_field", "inw", "struct Pair { a: U16; b: U16; }\n", "U16",
+         "let p: Pair = Pair { a: port_inw(0x3FD), b: port_inw(0x3FE) };\n    return p.a;\n"},
+        {"array_element", "inb", "", "Int",
+         "let r: [U8; 2] = [port_inb(0x3FD), port_inb(0x3FE)];\n"
+         "    if (r[0] == 0) { return 1; }\n    return 0;\n"},
+        {"array_repeat", "inb", "", "Int",
+         "let r: [U8; 3] = [port_inb(0x3FD); 3];\n"
+         "    if (r[0] == 0) { return 1; }\n    return 0;\n"},
+        {"if_cond", "inb", "", "Int",
+         "if (port_inb(0x3FD) == 0) { return 1; }\n    return 0;\n"},
+        {"while_cond", "inb", "", "Int",
+         "let i: Int = 0;\n"
+         "    while (port_inb(0x3FD) == 0) { i = i + 1; if (i > 3) { break; } }\n"
+         "    return i;\n"},
+        {"while_body", "outb", "", "Int",
+         "let i: Int = 0;\n"
+         "    while (i < 2) { port_outb(0x3FD, 0); i = i + 1; }\n"
+         "    return 0;\n"},
+        {"return_value", "inw", "", "U16", "return port_inw(0x3FD);\n"},
+        {"match_arm", "inb", "enum E { A; B; }\n", "Int",
+         "let e: E = E::A;\n"
+         "    match (e) {\n"
+         "      E::A => { return port_inb(0x3FD); }\n"
+         "      E::B => { return 0; }\n"
+         "    }\n"},
+        {"else_only", "inb", "", "Int",
+         "let x: Int = 0;\n"
+         "    if (x == 0) { return 0; }\n"
+         "    else { return port_inb(0x3FD); }\n"},
+        {"indexassign_value", "inb", "", "Int",
+         "let a: [U8; 4] = [0; 4];\n"
+         "    a[0] = port_inb(0x3FD);\n"
+         "    return a[0];\n"},
+        {"binary_operand", "inw", "", "Int",
+         "let v: U16 = port_inw(0x3FD);\n"
+         "    let w: Int = v + port_inw(0x3FE);\n"
+         "    if (w == 0) { return 1; }\n"
+         "    return 0;\n"},
+        {"grouped_negation", "inb", "", "Int",
+         "let b: Bool = !(port_inb(0x3FD) == 0);\n"
+         "    if (b) { return 1; }\n"
+         "    return 0;\n"},
+        {"phys_addr", "inb", "", "U8",
+         "return phys_read_u8(4096 + port_inb(0x3FD));\n"},
+    };
+    for (const auto& c : cases)
+    {
+        const fs::path fixture = fs::temp_directory_path() /
+            ("curlee_port_io_" + std::string(c.name) + "_" +
+             std::to_string(
+                 std::chrono::steady_clock::now().time_since_epoch().count()) +
+             ".curlee");
         {
-            fail("failed to create port I/O positions source");
+            std::ofstream source(fixture, std::ios::binary);
+            if (!source)
+            {
+                fail("failed to create port I/O position source");
+            }
+            source << c.prelude;
+            source << "fn main(pm: cap phys.mem) -> " << c.ret << " {\n"
+                   << "  unsafe {\n    " << c.body
+                   << "  }\n}\n";
         }
-        source << "struct Pair { a: U16; b: U16; }\n"
-               << "fn main(pm: cap phys.mem) -> Int {\n"
-               << "  unsafe {\n"
-               << "    let p: Pair = Pair { a: port_inw(0x3FD), b: port_inw(0x3FE) };\n"
-               << "    let r: [U8; 3] = [port_inb(0x3FD); 3];\n"
-               << "    let v: U16 = port_inw(0x3FD);\n"
-               << "    let w: Int = v + port_inw(0x3FE);\n"
-               << "    if (!(v == p.a)) { return 1; }\n"
-               << "    if ((v == p.b) && (r[0] == port_inb(0x3FE))) { return 2; }\n"
-               << "    if (port_inb(0x3FD) == 0) { return 3; }\n"
-               << "    if (w == 0) { return 4; }\n"
-               << "    return 0;\n"
-               << "  }\n"
-               << "}\n";
-    }
 
-    std::string out;
-    std::string err;
-    const int rc = run_cli({"curlee", "build", "-o", "-", fixture.string()}, out, err);
-    std::error_code ignored;
-    fs::remove(fixture, ignored);
-    if (rc != 0)
-    {
-        fail("expected port-scattered program to build as freestanding C:\n" + err);
-    }
-    if (out.find("inb") == std::string::npos || out.find("inw") == std::string::npos)
-    {
-        fail("expected port helpers in generated C:\n" + out);
+        std::string out;
+        std::string err;
+        const int rc = run_cli({"curlee", "build", "-o", "-", fixture.string()}, out, err);
+        std::error_code ignored;
+        fs::remove(fixture, ignored);
+        if (rc != 0)
+        {
+            fail(std::string("expected port-position '") + c.name +
+                 "' program to build as freestanding C:\n" + err);
+        }
+        if (out.find(c.helper) == std::string::npos)
+        {
+            fail(std::string("expected port helper in generated C for '") + c.name +
+                 "':\n" + out);
+        }
     }
 }
 
