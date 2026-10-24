@@ -748,6 +748,56 @@ int main()
         }
     }
 
+    {
+        // Mixing Int and float operands in one arithmetic operation fails.
+        Solver solver;
+        LoweringContext lower_ctx(solver.context());
+        Pred float_lit{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1.5"}};
+        const auto mixed =
+            lower_predicate(make_binary(TokenKind::Plus, make_int("1"), std::move(float_lit)),
+                            lower_ctx);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(mixed))
+        {
+            fail("expected Int + Float to be rejected as mixing");
+        }
+    }
+
+    {
+        // Float remainder and bitwise-and are not supported operators.
+        Solver solver;
+        LoweringContext lower_ctx(solver.context());
+        Pred lhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1.5"}};
+        Pred rhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "0.5"}};
+        const auto rem =
+            lower_predicate(make_binary(TokenKind::Percent, std::move(lhs), std::move(rhs)),
+                            lower_ctx);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(rem))
+        {
+            fail("expected Float % to be rejected");
+        }
+        Pred and_lhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1.5"}};
+        Pred and_rhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "0.5"}};
+        const auto band =
+            lower_predicate(make_binary(TokenKind::Amp, std::move(and_lhs), std::move(and_rhs)),
+                            lower_ctx);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(band))
+        {
+            fail("expected Float & to be rejected");
+        }
+    }
+
+    {
+        // Out-of-range float literals fail closed.
+        Solver solver;
+        LoweringContext lower_ctx(solver.context());
+        Pred huge{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1e999"}};
+        const auto lowered = lower_predicate(std::move(huge), lower_ctx);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(lowered))
+        {
+            fail("expected 1e999 to be rejected");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

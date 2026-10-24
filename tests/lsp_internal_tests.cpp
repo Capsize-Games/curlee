@@ -1315,6 +1315,67 @@ int main()
         find_exprs_in_stmt(match_stmt, 1, best);
     }
 
+    {
+        // build_call_hover null-callee / unknown-callee / static-value paths.
+        using curlee::parser::Expr;
+        const curlee::source::Span span{.start = 0, .end = 10};
+        const curlee::source::LineMap map{std::string_view{"fn f() -> Int { return 0; }"}};
+
+        curlee::parser::Program null_callee_program;
+        curlee::parser::Function null_callee_fn;
+        null_callee_fn.name = "f";
+        curlee::parser::Stmt null_callee_stmt;
+        null_callee_stmt.span = span;
+        null_callee_stmt.node = curlee::parser::ExprStmt{
+            .expr = Expr{.id = 60,
+                         .span = span,
+                         .node = curlee::parser::CallExpr{.callee = nullptr, .args = {}}}};
+        null_callee_fn.body.stmts.push_back(std::move(null_callee_stmt));
+        null_callee_program.functions.push_back(std::move(null_callee_fn));
+        Analysis null_callee_analysis;
+        null_callee_analysis.program = std::move(null_callee_program);
+        if (build_call_hover(null_callee_analysis, "fn f() -> Int { return 0; }", map, 5)
+                .has_value())
+        {
+            fail("expected null-callee hover to be empty");
+        }
+
+        curlee::parser::Program unknown_callee_program;
+        curlee::parser::Function unknown_callee_fn;
+        unknown_callee_fn.name = "f";
+        Expr unknown_target{.id = 61,
+                            .span = span,
+                            .node = curlee::parser::NameExpr{.name = "missing_fn"}};
+        curlee::parser::Stmt unknown_callee_stmt;
+        unknown_callee_stmt.span = span;
+        unknown_callee_stmt.node = curlee::parser::ExprStmt{
+            .expr = Expr{.id = 62,
+                         .span = span,
+                         .node = curlee::parser::CallExpr{
+                             .callee = std::make_unique<Expr>(std::move(unknown_target)),
+                             .args = {}}}};
+        unknown_callee_fn.body.stmts.push_back(std::move(unknown_callee_stmt));
+        unknown_callee_program.functions.push_back(std::move(unknown_callee_fn));
+        Analysis unknown_callee_analysis;
+        unknown_callee_analysis.program = std::move(unknown_callee_program);
+        if (build_call_hover(unknown_callee_analysis, "fn f() -> Int { return 0; }", map, 5)
+                .has_value())
+        {
+            fail("expected unknown-callee hover to be empty");
+        }
+
+        curlee::parser::Program static_program;
+        curlee::parser::StaticVarDecl static_decl;
+        static_decl.name = "s";
+        static_decl.value.id = 63;
+        static_decl.value.span = span;
+        static_decl.value.node = curlee::parser::IntExpr{.lexeme = "7"};
+        static_program.statics.push_back(std::move(static_decl));
+        Analysis static_analysis;
+        static_analysis.program = std::move(static_program);
+        (void)build_expr_hover(static_analysis, map, 5);
+    }
+
     std::cout << "OK\n";
     return 0;
 }

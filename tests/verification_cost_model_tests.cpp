@@ -6,6 +6,7 @@
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
 #include <curlee/verification/cost_model.h>
+#include "../src/verification/cost_model_helpers.h"
 #include <curlee/vm/vm.h>
 #include <cstdlib>
 #include <iostream>
@@ -171,6 +172,110 @@ void check_missing_callee_fuel_fails_closed()
     }
 }
 
+void check_match_scrutinee_fuel_fails_closed()
+{
+    auto program = parse_and_typecheck(
+        "enum Mode { A; B; }\n"
+        "fn helper() -> Mode { return Mode::A; }\n"
+        "fn main() -> Int [ fuel 100; ] {\n"
+        "  match (helper()) {\n"
+        "    Mode::A => { return 1; }\n"
+        "    Mode::B => { return 2; }\n"
+        "  }\n"
+        "}\n");
+    const auto result = curlee::verification::verify(
+        program.program, program.type_info);
+    if (std::holds_alternative<curlee::verification::Verified>(result) ||
+        !has_message(std::get<std::vector<curlee::diag::Diagnostic>>(result),
+                     "no fuel cost computable"))
+    {
+        fail("a match scrutinee calling a fuel-less callee must fail closed");
+    }
+}
+
+void check_match_arm_fuel_fails_closed()
+{
+    auto program = parse_and_typecheck(
+        "enum Mode { A; B; }\n"
+        "fn helper() -> Int { return 1; }\n"
+        "fn main() -> Int [ fuel 100; ] {\n"
+        "  let mode: Mode = Mode::A;\n"
+        "  match (mode) {\n"
+        "    Mode::A => { return helper(); }\n"
+        "    Mode::B => { return 2; }\n"
+        "  }\n"
+        "}\n");
+    const auto result = curlee::verification::verify(
+        program.program, program.type_info);
+    if (std::holds_alternative<curlee::verification::Verified>(result) ||
+        !has_message(std::get<std::vector<curlee::diag::Diagnostic>>(result),
+                     "no fuel cost computable"))
+    {
+        fail("a match arm calling a fuel-less callee must fail closed");
+    }
+}
+
+void check_null_body_arm_is_skipped()
+{
+    z3::context context;
+    curlee::verification::LoweringContext lowering(context);
+    curlee::verification::CostModel model(context);
+    const std::unordered_map<std::string_view,
+                             curlee::verification::CostModel::FuelEntry>
+        fuel_table;
+    curlee::parser::MatchStmt match_node;
+    match_node.value.id = 0;
+    match_node.value.node = curlee::parser::IntExpr{.lexeme = "1"};
+    curlee::parser::MatchArm arm;
+    arm.pattern.enum_name = "Mode";
+    arm.pattern.variant_name = "A";
+    arm.body = nullptr;
+    match_node.arms.push_back(std::move(arm));
+    curlee::parser::Stmt match_stmt;
+    match_stmt.node = std::move(match_node);
+    curlee::parser::Function fn;
+    fn.name = "main";
+    fn.body.stmts.push_back(std::move(match_stmt));
+    const auto cost = model.cost_function(fn, lowering, fuel_table);
+    if (!std::holds_alternative<z3::expr>(cost))
+    {
+        fail("a null-body arm must be skipped, not an error");
+    }
+}
+
+void check_direct_call_name_forms()
+{
+    using curlee::verification::cost_model_detail::direct_call_name;
+    if (direct_call_name(nullptr).has_value())
+    {
+        fail("expected direct_call_name(null) nullopt");
+    }
+    curlee::parser::Expr name_expr;
+    name_expr.node = curlee::parser::NameExpr{.name = "helper"};
+    if (direct_call_name(&name_expr) != std::string_view("helper"))
+    {
+        fail("expected direct_call_name(NameExpr) == helper");
+    }
+    curlee::parser::Expr member_base;
+    member_base.node = curlee::parser::NameExpr{.name = "obj"};
+    curlee::parser::MemberExpr member;
+    member.base =
+        std::make_unique<curlee::parser::Expr>(std::move(member_base));
+    member.member = "method";
+    curlee::parser::Expr member_expr;
+    member_expr.node = std::move(member);
+    if (direct_call_name(&member_expr) != std::string_view("method"))
+    {
+        fail("expected direct_call_name(MemberExpr) == method");
+    }
+    curlee::parser::Expr int_expr;
+    int_expr.node = curlee::parser::IntExpr{.lexeme = "0"};
+    if (direct_call_name(&int_expr).has_value())
+    {
+        fail("expected direct_call_name(IntExpr) nullopt");
+    }
+}
+
 } // namespace
 
 int main()
@@ -179,5 +284,9 @@ int main()
     check_match_bound_against_vm_profile();
     check_later_payload_arm_cost();
     check_missing_callee_fuel_fails_closed();
+    check_match_scrutinee_fuel_fails_closed();
+    check_match_arm_fuel_fails_closed();
+    check_null_body_arm_is_skipped();
+    check_direct_call_name_forms();
     return 0;
 }

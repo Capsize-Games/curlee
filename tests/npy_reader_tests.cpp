@@ -175,6 +175,17 @@ void test_rejections()
         {"{'descr': '|u1', 'fortran_order': False, 'shape': (4,), } junk", 4, "trailing text"},
         {"'descr': '|u1', 'fortran_order': False, 'shape': (4,), }", 4, "expected '{'"},
         {"{'descr': |u1, 'fortran_order': False, 'shape': (4,), }", 4, "bad 'descr' value"},
+        // Unquoted keys and missing colons are hard errors.
+        {"{descr: '|u1', 'fortran_order': False, 'shape': (4,), }", 4, "bad key"},
+        {"{'descr' '|u1', 'fortran_order': False, 'shape': (4,), }", 4, "expected ':'"},
+        // A junk separator is neither ',' nor '}'.
+        {"{'descr': '|u1', 'fortran_order': False, 'shape': (4,) ; }", 4,
+         "expected ',' or '}'"},
+        // A 2^64 shape dimension overflows; >20-digit runs cannot be valid.
+        {"{'descr': '|u1', 'fortran_order': False, 'shape': (18446744073709551616,), }", 0,
+         "bad 'shape' dimension"},
+        {"{'descr': '|u1', 'fortran_order': False, 'shape': (12345678901234567890123,), }", 0,
+         "bad 'shape' dimension"},
     };
 
     for (const auto& test_case : cases)
@@ -351,6 +362,43 @@ void test_descr_helper()
     expect(!curlee::interop::is_accepted_npy_descr("<i4"), "<i4 rejected");
 }
 
+void test_no_trailing_comma_parses()
+{
+    const auto bytes = npy_file(
+        "{'descr': '|u1', 'fortran_order': False, 'shape': (4,)}", {0, 1, 2, 3});
+    const auto header = curlee::interop::parse_npy_header(bytes);
+    expect(header.has_value(), "a dict without trailing comma must parse");
+    expect(header->element_count == 4, "no-trailing-comma element count");
+}
+
+void test_product_overflows()
+{
+    const auto count_bytes =
+        npy_file(dict_text("|u1", "(4294967296, 4294967296)"), {});
+    const auto count = curlee::interop::parse_npy_header(count_bytes);
+    expect(!count.has_value(), "2^32 x 2^32 elements must fail");
+    expect(count.error() == "ingest format: element count overflows 64 bits",
+           "count overflow text, got: " + count.error());
+
+    const auto payload_bytes =
+        npy_file(dict_text("<u8", "(2305843009213693952,)"), {});
+    const auto payload = curlee::interop::parse_npy_header(payload_bytes);
+    expect(!payload.has_value(), "2^61 x 8-byte payload must fail");
+    expect(payload.error() == "ingest format: payload size overflows 64 bits",
+           "payload overflow text, got: " + payload.error());
+}
+
+void test_long_unknown_key_is_truncated()
+{
+    const std::string dict = "{'" + std::string(60, 'k') +
+                             "': 1, 'descr': '|u1', 'fortran_order': False, 'shape': (1,), }";
+    const auto header = curlee::interop::parse_npy_header(npy_file(dict, {0}));
+    expect(!header.has_value(), "a long unknown key must fail");
+    expect(header.error().find("...") != std::string::npos,
+           "truncation marker, got: " + header.error());
+    expect(header.error().size() < 200, "diagnostic stays bounded");
+}
+
 } // namespace
 
 int main()
@@ -365,6 +413,9 @@ int main()
     test_header_strictness_and_descriptor_escaping();
     test_trailing_comma_is_tolerated();
     test_descr_helper();
+    test_no_trailing_comma_parses();
+    test_product_overflows();
+    test_long_unknown_key_is_truncated();
     std::cout << "npy_reader_tests: ok\n";
     return 0;
 }

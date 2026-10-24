@@ -5,6 +5,7 @@
 #include <curlee/types/type.h>
 #include <curlee/verification/checker.h>
 #include <curlee/verification/predicate_lowering.h>
+#include "../src/verification/total_expr_totality.h"
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -3501,6 +3502,275 @@ int main()
             {
                 fail("expected lower_predicate(~bool) to error");
             }
+        }
+    }
+
+    {
+        // checker_call_helpers.h: direct_call_name null/name/member/other.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        namespace cd = curlee::verification::checker_detail;
+        if (cd::direct_call_name(nullptr).has_value())
+        {
+            fail("expected direct_call_name(null) nullopt");
+        }
+        auto e_name = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "f"}));
+        if (cd::direct_call_name(e_name.get()) != std::string_view("f"))
+        {
+            fail("expected direct_call_name(NameExpr) == f");
+        }
+        curlee::parser::MemberExpr mem;
+        mem.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "m"}));
+        mem.member = "method";
+        auto e_mem = make_expr_ptr(make_expr(s, std::move(mem)));
+        if (cd::direct_call_name(e_mem.get()) != std::string_view("method"))
+        {
+            fail("expected direct_call_name(MemberExpr) == method");
+        }
+        auto e_int = make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        if (cd::direct_call_name(e_int.get()).has_value())
+        {
+            fail("expected direct_call_name(IntExpr) nullopt");
+        }
+    }
+
+    {
+        // checker_literals.h: empty/non-decimal guards, hex and bad lengths.
+        using curlee::verification::checker_detail::is_plain_decimal_literal;
+        using curlee::verification::checker_detail::parse_array_length_lexeme;
+        using curlee::verification::checker_detail::mul_decimal_small;
+        using curlee::verification::checker_detail::add_decimal_small;
+        if (is_plain_decimal_literal(""))
+        {
+            fail("expected empty lexeme not plain decimal");
+        }
+        if (!is_plain_decimal_literal("007"))
+        {
+            fail("expected digits-only lexeme plain decimal");
+        }
+        if (is_plain_decimal_literal("0x10"))
+        {
+            fail("expected hex lexeme not plain decimal");
+        }
+        const auto hex = parse_array_length_lexeme("0x10");
+        if (!hex.has_value() || *hex != 16)
+        {
+            fail("expected 0x10 to parse as 16");
+        }
+        const auto hex_us = parse_array_length_lexeme("0x_2_0");
+        if (!hex_us.has_value() || *hex_us != 32)
+        {
+            fail("expected 0x_2_0 to parse as 32");
+        }
+        if (parse_array_length_lexeme("").has_value())
+        {
+            fail("expected empty length rejected");
+        }
+        if (parse_array_length_lexeme("___").has_value())
+        {
+            fail("expected underscores-only length rejected");
+        }
+        if (parse_array_length_lexeme("0").has_value())
+        {
+            fail("expected zero length rejected");
+        }
+        if (parse_array_length_lexeme("0x").has_value())
+        {
+            fail("expected bare 0x rejected");
+        }
+        if (parse_array_length_lexeme("12ab").has_value())
+        {
+            fail("expected trailing junk rejected");
+        }
+        if (mul_decimal_small("99", 16) != "1584")
+        {
+            fail("expected mul_decimal_small(99, 16) == 1584");
+        }
+        if (mul_decimal_small("0", 2) != "0")
+        {
+            fail("expected mul_decimal_small(0, 2) == 0");
+        }
+        if (add_decimal_small("999", 1) != "1000")
+        {
+            fail("expected add_decimal_small(999, 1) == 1000");
+        }
+        if (add_decimal_small("41", 0) != "41")
+        {
+            fail("expected add_decimal_small(41, 0) == 41");
+        }
+    }
+
+    {
+        // checker_numeric.h: U64 max string, widening bounds, list scan.
+        using curlee::verification::checker_detail::unsigned_max_value_decimal;
+        using curlee::verification::checker_detail::fits_unsigned_kind;
+        using curlee::verification::checker_detail::any_array_list_element;
+        using curlee::types::TypeKind;
+        if (std::string(unsigned_max_value_decimal(TypeKind::U64)) !=
+            "18446744073709551615")
+        {
+            fail("expected U64 max decimal string");
+        }
+        if (!fits_unsigned_kind(65535, TypeKind::U16) ||
+            fits_unsigned_kind(65536, TypeKind::U16))
+        {
+            fail("expected U16 boundary at 65535");
+        }
+        if (!fits_unsigned_kind(4294967295LL, TypeKind::U32) ||
+            fits_unsigned_kind(4294967296LL, TypeKind::U32))
+        {
+            fail("expected U32 boundary at 4294967295");
+        }
+        if (!fits_unsigned_kind(9223372036854775807LL, TypeKind::U64))
+        {
+            fail("expected every int64_t to fit U64");
+        }
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::parser::ArrayLiteralExpr list_node;
+        list_node.is_list = true;
+        list_node.list_elements.push_back(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        const auto is_int = [](const curlee::parser::Expr& e)
+        {
+            return std::holds_alternative<curlee::parser::IntExpr>(e.node);
+        };
+        if (!any_array_list_element(list_node, is_int))
+        {
+            fail("expected the Int element to match");
+        }
+        const auto is_bool = [](const curlee::parser::Expr& e)
+        {
+            return std::holds_alternative<curlee::parser::BoolExpr>(e.node);
+        };
+        if (any_array_list_element(list_node, is_bool))
+        {
+            fail("expected no Bool element in the mixed list");
+        }
+    }
+
+    {
+        // const_list_values decoder arms, via collect_globals on hand-built
+        // const statics (bypasses the type checker, which rejects Bool
+        // arrays and non-constant initializers before the verifier runs).
+        const curlee::source::Span s{.start = 0, .end = 1};
+        auto int_list = [&](std::vector<curlee::parser::Expr> elements)
+        {
+            curlee::parser::ArrayLiteralExpr list;
+            list.is_list = true;
+            list.list_elements = std::move(elements);
+            return list;
+        };
+        auto int_lit = [&](const char* lexeme)
+        {
+            return make_expr(s, curlee::parser::IntExpr{.lexeme = lexeme});
+        };
+        auto neg_lit = [&](const char* lexeme)
+        {
+            curlee::parser::UnaryExpr neg;
+            neg.op = curlee::lexer::TokenKind::Minus;
+            neg.rhs = make_expr_ptr(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = lexeme}));
+            return make_expr(s, std::move(neg));
+        };
+        auto const_static = [&](const char* name, const char* len,
+                                curlee::parser::ArrayLiteralExpr init)
+        {
+            curlee::parser::StaticVarDecl decl;
+            decl.span = s;
+            decl.name = name;
+            decl.type.span = s;
+            decl.type.name = "Int";
+            decl.type.array_len = std::string(len);
+            decl.value.span = s;
+            decl.value.id = 0;
+            decl.value.node = std::move(init);
+            decl.is_const = true;
+            return decl;
+        };
+        curlee::parser::Program prog;
+        // Valid list incl. a negated element.
+        prog.statics.push_back(const_static(
+            "a", "3",
+            int_list([&]
+                     {
+                         std::vector<curlee::parser::Expr> els;
+                         els.push_back(int_lit("1"));
+                         els.push_back(neg_lit("2"));
+                         els.push_back(int_lit("3"));
+                         return els;
+                     }())));
+        // Non-literal element fails the decode.
+        prog.statics.push_back(const_static(
+            "b", "2",
+            int_list([&]
+                     {
+                         std::vector<curlee::parser::Expr> els;
+                         els.push_back(int_lit("1"));
+                         els.push_back(make_expr(
+                             s, curlee::parser::NameExpr{.name = "x"}));
+                         return els;
+                     }())));
+        // Negated non-literal fails the decode.
+        prog.statics.push_back(const_static(
+            "c", "1",
+            int_list([&]
+                     {
+                         std::vector<curlee::parser::Expr> els;
+                         curlee::parser::UnaryExpr neg;
+                         neg.op = curlee::lexer::TokenKind::Minus;
+                         neg.rhs = make_expr_ptr(make_expr(
+                             s, curlee::parser::NameExpr{.name = "y"}));
+                         els.push_back(make_expr(s, std::move(neg)));
+                         return els;
+                     }())));
+        // Invalid lexeme fails the decode.
+        prog.statics.push_back(const_static(
+            "d", "1",
+            int_list([&]
+                     {
+                         std::vector<curlee::parser::Expr> els;
+                         els.push_back(int_lit("0xG1"));
+                         return els;
+                     }())));
+        // Repeat (non-list) initializer decodes empty.
+        curlee::parser::ArrayLiteralExpr repeat;
+        repeat.value = make_expr_ptr(int_lit("0"));
+        prog.statics.push_back(const_static("e", "3", std::move(repeat)));
+        curlee::types::TypeInfo globals_info;
+        curlee::verification::Verifier globals_verifier(globals_info);
+        globals_verifier.collect_globals(prog);
+    }
+
+    {
+        // total_expr_totality.h: unlowerable numerals and grouped literals.
+        using curlee::verification::detail::decimal_of;
+        using curlee::verification::detail::is_free_of_params;
+        if (decimal_of("0x").has_value())
+        {
+            fail("expected bare 0x to not lower");
+        }
+        if (decimal_of("99999999999999999999999").has_value())
+        {
+            fail("expected overflowing numeral to not lower");
+        }
+        if (decimal_of("42") != "42")
+        {
+            fail("expected plain numeral to lower exactly");
+        }
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::parser::Expr inner =
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "3"});
+        curlee::parser::Expr grouped = make_expr(
+            s,
+            curlee::parser::GroupExpr{.inner = make_expr_ptr(std::move(inner))});
+        if (!is_free_of_params(grouped))
+        {
+            fail("expected grouped literal free of params");
+        }
+        curlee::parser::Expr named =
+            make_expr(s, curlee::parser::NameExpr{.name = "x"});
+        if (is_free_of_params(named))
+        {
+            fail("expected bare name not free of params");
         }
     }
 

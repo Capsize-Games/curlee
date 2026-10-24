@@ -3714,6 +3714,139 @@ fn main() -> Int
         }
     }
 
+    // Float junction conditions: && / || / ! over F64 comparisons.
+    {
+        const std::string source = R"(
+fn m(a: F64, b: F64, c: F64, d: F64) -> F64
+  [ requires a >= 0.0 && a <= 100.0;
+    requires b >= 0.0 && b <= 100.0;
+    requires c >= 0.0 && c <= 100.0;
+    requires d >= 0.0 && d <= 100.0;
+    ensures result >= 0.0 && result <= 100.0; ] {
+  if ((a >= b) && (c <= d)) { return a; }
+  return b;
+}
+)";
+        const auto verified = verify_program(source, "float && junction");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected float && junction program to verify");
+        }
+    }
+
+    {
+        const std::string source = R"(
+fn m(a: F64, b: F64) -> F64
+  [ requires a >= 0.0 && a <= 100.0;
+    requires b >= 0.0 && b <= 100.0;
+    ensures result >= 0.0 && result <= 100.0; ] {
+  if (!(a >= b)) { return b; }
+  return a;
+}
+)";
+        const auto verified = verify_program(source, "float negation junction");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected float negation program to verify");
+        }
+    }
+
+    {
+        const std::string source = R"(
+fn m(a: F64, b: F64, c: F64, d: F64) -> F64
+  [ requires a >= 0.0 && a <= 100.0;
+    requires b >= 0.0 && b <= 100.0;
+    requires c >= 0.0 && c <= 100.0;
+    requires d >= 0.0 && d <= 100.0;
+    ensures result >= 0.0 && result <= 100.0; ] {
+  if ((a > b) || (c < d)) { return a; }
+  return b;
+}
+)";
+        const auto verified = verify_program(source, "float || junction");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected float || junction program to verify");
+        }
+    }
+
+    // continue inside for, break/continue outside loops are hard errors.
+    {
+        const std::string source = R"(
+fn main() -> Int {
+  let total: Int = 0;
+  for (i in 0..10) {
+    if (i == 5) { continue; }
+    total = total + i;
+  }
+  return total;
+}
+)";
+        const auto verified = verify_program(source, "for continue program");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected for/continue program to verify");
+        }
+    }
+
+    {
+        const auto verified = verify_program(
+            "fn main() -> Int {\n  break;\n  return 0;\n}\n", "break outside loop");
+        if (std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected break outside a loop to fail");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified), "break"))
+        {
+            fail("expected break diagnostic to mention break");
+        }
+    }
+
+    {
+        const auto verified = verify_program(
+            "fn main() -> Int {\n  continue;\n  return 0;\n}\n", "continue outside loop");
+        if (std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected continue outside a loop to fail");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified), "continue"))
+        {
+            fail("expected continue diagnostic to mention continue");
+        }
+    }
+
+    // Const Int list global with a negated element (surface-reachable).
+    {
+        const std::string source = R"(
+const xs: [Int; 3] = [1, -2, 3];
+fn main() -> Int {
+  return xs[0] + xs[1] + xs[2];
+}
+)";
+        const auto verified = verify_program(source, "const negated list");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected const negated-element list to verify");
+        }
+    }
+
+    // Ghost snapshot of a Bool parameter.
+    {
+        const std::string source = R"(
+fn main(x: Bool) -> Bool [ ensures result == x; ] {
+  ghost let snap = x;
+  return snap;
+}
+)";
+        const auto verified = verify_program(source, "ghost bool snapshot");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected ghost bool snapshot program to verify");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }
