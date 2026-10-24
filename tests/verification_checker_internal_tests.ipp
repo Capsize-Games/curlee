@@ -3917,6 +3917,325 @@ int main()
         }
     }
 
+    {
+        // lower_expr on IndexExpr: cover the verification-expression index
+        // arms directly. The type checker rejects every one of these shapes
+        // first, so no surface program reaches them.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        const auto expect_index_diag = [&](curlee::parser::Expr&& e,
+                                           const std::string& needle) {
+            auto r = v.lower_expr(e);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+            {
+                fail("expected lower_expr(index) to error for: " + needle);
+            }
+            if (std::get<curlee::diag::Diagnostic>(r).message.find(needle) ==
+                std::string::npos)
+            {
+                fail("lower_expr(index) wrong diagnostic for: " + needle);
+            }
+        };
+
+        // Null base.
+        {
+            curlee::parser::IndexExpr idx;
+            idx.base = nullptr;
+            idx.index = make_expr_ptr(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+            expect_index_diag(make_expr(s, std::move(idx)),
+                              "invalid array index expression");
+        }
+
+        // Non-name base.
+        {
+            auto lhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
+            auto rhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "2"});
+            curlee::parser::IndexExpr idx;
+            idx.base = make_expr_ptr(make_expr(
+                s, curlee::parser::BinaryExpr{.op = TokenKind::Plus,
+                                             .lhs = make_expr_ptr(std::move(lhs)),
+                                             .rhs = make_expr_ptr(std::move(rhs))}));
+            idx.index = make_expr_ptr(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+            expect_index_diag(
+                make_expr(s, std::move(idx)),
+                "only array bindings can be indexed in verification expressions");
+        }
+
+        // Unknown array name.
+        {
+            curlee::parser::IndexExpr idx;
+            idx.base = make_expr_ptr(
+                make_expr(s, curlee::parser::NameExpr{.name = "no_such_array"}));
+            idx.index = make_expr_ptr(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+            expect_index_diag(make_expr(s, std::move(idx)),
+                              "unknown array 'no_such_array'");
+        }
+
+        // Known to the array metadata but without a lowered symbol.
+        {
+            curlee::verification::ArrayMeta meta;
+            meta.len = 2;
+            v.array_meta_.insert_or_assign("ghost_arr", meta);
+            curlee::parser::IndexExpr idx;
+            idx.base = make_expr_ptr(
+                make_expr(s, curlee::parser::NameExpr{.name = "ghost_arr"}));
+            idx.index = make_expr_ptr(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+            expect_index_diag(make_expr(s, std::move(idx)),
+                              "unknown array 'ghost_arr'");
+        }
+
+        // Lowered symbol present: an unlowerable index propagates, and a
+        // non-Int index is rejected.
+        {
+            curlee::verification::ArrayMeta meta;
+            meta.len = 2;
+            v.array_meta_.insert_or_assign("live_arr", meta);
+            v.lower_ctx_.array_vars.insert_or_assign(
+                "live_arr", v.fresh_array_symbol("live_arr"));
+
+            curlee::parser::IndexExpr bad_idx;
+            bad_idx.base = make_expr_ptr(
+                make_expr(s, curlee::parser::NameExpr{.name = "live_arr"}));
+            bad_idx.index = make_expr_ptr(
+                make_expr(s, curlee::parser::NameExpr{.name = "no_such_index"}));
+            expect_index_diag(make_expr(s, std::move(bad_idx)),
+                              "unknown name 'no_such_index'");
+
+            curlee::parser::IndexExpr bool_idx;
+            bool_idx.base = make_expr_ptr(
+                make_expr(s, curlee::parser::NameExpr{.name = "live_arr"}));
+            bool_idx.index = make_expr_ptr(
+                make_expr(s, curlee::parser::BoolExpr{.value = true}));
+            expect_index_diag(make_expr(s, std::move(bool_idx)),
+                              "array index must be an Int expression");
+        }
+
+        // lower_float_conversion propagates an argument lowering failure.
+        {
+            auto conv = curlee::parser::NameExpr{.name = "f32"};
+            auto arg = make_expr(
+                s, curlee::parser::NameExpr{.name = "no_such_float_arg"});
+            auto whole = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
+            auto r = v.lower_float_conversion(whole, conv, arg);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+            {
+                fail("expected lower_float_conversion with bad arg to error");
+            }
+        }
+    }
+
+    {
+        // Struct-array field resolution and checked-index helpers, covered
+        // directly: the type checker rejects these shapes first.
+        const curlee::source::Span s{.start = 0, .end = 1};
+
+        // Unknown array.
+        {
+            auto r = v.find_struct_array_field(s, "no_such_struct_array", "x");
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+            {
+                fail("expected find_struct_array_field(unknown) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r).message.find(
+                    "unknown array 'no_such_struct_array'") == std::string::npos)
+            {
+                fail("find_struct_array_field(unknown) wrong diagnostic");
+            }
+        }
+
+        // Known array with a non-struct element.
+        {
+            curlee::verification::ArrayMeta meta;
+            meta.elem_kind = curlee::types::TypeKind::Int;
+            meta.len = 2;
+            v.array_meta_.insert_or_assign("plain_arr", meta);
+            auto r = v.find_struct_array_field(s, "plain_arr", "x");
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+            {
+                fail("expected find_struct_array_field(non-struct) to error");
+            }
+        }
+
+        // Struct array with an unmodeled field.
+        {
+            curlee::verification::ArrayMeta meta;
+            meta.elem_kind = curlee::types::TypeKind::Struct;
+            meta.len = 2;
+            v.array_meta_.insert_or_assign("struct_arr", meta);
+            v.lower_ctx_.array_field_vars.insert_or_assign(
+                "struct_arr",
+                std::unordered_map<std::string_view, z3::expr>{});
+            auto r = v.find_struct_array_field(s, "struct_arr", "y");
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+            {
+                fail("expected find_struct_array_field(unknown field) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r).message.find(
+                    "unknown or unmodeled struct field 'y'") == std::string::npos)
+            {
+                fail("find_struct_array_field(unknown field) wrong diagnostic");
+            }
+        }
+
+        // Checked index: an unlowerable index propagates, and a non-Int
+        // index is rejected.
+        {
+            auto bad = make_expr(
+                s, curlee::parser::NameExpr{.name = "no_such_index"});
+            auto r_bad = v.lower_checked_index(s, "plain_arr", bad, 2);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r_bad))
+            {
+                fail("expected lower_checked_index(bad index) to error");
+            }
+            auto truthy = make_expr(s, curlee::parser::BoolExpr{.value = true});
+            auto r_bool = v.lower_checked_index(s, "plain_arr", truthy, 2);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r_bool))
+            {
+                fail("expected lower_checked_index(Bool index) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r_bool).message.find(
+                    "array index must be an Int expression") == std::string::npos)
+            {
+                fail("lower_checked_index(Bool index) wrong diagnostic");
+            }
+        }
+
+        // PhysExpr second-line enforcement: the verifier does not trust
+        // the AST's literal-only guarantee.
+        {
+            auto bad_addr = make_expr(
+                s, curlee::parser::PhysExpr{.element_kind = "U8",
+                                            .lexeme = "not_a_literal"});
+            auto r_addr = v.lower_expr(bad_addr);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r_addr))
+            {
+                fail("expected lower_expr(non-literal phys addr) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r_addr).message.find(
+                    "physical address must be a constant literal") ==
+                std::string::npos)
+            {
+                fail("lower_expr(non-literal phys addr) wrong diagnostic");
+            }
+
+            auto bad_kind = make_expr(
+                s, curlee::parser::PhysExpr{.element_kind = "Bool",
+                                            .lexeme = "5"});
+            auto r_kind = v.lower_expr(bad_kind);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r_kind))
+            {
+                fail("expected lower_expr(bad phys kind) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r_kind).message.find(
+                    "unsupported Phys element kind 'Bool'") == std::string::npos)
+            {
+                fail("lower_expr(bad phys kind) wrong diagnostic");
+            }
+        }
+
+        // Binary lowering: an operator outside the implemented set and a
+        // float/Int mix are both hard errors.
+        {
+            auto lhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
+            auto rhs = make_expr(s, curlee::parser::IntExpr{.lexeme = "2"});
+            auto tilde = make_expr(
+                s, curlee::parser::BinaryExpr{
+                       .op = TokenKind::Tilde,
+                       .lhs = make_expr_ptr(std::move(lhs)),
+                       .rhs = make_expr_ptr(std::move(rhs))});
+            auto r_tilde = v.lower_expr(tilde);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r_tilde))
+            {
+                fail("expected lower_expr(1 ~ 2) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r_tilde).message.find(
+                    "unsupported binary operator in expression") ==
+                std::string::npos)
+            {
+                fail("lower_expr(1 ~ 2) wrong diagnostic");
+            }
+
+            auto fl = make_expr(s, curlee::parser::FloatExpr{.lexeme = "1.5"});
+            auto one = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
+            auto mixed = make_expr(
+                s, curlee::parser::BinaryExpr{
+                       .op = TokenKind::Plus,
+                       .lhs = make_expr_ptr(std::move(fl)),
+                       .rhs = make_expr_ptr(std::move(one))});
+            auto r_mixed = v.lower_expr(mixed);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r_mixed))
+            {
+                fail("expected lower_expr(1.5 + 1) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r_mixed).message.find(
+                    "cannot be combined with an Int/Bool value") ==
+                std::string::npos)
+            {
+                fail("lower_expr(1.5 + 1) wrong diagnostic");
+            }
+
+            auto fl2 = make_expr(s, curlee::parser::FloatExpr{.lexeme = "1.5"});
+            auto fl3 = make_expr(s, curlee::parser::FloatExpr{.lexeme = "0.5"});
+            auto frem = make_expr(
+                s, curlee::parser::BinaryExpr{
+                       .op = TokenKind::Percent,
+                       .lhs = make_expr_ptr(std::move(fl2)),
+                       .rhs = make_expr_ptr(std::move(fl3))});
+            auto r_rem = v.lower_expr(frem);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r_rem))
+            {
+                fail("expected lower_expr(1.5 % 0.5) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r_rem).message.find(
+                    "not supported on floating-point operands") ==
+                std::string::npos)
+            {
+                fail("lower_expr(1.5 % 0.5) wrong diagnostic");
+            }
+        }
+    }
+
+    {
+        // pred_to_string: a multi-argument call joins with ", ".
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::parser::PredCall call;
+        call.callee = "f";
+        call.args.push_back(
+            make_pred(s, curlee::parser::PredBool{.value = true}));
+        call.args.push_back(
+            make_pred(s, curlee::parser::PredBool{.value = false}));
+        if (curlee::verification::pred_to_string(make_pred(s, std::move(call))) !=
+            "f(true, false)")
+        {
+            fail("pred_to_string(call) mismatch");
+        }
+    }
+
+    {
+        // int_literal_to_decimal: cover the empty, lowercase-hex,
+        // invalid-digit, and no-digit arms directly.
+        using curlee::verification::int_literal_to_decimal;
+        if (int_literal_to_decimal("").has_value())
+        {
+            fail("expected empty lexeme to not convert");
+        }
+        if (int_literal_to_decimal("0xab") != "171")
+        {
+            fail("expected 0xab to convert to 171");
+        }
+        if (int_literal_to_decimal("0xg").has_value())
+        {
+            fail("expected 0xg to not convert");
+        }
+        if (int_literal_to_decimal("___").has_value())
+        {
+            fail("expected underscores-only to not convert");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

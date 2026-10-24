@@ -1782,6 +1782,30 @@ fn main(v: E) -> Unit {
                            "  return 0;\n"
                            "}"),
                     "cannot index non-array binding 'x'");
+        // Store to a `const` array is rejected as immutable.
+        expect_diag(run_tc("const A: [Int; 2] = [1, 2];\n"
+                           "fn main() -> Int {\n"
+                           "  A[0] = 5;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "this array is immutable (ingested or 'const')");
+        // Store through a read-only `&` reference names the `&mut` fix.
+        expect_diag(run_tc("fn g(a: &[U8; 4]) -> Int {\n"
+                           "  a[0] = 1;\n"
+                           "  return 0;\n"
+                           "}\n"
+                           "fn main() -> Int {\n"
+                           "  let q: [U8; 4] = [0; 4];\n"
+                           "  return g(&q);\n"
+                           "}"),
+                    "'&' is read-only (use '&mut' to write)");
+        // A non-Int index in an element store is rejected.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [Int; 2] = [1, 2];\n"
+                           "  a[true] = 1;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "array index must be an Int expression");
         // Whole-element assignment to a struct array is rejected; only
         // individual fields may be written.
         expect_diag(run_tc("struct S { x: Int; }\n"
@@ -1841,6 +1865,120 @@ fn main(v: E) -> Unit {
                            "  return 0;\n"
                            "}"),
                     "array length must be a positive integer literal");
+
+        // Assignment to a function name names the function rule.
+        expect_diag(run_tc("fn f() -> Int { return 0; }\n"
+                           "fn main() -> Int {\n"
+                           "  f = 1;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "cannot assign to function name 'f'");
+        // Element store through a read-only parameter names the `let`
+        // rule (the `&` variant is covered above).
+        expect_diag(run_tc("fn f(x: Int) -> Int {\n"
+                           "  x[0] = 1;\n"
+                           "  return x;\n"
+                           "}\n"
+                           "fn main() -> Int { return f(0); }"),
+                    "assignment targets must be local 'let' bindings");
+        // Field store on a scalar-element array names the array.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [Int; 2] = [1, 2];\n"
+                           "  a[0].x = 1;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "cannot access field 'x' on a scalar-element array 'a'");
+        // Field store with an unknown struct field.
+        expect_diag(run_tc("struct S { x: Int; }\n"
+                           "fn main() -> Int {\n"
+                           "  let a: [S; 2] = [S { x: 1 }; 2];\n"
+                           "  a[0].z = 3;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "unknown field 'z' for struct 'S'");
+        // A parenthesized array binding still indexes (GroupExpr unwrap).
+        expect_ok(run_tc("fn main() -> Int {\n"
+                         "  let a: [Int; 2] = [1, 2];\n"
+                         "  return (a)[0];\n"
+                         "}"));
+        // Indexing a non-binding (an array literal) is rejected.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  return [1, 2][0];\n"
+                           "}"),
+                    "only array bindings can be indexed in the MVP");
+        // Indexing an unknown name through parentheses.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  return (zzz)[0];\n"
+                           "}"),
+                    "unknown name 'zzz'");
+        // A list literal element of unsupported type is rejected.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [Int; 2] = [1, true];\n"
+                           "  return 0;\n"
+                           "}"),
+                    "array literal element type Bool is not supported");
+        // A list literal mixing widths reports both sides.
+        expect_diag(run_tc("fn f(pm: cap phys.mem) -> Int {\n"
+                           "  unsafe {\n"
+                           "    let a: [U8; 2] = [port_inb(5), 1];\n"
+                           "    return 0;\n"
+                           "  }\n"
+                           "}\n"
+                           "fn main() -> Int { return 0; }"),
+                    "array literal element type mismatch: expected U8, got Int");
+        // A repeat literal of a struct with unsupported fields is
+        // rejected at the value (no annotation gates this position).
+        expect_diag(run_tc("struct S { x: String; }\n"
+                           "fn main() -> Int {\n"
+                           "  [S { x: \"hi\" }; 2];\n"
+                           "  return 0;\n"
+                           "}"),
+                    "has a field type that is not supported as an array element");
+        // The same struct in an array annotation is rejected at the type.
+        expect_diag(run_tc("struct S { x: String; }\n"
+                           "fn main() -> Int {\n"
+                           "  let a: [S; 2] = [S { x: \"hi\" }; 2];\n"
+                           "  return 0;\n"
+                           "}"),
+                    "has a field type that is not supported as an array element");
+        // An enum variant cannot carry an array payload.
+        expect_diag(run_tc("enum E { A([Int; 2]); }\n"
+                           "fn main() -> Int { return 0; }"),
+                    "not as enum variant payloads");
+        // A static with an unknown type name stops before initialization.
+        expect_diag(run_tc("static s: Foo = 1;\n"
+                           "fn main() -> Int { return 0; }"),
+                    "unknown type 'Foo'");
+        // A struct array initializer of the wrong struct name is rejected.
+        expect_diag(run_tc("struct S { x: Int; }\n"
+                           "struct T { x: Int; }\n"
+                           "fn main() -> Int {\n"
+                           "  let a: [S; 2] = [T { x: 1 }; 2];\n"
+                           "  return 0;\n"
+                           "}"),
+                    "array type mismatch in let: expected [S; 2], got [T; 2]");
+        expect_diag(run_tc("struct S { x: Int; }\n"
+                           "struct T { x: Int; }\n"
+                           "static a: [S; 2] = [T { x: 1 }; 2];\n"
+                           "fn main() -> Int { return 0; }"),
+                    "array type mismatch in static: expected [S; 2], got [T; 2]");
+        // A ghost snapshot of an array is rejected.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  ghost let g: [Int; 2] = [1, 2];\n"
+                           "  return 0;\n"
+                           "}"),
+                    "not as ghost snapshots");
+        // A ghost snapshot with a failing initializer stops early.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  ghost let g: Int = zzz;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "unknown name 'zzz'");
+        // An Int-literal list adapts to an unsigned element width.
+        expect_ok(run_tc("fn main() -> Int {\n"
+                         "  let a: [U8; 2] = [1, 2];\n"
+                         "  return 0;\n"
+                         "}"));
     }
 
     std::cout << "OK\n";

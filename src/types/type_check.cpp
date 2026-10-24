@@ -1621,14 +1621,15 @@ class Checker
 
     [[nodiscard]] std::optional<Type> check_expr_node(const IndexExpr& e, Span span)
     {
-        // Unreachable: the parser always sets both sides (parse_call's `[`
-        // branch builds IndexExpr with non-null base and index, and it is
-        // the only construction site).
-        if (e.base == nullptr || e.index == nullptr) // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: unreachable — the parser always sets both sides
+        // (parse_call's `[` branch builds IndexExpr with non-null base and
+        // index, and it is the only construction site).
+        if (e.base == nullptr || e.index == nullptr)
         {
-            error_at(span, "invalid array index expression"); // GCOVR_EXCL_LINE
-            return std::nullopt;                              // GCOVR_EXCL_LINE
+            error_at(span, "invalid array index expression");
+            return std::nullopt;
         }
+        // GCOVR_EXCL_STOP
 
         // The base must be a plain array binding (GroupExpr unwrapped); the
         // MVP has no arrays as first-class values and no multi-dimensional
@@ -1710,14 +1711,16 @@ class Checker
     [[nodiscard]] std::optional<Type>
     check_array_list_literal(const ArrayLiteralExpr& e, Span span)
     {
-        // Unreachable: a list literal is only built after its first element
-        // parses (finish_array_list_literal), so `[]` fails in the parser
-        // with "expected expression" before a node ever exists.
-        if (e.list_elements.empty()) // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: unreachable — a list literal is only built after
+        // its first element parses (finish_array_list_literal), so `[]`
+        // fails in the parser with "expected expression" before a node
+        // ever exists.
+        if (e.list_elements.empty())
         {
-            error_at(span, "array literal must have at least one element"); // GCOVR_EXCL_LINE
-            return std::nullopt; // GCOVR_EXCL_LINE
+            error_at(span, "array literal must have at least one element");
+            return std::nullopt;
         }
+        // GCOVR_EXCL_STOP
         std::optional<TypeKind> elem_kind;
         for (const auto& el : e.list_elements)
         {
@@ -1740,14 +1743,15 @@ class Checker
         {
             return check_array_list_literal(e, span);
         }
-        // Unreachable: the repeat form always sets `value` and the ingest
-        // form sets an Int-zero placeholder, and this check runs only when
-        // `is_list` is false.
-        if (e.value == nullptr) // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: unreachable — the repeat form always sets
+        // `value` and the ingest form sets an Int-zero placeholder, and
+        // this check runs only when `is_list` is false.
+        if (e.value == nullptr)
         {
-            error_at(span, "invalid array literal"); // GCOVR_EXCL_LINE
-            return std::nullopt;                     // GCOVR_EXCL_LINE
+            error_at(span, "invalid array literal");
+            return std::nullopt;
         }
+        // GCOVR_EXCL_STOP
         const auto value_t = check_expr(*e.value);
         if (!value_t.has_value())
         {
@@ -1940,18 +1944,19 @@ class Checker
         {
             return;
         }
-        // Currently unreachable: no caller passes `condition_position=true`
-        // (if/while conditions deliberately skip this check — float
-        // comparisons are legal there — and the let/assign/return callers
-        // use the default). Kept as the documented F3 extension point;
-        // removing the parameter is the alternative first-class fix.
-        if (condition_position) // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: currently unreachable — no caller passes
+        // `condition_position=true` (if/while conditions deliberately skip
+        // this check, and the let/assign/return callers use the default).
+        // Kept as the documented F3 extension point; removing the parameter
+        // is the alternative first-class fix.
+        if (condition_position)
         {
-            error_at(e.span, // GCOVR_EXCL_LINE
-                     "verification of floating-point comparisons in conditions is not " // GCOVR_EXCL_LINE
-                     "implemented yet"); // GCOVR_EXCL_LINE
-            return; // GCOVR_EXCL_LINE
+            error_at(e.span,
+                     "verification of floating-point comparisons in conditions is not "
+                     "implemented yet");
+            return;
         }
+        // GCOVR_EXCL_STOP
         error_at(e.span, "floating-point comparisons are not supported in this position yet");
     }
 
@@ -2129,13 +2134,14 @@ class Checker
 
     [[nodiscard]] std::optional<Type> check_expr_node(const MemberExpr& e, Span span)
     {
-        // Unreachable: the parser's only MemberExpr construction site wraps
-        // the base in make_unique (non-null) unconditionally.
-        if (e.base == nullptr) // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: unreachable — the parser's only MemberExpr
+        // construction site wraps the base in make_unique (non-null).
+        if (e.base == nullptr)
         {
-            error_at(span, "invalid member access"); // GCOVR_EXCL_LINE
-            return std::nullopt;                     // GCOVR_EXCL_LINE
+            error_at(span, "invalid member access");
+            return std::nullopt;
         }
+        // GCOVR_EXCL_STOP
 
         const auto base_t = check_expr(*e.base);
         if (!base_t.has_value())
@@ -3081,15 +3087,16 @@ class Checker
     [[nodiscard]] std::optional<Type> check_expr_node(const curlee::parser::PhysExpr& e, Span span)
     {
         // Rule (1): the address must be a compile-time integer literal (decimal or hex).
-        // Unreachable in practice: the parser only builds PhysExpr from
-        // IntLiteral/PhysAddrLiteral tokens (rejecting anything else with
-        // "phys() expects an integer literal address"), and every such
-        // lexeme passes is_constant_int_literal's charset check.
-        if (!is_constant_int_literal(e.lexeme)) // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: unreachable in practice — the parser only builds
+        // PhysExpr from IntLiteral/PhysAddrLiteral tokens (rejecting anything
+        // else with "phys() expects an integer literal address"), and every
+        // such lexeme passes is_constant_int_literal's charset check.
+        if (!is_constant_int_literal(e.lexeme))
         {
-            error_at(span, "physical address must be a constant literal"); // GCOVR_EXCL_LINE
-            return std::nullopt; // GCOVR_EXCL_LINE
+            error_at(span, "physical address must be a constant literal");
+            return std::nullopt;
         }
+        // GCOVR_EXCL_STOP
 
         const auto elem_kind = phys_element_kind_from_name(e.element_kind);
         if (!elem_kind.has_value())
