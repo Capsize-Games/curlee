@@ -1096,6 +1096,7 @@ add_test(
 
 add_executable(curlee_verification_checker_tests
   tests/verification_checker_tests.cpp
+  src/compiler/emitter.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp

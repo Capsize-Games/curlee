@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <curlee/cli/cli.h>
+#include "../src/codegen/codegen_helpers.h"
 #include <cstdlib>
 #include <chrono>
 #include <filesystem>
@@ -167,6 +168,162 @@ static void check_large_integer_array_literal()
     {
         fail("8,192-element integer literal must run without bytecode branch "
              "wraparound; output:\n" + out + err);
+    }
+}
+
+static void check_port_io_freestanding_positions()
+{
+    // Port reads scattered through let/struct-literal/repeat/array/condition
+    // positions must reach freestanding C generation: the port-I/O usage
+    // walkers only take their true branches on programs like this.
+    const fs::path fixture = fs::temp_directory_path() /
+        ("curlee_port_io_positions_" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()) + ".curlee");
+    {
+        std::ofstream source(fixture, std::ios::binary);
+        if (!source)
+        {
+            fail("failed to create port I/O positions source");
+        }
+        source << "struct Pair { a: U16; b: U16; }\n"
+               << "fn main(pm: cap phys.mem) -> Int {\n"
+               << "  unsafe {\n"
+               << "    let p: Pair = Pair { a: port_inw(0x3FD), b: port_inw(0x3FE) };\n"
+               << "    let r: [U8; 3] = [port_inb(0x3FD); 3];\n"
+               << "    let v: U16 = port_inw(0x3FD);\n"
+               << "    let w: Int = v + port_inw(0x3FE);\n"
+               << "    if (!(v == p.a)) { return 1; }\n"
+               << "    if ((v == p.b) && (r[0] == port_inb(0x3FE))) { return 2; }\n"
+               << "    if (port_inb(0x3FD) == 0) { return 3; }\n"
+               << "    if (w == 0) { return 4; }\n"
+               << "    return 0;\n"
+               << "  }\n"
+               << "}\n";
+    }
+
+    std::string out;
+    std::string err;
+    const int rc = run_cli({"curlee", "build", "-o", "-", fixture.string()}, out, err);
+    std::error_code ignored;
+    fs::remove(fixture, ignored);
+    if (rc != 0)
+    {
+        fail("expected port-scattered program to build as freestanding C:\n" + err);
+    }
+    if (out.find("inb") == std::string::npos || out.find("inw") == std::string::npos)
+    {
+        fail("expected port helpers in generated C:\n" + out);
+    }
+}
+
+static void check_codegen_helper_units()
+{
+    using curlee::codegen::codegen_detail::c_type_for_phys_element;
+    using curlee::codegen::codegen_detail::escape_c_string;
+    using curlee::codegen::codegen_detail::find_main;
+    using curlee::codegen::codegen_detail::index_base_name;
+    using curlee::codegen::codegen_detail::is_float_divmod;
+    using curlee::codegen::codegen_detail::narrowing_bound_literal;
+    // escape_c_string doubles quotes and backslashes.
+    if (escape_c_string("a\"b\\c") != "a\\\"b\\\\c")
+    {
+        fail("expected C-string escaping to double quotes and backslashes");
+    }
+    // index_base_name unwraps groups and falls back for non-names.
+    curlee::parser::Expr inner;
+    inner.id = 0;
+    inner.node = curlee::parser::NameExpr{.name = "arr"};
+    curlee::parser::Expr grouped;
+    grouped.id = 1;
+    grouped.node = curlee::parser::GroupExpr{
+        .inner = std::make_unique<curlee::parser::Expr>(std::move(inner))};
+    if (index_base_name(grouped) != "arr")
+    {
+        fail("expected grouped base to unwrap to 'arr'");
+    }
+    curlee::parser::Expr call_base;
+    call_base.id = 1;
+    call_base.node = curlee::parser::CallExpr{.callee = nullptr, .args = {}};
+    if (index_base_name(call_base) != "?")
+    {
+        fail("expected non-name base to fall back to '?'");
+    }
+    // narrowing_bound_literal covers U16/U32 arms.
+    if (narrowing_bound_literal(curlee::types::TypeKind::U16) != "65536")
+    {
+        fail("expected U16 bound literal 65536");
+    }
+    if (narrowing_bound_literal(curlee::types::TypeKind::U32) != "4294967296")
+    {
+        fail("expected U32 bound literal 4294967296");
+    }
+    // Unknown phys kinds fall back defensively.
+    if (c_type_for_phys_element("Bogus") != "uint32_t")
+    {
+        fail("expected unknown phys kind to fall back to uint32_t");
+    }
+    if (c_type_for_phys_element("U64") != "uint64_t")
+    {
+        fail("expected U64 to map to uint64_t");
+    }
+    // Null type info means the integer reading.
+    if (is_float_divmod(nullptr, 0))
+    {
+        fail("expected null type info to report non-float division");
+    }
+    // A program without main has no entry point.
+    curlee::parser::Program no_main;
+    if (find_main(no_main) != nullptr)
+    {
+        fail("expected no entry point in a main-less program");
+    }
+}
+
+static void check_narrowing_loop_guards()
+{
+    // Loop-carried stores into U16/U32 arrays pass plain `check` but are
+    // unproven for every iteration, so freestanding C wraps them in a
+    // bounds guard parameterized by one past the element max.
+    const struct
+    {
+        const char* name;
+        const char* kind;
+        const char* bound;
+    } cases[] = {{"u16", "U16", "65536"}, {"u32", "U32", "4294967296"}};
+    for (const auto& c : cases)
+    {
+        const fs::path fixture = fs::temp_directory_path() /
+            ("curlee_narrowing_loop_" + std::string(c.name) + "_" +
+             std::to_string(
+                 std::chrono::steady_clock::now().time_since_epoch().count()) +
+             ".curlee");
+        {
+            std::ofstream source(fixture, std::ios::binary);
+            if (!source)
+            {
+                fail("failed to create narrowing loop source");
+            }
+            source << "fn main() -> Int {\n"
+                   << "  let t: [" << c.kind << "; 8] = [0; 8];\n"
+                   << "  let i: Int = 0;\n"
+                   << "  let v: Int = 0;\n"
+                   << "  while (i < 8) { t[0] = v; v = v + 1; i = i + 1; }\n"
+                   << "  return 0;\n"
+                   << "}\n";
+        }
+        std::string out;
+        std::string err;
+        const int rc = run_cli({"curlee", "build", "-o", "-", fixture.string()}, out, err);
+        std::error_code ignored;
+        fs::remove(fixture, ignored);
+        if (rc != 0)
+        {
+            fail(std::string("expected narrowing loop to build: ") + err);
+        }
+        if (out.find(c.bound) == std::string::npos)
+        {
+            fail(std::string("expected bound ") + c.bound + " in generated C");
+        }
     }
 }
 
@@ -851,6 +1008,9 @@ int main(int argc, char** argv)
 
     check_large_integer_array_literal();
     check_large_control_flow_targets();
+    check_port_io_freestanding_positions();
+    check_codegen_helper_units();
+    check_narrowing_loop_guards();
 
     // Imported functions may be called through either their alias or their
     // full module path in the generated freestanding translation unit.
