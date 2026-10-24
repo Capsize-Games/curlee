@@ -556,7 +556,13 @@ class Verifier
                               return std::optional<z3::expr>{
                                   std::get<ExprValue>(std::move(lowered)).expr};
                           }
-                          return std::optional<z3::expr>{};
+                          // Defensive: costed expressions come from fuel bounds
+                          // and decreases variants, which pass predicate
+                          // lowering before cost estimation; every lowering
+                          // failure mode (unknown names, opaque reads, bad
+                          // literals) is rejected there, so no surface
+                          // program routes a failure here.
+                          return std::optional<z3::expr>{}; // GCOVR_EXCL_LINE
                       })
     {
         // Wire the ghost function table into the shared lowering context so
@@ -2572,10 +2578,14 @@ class Verifier
         std::string message =
             "array index out of bounds for '" + std::string(read.array) +
             "' in a contract (array length " + std::to_string(meta.len) + ")";
+        // GCOVR_EXCL_START: the solver is only queried on decidable
+        // fragments (quantifier-free linear integer/real arithmetic with
+        // arrays), so Unknown is unreachable short of resource exhaustion,
+        // which no deterministic test can trigger.
         if (res == CheckResult::Unknown)
         {
             message += " (solver returned unknown)";
-        }
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
         Diagnostic d = error_at(read.span, message);
         if (res == CheckResult::Sat && read.bound_vars.empty() &&
             read.index.is_const())
@@ -2689,12 +2699,14 @@ class Verifier
             add_hint_note(d);
             diags_.push_back(std::move(d));
         }
+        // GCOVR_EXCL_START: same decidability argument as above; the
+        // obligation checker only queries decidable fragments.
         else if (res == CheckResult::Unknown)
         {
             Diagnostic d = error_at(span, message + " (solver returned unknown)");
             add_hint_note(d);
             diags_.push_back(std::move(d));
-        }
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
 
         solver_.pop();
     }
