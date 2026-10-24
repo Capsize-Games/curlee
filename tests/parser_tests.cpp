@@ -2484,6 +2484,69 @@ fn main() -> Unit { return; }
         }
     }
 
+    // For-loop induction variable: assignment in a nested block or match
+    // arm is rejected; a shadowing `let` permits later reassignment.
+    {
+        auto expect_induction_error = [](const std::string& src, const char* what)
+        {
+            const TokenVec toks = lex_ok(src, what);
+            auto parsed = curlee::parser::parse(toks);
+            if (std::holds_alternative<curlee::parser::Program>(parsed))
+            {
+                fail(std::string("expected induction-variable rejection for ") + what);
+            }
+            bool found = false;
+            for (const auto& d : std::get<std::vector<curlee::diag::Diagnostic>>(parsed))
+            {
+                if (d.message.find("it is the 'for' loop's induction variable") !=
+                    std::string::npos)
+                {
+                    found = true;
+                }
+            }
+            if (!found)
+            {
+                fail(std::string("missing induction diagnostic for ") + what);
+            }
+        };
+        expect_induction_error(
+            "fn main() -> Int {\n"
+            "  let t: Int = 0;\n"
+            "  for (i in 0..3) {\n"
+            "    {\n"
+            "      i = 1;\n"
+            "    }\n"
+            "  }\n"
+            "  return t;\n"
+            "}\n",
+            "nested-block induction assignment");
+        expect_induction_error(
+            "enum E { A; B; }\n"
+            "fn main() -> Int {\n"
+            "  let t: Int = 0;\n"
+            "  for (i in 0..3) {\n"
+            "    let e: E = E::A;\n"
+            "    match (e) {\n"
+            "      E::A => { i = 1; }\n"
+            "      E::B => { t = 2; }\n"
+            "    }\n"
+            "  }\n"
+            "  return t;\n"
+            "}\n",
+            "match-arm induction assignment");
+        const std::string shadowed =
+            "fn main() -> Int {\n"
+            "  let t: Int = 0;\n"
+            "  for (i in 0..3) {\n"
+            "    let i: Int = 5;\n"
+            "    i = 6;\n"
+            "    t = i;\n"
+            "  }\n"
+            "  return t;\n"
+            "}\n";
+        (void)parse_ok(shadowed, "shadowed induction variable");
+    }
+
     std::cout << "OK\n";
     return 0;
 }

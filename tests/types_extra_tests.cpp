@@ -1753,6 +1753,10 @@ fn main(v: E) -> Unit {
         expect_diag(run_tc("fn main() -> Int { ghost let h: Bool = 1; return 0; }"),
                     "type mismatch");
         expect_ok(run_tc("static u: U64 = 42; fn main() -> U64 { return u; }"));
+
+        expect_diag(run_tc("ghost fn g(x: Int) -> Int { return x; }\n"
+                           "fn main() -> Int { return g(1, 2); }"),
+                    "wrong number of arguments for call to 'g'");
     }
 
     std::cout << "OK\n";

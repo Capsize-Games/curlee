@@ -319,6 +319,45 @@ void check_conversions()
 
 // --- width mismatch and non-float operand errors ---------------------------
 
+void check_stack_underflows()
+{
+    // Float ops with too few stack items underflow.
+    {
+        Chunk one;
+        one.emit_constant(Value::f32_v(1.0F));
+        one.emit(OpCode::AddFloat);
+        one.emit(OpCode::Return);
+        VM machine;
+        const auto res = machine.run(one);
+        expect(!res.ok && res.error == "stack underflow", "AddFloat short stack");
+    }
+    {
+        Chunk none;
+        none.emit(OpCode::NegFloat);
+        none.emit(OpCode::Return);
+        VM machine;
+        const auto res = machine.run(none);
+        expect(!res.ok && res.error == "stack underflow", "NegFloat empty stack");
+    }
+    {
+        Chunk one;
+        one.emit_constant(Value::f64_v(1.0));
+        one.emit(OpCode::EqualFloat);
+        one.emit(OpCode::Return);
+        VM machine;
+        const auto res = machine.run(one);
+        expect(!res.ok && res.error == "stack underflow", "EqualFloat short stack");
+    }
+    {
+        Chunk none;
+        none.emit(OpCode::ToF32);
+        none.emit(OpCode::Return);
+        VM machine;
+        const auto res = machine.run(none);
+        expect(!res.ok && res.error == "stack underflow", "ToF32 empty stack");
+    }
+}
+
 void check_operand_errors()
 {
     expect_error(run_binary(Value::f32_v(1.0F), Value::f64_v(1.0), OpCode::AddFloat),
@@ -367,6 +406,7 @@ int main()
     check_nan_and_signed_zero();
     check_conversions();
     check_operand_errors();
+    check_stack_underflows();
     check_display();
 
     std::cout << "OK\n";

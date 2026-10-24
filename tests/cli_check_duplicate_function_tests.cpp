@@ -122,5 +122,118 @@ int main()
         expect_contains(run.err, "conflict while importing", "stderr");
     }
 
+    // check: duplicate enum name across imported modules.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_dup_enum_" + std::to_string(pid));
+
+        write_file(
+            dir / "entry.curlee",
+            "import a;\nimport b;\n\nfn main() -> Int {\n  return 0;\n}\n"
+        );
+        write_file(dir / "a.curlee", "enum Dup {\n  X;\n}\nenum Solo {\n  Y;\n}\n");
+        write_file(dir / "b.curlee", "enum Dup {\n  Z;\n}\n");
+
+        const auto run = run_cli_capture({"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 1)
+        {
+            fail("expected error exit code for duplicate imported enum");
+        }
+
+        expect_empty(run.out, "stdout");
+        expect_contains(run.err, "duplicate enum across modules: 'Dup'", "stderr");
+    }
+
+    // check: duplicate struct name across imported modules.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_dup_struct_" + std::to_string(pid));
+
+        write_file(
+            dir / "entry.curlee",
+            "import a;\nimport b;\n\nfn main() -> Int {\n  return 0;\n}\n"
+        );
+        write_file(dir / "a.curlee", "struct Dup {\n  x: Int;\n}\n");
+        write_file(dir / "b.curlee", "struct Dup {\n  y: Int;\n}\n");
+
+        const auto run = run_cli_capture({"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 1)
+        {
+            fail("expected error exit code for duplicate imported struct");
+        }
+
+        expect_empty(run.out, "stdout");
+        expect_contains(run.err, "duplicate struct across modules: 'Dup'", "stderr");
+    }
+
+    // check: duplicate static name across imported modules.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_dup_static_" + std::to_string(pid));
+
+        write_file(
+            dir / "entry.curlee",
+            "import a;\nimport b;\n\nfn main() -> Int {\n  return 0;\n}\n"
+        );
+        write_file(dir / "a.curlee", "static s: Int = 1;\n");
+        write_file(dir / "b.curlee", "static s: Int = 2;\n");
+
+        const auto run = run_cli_capture({"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 1)
+        {
+            fail("expected error exit code for duplicate imported static");
+        }
+
+        expect_empty(run.out, "stdout");
+        expect_contains(run.err, "duplicate static across modules: 's'", "stderr");
+    }
+
+    // check: duplicate const name across imported modules.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_dup_const_" + std::to_string(pid));
+
+        write_file(
+            dir / "entry.curlee",
+            "import a;\nimport b;\n\nfn main() -> Int {\n  return 0;\n}\n"
+        );
+        write_file(dir / "a.curlee", "const DUP: Int = 1;\n");
+        write_file(dir / "b.curlee", "const DUP: Int = 2;\n");
+
+        const auto run = run_cli_capture({"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 1)
+        {
+            fail("expected error exit code for duplicate imported const");
+        }
+
+        expect_empty(run.out, "stdout");
+        expect_contains(run.err, "duplicate const across modules: 'DUP'", "stderr");
+    }
+
+    // check: --define colliding with an imported const.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_define_const_" + std::to_string(pid));
+
+        write_file(dir / "a.curlee", "const BUF: Int = 8;\n");
+        write_file(
+            dir / "entry.curlee", "import a;\n\nfn main() -> Int {\n  return 0;\n}\n");
+
+        const auto run = run_cli_capture(
+            {"curlee", "check", "--define", "BUF=16", (dir / "entry.curlee").string()});
+        if (run.rc != 1)
+        {
+            fail("expected error exit code for --define colliding with imported const");
+        }
+
+        expect_empty(run.out, "stdout");
+        expect_contains(run.err, "const 'BUF' collides with a --define", "stderr");
+    }
+
     return 0;
 }

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cstdlib>
+#include <curlee/compiler/emitter.h>
 #include <curlee/diag/diagnostic.h>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
@@ -3844,6 +3845,65 @@ fn main(x: Bool) -> Bool [ ensures result == x; ] {
         if (!std::holds_alternative<curlee::verification::Verified>(verified))
         {
             fail("expected ghost bool snapshot program to verify");
+        }
+    }
+
+    // F32 bounded identity verifies through the F32 literal path.
+    {
+        const std::string source = R"(
+fn m(x: F32) -> F32
+  [ requires x >= 0.0 && x <= 100.0;
+    ensures result >= 0.0 && result <= 100.0; ] {
+  return x;
+}
+)";
+        const auto verified = verify_program(source, "f32 identity");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected f32 identity program to verify");
+        }
+    }
+
+    // Mixing an Int name with a float literal in a contract fails.
+    {
+        const std::string source = R"(
+fn m(x: Int) -> Int [ requires x > 1.5; ] {
+  return x;
+}
+)";
+        const auto verified = verify_program(source, "mixed requires");
+        if (std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected mixed Int/float contract to fail");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot be compared"))
+        {
+            fail("expected mixing diagnostic for float/Int contract");
+        }
+    }
+
+    // A non-finite F32 literal fails at emission once the F32 type is known.
+    {
+        const std::string source = "fn main() -> F32 { return 1e40; }\n";
+        const auto program = parse_program_or_fail(source, "non-finite F32 literal");
+        const auto typed = curlee::types::type_check(program);
+        if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(typed))
+        {
+            fail("expected type checking to succeed for non-finite F32 literal");
+        }
+        const auto emitted = curlee::compiler::emit_bytecode(
+            program, &std::get<curlee::types::TypeInfo>(typed));
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(emitted))
+        {
+            fail("expected emission to fail for non-finite F32 literal");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(emitted),
+                "is not a finite F32 value"))
+        {
+            fail("expected F32 finiteness diagnostic");
         }
     }
 

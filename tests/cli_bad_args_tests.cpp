@@ -1051,6 +1051,207 @@ int main()
         expect_contains(err, "error: expected curlee build", "stderr");
     }
 
+    const std::string define_usage =
+        "error: invalid --define (expected NAME=VALUE with NAME "
+        "[A-Za-z_][A-Za-z0-9_]* and a non-negative integer VALUE): ";
+
+    // build: --define with a bad name character.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--define", "BAD-NAME=1", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for bad --define name");
+        }
+        expect_contains(err, define_usage + "BAD-NAME=1", "stderr");
+    }
+
+    // build: --define with an all-underscore value.
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "--define", "N=_", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for underscore-only --define value");
+        }
+        expect_contains(err, define_usage + "N=_", "stderr");
+    }
+
+    // build: --define with an empty hex value.
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "--define", "N=0x", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for empty hex --define value");
+        }
+        expect_contains(err, define_usage + "N=0x", "stderr");
+    }
+
+    // build: --define with an empty name.
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "--define", "=5", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for empty --define name");
+        }
+        expect_contains(err, define_usage + "=5", "stderr");
+    }
+
+    // build: valid defines with a missing file exercise the value paths.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--define", "N=1_0", "definitely_missing.curlee"}, out, err);
+        if (rc != 1)
+        {
+            fail("expected file-open failure for valid --define with missing file");
+        }
+        expect_contains(err, "error: failed to open file", "stderr");
+    }
+
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--define", "N=0x10", "definitely_missing.curlee"}, out, err);
+        if (rc != 1)
+        {
+            fail("expected file-open failure for hex --define with missing file");
+        }
+        expect_contains(err, "error: failed to open file", "stderr");
+    }
+
+    // build: output open failure.
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "-o", "/nonexistent-dir-xyz/out.c",
+                             "tests/fixtures/run_success.curlee"},
+                            out, err);
+        if (rc != 1)
+        {
+            fail("expected error exit for build into a missing directory");
+        }
+        expect_contains(
+            err, "error: build failed: cannot open output file: /nonexistent-dir-xyz/out.c",
+            "stderr");
+    }
+
+    // build --link with an explicit stdout output is rejected.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--link", "-o", "-", "tests/fixtures/run_success.curlee"}, out,
+            err);
+        if (rc != 1)
+        {
+            fail("expected error exit for --link with stdout output");
+        }
+        expect_contains(err, "error: curlee build --link requires an output file", "stderr");
+    }
+
+    // build: unsupported target with an entry file reaches the target check.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--target", "bogus", "tests/fixtures/run_success.curlee"}, out,
+            err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for unsupported --target with entry");
+        }
+        expect_contains(err, "error: unsupported build target: bogus", "stderr");
+    }
+
+    // check: no file.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "check"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for check with no file");
+        }
+        expect_contains(err, "error: expected <file.curlee>", "stderr");
+    }
+
+    // check: unknown option.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "check", "--bogus", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for unknown check option");
+        }
+        expect_contains(err, "error: unknown option: --bogus", "stderr");
+    }
+
+    // check: second positional.
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "check", "a.curlee", "b.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for two check files");
+        }
+        expect_contains(err, "error: expected a single <file.curlee>", "stderr");
+    }
+
+    // check: bare --define.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "check", "--define"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for bare check --define");
+        }
+        expect_contains(err, "error: expected NAME=VALUE after --define", "stderr");
+    }
+
+    // check: valid --define= with a missing file exercises the value path.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "check", "--define=BUF=16", "definitely_missing.curlee"}, out, err);
+        if (rc != 1)
+        {
+            fail("expected file-open failure for valid check --define= form");
+        }
+        expect_contains(err, "error: failed to open file", "stderr");
+    }
+
+    // check: invalid --define= value.
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "check", "--define=BAD", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for invalid check --define= value");
+        }
+        expect_contains(err, define_usage + "BAD", "stderr");
+    }
+
     std::cout << "OK\n";
     return 0;
 }
