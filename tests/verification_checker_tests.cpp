@@ -3907,6 +3907,222 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
         }
     }
 
+    // --- Opaque-read contracts (port I/O, MMIO, module statics) ---
+    // A `where` refinement on a port-read binding is rejected with the
+    // port-I/O message plus the opaque note, never silently passed.
+    {
+        const std::string source =
+            "fn main(pm: cap phys.mem) -> U16 {\n"
+            "  unsafe {\n"
+            "    let v: U16 where v > 0 = port_inw(0x3FD);\n"
+            "    return v;\n"
+            "  }\n"
+            "}\n";
+        const auto verified = verify_program(source, "port refinement test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for port-read refinement test");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(
+                diags, "cannot prove refinement on opaque port I/O read value"))
+        {
+            fail("expected port-I/O refinement diagnostic");
+        }
+        if (!any_note_has_substr(diags, "port I/O read is opaque"))
+        {
+            fail("expected port-I/O opaque note");
+        }
+    }
+    // A `where` refinement on an MMIO-read binding names the MMIO kind.
+    {
+        const std::string source =
+            "fn main(pm: cap phys.mem) -> U8 {\n"
+            "  unsafe {\n"
+            "    let v: U8 where v > 0 = phys_read_u8(4096);\n"
+            "    return v;\n"
+            "  }\n"
+            "}\n";
+        const auto verified = verify_program(source, "mmio refinement test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for MMIO-read refinement test");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "cannot prove refinement on opaque MMIO read value"))
+        {
+            fail("expected MMIO refinement diagnostic");
+        }
+        if (!any_note_has_substr(diags, "MMIO read is opaque"))
+        {
+            fail("expected MMIO opaque note");
+        }
+    }
+    // A refinement mentioning a module-level static names the global kind.
+    {
+        const std::string source = "static g: Int = 5;\n"
+                                   "fn main() -> Int {\n"
+                                   "  let v: Int where v == g = 1;\n"
+                                   "  return v;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "global refinement test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for global refinement test");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(
+                diags,
+                "cannot prove contract on module-level mutable state (opaque to the "
+                "verifier)"))
+        {
+            fail("expected module-state refinement diagnostic");
+        }
+        if (!any_note_has_substr(diags, "module-level mutable state is opaque"))
+        {
+            fail("expected module-state opaque note");
+        }
+    }
+    // Unsigned element-kind parameters are opaque: a `requires` on one is
+    // rejected rather than assumed.
+    {
+        const std::string source = "fn f(v: U16) -> U16 [ requires v > 0; ] {\n"
+                                   "  return v;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "opaque param requires test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for opaque param requires test");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot prove contract on opaque MMIO read value"))
+        {
+            fail("expected opaque param requires diagnostic");
+        }
+    }
+    // A `where` refinement on an unsigned element-kind parameter is rejected.
+    {
+        const std::string source = "fn f(v: U16 where v > 0) -> U16 {\n"
+                                   "  return v;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "opaque param refinement test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for opaque param refinement test");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot prove contract on opaque MMIO read value"))
+        {
+            fail("expected opaque param refinement diagnostic");
+        }
+    }
+    // Returning a port read directly with an `ensures` on `result` names the
+    // port kind and the result noun.
+    {
+        const std::string source =
+            "fn f(pm: cap phys.mem) -> U16 [ ensures result > 0; ] {\n"
+            "  unsafe {\n"
+            "    return port_inw(0x3FD);\n"
+            "  }\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n";
+        const auto verified = verify_program(source, "port return ensures test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for port return ensures test");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "cannot prove ensures on opaque port I/O read result"))
+        {
+            fail("expected port return ensures diagnostic");
+        }
+        if (!any_note_has_substr(diags, "port I/O read is opaque"))
+        {
+            fail("expected port return opaque note");
+        }
+    }
+    // A callee whose `ensures` mentions a module static fails both at its own
+    // exit and where the clause is inherited at the call site.
+    {
+        const std::string source = "static g: Int = 5;\n"
+                                   "fn get() -> Int [ ensures result == g; ] {\n"
+                                   "  return g;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return get(); }\n";
+        const auto verified = verify_program(source, "global ensures test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for global ensures test");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(
+                diags,
+                "cannot prove ensures on module-level mutable state (opaque to the "
+                "verifier)"))
+        {
+            fail("expected module-state ensures diagnostic");
+        }
+        if (!any_note_has_substr(diags, "module-level mutable state is opaque"))
+        {
+            fail("expected module-state ensures note");
+        }
+    }
+    // A port address that overflows uint64 is not a constant literal, even
+    // though the lexer accepts the digits: the return is lowered because the
+    // function carries an `ensures` clause.
+    {
+        const std::string source =
+            "fn main(pm: cap phys.mem) -> U16 [ ensures true; ] {\n"
+            "  unsafe {\n"
+            "    return port_inw(0xFFFFFFFFFFFFFFFFFF);\n"
+            "  }\n"
+            "}\n";
+        const auto verified = verify_program(source, "port overflow test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for overflowing port literal");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "port I/O address must be a constant literal"))
+        {
+            fail("expected constant-literal diagnostic for overflowing port");
+        }
+    }
+    // A loop invariant mentioning a module static is rejected as an opaque
+    // contract rather than lowered.
+    {
+        const std::string source = "static g: Int = 0;\n"
+                                   "fn main() -> Int {\n"
+                                   "  let i: Int = 0;\n"
+                                   "  let n: Int = 10;\n"
+                                   "  while (i < n)\n"
+                                   "    [ invariant 0 <= i && g == 0; ]\n"
+                                   "  {\n"
+                                   "    let _dummy: Int = i + 1;\n"
+                                   "  }\n"
+                                   "  return i;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "global invariant test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for global invariant test");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot prove contract on module-level mutable state (opaque to the "
+                "verifier)"))
+        {
+            fail("expected module-state invariant diagnostic");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }
