@@ -4217,6 +4217,111 @@ int main()
     }
 
     {
+        // Array-literal opaque walkers: exercise the repeat/list arms
+        // directly. These predicates only observe the AST (no verification
+        // verdict changes), so unit tests lock the behavior without
+        // touching the array-opaque design question.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        auto opaque_lit = [&](std::string_view var, bool as_list) {
+            curlee::parser::ArrayLiteralExpr lit;
+            auto elem = make_expr(
+                s, curlee::parser::NameExpr{.name = var});
+            if (as_list)
+            {
+                lit.is_list = true;
+                lit.list_elements.push_back(std::move(elem));
+            }
+            else
+            {
+                lit.value = make_expr_ptr(std::move(elem));
+            }
+            return make_expr(s, std::move(lit));
+        };
+        auto port_lit = [&](bool as_list) {
+            curlee::parser::PortIOExpr port;
+            port.op = "port_inb";
+            port.port = make_expr_ptr(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = "5"}));
+            curlee::parser::ArrayLiteralExpr lit;
+            auto elem = make_expr(s, std::move(port));
+            if (as_list)
+            {
+                lit.is_list = true;
+                lit.list_elements.push_back(std::move(elem));
+            }
+            else
+            {
+                lit.value = make_expr_ptr(std::move(elem));
+            }
+            return make_expr(s, std::move(lit));
+        };
+        v.opaque_read_vars_.insert("ov");
+        v.opaque_global_vars_.insert("gv");
+
+        if (!v.expr_is_opaque_read(opaque_lit("ov", false)))
+        {
+            fail("expected opaque repeat literal to be opaque");
+        }
+        if (!v.expr_is_opaque_read(opaque_lit("ov", true)))
+        {
+            fail("expected opaque list literal to be opaque");
+        }
+        if (v.expr_is_opaque_read(opaque_lit("plain", false)))
+        {
+            fail("expected clean repeat literal to be transparent");
+        }
+        if (v.expr_is_opaque_read(opaque_lit("plain", true)))
+        {
+            fail("expected clean list literal to be transparent");
+        }
+        if (!v.expr_is_port_opaque_read(port_lit(false)))
+        {
+            fail("expected port repeat literal to be port-opaque");
+        }
+        if (!v.expr_is_port_opaque_read(port_lit(true)))
+        {
+            fail("expected port list literal to be port-opaque");
+        }
+        if (v.expr_is_port_opaque_read(opaque_lit("plain", false)))
+        {
+            fail("expected clean literal to be port-transparent");
+        }
+        if (!v.expr_is_global_read(opaque_lit("gv", false)))
+        {
+            fail("expected global repeat literal to be global-opaque");
+        }
+        if (!v.expr_is_global_read(opaque_lit("gv", true)))
+        {
+            fail("expected global list literal to be global-opaque");
+        }
+        if (v.expr_is_global_read(opaque_lit("plain", false)))
+        {
+            fail("expected clean literal to be global-transparent");
+        }
+
+        // Binary intermediaries forward the opaque side.
+        auto binary_over = [&](std::string_view var) {
+            auto lhs = make_expr(
+                s, curlee::parser::NameExpr{.name = var});
+            auto rhs = make_expr(
+                s, curlee::parser::IntExpr{.lexeme = "1"});
+            return make_expr(
+                s, curlee::parser::BinaryExpr{
+                       .op = TokenKind::Plus,
+                       .lhs = make_expr_ptr(std::move(lhs)),
+                       .rhs = make_expr_ptr(std::move(rhs))});
+        };
+        if (!v.expr_is_opaque_read(binary_over("ov")))
+        {
+            fail("expected binary over opaque var to be opaque");
+        }
+        if (!v.expr_is_global_read(binary_over("gv")))
+        {
+            fail("expected binary over global var to be global-opaque");
+        }
+    }
+
+    {
         // int_literal_to_decimal: cover the empty, lowercase-hex,
         // invalid-digit, and no-digit arms directly.
         using curlee::verification::int_literal_to_decimal;
@@ -4323,6 +4428,33 @@ int main()
             if (!v.struct_field_kind("S", "x").has_value())
             {
                 fail("expected known field to have a field kind");
+            }
+        }
+
+        // Ghost registration rejects an unsupported parameter type. The
+        // surface suite pins the same rejection end to end; this unit test
+        // pins the registrar arm directly.
+        {
+            curlee::parser::Function g;
+            g.name = "g";
+            g.is_ghost = true;
+            curlee::parser::Function::Param param;
+            param.span = s;
+            param.name = "x";
+            param.type.name = "String";
+            g.params.push_back(std::move(param));
+            curlee::verification::GhostBodyTable table;
+            const auto before = v.diags_.size();
+            v.register_ghost_fn(g, curlee::types::TypeKind::Int, table);
+            if (v.diags_.size() != before + 1)
+            {
+                fail("expected one diagnostic for ghost String param");
+            }
+            if (v.diags_.back().message.find(
+                    "verification does not support type 'String'") ==
+                std::string::npos)
+            {
+                fail("register_ghost_fn wrong diagnostic for String param");
             }
         }
 
