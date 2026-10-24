@@ -3774,6 +3774,149 @@ int main()
         }
     }
 
+    {
+        // lower_float_conversion: cover the error arms and the Int-operand
+        // path directly (issue #305 §5.2). The widening/narrowing arms are
+        // covered by surface tests in verification_checker_tests.cpp.
+        const curlee::source::Span s{.start = 0, .end = 1};
+
+        // Non-Int, non-float operand errors.
+        {
+            auto conv = curlee::parser::NameExpr{.name = "f32"};
+            auto arg = make_expr(s, curlee::parser::BoolExpr{.value = true});
+            auto whole = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
+            auto r = v.lower_float_conversion(whole, conv, arg);
+            if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+            {
+                fail("expected lower_float_conversion(f32(true)) to error");
+            }
+            if (std::get<curlee::diag::Diagnostic>(r).message.find(
+                    "expects an Int or floating-point operand") == std::string::npos)
+            {
+                fail("lower_float_conversion(f32(true)) wrong diagnostic");
+            }
+        }
+
+        // Int operand lowers with an exactness obligation and an F64 term.
+        {
+            auto conv = curlee::parser::NameExpr{.name = "f64"};
+            auto arg = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
+            auto whole = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
+            auto r = v.lower_float_conversion(whole, conv, arg);
+            if (!std::holds_alternative<curlee::verification::ExprValue>(r))
+            {
+                fail("expected lower_float_conversion(f64(5)) to succeed");
+            }
+            const auto& val = std::get<curlee::verification::ExprValue>(r);
+            if (val.kind != curlee::types::TypeKind::F64 || !val.fterm.has_value())
+            {
+                fail("lower_float_conversion(f64(5)) did not produce an F64 term");
+            }
+        }
+    }
+
+    {
+        // check_float_call_requires: cover the binding walk directly.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        const auto diag_count = [&]() { return v.diags_.size(); };
+        const auto last_message = [&]() -> std::string {
+            return v.diags_.empty() ? std::string{} : v.diags_.back().message;
+        };
+
+        // Empty requires clauses return immediately.
+        {
+            curlee::parser::Function decl;
+            decl.params.push_back(
+                curlee::parser::Function::Param{.span = s, .name = "y"});
+            curlee::verification::FunctionSig sig;
+            sig.decl = &decl;
+            sig.params.push_back(curlee::types::TypeKind::F32);
+            curlee::parser::CallExpr call;
+            call.args.push_back(
+                make_expr(s, curlee::parser::FloatExpr{.lexeme = "1.5"}));
+            const auto before = diag_count();
+            v.check_float_call_requires(call, sig);
+            if (diag_count() != before)
+            {
+                fail("expected empty requires to add no diagnostics");
+            }
+        }
+
+        // Non-modelable (Int) argument for a float parameter fails closed.
+        {
+            curlee::parser::Function decl;
+            decl.params.push_back(
+                curlee::parser::Function::Param{.span = s, .name = "y"});
+            decl.requires_clauses.push_back(
+                make_pred(s, curlee::parser::PredBool{.value = true}));
+            curlee::verification::FunctionSig sig;
+            sig.decl = &decl;
+            sig.params.push_back(curlee::types::TypeKind::F32);
+            curlee::parser::CallExpr call;
+            call.args.push_back(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+            const auto before = diag_count();
+            v.check_float_call_requires(call, sig);
+            if (diag_count() != before + 1)
+            {
+                fail("expected non-modelable float argument to add one diagnostic");
+            }
+            if (last_message().find("cannot model this floating-point argument") ==
+                std::string::npos)
+            {
+                fail("non-modelable float argument wrong diagnostic");
+            }
+        }
+
+        // Unlowerable argument aborts before the requires check.
+        {
+            curlee::parser::Function decl;
+            decl.params.push_back(
+                curlee::parser::Function::Param{.span = s, .name = "y"});
+            decl.requires_clauses.push_back(
+                make_pred(s, curlee::parser::PredBool{.value = true}));
+            curlee::verification::FunctionSig sig;
+            sig.decl = &decl;
+            sig.params.push_back(curlee::types::TypeKind::F32);
+            curlee::parser::CallExpr call;
+            call.args.push_back(
+                make_expr(s, curlee::parser::NameExpr{.name = "no_such_var"}));
+            const auto before = diag_count();
+            v.check_float_call_requires(call, sig);
+            if (diag_count() != before + 1)
+            {
+                fail("expected unlowerable float argument to abort with one diagnostic");
+            }
+        }
+
+        // Non-float parameters are skipped; float ones bind and the
+        // trivially-true requires clause discharges.
+        {
+            curlee::parser::Function decl;
+            decl.params.push_back(
+                curlee::parser::Function::Param{.span = s, .name = "a"});
+            decl.params.push_back(
+                curlee::parser::Function::Param{.span = s, .name = "y"});
+            decl.requires_clauses.push_back(
+                make_pred(s, curlee::parser::PredBool{.value = true}));
+            curlee::verification::FunctionSig sig;
+            sig.decl = &decl;
+            sig.params.push_back(curlee::types::TypeKind::Int);
+            sig.params.push_back(curlee::types::TypeKind::F32);
+            curlee::parser::CallExpr call;
+            call.args.push_back(
+                make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+            call.args.push_back(
+                make_expr(s, curlee::parser::FloatExpr{.lexeme = "1.5"}));
+            const auto before = diag_count();
+            v.check_float_call_requires(call, sig);
+            if (diag_count() != before)
+            {
+                fail("expected bound float argument with true requires to add no diagnostics");
+            }
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }
