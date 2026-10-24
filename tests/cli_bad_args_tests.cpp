@@ -953,6 +953,104 @@ int main()
         expect_contains(err, "error: build --link: cannot open scratch file", "stderr");
     }
 
+    // build: empty --output=.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "build", "--output="}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for empty --output=");
+        }
+        expect_contains(err, "error: expected path after --output=", "stderr");
+    }
+
+    // build: missing value after --output.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "build", "--output"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for missing --output arg");
+        }
+        expect_contains(err, "error: expected path after --output", "stderr");
+    }
+
+    // build: empty --root=.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "build", "--root="}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for empty --root=");
+        }
+        expect_contains(err, "error: expected path after --root=", "stderr");
+    }
+
+    // build: unknown option.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "build", "--bogus"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for unknown build option");
+        }
+        expect_contains(err, "error: unknown option: --bogus", "stderr");
+    }
+
+    // build: missing value after -o.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "build", "-o"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for missing -o arg");
+        }
+        expect_contains(err, "error: expected path after -o", "stderr");
+    }
+
+    // build: empty --target=.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture({"curlee", "build", "--target="}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for empty --target=");
+        }
+        expect_contains(err, "error: expected target after --target=", "stderr");
+    }
+
+    // build: unsupported --target value.
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "--target", "bogus"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for unsupported --target");
+        }
+        expect_contains(err, "error: expected curlee build", "stderr");
+    }
+
+    // build: valid flags but no entry file.
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--target", "freestanding-c", "--output=/tmp/x.o"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for build with no entry file");
+        }
+        expect_contains(err, "error: expected curlee build", "stderr");
+    }
+
     std::cout << "OK\n";
     return 0;
 }

@@ -3,7 +3,9 @@
 #include <curlee/parser/parser.h>
 #include <curlee/types/type_check.h>
 #include <iostream>
+#include <memory>
 #include <string>
+#include "../src/types/type_check_helpers.h"
 
 static void fail(const std::string& msg)
 {
@@ -1633,6 +1635,124 @@ fn main(v: E) -> Unit {
         expect_diag(
             run_tc("enum E { A(Int); } fn main() -> Int { let e: E = E::A(1); return variant_unwrap(e, E::B); }"),
             "unknown variant 'B' for enum 'E'");
+    }
+
+    // src/types/type_check_helpers.h: literal scanners and lexeme guards.
+    {
+        using curlee::types::type_check_detail::plain_int_literal;
+        using curlee::types::type_check_detail::parse_int_literal_value;
+        using curlee::types::type_check_detail::is_array_list_int_literals;
+        using curlee::types::type_check_detail::is_constant_int_literal;
+        const curlee::source::Span s{.start = 0, .end = 1};
+
+        curlee::parser::Expr inner;
+        inner.span = s;
+        inner.node = curlee::parser::IntExpr{.lexeme = "7"};
+        curlee::parser::Expr grouped;
+        grouped.span = s;
+        grouped.node = curlee::parser::GroupExpr{
+            .inner = std::make_unique<curlee::parser::Expr>(std::move(inner))};
+        if (plain_int_literal(grouped) == nullptr)
+        {
+            fail("expected grouped int literal to resolve");
+        }
+        curlee::parser::Expr bare_group;
+        bare_group.span = s;
+        bare_group.node = curlee::parser::GroupExpr{};
+        if (plain_int_literal(bare_group) != nullptr)
+        {
+            fail("expected empty group to resolve to null");
+        }
+        if (parse_int_literal_value("0xG1").has_value())
+        {
+            fail("expected invalid hex to not parse");
+        }
+        if (parse_int_literal_value("0x10") != 16)
+        {
+            fail("expected 0x10 to parse as 16");
+        }
+
+        curlee::parser::Expr not_array;
+        not_array.span = s;
+        not_array.node = curlee::parser::IntExpr{.lexeme = "1"};
+        if (is_array_list_int_literals(not_array))
+        {
+            fail("expected non-array not to be an int list");
+        }
+        curlee::parser::ArrayLiteralExpr empty_list;
+        empty_list.is_list = true;
+        curlee::parser::Expr empty_list_expr;
+        empty_list_expr.span = s;
+        empty_list_expr.node = std::move(empty_list);
+        if (is_array_list_int_literals(empty_list_expr))
+        {
+            fail("expected empty list not to be an int list");
+        }
+        curlee::parser::ArrayLiteralExpr mixed;
+        mixed.is_list = true;
+        curlee::parser::Expr one;
+        one.span = s;
+        one.node = curlee::parser::IntExpr{.lexeme = "1"};
+        mixed.list_elements.push_back(std::move(one));
+        curlee::parser::Expr name;
+        name.span = s;
+        name.node = curlee::parser::NameExpr{.name = "x"};
+        mixed.list_elements.push_back(std::move(name));
+        curlee::parser::Expr mixed_expr;
+        mixed_expr.span = s;
+        mixed_expr.node = std::move(mixed);
+        if (is_array_list_int_literals(mixed_expr))
+        {
+            fail("expected mixed list not to be an int list");
+        }
+        if (is_constant_int_literal(""))
+        {
+            fail("expected empty lexeme rejected");
+        }
+        if (!is_constant_int_literal("0x10"))
+        {
+            fail("expected hex lexeme accepted");
+        }
+    }
+
+    // type_check.cpp: static/global, U64-widening, and ghost-let diagnostics.
+    {
+        const auto run_tc = [](const std::string& src) -> types::TypeCheckResult
+        {
+            const auto lexed = lexer::lex(src);
+            if (std::holds_alternative<diag::Diagnostic>(lexed))
+                fail("lex failed");
+            const auto parsed = parser::parse(std::get<std::vector<lexer::Token>>(lexed));
+            if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
+                fail("parse failed");
+            return types::type_check(std::get<parser::Program>(parsed));
+        };
+
+        expect_diag(run_tc("static x: Int = 1; static x: Int = 2; "
+                           "fn main() -> Int { return 0; }"),
+                    "duplicate static variable 'x'");
+        expect_diag(run_tc("fn x() -> Int { return 1; } static x: Int = 2; "
+                           "fn main() -> Int { return 0; }"),
+                    "conflicts with a function of the same name");
+        expect_diag(run_tc("static print: Int = 1; fn main() -> Int { return 0; }"),
+                    "cannot declare static variable with builtin name 'print'");
+        expect_diag(run_tc("static s: String = \"x\"; fn main() -> Int { return 0; }"),
+                    "support only scalar");
+        expect_diag(run_tc("static u: U64 = 5000000000; fn main() -> Int { return 0; }"),
+                    "U64 out of range");
+        expect_diag(run_tc("static u: U64 = -1; fn main() -> Int { return 0; }"),
+                    "U64 out of range");
+        expect_diag(run_tc("static a: [U8; 2] = [1, 2, 3]; fn main() -> Int { return 0; }"),
+                    "array type mismatch in static");
+        expect_diag(run_tc("static a: [U8; 2] = [true; 2]; fn main() -> Int { return 0; }"),
+                    "array literal element type Bool is not supported");
+        expect_diag(run_tc("static a: [U8; 2] = [1.5; 2]; fn main() -> Int { return 0; }"),
+                    "array literal element type F64 is not supported");
+        expect_diag(run_tc("fn main() -> Int { ghost let g: U64 = 99999999999; return 0; }"),
+                    "U64 out of range");
+        expect_diag(run_tc("fn main() -> Int { ghost let h: Bool = 1; return 0; }"),
+                    "type mismatch");
+        expect_ok(run_tc("static u: U64 = 42; fn main() -> U64 { return u; }"));
     }
 
     std::cout << "OK\n";
