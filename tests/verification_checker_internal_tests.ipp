@@ -1222,14 +1222,14 @@ int main()
 
         curlee::parser::CallExpr c0;
         c0.callee = nullptr;
-        if (curlee::verification::Verifier::is_python_ffi_call(c0))
+        if (curlee::verification::checker_detail::is_python_ffi_call(c0))
         {
             fail("expected is_python_ffi_call(null callee) false");
         }
 
         curlee::parser::CallExpr c1;
         c1.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
-        if (curlee::verification::Verifier::is_python_ffi_call(c1))
+        if (curlee::verification::checker_detail::is_python_ffi_call(c1))
         {
             fail("expected is_python_ffi_call(non-member callee) false");
         }
@@ -1239,7 +1239,7 @@ int main()
         m.base = nullptr;
         m.member = "call";
         c2.callee = make_expr_ptr(make_expr(s, std::move(m)));
-        if (curlee::verification::Verifier::is_python_ffi_call(c2))
+        if (curlee::verification::checker_detail::is_python_ffi_call(c2))
         {
             fail("expected is_python_ffi_call(null base) false");
         }
@@ -1250,7 +1250,7 @@ int main()
         m3.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
         m3.member = "call";
         c3.callee = make_expr_ptr(make_expr(s, std::move(m3)));
-        if (!curlee::verification::Verifier::is_python_ffi_call(c3))
+        if (!curlee::verification::checker_detail::is_python_ffi_call(c3))
         {
             fail("expected is_python_ffi_call(python_ffi.call) true");
         }
@@ -1261,7 +1261,7 @@ int main()
         m4.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
         m4.member = "not_call";
         c4.callee = make_expr_ptr(make_expr(s, std::move(m4)));
-        if (curlee::verification::Verifier::is_python_ffi_call(c4))
+        if (curlee::verification::checker_detail::is_python_ffi_call(c4))
         {
             fail("expected is_python_ffi_call(python_ffi.not_call) false");
         }

@@ -7,6 +7,14 @@ on:
 permissions:
   contents: read
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "1"
+  CTEST_PARALLEL_LEVEL: "1"
+
+defaults:
+  run:
+    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+
 jobs:
   cpp-quality-ratchet:
     name: C++ quality ratchet
@@ -16,6 +24,9 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
 
       - name: Compute base revision
         id: base
@@ -35,3 +46,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/quality_gate.py --base "${{ steps.base.outputs.base }}"
+
+      - name: Enforce production assert inventory
+        run: |
+          set -euo pipefail
+          python3 scripts/assert_inventory.py
+          python3 tests/assert_inventory_tests.py

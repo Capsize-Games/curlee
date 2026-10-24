@@ -40,6 +40,17 @@ static inline void curlee_port_outl(uint16_t port, uint32_t value)
     __asm__ volatile("outl %0, %1" ::"a"(value), "Nd"(port));
 }
 
+extern _Noreturn void curlee_panic(const char* msg);
+static inline int64_t curlee_divmod_guard(int64_t lhs,
+    int64_t rhs, const char* msg, int is_mod)
+{
+    if (rhs == 0 || (lhs == INT64_MIN && rhs == -1))
+    {
+        curlee_panic(msg);
+    }
+    return is_mod ? lhs % rhs : lhs / rhs;
+}
+
 static uint8_t curlee_putc_ready(void);
 static int64_t curlee_vbe_readback(void);
 int64_t curlee_main(void);
@@ -72,7 +83,7 @@ static int64_t curlee_vbe_readback(void)
             return 1;
         }
         int64_t wide = (xres + 0);
-        return (wide % 2);
+        return curlee_divmod_guard(wide, 2, "integer modulo by zero or overflow in 'vbe_readback' (byte 1168)", 1);
     }
 }
 

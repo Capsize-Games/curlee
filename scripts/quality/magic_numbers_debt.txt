@@ -17,7 +17,7 @@
 8 examples/llm-few-shot/17_u8_widening_to_int.curlee
 15 examples/llm-few-shot/19_else_if_chain.curlee
 3 examples/llm-few-shot/20_for_loop.curlee
-2 examples/llm-few-shot/21_break_continue.curlee
+2 examples/llm-few-shot/21_continue_return.curlee
 3 examples/llm-few-shot/22_struct_signatures.curlee
 2 examples/llm-few-shot/23_struct_array.curlee
 1 examples/mvp_run_control_flow.curlee

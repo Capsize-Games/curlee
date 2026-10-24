@@ -5,10 +5,20 @@ on:
     branches: ["master"]
   pull_request:
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "1"
+  CTEST_PARALLEL_LEVEL: "1"
+
+defaults:
+  run:
+    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.preset }})
     runs-on: [self-hosted, Linux, X64, curlee-ci]
+    env:
+      CURLEE_BUILD_VARIANT: ${{ matrix.preset }}
     strategy:
       fail-fast: false
       matrix:
@@ -18,8 +28,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Verify provisioned workstation tools
-        shell: bash
+        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ clang-format clang clang++ pkg-config rg; do
@@ -59,8 +72,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Verify provisioned workstation tools
-        shell: bash
+        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ gcc pkg-config ld qemu-system-x86_64; do
@@ -93,8 +109,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Verify provisioned workstation tools
-        shell: bash
+        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ pkg-config; do
@@ -119,8 +138,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Verify provisioned workstation tools
-        shell: bash
+        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ gcovr pkg-config rg; do
@@ -140,6 +162,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
 
       - name: Verify release preflight contract
         run: |
@@ -163,6 +188,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
 
       - name: Verify compatibility policy artifact
         run: |
@@ -224,6 +252,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Run quality audit (deterministic JSON)
         run: |
           set -euo pipefail
@@ -271,6 +302,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
 
       - name: Verify blocking failure behavior
         run: |
@@ -321,6 +355,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Detect orphan golden/expected files
         run: |
           set -euo pipefail
@@ -334,11 +371,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
+      - name: Verify uv is available
+        run: command -v uv
+
+      - name: Create Python environment
+        run: uv venv .venv
+
       - name: Install pytest
-        run: python3 -m pip install pytest
+        run: uv pip install --python .venv/bin/python pytest
 
       - name: Test the quality checks
-        run: python3 -m pytest scripts/curlee_quality/tests -q
+        run: .venv/bin/python -m pytest scripts/curlee_quality/tests -q
 
       - name: Check the Curlee sources
         run: python3 scripts/curlee_quality/check.py all

@@ -108,8 +108,9 @@ std::string u8_blob(std::size_t count)
 CapturedRun check_ingest(const fs::path& dir, const std::string& ingest_path)
 {
     write_file(dir / "check.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\nstatic w: [U8; 4] = ingest(\"" + ingest_path +
-                   "\");\n");
+               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n"
+               "static w: [U8; 4] = ingest(\"" +
+                   ingest_path + "\");\n");
     return run_cli({"curlee", "check", (dir / "check.curlee").string()});
 }
 

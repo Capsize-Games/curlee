@@ -20,11 +20,11 @@ Curlee rejects programs unless it can prove *declared contracts* within a small,
    - Never guess programmer intent. Unsupported constructs are hard errors.
 
 2. **MVP scope is pinned (decidable by design)**
-   - The wiki page **Verification-Scope** defines the MVP scope.
+   - [`docs/Verification-Scope.md`](../docs/Verification-Scope.md) defines the current verification scope.
    - Do not expand the logic fragment (e.g., quantifiers, non-linear arithmetic) without:
      - an Issue with acceptance criteria,
      - tests (prefer golden tests),
-     - and an update to the wiki page.
+     - and an update to the in-repository scope document.
 
 3. **Modular architecture boundaries**
    - Keep subsystems independent (no cross-module tangles, no global state):
@@ -44,14 +44,18 @@ Curlee rejects programs unless it can prove *declared contracts* within a small,
 
 ---
 
-## Wiki & Docs (single source of truth)
+## Documentation (single source of truth)
 
-- User-facing documentation lives in the **GitHub wiki**.
-- This workspace includes a local clone at `wiki/` which is a **separate git repo** and is **gitignored by the main repo**.
-  - To update wiki docs: commit/push inside `wiki/` (main-repo commits do not affect wiki pages).
-- Do not create `docs/` or other new doc trees in the main repo unless an Issue explicitly asks.
-- Keep the wiki page **Verification-Scope** in sync with implementation (scope drift is not allowed).
-- If code changes alter behavior, syntax, CLI flags, verification scope, or bundle format, update the relevant wiki page(s) in the `wiki/` repo in the same work item.
+- Maintained user-facing documentation lives in tracked `docs/` files. The
+  migrated GitHub Wiki is no longer authoritative.
+- Keep [`docs/Verification-Scope.md`](../docs/Verification-Scope.md) and
+  [`docs/Stability-and-Supported-Fragment.md`](../docs/Stability-and-Supported-Fragment.md)
+  in sync with implementation; scope drift is not allowed.
+- If code changes alter behavior, syntax, CLI flags, verification scope, or
+  bundle format, update the relevant tracked documentation in `docs/` in the
+  same work item.
+- `wiki/` may be used as an ignored migration source snapshot only; do not
+  treat it as the current spec or commit/push changes there.
 
 ---
 
@@ -129,9 +133,9 @@ For bug reports (especially verifier/diagnostic correctness or performance issue
 
 When working in `src/verification/` (or anything that changes what is provable):
 
-- Treat **wiki/Verification-Scope.md** as the spec for what is in/out of scope.
+- Treat **docs/Verification-Scope.md** as the spec for what is in/out of scope.
 - Out-of-scope predicates/constructs must be **hard errors** with precise spans (never silently ignored).
-- Preserve the “small decidable fragment” (no quantifiers; avoid non-linear arithmetic).
+- Preserve the documented fragment: bounded `forall` and the existing opt-in arithmetic do not authorize unrestricted quantifiers or other expansions.
 - Any change that affects solver queries, predicate lowering, or model rendering must come with tests
   (prefer the existing golden test harnesses).
 
@@ -198,4 +202,4 @@ When writing or refactoring C++ in this repo, use the shared guide as the defaul
 ## Output Quality
 
 - Prefer clear naming and minimal cleverness.
-- If the spec is unclear or missing: stop, identify the relevant wiki page(s), and ask for direction (or file an Issue if needed).
+- If the spec is unclear or missing: identify the relevant tracked documentation in `docs/` and ask for direction (or file an Issue if needed).

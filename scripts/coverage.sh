@@ -2,11 +2,10 @@
 set -euo pipefail
 
 preset="linux-debug-coverage"
-# Keep this as an incremental ratchet rather than an aspirational goal.
-# Raise over time as coverage improves.
-fail_under="94"
-fail_under_branch=""
-fail_under_function=""
+# Release blocking gate: 100% line, branch and function coverage.
+fail_under="100"
+fail_under_branch="100"
+fail_under_function="100"
 out_dir="build/coverage"
 exclude_throw_branches=1
 exclude_unreachable_branches=1
@@ -22,11 +21,14 @@ Builds + runs tests under coverage instrumentation, then prints a coverage summa
 Defaults:
   --preset      linux-debug-coverage
   --out         build/coverage
-  --fail-under  94
+  --fail-under  100
+  --fail-under-branch 100
+  --fail-under-function 100
 
 Notes:
-  --fail-under is line coverage only.
-  Branch/function coverage thresholds are optional and only enforced when provided.
+  --fail-under is line coverage; branch and function gates default to
+  100 as well. Pass --no-fail for an informational run (used by the
+  ratchet, which compares uncovered counts against its own baseline).
 
 Requires one of:
   - gcovr (recommended), or
@@ -72,6 +74,8 @@ done
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+
+python3 scripts/coverage_exclusions.py
 
 cmake --preset "$preset"
 cmake --build --preset "$preset"
@@ -161,6 +165,45 @@ if command -v gcovr >/dev/null 2>&1; then
 
   gcovr "${args[@]}"
 
+  # gcovr enforces its own --fail-under thresholds above; validate the
+  # summary the ratchet reads, and reject a rounded 100% that still
+  # leaves counted units uncovered.
+  if [[ $no_fail -eq 0 ]]; then
+    python3 - "$out_dir/coverage-summary.json" "$fail_under" \
+      "$fail_under_function" "$fail_under_branch" <<'EOF'
+import json
+import sys
+
+_, summary_path, line_min, function_min, branch_min = sys.argv
+expected = {
+    "line": float(line_min),
+    "function": float(function_min),
+    "branch": float(branch_min),
+}
+try:
+    with open(summary_path, encoding="utf-8") as handle:
+        summary = json.load(handle)
+except (OSError, ValueError) as error:
+    print(f"FAIL: cannot read coverage summary: {error}", file=sys.stderr)
+    raise SystemExit(1)
+for label, minimum in expected.items():
+    covered = summary.get(f"{label}_covered")
+    total = summary.get(f"{label}_total")
+    percent = summary.get(f"{label}_percent")
+    if not isinstance(covered, int) or not isinstance(total, int):
+        print(f"FAIL: {label} coverage missing from summary", file=sys.stderr)
+        raise SystemExit(1)
+    if not isinstance(percent, (int, float)) or percent < minimum:
+        print(f"FAIL: {label} coverage {percent}% < {minimum:g}%",
+              file=sys.stderr)
+        raise SystemExit(1)
+    if minimum == 100 and covered != total:
+        print(f"FAIL: {label} coverage {percent}% but not all counts covered",
+              file=sys.stderr)
+        raise SystemExit(1)
+EOF
+  fi
+
   echo ""
   echo "Coverage report: $out_dir/coverage.html"
   echo "Coverage summary: $out_dir/coverage.txt"
@@ -218,27 +261,33 @@ if command -v lcov >/dev/null 2>&1 && command -v genhtml >/dev/null 2>&1; then
 }
 EOF
 
+  # One gate per metric: the row must be present, the percentage must
+  # reach the threshold, and (for a 100 gate) every counted unit must be
+  # covered, so a rounded 100% with uncovered units still fails.
+  check_metric() {
+    local label="$1" pct="$2" covered="$3" total="$4" min="$5"
+    if [[ -z "$pct" ]]; then
+      echo "FAIL: ${label} coverage missing from lcov summary" >&2
+      exit 1
+    fi
+    awk -v pct="$pct" -v min="$min" 'BEGIN { exit !(pct+0 >= min+0) }' || {
+      echo "FAIL: ${label} coverage ${pct}% < ${min}%" >&2
+      exit 1
+    }
+    if [[ "$min" == "100" && "$covered" != "$total" ]]; then
+      echo "FAIL: ${label} coverage ${pct}% but not all counts covered" >&2
+      echo "      (${covered} of ${total})" >&2
+      exit 1
+    fi
+  }
+
   if [[ $no_fail -eq 0 ]]; then
-    if [[ -n "$line_pct" ]]; then
-      awk -v pct="$line_pct" -v min="$fail_under" 'BEGIN { exit !(pct+0 >= min+0) }' || {
-        echo "FAIL: line coverage ${line_pct}% < ${fail_under}%" >&2
-        exit 1
-      }
-    fi
-
-    if [[ -n "$fail_under_function" && -n "$func_pct" ]]; then
-      awk -v pct="$func_pct" -v min="$fail_under_function" 'BEGIN { exit !(pct+0 >= min+0) }' || {
-        echo "FAIL: function coverage ${func_pct}% < ${fail_under_function}%" >&2
-        exit 1
-      }
-    fi
-
-    if [[ -n "$fail_under_branch" && -n "$branch_pct" ]]; then
-      awk -v pct="$branch_pct" -v min="$fail_under_branch" 'BEGIN { exit !(pct+0 >= min+0) }' || {
-        echo "FAIL: branch coverage ${branch_pct}% < ${fail_under_branch}%" >&2
-        exit 1
-      }
-    fi
+    check_metric "line" "$line_pct" "${line_covered:-}" "${line_total:-}" \
+      "$fail_under"
+    check_metric "function" "$func_pct" "${func_covered:-}" "${func_total:-}" \
+      "$fail_under_function"
+    check_metric "branch" "$branch_pct" "${branch_covered:-}" \
+      "${branch_total:-}" "$fail_under_branch"
   fi
 
   echo ""

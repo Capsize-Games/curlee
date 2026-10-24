@@ -1,0 +1,30 @@
+# IRQ SNN guard proof corpus provenance
+
+These two fixtures are byte-for-byte copies of Curlee sources from the same
+owner's sibling repository at commit
+`27216828917df9858e03dbc5d59a82101df2a61a`:
+
+- `kernel/irq_snn_guard.curlee`
+- `kernel/irq_snn_guard_test.curlee`
+
+Both files retain their original
+`SPDX-License-Identifier: LicenseRef-Capsize-Proprietary` notices. This is
+same-owner downstream integration; it does not claim independent authorship
+or third-party provenance. The source comments identify the fixed-point
+weights as provisional calibration constants, not trained production weights.
+
+SHA-256 checksums:
+
+- `irq_snn_guard.curlee`: `caa01be68093145afe4ba971ed5c130328e721e402e26e05beb6608c56d4dba0`
+- `irq_snn_guard_test.curlee`: `5843575c95c7e04875c840f3480cc534db4c258bd9dfc2ad3eb249e0d297a279`
+
+The registered `curlee_verify_irq_snn_guard` CTest reuses the normal `curlee`
+target. Expected outcomes are:
+
+- `curlee check --strict-loops irq_snn_guard_test.curlee` succeeds.
+- `curlee run --fuel 3000000 irq_snn_guard_test.curlee` exits successfully
+  with result `0`; the fixture exhausts the 8192-row logic-unit table.
+- A clearly labeled temporary caller mutation changes the logic-step
+  membrane argument to `32`. Strict checking rejects that mutated caller with
+  a `requires clause not satisfied` diagnostic. The pinned upstream fixtures
+  remain unchanged by this negative case.

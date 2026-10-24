@@ -1,0 +1,32 @@
+name: Bounded implementation task
+description: Propose a small, reproducible change for maintainer triage.
+title: "task: "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Reproducer and current behavior
+      description: Include the source revision, commands, input and actual result.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Expected change and scope
+      description: State the expected result and what this task needs to change.
+    validations:
+      required: true
+  - type: textarea
+    id: checks
+    attributes:
+      label: Acceptance checks
+      description: Include positive and negative cases a reviewer can reproduce.
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies and setup
+      description: Link prerequisites and document any required context or tools.
+    validations:
+      required: true

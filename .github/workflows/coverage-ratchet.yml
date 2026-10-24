@@ -7,6 +7,14 @@ on:
 permissions:
   contents: read
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "1"
+  CTEST_PARALLEL_LEVEL: "1"
+
+defaults:
+  run:
+    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+
 jobs:
   coverage-ratchet:
     name: Coverage ratchet
@@ -15,8 +23,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Verify provisioned workstation tools
-        shell: bash
+        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ gcovr pkg-config rg; do
