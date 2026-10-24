@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "checker_literals.h"
+#include "checker_call_helpers.h"
 #include "checker_numeric.h"
 
 #include <algorithm>
@@ -32,11 +33,14 @@ namespace
 
 using checker_detail::add_decimal_small;
 using checker_detail::any_array_list_element;
+using checker_detail::direct_call_name;
+using checker_detail::reject_unsupported_signature_contract;
 using checker_detail::fits_unsigned_kind;
 using checker_detail::has_range_fact;
 using checker_detail::is_phys_address_literal;
 using checker_detail::is_plain_decimal_literal;
 using checker_detail::is_widening_unsigned;
+using checker_detail::is_python_ffi_call;
 using checker_detail::mul_decimal_small;
 using checker_detail::parse_array_length_lexeme;
 using checker_detail::range_fact_kind_for_tag;
@@ -1181,12 +1185,14 @@ class Verifier
             auto param_t = supported_type(p.type);
             if (!param_t.has_value())
             {
+                reject_unsupported_signature_contract(f, diags_);
                 return false;
             }
             sig.params.push_back(*param_t);
             sig.param_array_info.push_back(ref_array_info(p.type));
             if (p.type.is_ref && !sig.param_array_info.back().has_value())
             {
+                reject_unsupported_signature_contract(f, diags_);
                 return false;
             }
         }
@@ -1239,12 +1245,14 @@ class Verifier
         {
             if (!f.return_type.has_value())
             {
+                reject_unsupported_signature_contract(f, diags_);
                 continue;
             }
 
             auto result = supported_type(*f.return_type);
             if (!result.has_value())
             {
+                reject_unsupported_signature_contract(f, diags_);
                 continue;
             }
 
@@ -1444,12 +1452,15 @@ class Verifier
                     // facts at a constant index, min/max otherwise) take
                     // precedence over the ingest path; the two are
                     // mutually exclusive by construction (a `const` array
-                    // is never `ingest(...)`).
-                    const auto const_vals = const_list_values(g.value);
-                    const auto bounds =
-                        const_vals.has_value()
-                            ? std::optional(min_max_of(*const_vals))
-                            : ingest_min_max(g.value);
+                    // is never `ingest(...)`). A list-initialised `static`
+                    // is mutable (issue #318): only `const` arrays decode
+                    // their list literal here, so a `static` stays mutable
+                    // with no per-element facts, like a repeat fill.
+                    const auto const_vals = g.is_const
+                        ? const_list_values(g.value) : ConstValues{};
+                    const auto bounds = const_vals.has_value()
+                        ? std::optional(min_max_of(*const_vals))
+                        : ingest_min_max(g.value);
                     globals_.emplace(
                         g.name, GlobalMeta{.kind = TypeKind::Array,
                                            .elem_kind = elem->kind,
@@ -3940,19 +3951,18 @@ class Verifier
                     // is accepted unconstrained by the let/assignment handlers
                     // before lowering, FU-2), so report the precise reason rather
                     // than the generic "calls are not supported" message.
-                    if (node.callee != nullptr)
+                    if (const auto name =
+                            direct_call_name(node.callee.get());
+                        name.has_value())
                     {
-                        if (const auto* name = std::get_if<NameExpr>(&node.callee->node))
+                        const auto it = functions_.find(*name);
+                        if (it != functions_.end() && it->second.float_signature)
                         {
-                            const auto it = functions_.find(name->name);
-                            if (it != functions_.end() && it->second.float_signature)
-                            {
-                                return error_at(
-                                    e.span,
-                                    "verification cannot model the result of '" +
-                                        std::string(name->name) +
-                                        "' because its signature involves floating-point values");
-                            }
+                            return error_at(
+                                e.span,
+                                "verification cannot model the result of '" +
+                                    std::string(*name) +
+                                    "' because its signature involves floating-point values");
                         }
                     }
                     return error_at(e.span, "calls are not supported in verification expressions");
@@ -4443,12 +4453,12 @@ class Verifier
         {
             return false;
         }
-        const auto* name = std::get_if<NameExpr>(&call->callee->node);
-        if (name == nullptr)
+        const auto name = direct_call_name(call->callee.get());
+        if (!name.has_value())
         {
             return true;
         }
-        const auto it = functions_.find(name->name);
+        const auto it = functions_.find(*name);
         if (it == functions_.end() || !it->second.float_signature)
         {
             return true;
@@ -4804,11 +4814,10 @@ class Verifier
     // assumed to write every static.
     void havoc_written_statics(const CallExpr& call)
     {
-        const auto* name =
-            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
-        if (name != nullptr)
+        const auto name = direct_call_name(call.callee.get());
+        if (name.has_value())
         {
-            for (const auto written : static_effects_.writes_of(name->name))
+            for (const auto written : static_effects_.writes_of(*name))
             {
                 havoc_static(written);
             }
@@ -5072,14 +5081,13 @@ class Verifier
     const StaticNames* callee_static_set(const CallExpr& call,
                                          bool written_only) const
     {
-        const auto* name =
-            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
-        if (name == nullptr)
+        const auto name = direct_call_name(call.callee.get());
+        if (!name.has_value())
         {
             return nullptr;
         }
-        return written_only ? &static_effects_.writes_of(name->name)
-                            : &static_effects_.touches_of(name->name);
+        return written_only ? &static_effects_.writes_of(*name)
+                            : &static_effects_.touches_of(*name);
     }
 
     // What `arg` names when it is a `&mut` argument.
@@ -5160,10 +5168,9 @@ class Verifier
         reject_mut_invariant_arguments(call);
         for (const auto name : invariant_names_of_call(call, false))
         {
-            const auto* callee =
-                std::get_if<curlee::parser::NameExpr>(&call.callee->node);
+            const auto callee = direct_call_name(call.callee.get());
             const std::string callee_name =
-                callee != nullptr ? std::string(callee->name) : "this call";
+                callee.has_value() ? std::string(*callee) : "this call";
             prove_static_invariant(
                 name, lower_ctx_.array_vars.at(name), call.callee->span,
                 "static invariant of '" + std::string(name) +
@@ -5434,14 +5441,14 @@ class Verifier
         // The callee starts by assuming the invariants of what it touches.
         prove_invariants_before_call(call);
 
-        const auto* callee_name = std::get_if<NameExpr>(&call.callee->node);
-        if (callee_name == nullptr)
+        const auto callee_name = direct_call_name(call.callee.get());
+        if (!callee_name.has_value())
         {
             walk_call_args_for_obligations(call);
             return;
         }
 
-        auto sig_it = functions_.find(callee_name->name);
+        auto sig_it = functions_.find(*callee_name);
         if (sig_it == functions_.end())
         {
             walk_call_args_for_obligations(call);
@@ -5557,7 +5564,7 @@ class Verifier
             }
         }
 
-        const std::string callee_name_str(callee_name->name);
+        const std::string callee_name_str(*callee_name);
 
         std::vector<z3::expr> call_facts;
         LoweringContext call_ctx(solver_.context());
@@ -5735,28 +5742,6 @@ class Verifier
                 facts_.push_back(std::get<z3::expr>(lowered_ens));
             }
         }
-    }
-
-    static bool is_python_ffi_call(const CallExpr& call)
-    {
-        if (call.callee == nullptr)
-        {
-            return false;
-        }
-
-        const auto* member = std::get_if<MemberExpr>(&call.callee->node);
-        if (member == nullptr || member->base == nullptr)
-        {
-            return false;
-        }
-
-        const auto* base_name = std::get_if<NameExpr>(&member->base->node);
-        if (base_name == nullptr)
-        {
-            return false;
-        }
-
-        return base_name->name == "python_ffi" && member->member == "call";
     }
 
     // Scan a call expression's own requires/ensures (unless it is a
@@ -7360,9 +7345,8 @@ class Verifier
     void collect_call_writes(const CallExpr& call,
                              std::unordered_set<std::string_view>& out) const
     {
-        const auto* name =
-            std::get_if<curlee::parser::NameExpr>(&call.callee->node);
-        if (name == nullptr)
+        const auto name = direct_call_name(call.callee.get());
+        if (!name.has_value())
         {
             for (const auto& entry : globals_)
             {
@@ -7370,7 +7354,7 @@ class Verifier
             }
             return;
         }
-        for (const auto written : static_effects_.writes_of(name->name))
+        for (const auto written : static_effects_.writes_of(*name))
         {
             if (static_is_tracked(written))
             {

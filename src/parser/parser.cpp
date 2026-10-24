@@ -486,6 +486,7 @@ class Parser
 
     [[nodiscard]] const Token& peek() const
     {
+        // ASSERT_INVARIANT: parser.peek-eof-sentinel
         assert(pos_ < tokens_.size()); // GCOVR_EXCL_LINE
         return tokens_[pos_];
     }
@@ -503,6 +504,7 @@ class Parser
 
     [[nodiscard]] const Token& previous() const
     {
+        // ASSERT_INVARIANT: parser.previous-after-consume
         assert(pos_ > 0); // GCOVR_EXCL_LINE
         return tokens_[pos_ - 1];
     }

@@ -151,6 +151,10 @@ class CostModel
         const curlee::parser::Stmt& stmt, const LoweringContext& ctx,
         const std::unordered_map<std::string_view, FuelEntry>& fuel_table,
         const LoopEntryCtxMap* loop_entry_ctxs);
+    [[nodiscard]] CostResult cost_match(
+        const curlee::parser::MatchStmt& match, const LoweringContext& ctx,
+        const std::unordered_map<std::string_view, FuelEntry>& fuel_table,
+        const LoopEntryCtxMap* loop_entry_ctxs);
     [[nodiscard]] CostResult
     cost_expr(const curlee::parser::Expr& expr, const LoweringContext& ctx,
               const std::unordered_map<std::string_view, FuelEntry>& fuel_table);

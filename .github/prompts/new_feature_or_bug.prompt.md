@@ -18,7 +18,7 @@ Request: <$TASK>
 - You MUST follow [../copilot-instructions.md](../copilot-instructions.md).
 - Issue-gated: do not start implementation until an Issue exists.
 - Never close issues unless the user explicitly instructs you to close a specific issue number.
-- Treat the wiki as the spec: identify relevant `wiki/` page(s); update them when behavior/syntax/CLI/bundles/verification scope changes.
+- Treat tracked `docs/` pages as the spec: identify relevant pages and update them when behavior, syntax, CLI, bundles, or verification scope changes.
 
 ## Process
 
@@ -30,7 +30,7 @@ Request: <$TASK>
      - MVP scope (explicitly in-scope vs out-of-scope)
      - Acceptance criteria (checklist)
      - Verification plan (which tests to add/run)
-     - Relevant wiki page(s) that define the spec
+     - Relevant tracked documentation that defines the spec
 3) Create the Issue via `gh issue create`.
 4) Propose labels (area + priority + `status:needs-spec` or `status:ready`) and apply them.
 5) STOP and ask the user to confirm priority/labels and whether to proceed with implementation.

@@ -152,6 +152,13 @@ set(CURLEE_COMPILER_SOURCES
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
 )
+# Compile the implementation once for the CLI and its regression executables.
+add_library(curlee_compiler_objects OBJECT ${CURLEE_COMPILER_SOURCES})
+target_include_directories(curlee_compiler_objects PRIVATE include)
+target_link_libraries(curlee_compiler_objects PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_objects)
+set(CURLEE_COMPILER_SOURCES $<TARGET_OBJECTS:curlee_compiler_objects>)
+
 add_executable(curlee
   src/main.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -468,23 +475,7 @@ add_test(NAME curlee_lsp_internal_tests COMMAND curlee_lsp_internal_tests)
 
 add_executable(curlee_fuzz_regression_tests
   tests/fuzz_regression_tests.cpp
-  src/interop/npy_reader.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/compiler/emitter.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_fuzz_regression_tests PRIVATE include)
 target_link_libraries(curlee_fuzz_regression_tests PRIVATE Z3::Z3)
@@ -816,6 +807,28 @@ curlee_add_build_info(curlee_cli_check_const_array_tests)
 add_test(NAME curlee_cli_check_const_array_tests
         COMMAND curlee_cli_check_const_array_tests)
 
+add_executable(curlee_cli_check_static_list_tests
+  tests/cli_check_static_list_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_static_list_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_static_list_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_static_list_tests)
+
+add_test(NAME curlee_cli_check_static_list_tests
+        COMMAND curlee_cli_check_static_list_tests)
+
+add_executable(curlee_llm_few_shot_tests
+  tests/cli_llm_few_shot_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_llm_few_shot_tests PRIVATE include)
+target_link_libraries(curlee_llm_few_shot_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_llm_few_shot_tests)
+
+add_test(NAME curlee_llm_few_shot_tests
+        COMMAND curlee_llm_few_shot_tests ${CMAKE_SOURCE_DIR}/examples/llm-few-shot)
+
 add_executable(curlee_contract_fixtures_tests
   tests/contract_fixtures_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -877,6 +890,14 @@ target_link_libraries(curlee_cli_profile_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_profile_tests)
 
 add_test(NAME curlee_cli_profile_tests COMMAND curlee_cli_profile_tests)
+# These legacy tests find fixtures relative to the working directory. Keep
+# discovery valid when build/ is on another volume.
+set_tests_properties(
+  curlee_cli_fmt_tests curlee_cli_bad_args_tests
+  curlee_cli_fuel_tests curlee_cli_profile_tests
+  PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+
 
 add_executable(curlee_vm_tests
   tests/vm_tests.cpp
@@ -1021,6 +1042,37 @@ target_include_directories(curlee_verification_tests PRIVATE include)
 target_link_libraries(curlee_verification_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_tests COMMAND curlee_verification_tests)
+
+add_executable(curlee_vm_control_flow_tests
+  tests/vm_control_flow_tests.cpp
+)
+target_include_directories(curlee_vm_control_flow_tests PRIVATE include)
+target_link_libraries(curlee_vm_control_flow_tests
+  PRIVATE curlee_compiler_objects Z3::Z3
+)
+add_test(NAME curlee_vm_control_flow_tests COMMAND curlee_vm_control_flow_tests)
+
+add_executable(curlee_vm_integer_division_tests
+  tests/vm_integer_division_tests.cpp
+)
+target_link_libraries(curlee_vm_integer_division_tests
+  PRIVATE curlee_compiler_objects Z3::Z3
+)
+target_include_directories(curlee_vm_integer_division_tests PRIVATE include)
+add_test(NAME curlee_vm_integer_division_tests
+  COMMAND curlee_vm_integer_division_tests
+)
+
+add_executable(curlee_verification_cost_model_tests
+  tests/verification_cost_model_tests.cpp
+)
+target_include_directories(curlee_verification_cost_model_tests PRIVATE include)
+target_link_libraries(curlee_verification_cost_model_tests
+  PRIVATE curlee_compiler_objects Z3::Z3
+)
+add_test(NAME curlee_verification_cost_model_tests
+  COMMAND curlee_verification_cost_model_tests
+)
 
 add_executable(curlee_verification_predicate_lowering_tests
   tests/verification_predicate_lowering_tests.cpp
@@ -1308,6 +1360,25 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
 endif()
+
+add_test(
+  NAME curlee_verify_contract_safety
+  COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_contract_safety.sh --binary $<TARGET_FILE:curlee>
+)
+set_tests_properties(curlee_verify_contract_safety PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+
+add_test(
+  NAME curlee_verify_irq_snn_guard
+  COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_irq_snn_guard.sh
+          --binary $<TARGET_FILE:curlee>
+          --corpus ${CMAKE_SOURCE_DIR}/tests/fixtures/downstream/joe_kernel
+)
+set_tests_properties(curlee_verify_irq_snn_guard PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  TIMEOUT 120
+)
 
 # --- Freestanding runtime (runtime/rt.c + runtime/rt.h) ---
 

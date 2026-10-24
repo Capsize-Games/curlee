@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cstddef>
 #include <curlee/verification/cost_model.h>
-#include <functional>
+#include "cost_model_helpers.h"
 #include <memory>
 #include <optional>
 #include <string>
@@ -50,21 +50,7 @@ using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
-
-Diagnostic error_at(Span span, std::string message)
-{
-    Diagnostic d;
-    d.severity = curlee::diag::Severity::Error;
-    d.message = std::move(message);
-    d.span = span;
-    return d;
-}
-
-// Symbolic max: ite(a > b, a, b). Linear in Z3.
-z3::expr z3_max(const z3::expr& a, const z3::expr& b)
-{
-    return z3::ite(a > b, a, b);
-}
+using cost_model_detail::error_at;
 
 // Instruction cost of a leaf expression (constants, names, phys addresses).
 // Non-leaf nodes are walked recursively by cost_expr so nested calls are
@@ -98,11 +84,6 @@ std::size_t leaf_instruction_cost(const Expr& e)
 
 // Number of extra instructions emitted for a binary operator (the operator
 // itself plus short-circuit branch/constant sequences for &&/||).
-std::size_t binary_op_overhead(curlee::lexer::TokenKind op)
-{
-    return (op == curlee::lexer::TokenKind::AndAnd || op == curlee::lexer::TokenKind::OrOr) ? 3 : 1;
-}
-
 } // namespace
 
 CostResult
@@ -120,6 +101,12 @@ CostModel::cost_function(const Function& f, const LoweringContext& ctx,
     // other functions) is detected as recursion and fails closed.
     call_stack_.clear();
     call_stack_.push_back(f.name);
+    if (auto cycle = cost_model_detail::recursive_call_in_fuel_graph(f, fuel_table);
+        cycle.has_value())
+    {
+        call_stack_.pop_back();
+        return std::move(*cycle);
+    }
     auto cost = cost_block(f.body, ctx, fuel_table, loop_entry_ctxs);
     call_stack_.pop_back();
     return cost;
@@ -229,7 +216,8 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                     }
                     else_cost = std::get<z3::expr>(ec);
                 }
-                return cond_total + z3_max(std::get<z3::expr>(then_cost), else_cost);
+                return cond_total + cost_model_detail::z3_max(
+                                        std::get<z3::expr>(then_cost), else_cost);
             }
             else if constexpr (std::is_same_v<Node, WhileStmt>)
             {
@@ -295,7 +283,8 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 // Variant must be non-negative; the verifier's termination proof
                 // discharges this. Guard the formula with a max so the symbolic
                 // cost stays >= 0 even if the solver is given a negative D_0.
-                z3::expr d0_clamped = z3_max(d0, ctx.ctx.int_val(0));
+                z3::expr d0_clamped = cost_model_detail::z3_max(
+                    d0, ctx.ctx.int_val(0));
 
                 auto cond_cost = cost_expr(node.cond, ctx, fuel_table);
                 if (std::holds_alternative<Diagnostic>(cond_cost))
@@ -315,31 +304,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
             }
             else if constexpr (std::is_same_v<Node, MatchStmt>)
             {
-                // cost(value) + max over arms of cost(arm body) + 1 dispatch.
-                auto value_cost = cost_expr(node.value, ctx, fuel_table);
-                if (std::holds_alternative<Diagnostic>(value_cost))
-                {
-                    return std::get<Diagnostic>(std::move(value_cost));
-                }
-                z3::expr max_arm = ctx.ctx.int_val(0);
-                bool any_arm = false;
-                for (const auto& arm : node.arms)
-                {
-                    if (arm.body == nullptr)
-                    {
-                        continue;
-                    }
-                    auto arm_cost = cost_block(*arm.body, ctx, fuel_table, loop_entry_ctxs);
-                    if (std::holds_alternative<Diagnostic>(arm_cost))
-                    {
-                        return std::get<Diagnostic>(std::move(arm_cost));
-                    }
-                    max_arm = any_arm ? z3_max(max_arm, std::get<z3::expr>(arm_cost))
-                                      : std::get<z3::expr>(arm_cost);
-                    any_arm = true;
-                }
-                z3::expr base = ctx.ctx.int_val(1) + std::get<z3::expr>(value_cost); // 1 dispatch
-                return base + (any_arm ? max_arm : ctx.ctx.int_val(0));
+                return cost_match(node, ctx, fuel_table, loop_entry_ctxs);
             }
             else if constexpr (std::is_same_v<Node, UnsafeStmt>)
             {
@@ -351,6 +316,8 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
         },
         stmt.node);
 }
+
+#include "cost_model_match.ipp"
 
 // The single recursive expression cost walker. Every non-leaf node recurses
 // into its children via cost_expr so that a CallExpr ANYWHERE in the tree is
@@ -391,7 +358,8 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
                 {
                     return std::get<Diagnostic>(std::move(rhs));
                 }
-                z3::expr total = ctx.ctx.int_val(static_cast<int>(binary_op_overhead(node.op)));
+                z3::expr total = ctx.ctx.int_val(static_cast<int>(
+                    cost_model_detail::binary_op_overhead(node.op)));
                 return total + std::get<z3::expr>(lhs) + std::get<z3::expr>(rhs);
             }
             else if constexpr (std::is_same_v<Node, MemberExpr>)
@@ -516,8 +484,8 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
 {
     // `f(args)` costs `declared_fuel_of(f)` from the call-graph fuel table, plus
     // the call-site overhead (argument evaluation + the Call instruction).
-    const auto* callee = std::get_if<NameExpr>(&call.callee->node);
-    if (callee == nullptr)
+    const auto callee = cost_model_detail::direct_call_name(call.callee.get());
+    if (!callee.has_value())
     {
         return error_at(call.callee->span, "fuel cost: calls must name a function directly");
     }
@@ -529,7 +497,7 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
     // "fuel bound may be exceeded".
     for (const auto& on_path : call_stack_)
     {
-        if (on_path == callee->name)
+        if (on_path == *callee)
         {
             return error_at(call.callee->span,
                             "recursive call: fuel cost is not bounded; declare a "
@@ -538,12 +506,12 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
         }
     }
 
-    auto it = fuel_table.find(callee->name);
+    auto it = fuel_table.find(*callee);
     if (it == fuel_table.end())
     {
         return error_at(call.callee->span,
                         "fuel cost: no fuel cost computable for callee '" +
-                            std::string(callee->name) +
+                            std::string(*callee) +
                             "' (declare a '[ fuel <bound>; ]' contract on the callee)");
     }
 
@@ -565,7 +533,7 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
     if (entry.declared_bound == nullptr)
     {
         return error_at(call.callee->span,
-                        "fuel cost: callee '" + std::string(callee->name) +
+                        "fuel cost: callee '" + std::string(*callee) +
                             "' has no declared fuel bound (add '[ fuel <bound>; ]')");
     }
 
@@ -581,7 +549,7 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
         if (call.args.size() != entry.decl->params.size())
         {
             return error_at(call.callee->span, "fuel cost: argument count mismatch for callee '" +
-                                                   std::string(callee->name) + "'");
+                                                   std::string(*callee) + "'");
         }
         // Start from the caller's variable bindings so the bound can reference
         // caller-scope names, then override the callee's parameters with the
@@ -595,14 +563,14 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
             {
                 return error_at(call.callee->span,
                                 "fuel cost: cannot evaluate argument for callee '" +
-                                    std::string(callee->name) + "'");
+                                    std::string(*callee) + "'");
             }
             auto arg = lower_expr_(call.args[i], sub_ctx);
             if (!arg.has_value())
             {
                 return error_at(call.callee->span,
                                 "fuel cost: cannot lower call argument for callee '" +
-                                    std::string(callee->name) + "'");
+                                    std::string(*callee) + "'");
             }
             sub_ctx.int_vars.insert_or_assign(param.name, *arg);
         }

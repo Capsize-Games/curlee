@@ -283,6 +283,7 @@ class Emitter
                                                   std::string(name) + "'"));
                 continue;
             }
+            // GCOVR_EXCL_STOP
             for (const auto pos : patches)
             {
                 patch_u32(pos, static_cast<std::uint32_t>(addr));

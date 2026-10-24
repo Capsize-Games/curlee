@@ -6,6 +6,14 @@ on:
     # Weekly, opt-in/scheduled to avoid PR flakiness.
     - cron: "0 3 * * 0"
 
+env:
+  CMAKE_BUILD_PARALLEL_LEVEL: "1"
+  CTEST_PARALLEL_LEVEL: "1"
+
+defaults:
+  run:
+    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+
 jobs:
   fuzz-linux:
     name: Bounded fuzz (linux-debug)
@@ -15,8 +23,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Prepare build storage
+        run: bash scripts/prepare_build_storage.sh
+
       - name: Verify provisioned workstation tools
-        shell: bash
+        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
         run: |
           set -euo pipefail
           for tool in cmake ninja clang clang++ pkg-config; do
@@ -35,6 +46,9 @@ jobs:
         run: cmake --build --preset linux-debug --target curlee_lexer_fuzz curlee_parser_fuzz curlee_bundle_fuzz
 
       - name: Run bounded fuzzing
+        # ASan reserves large virtual shadow ranges. Only this step gets the
+        # larger RLIMIT_AS; aggregate RSS and host reserve guards still apply.
+        shell: python3 scripts/run_limited.py --asan-fuzzer bash --noprofile --norc -e -o pipefail {0}
         env:
           ARTIFACT_DIR: ${{ runner.temp }}/curlee-fuzz-artifacts/
         run: |
@@ -43,13 +57,16 @@ jobs:
           # Fixed seeds + fixed time budget => reduces nondeterministic flakes.
           timeout 120s ./build/linux-debug/curlee_lexer_fuzz \
             -seed=1 -max_total_time=30 -max_len=4096 \
+            -rss_limit_mb=512 -malloc_limit_mb=128 \
             -artifact_prefix="$ARTIFACT_DIR/lexer/"
 
           timeout 120s ./build/linux-debug/curlee_parser_fuzz \
             -seed=1 -max_total_time=30 -max_len=4096 \
+            -rss_limit_mb=512 -malloc_limit_mb=128 \
             -artifact_prefix="$ARTIFACT_DIR/parser/"
 
           # Bundles are untrusted input (agents exchange them), so fuzz the decoder too.
           timeout 120s ./build/linux-debug/curlee_bundle_fuzz \
             -seed=1 -max_total_time=30 -max_len=4096 \
+            -rss_limit_mb=512 -malloc_limit_mb=128 \
             -artifact_prefix="$ARTIFACT_DIR/bundle/"

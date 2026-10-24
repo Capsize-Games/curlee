@@ -1,8 +1,8 @@
 // A realistic pattern: a fixed byte sequence exposed as an indexed
-// accessor. Array literals are repeat-fill only ([value; count] fills
-// every slot with the same value) -- there is no literal syntax for a
-// list of distinct values, so a lookup table is built fill-then-assign.
-static greeting: [Int; 5] = [0; 5];
+// accessor. This example fills a table with indexed assignments after
+// a repeat initializer. A list literal is another supported initializer.
+const GREETING_LEN: Int = 5;
+static greeting: [Int; GREETING_LEN] = [0; GREETING_LEN];
 
 fn init_greeting() -> Unit {
   greeting[0] = 72;   // 'H'
@@ -13,7 +13,9 @@ fn init_greeting() -> Unit {
   return;
 }
 
-fn greeting_byte(i: Int) -> Int {
+fn greeting_byte(i: Int) -> Int
+  [ requires 0 <= i && i < GREETING_LEN; ]
+{
   return greeting[i];
 }
 

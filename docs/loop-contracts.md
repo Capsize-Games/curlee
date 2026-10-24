@@ -156,7 +156,7 @@ while (i < n)
 
 **`continue` and the induction step.** A `for`-desugared loop's generated
 `i = i + 1;` lives in
-[`WhileStmt::continue_step`](include/curlee/parser/ast.h:591), not in
+[`WhileStmt::continue_step`](../include/curlee/parser/ast.h#L591), not in
 `body`, precisely so `continue` still runs it: C's native `continue`
 inside a `while` skips straight to re-checking `cond` (which would
 leave `i` stuck), but inside a `for (init; cond; step)` it runs `step`
@@ -164,7 +164,7 @@ first — so codegen emits a native C `for` (not `while`) whenever
 `continue_step` is set, and the VM emitter patches every `continue`
 jump to `continue_step`'s bytecode (or to the loop's condition-check for
 a hand-written `while`, where `continue_step` is `null`). The verifier's
-[`check_stmt_node(ContinueStmt&)`](src/verification/checker.cpp:5348)
+[`check_stmt_node(ContinueStmt&)`](../src/verification/checker.cpp#L5348)
 runs `continue_step`'s statements against the current bindings before
 checking anything else, so a `for` loop's invariant/decreases obligations
 below see `i` already advanced, exactly as the natural end of body would.
@@ -185,7 +185,7 @@ candidate (when the body can still fall off its own end — it may not,
 if every path breaks or continues) and one more candidate per `break`,
 using the same `join_branch_states` machinery an `if`/`else` branch join
 uses (see "Branch joins" above) —
-[`build_while_break_join`](src/verification/checker.cpp:5930). Each
+[`build_while_break_join`](../src/verification/checker.cpp#L5930). Each
 candidate's own bindings and retained facts are captured at the break
 point (bindings and the facts pushed since the invariant was assumed,
 mirroring how `if`/`else` retains a branch's facts about its own
@@ -478,8 +478,8 @@ way.
 
 **Verifier semantics.** Each declaration *and* each assignment binds the name to
 a **fresh solver symbol** (`name@N`), constrained to the RHS value
-([`fresh_symbol`](src/verification/checker.cpp:559) /
-[`assign_var`](src/verification/checker.cpp:588)). The pre-mutation symbol stays
+([`fresh_symbol`](../src/verification/checker.cpp#L559) /
+[`assign_var`](../src/verification/checker.cpp#L588)). The pre-mutation symbol stays
 in the solver's history, so facts referencing it (a loop `decreases` variant
 lowered before the assignment) remain valid and the post-mutation re-check is
 non-vacuous. Assignment targets are limited to local `let` bindings: parameters
@@ -491,7 +491,7 @@ value).
 runs the body **once** with `invariant && cond` assumed as facts, then
 obligation-checks each invariant and the variant at body end. The loop-carried
 variables — the names the body *assigns*, collected by
-[`collect_assigned_names`](src/verification/checker.cpp:1950) — are first
+[`collect_assigned_names`](../src/verification/checker.cpp#L1950) — are first
 abstracted: each is rebound to a fresh *unconstrained* symbol before the
 invariant/cond facts are assumed, so the proof quantifies over every reachable
 iteration state (the standard partial-correctness induction hypothesis) rather

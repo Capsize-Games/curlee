@@ -39,7 +39,7 @@ working.
 
 Other useful scripts:
 
-- `bash scripts/coverage.sh` — coverage report (default threshold 94%).
+- `bash scripts/coverage.sh` — coverage report (100% lines, functions and branches required).
 - `bash scripts/tidy.sh` — clang-tidy over the build's compile_commands.json.
 - `bash scripts/format.sh` — clang-format over tracked sources.
 - `bash scripts/rc_validation.sh` — release-candidate soak campaign.
@@ -55,10 +55,18 @@ Other useful scripts:
 
 ### Asserts in production code
 
-Curlee uses `assert()` for internal invariants in the parser, resolver,
-verifier, and LSP. These compile out under `NDEBUG` (release builds). This is
-an accepted trade-off during stabilization; prefer returning a diagnostic where
-the invariant is reachable from untrusted input.
+Production C++ assertions are reserved for internal producer/consumer
+invariants, and compile out under `NDEBUG`. Their reviewed conditions and
+justifications are recorded in [`scripts/assert_inventory.json`](scripts/assert_inventory.json).
+CI scans both `src/` and `include/` and rejects unlisted assertions, changed
+conditions and stale inventory entries. Run `python3 scripts/assert_inventory.py`
+and `python3 tests/assert_inventory_tests.py` to check that policy.
+
+A new assertion needs a preceding `ASSERT_INVARIANT` ID and a review of its
+callers and producers. Input validation must return a diagnostic or a defined
+failure in release builds; an assertion is not an input-validation mechanism.
+If an internal invariant becomes falsifiable through source or an LSP request,
+replace that boundary with a release-enabled check and add a regression test.
 
 ## Tests
 
@@ -100,6 +108,6 @@ Capsize LLC and a separate written agreement covering their use. See
 ## Repository administration
 
 - If this repository is transferred to a different owner/organization, update:
-  - the wiki links in `README.md` and `docs/README.md`;
+  - the in-repository documentation links in `README.md` and `docs/README.md`;
   - the anchors in `tests/readme_claims_tests.cpp`;
   - the `SECURITY.md` reporting URL.

@@ -84,12 +84,11 @@ curlee warning: runtime fuel_used (200) exceeds the declared static fuel bound (
 ```
 
 The warning is **non-gating**: the static proof is the primary gate, and the
-runtime profile only surfaces cost-model drift. Note that the VM currently
-reports `fuel_used` only on the out-of-fuel failure path. Because the cost model
-is now a sound over-approximation, a statically-verified program cannot exceed
-its declared bound at runtime under the current language (loopless bodies
-report `fuel_used == 0` on success); the oracle remains as a defense-in-depth
-signal for when the cost model can drift.
+runtime profile only surfaces cost-model drift. The VM reports consumed steps,
+used fuel and remaining fuel on successful runs as well as the out-of-fuel
+path. A successful two-instruction program run with fuel 7 reports two steps,
+two used fuel and five remaining fuel. Other runtime errors retain their
+existing profile behavior.
 
 ## Current fragment limitations
 
@@ -120,26 +119,13 @@ behaves exactly as before.
 
 ## Known limitations and future work
 
-The following are tracked as future work in
-[issue #267](https://github.com/w4ffl35/curlee/issues/267); they are not
-defects in the shipped M3 behavior.
+[Issue #267](https://github.com/w4ffl35/curlee/issues/267) tracks the hardening
+of these paths. The call-graph scan now rejects self and mutual recursion
+with the recursion diagnostic. An acyclic diamond remains valid. The
+regression harness in `scripts/verify_contract_safety.sh` also exercises a
+bounded assigned loop and checks that successful runtime usage stays within
+its declared bound.
 
-- **Mutual-recursion diagnostics.** Self-recursion is detected at the call
-  site (`call_stack_` in `cost_model.cpp`) and fails closed with a clear
-  `recursive call: fuel cost is not bounded` diagnostic. *Mutual* recursion
-  (`a -> b -> a`) is not yet detected as a cycle: because the cost model
-  charges a callee's *declared bound* rather than walking its body, the cycle
-  is charged one level deep. In practice the whole program still fails closed
-  (each cycle member's own obligation includes the other member's declared
-  bound, so a cycle can never verify), but the diagnostic is the generic
-  "fuel bound may be exceeded" rather than the recursion diagnostic. Future
-  hardening: walk the fuel-table call graph for cycles during signature
-  collection and emit the recursion diagnostic for mutual cycles too.
-- **Drift oracle fires only on the out-of-fuel path.** `VmProfile.fuel_used`
-  is populated only when the VM exhausts the `--fuel` sandbox limit, so a run
-  that completes successfully reports `fuel_used == 0` and can never trigger
-  the advisory. The oracle is defense-in-depth; it becomes a live signal when
-  the VM reports consumed fuel on successful runs too.
 - **Fuel bounds are Int-expressions over inputs.** The bound itself is not
   a *proof of termination* — termination comes from `decreases`. A `fuel`
   clause on a non-terminating function is meaningless; the fail-closed paths

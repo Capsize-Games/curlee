@@ -99,14 +99,26 @@ class EffectRecorder
     void note_call(const Expr& sub)
     {
         const auto* call = std::get_if<curlee::parser::CallExpr>(&sub.node);
-        const auto* callee =
-            call != nullptr
-                ? std::get_if<curlee::parser::NameExpr>(&call->callee->node)
-                : nullptr;
-        if (callee != nullptr)
+        if (call == nullptr || call->callee == nullptr)
         {
-            effects_.callees.insert(callee->name);
-            effects_.call_sites.emplace_back(callee->name, sub.span);
+            return;
+        }
+        std::string_view callee;
+        if (const auto* name =
+                std::get_if<curlee::parser::NameExpr>(&call->callee->node))
+        {
+            callee = name->name;
+        }
+        else if (const auto* member =
+                     std::get_if<curlee::parser::MemberExpr>(
+                         &call->callee->node))
+        {
+            callee = member->member;
+        }
+        if (!callee.empty())
+        {
+            effects_.callees.insert(callee);
+            effects_.call_sites.emplace_back(callee, sub.span);
         }
     }
 
