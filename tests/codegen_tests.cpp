@@ -1,5 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <curlee/cli/cli.h>
+#include <curlee/codegen/codegen.h>
+#include <curlee/diag/diagnostic.h>
+#include <curlee/lexer/lexer.h>
+#include <curlee/parser/parser.h>
+#include <curlee/types/type_check.h>
 #include "../src/codegen/codegen_helpers.h"
 #include <cstdlib>
 #include <chrono>
@@ -169,6 +174,801 @@ static void check_large_integer_array_literal()
         fail("8,192-element integer literal must run without bytecode branch "
              "wraparound; output:\n" + out + err);
     }
+}
+
+// Direct codegen tests: parse (no type-check, no verify) then call
+// codegen_freestanding_c. This exercises the defense-in-depth arms the
+// front-end would reject before CLI emission, which exist precisely so a
+// directly-constructed Program cannot silently pass.
+static curlee::parser::Program parse_for_codegen(const std::string& src,
+                                                 const char* what)
+{
+    const auto lexed = curlee::lexer::lex(src);
+    if (!std::holds_alternative<std::vector<curlee::lexer::Token>>(lexed))
+    {
+        fail(std::string("lex failed for ") + what);
+    }
+    const auto& tokens = std::get<std::vector<curlee::lexer::Token>>(lexed);
+    auto parsed = curlee::parser::parse(tokens);
+    if (!std::holds_alternative<curlee::parser::Program>(parsed))
+    {
+        const auto& diags =
+            std::get<std::vector<curlee::diag::Diagnostic>>(std::move(parsed));
+        std::string messages;
+        for (const auto& d : diags)
+        {
+            messages += d.message + "\n";
+        }
+        fail(std::string("parse failed for ") + what + ":\n" + messages);
+    }
+    return std::get<curlee::parser::Program>(std::move(parsed));
+}
+
+static void expect_codegen_diag(std::string src, const std::string& needle,
+                                const char* what)
+{
+    auto program = parse_for_codegen(src, what);
+    const auto result = curlee::codegen::codegen_freestanding_c(program);
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(result))
+    {
+        fail(std::string("expected codegen to fail for ") + what);
+    }
+    const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(result);
+    for (const auto& d : diags)
+    {
+        if (d.message.find(needle) != std::string::npos)
+        {
+            return;
+        }
+    }
+    std::string messages;
+    for (const auto& d : diags)
+    {
+        messages += d.message + "\n";
+    }
+    fail(std::string("missing codegen diagnostic '") + needle + "' for " + what +
+         ":\n" + messages);
+}
+
+static std::string codegen_ok_text(std::string src, const char* what)
+{
+    auto program = parse_for_codegen(src, what);
+    const auto result = curlee::codegen::codegen_freestanding_c(program);
+    if (!std::holds_alternative<std::string>(result))
+    {
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(result);
+        std::string messages;
+        for (const auto& d : diags)
+        {
+            messages += d.message + "\n";
+        }
+        fail(std::string("expected codegen to succeed for ") + what + ":\n" +
+             messages);
+    }
+    return std::get<std::string>(result);
+}
+
+static void expect_codegen_contains(const std::string& src, const std::string& needle,
+                                    const char* what)
+{
+    const std::string out = codegen_ok_text(src, what);
+    if (out.find(needle) == std::string::npos)
+    {
+        fail(std::string("codegen output for ") + what + " lacks '" + needle +
+             "':\n" + out);
+    }
+}
+
+static void check_codegen_run_guards()
+{
+    expect_codegen_diag("fn print(x: Int) -> Unit {\n"
+                        "  return;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "cannot declare builtin function 'print'", "builtin fn decl");
+    expect_codegen_diag("ghost fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "ghost function cannot be 'main'", "ghost main");
+    expect_codegen_diag("fn foo() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "no entry function 'main' found", "missing main");
+    expect_codegen_diag("struct A { x: A; }\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "cannot emit recursive nominal type 'A'", "recursive struct");
+    expect_codegen_diag("fn main() -> Foo {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "return type of function 'main'", "bad return type");
+    expect_codegen_diag("fn main(x: Foo) -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "parameter 'x' of function 'main'", "bad param type");
+    expect_codegen_diag("fn f(x: [U8; 2]) -> Int {\n"
+                        "  return 0;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "type 'U8' is not supported in freestanding target",
+                        "array param");
+    expect_codegen_diag("struct S { a: [U8; 2]; }\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "array types are only supported as freestanding local 'let' bindings",
+                        "array struct field");
+    expect_codegen_diag("struct S { c: cap phys.mem; }\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "capabilities have no runtime value", "capability field");
+}
+
+static void check_codegen_static_guards()
+{
+    expect_codegen_diag("static x: Foo = 0;\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "type 'Foo' is not supported in freestanding target",
+                        "unsupported static type");
+    expect_codegen_diag("static a: [Int; 2] = [nosuch(), 1];\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad static list element");
+    expect_codegen_diag("static a: [U8; 2] = b;\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "initializer must be an array repeat literal",
+                        "non-repeat static array");
+    expect_codegen_diag("static a: [U8; 2] = [nosuch(); 2];\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad static repeat value");
+    expect_codegen_diag("static a: [U8; 0] = [1; 0];\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "invalid length '0'", "zero-length static array");
+    expect_codegen_diag("static x: Int = nosuch();\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad static value");
+    expect_codegen_diag("static a: [U8; 2] = ingest(\"f\");\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "ingest initializer was not resolved", "unresolved ingest static");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let a: [Int; 2] = [1, 2];\n"
+                        "  a[nosuch()] = 1;\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad index assignment");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let x: Int = 0;\n"
+                        "  x.write(1);\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "Phys", "non-phys write base");
+    expect_codegen_diag("enum E { V(Int); }\n"
+                        "fn main() -> E {\n"
+                        "  return E::V(nosuch());\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad ctor payload");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> E {\n"
+                        "  return E::A(1);\n"
+                        "}\n",
+                        "no storable C representation", "payload-less ctor with arg");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return f32(nosuch());\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad f32 argument");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::A;\n"
+                        "  return variant_unwrap(e, Nope::A);\n"
+                        "}\n",
+                        "requires a payload-bearing variant", "unwrap unknown enum");
+    // An enum that carries its own type as a payload cannot be ordered.
+    expect_codegen_diag("enum E { V(E); }\n"
+                        "fn main() -> E {\n"
+                        "  return E::V(E::A);\n"
+                        "}\n",
+                        "cannot emit recursive nominal type 'E'", "recursive enum");
+}
+
+static void check_codegen_terminators()
+{
+    // Every shape that falls off the end still gets the trailing return.
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "}\n",
+                            "return 0;", "empty body");
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  let x: Int = 0;\n"
+                            "  match (x) {\n"
+                            "  }\n"
+                            "}\n",
+                            "return 0;", "empty match");
+    expect_codegen_contains("enum E { A; B; }\n"
+                            "fn main() -> Int {\n"
+                            "  let e: E = E::A;\n"
+                            "  match (e) {\n"
+                            "    E::A => {\n"
+                            "    }\n"
+                            "    E::B => {\n"
+                            "      return 1;\n"
+                            "    }\n"
+                            "  }\n"
+                            "}\n",
+                            "return 0;", "non-terminating arm");
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  let i: Int = 0;\n"
+                            "  while (i < 10) {\n"
+                            "    i = i + 1;\n"
+                            "  }\n"
+                            "}\n",
+                            "return 0;", "while tail");
+    {
+        // Linking on x86-64 rejects floats: the kernel runs with -mno-sse.
+        const std::string link_src = "fn main() -> F64 {\n"
+                                     "  return 1.5;\n"
+                                     "}\n";
+        auto program = parse_for_codegen(link_src, "float link");
+        const auto result = curlee::codegen::codegen_freestanding_c(
+            program, nullptr, false, true);
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(result))
+        {
+            fail("expected codegen to fail for float link");
+        }
+        bool found = false;
+        for (const auto& d : std::get<std::vector<curlee::diag::Diagnostic>>(result))
+        {
+            if (d.message.find("not supported by curlee build --link") !=
+                std::string::npos)
+            {
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            fail("expected link-target float diagnostic from codegen");
+        }
+    }
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  {\n"
+                            "    return 1;\n"
+                            "  }\n"
+                            "}\n",
+                            "return 1;", "bare block tail");
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  unsafe {\n"
+                            "    return 1;\n"
+                            "  }\n"
+                            "}\n",
+                            "return 1;", "unsafe tail");
+    expect_codegen_contains("fn main() {\n"
+                            "  return;\n"
+                            "}\n",
+                            "void", "typeless function");
+    // A port write in an index assignment also triggers the prologue.
+    expect_codegen_contains("fn main(pm: cap phys.mem) -> Int {\n"
+                            "  unsafe {\n"
+                            "    let a: [U8; 2] = [0; 2];\n"
+                            "    a[0] = port_inb(0x3FD);\n"
+                            "  }\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "curlee_port_inb", "port index assignment");
+    // A literal Phys base reads through the literal address.
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  return phys<U32>(0x1000).read();\n"
+                            "}\n",
+                            "0x1000", "literal phys base");
+    // A failing port value still reports the call underneath.
+    expect_codegen_diag("fn main(pm: cap phys.mem) -> Int {\n"
+                        "  unsafe {\n"
+                        "    port_outb(0x3FD, nosuch());\n"
+                        "  }\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad port value");
+    // A capability static has no C type: the void check fires.
+    expect_codegen_diag("static x: cap phys.mem = 0;\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "type 'phys.mem' is not supported in freestanding target",
+                        "capability static");
+    {
+        // f32()/f64() conversions also reject on a link target.
+        const std::string conv_src = "fn main() -> Int {\n"
+                                     "  return f32(1);\n"
+                                     "}\n";
+        auto program = parse_for_codegen(conv_src, "f32 link");
+        const auto result = curlee::codegen::codegen_freestanding_c(
+            program, nullptr, false, true);
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(result))
+        {
+            fail("expected codegen to fail for f32 link");
+        }
+        bool found = false;
+        for (const auto& d : std::get<std::vector<curlee::diag::Diagnostic>>(result))
+        {
+            if (d.message.find("not supported by curlee build --link") !=
+                std::string::npos)
+            {
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            fail("expected link-target f32 diagnostic from codegen");
+        }
+    }
+}
+
+static void check_codegen_param_walker_guards()
+{
+    // A program with an extern declaration and a ghost function emits the
+    // extern call and erases the ghost function.
+    expect_codegen_contains("extern fn putc(c: Int) -> Unit;\n"
+                            "ghost fn idn(x: Int) -> Int {\n"
+                            "  return x;\n"
+                            "}\n"
+                            "fn main() -> Int {\n"
+                            "  putc(65);\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "putc(65)", "extern call");
+    // If-without-else needs the conservative trailing return.
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  if (true) {\n"
+                            "    return 1;\n"
+                            "  }\n"
+                            "}\n",
+                            "return 0;", "trailing return");
+    // A ghost let in the body is erased from the C output.
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  ghost let g = 1;\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "curlee_main", "ghost let body");
+}
+
+static void check_codegen_let_array_guards()
+{
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let a: [Int; 2] = b;\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "initializer must be an array repeat literal", "non-repeat array let");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let a: [U8; 0] = [1; 0];\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "invalid length '0'", "zero-length array let");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let a: [U8; 5000] = [1; 5000];\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "invalid length '5000'", "oversized array let");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let a: [Int; 2] = [nosuch(), 1];\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad list element");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let x: Foo = 0;\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "type 'Foo' is not supported in freestanding target",
+                        "unsupported local type");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let a: [Int; 2] = [nosuch(); 2];\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad repeat value");
+    expect_codegen_diag("fn main() -> Unit {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "cannot return a value from a function whose return type lowers to void",
+                        "return in void fn");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let x: Int = 0;\n"
+                        "  x = nosuch();\n"
+                        "  return x;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad assign value");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let x: Int = nosuch();\n"
+                        "  return x;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad let value");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  if (nosuch()) {\n"
+                        "    return 1;\n"
+                        "  }\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad if condition");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  while (nosuch()) {\n"
+                        "    return 1;\n"
+                        "  }\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad while condition");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return nosuch();\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad return value");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  nosuch();\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad expr statement");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::A;\n"
+                        "  match (nosuch()) {\n"
+                        "    E::A => {\n"
+                        "      return 1;\n"
+                        "    }\n"
+                        "    E::B => {\n"
+                        "      return 0;\n"
+                        "    }\n"
+                        "  }\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad match scrutinee");
+}
+
+static void check_codegen_expr_errors()
+{
+    expect_codegen_diag("fn main() -> F64 {\n"
+                        "  return 1e400;\n"
+                        "}\n",
+                        "not a finite F64 value", "non-finite F64");
+    {
+        // F32 finiteness needs the contextual type: type-check first.
+        const std::string f32_src = "fn main() -> F32 {\n"
+                                    "  return 1e40;\n"
+                                    "}\n";
+        auto program = parse_for_codegen(f32_src, "non-finite F32");
+        const auto typed = curlee::types::type_check(program);
+        if (!std::holds_alternative<curlee::types::TypeInfo>(typed))
+        {
+            std::string messages;
+            for (const auto& d :
+                 std::get<std::vector<curlee::diag::Diagnostic>>(typed))
+            {
+                messages += d.message + "\n";
+            }
+            fail(std::string("expected type checking to succeed for non-finite F32 "
+                             "literal:\n") +
+                 messages);
+        }
+        const auto result = curlee::codegen::codegen_freestanding_c(
+            program, &std::get<curlee::types::TypeInfo>(typed));
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(result))
+        {
+            fail("expected codegen to fail for non-finite F32 literal");
+        }
+        bool found = false;
+        for (const auto& d : std::get<std::vector<curlee::diag::Diagnostic>>(result))
+        {
+            if (d.message.find("not a finite F32 value") != std::string::npos)
+            {
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            fail("expected F32 finiteness diagnostic from codegen");
+        }
+    }
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  let a: Int = 3;\n"
+                            "  let b: Int = 4;\n"
+                            "  if (a <= b) {\n"
+                            "    return 1;\n"
+                            "  }\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "<=", "less-equal emission");
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  let a: Int = 3;\n"
+                            "  let b: Int = 4;\n"
+                            "  if (a >= b) {\n"
+                            "    return 1;\n"
+                            "  }\n"
+                            "  return 0;\n"
+                            "}\n",
+                            ">=", "greater-equal emission");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return nosuch() + 1;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad binary lhs");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return 1 + nosuch();\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad binary rhs");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return nosuch().x;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad member base");
+    expect_codegen_contains("enum E { V(Int); }\n"
+                            "fn main() -> E {\n"
+                            "  return E::V;\n"
+                            "}\n",
+                            ".payload.V", "bare payload variant");
+    expect_codegen_diag("enum E { A; }\n"
+                        "fn main() -> E {\n"
+                        "  return Nope::A();\n"
+                        "}\n",
+                        "unknown enum 'Nope'", "unknown enum ctor");
+    expect_codegen_diag("struct P { a: Int; }\n"
+                        "fn main() -> P {\n"
+                        "  return Q { a: 1 };\n"
+                        "}\n",
+                        "unknown struct 'Q'", "unknown struct literal");
+    expect_codegen_diag("struct P { a: Int; b: Int; }\n"
+                        "fn main() -> P {\n"
+                        "  return P { a: 1 };\n"
+                        "}\n",
+                        "missing field 'b'", "missing struct field");
+    expect_codegen_diag("struct P { a: Int; b: Int; }\n"
+                        "fn main() -> P {\n"
+                        "  return P { a: 1, b: nosuch() };\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad struct field");
+}
+
+static void check_codegen_call_errors()
+{
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return f32(1, 2);\n"
+                        "}\n",
+                        "expects exactly one argument", "f32 arity");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::A;\n"
+                        "  if (variant_is(e)) {\n"
+                        "    return 1;\n"
+                        "  }\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "expects exactly 2 arguments", "variant_is arity");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::A;\n"
+                        "  if (variant_is(e, 1)) {\n"
+                        "    return 1;\n"
+                        "  }\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "expects second argument Enum::Variant", "variant_is shape");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  return variant_is(nosuch(), E::A);\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad variant_is scrutinee");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::A;\n"
+                        "  return variant_unwrap(e);\n"
+                        "}\n",
+                        "expects exactly 2 arguments", "variant_unwrap arity");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::A;\n"
+                        "  return variant_unwrap(e, 1);\n"
+                        "}\n",
+                        "expects second argument Enum::Variant", "variant_unwrap shape");
+    expect_codegen_diag("enum E { A; B; }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::A;\n"
+                        "  return variant_unwrap(e, E::A);\n"
+                        "}\n",
+                        "requires a payload-bearing variant", "payload-less unwrap");
+    expect_codegen_diag("enum E { V(Int); }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::V(3);\n"
+                        "  return variant_unwrap(nosuch(), E::V);\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad unwrap scrutinee");
+    expect_codegen_diag("enum E { V(Int); }\n"
+                        "fn main() -> Int {\n"
+                        "  let e: E = E::V(1, 2);\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "accept at most one payload argument", "enum ctor arity");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return python_ffi.call(1);\n"
+                        "}\n",
+                        "python_ffi", "python_ffi call");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return foo().bar();\n"
+                        "}\n",
+                        "only name calls and module-qualified calls are supported", "chained call callee");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return a.b.c();\n"
+                        "}\n",
+                        "unknown module qualifier", "module qualifier call");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  return nosuch();\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "unknown call");
+    expect_codegen_diag("ghost fn idn(x: Int) -> Int {\n"
+                        "  return x;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return idn(1);\n"
+                        "}\n",
+                        "cannot call ghost function", "ghost call");
+    expect_codegen_diag("fn foo(x: Int) -> Int {\n"
+                        "  return x;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return foo(1, 2);\n"
+                        "}\n",
+                        "expects 1 argument(s)", "call arity");
+    expect_codegen_diag("fn foo(p: Phys<U32>) -> Int {\n"
+                        "  return 0;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return foo(1);\n"
+                        "}\n",
+                        "Phys argument", "bad phys call arg");
+    expect_codegen_diag("fn foo(p: Phys<U32>) -> Int {\n"
+                        "  return 0;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return foo(bar);\n"
+                        "}\n",
+                        "unknown Phys value", "unknown phys call arg");
+    expect_codegen_diag("fn foo(x: Int) -> Int {\n"
+                        "  return x;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return foo(nosuch());\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad call argument");
+    expect_codegen_contains("fn foo(p: Phys<U32>) -> Int {\n"
+                            "  return 0;\n"
+                            "}\n"
+                            "fn main() -> Int {\n"
+                            "  return foo(phys<U32>(0x1000));\n"
+                            "}\n",
+                            "uintptr_t", "phys literal call arg");
+}
+
+static void check_codegen_phys_errors()
+{
+    expect_codegen_contains("fn main(pm: cap phys.mem) -> U32 {\n"
+                            "  unsafe {\n"
+                            "    let fb: Phys<U32> = phys<U32>(0xFD00_0000);\n"
+                            "    fb.write(3735928559);\n"
+                            "    return fb.read();\n"
+                            "  }\n"
+                            "}\n",
+                            "volatile", "phys read write");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let x: Int = 0;\n"
+                        "  return x.read();\n"
+                        "}\n",
+                        "unknown Phys value", "non-phys read base");
+    expect_codegen_diag("fn mk() -> Int {\n"
+                        "  return 1;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return mk().read();\n"
+                        "}\n",
+                        "non-literal Phys value is not supported", "call phys read base");
+    expect_codegen_diag("fn main(pm: cap phys.mem) -> Unit {\n"
+                        "  unsafe {\n"
+                        "    let fb: Phys<U32> = phys<U32>(0xFD00_0000);\n"
+                        "    fb.write(nosuch());\n"
+                        "  }\n"
+                        "  return;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad write value");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let a: [Int; 2] = [1, 2];\n"
+                        "  return a[nosuch()];\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad index");
+    expect_codegen_diag("fn foo(x: Int) -> Int {\n"
+                        "  return x;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return foo([1, 2]);\n"
+                        "}\n",
+                        "array literals are only supported", "array literal arg");
+    expect_codegen_diag("fn main(pm: cap phys.mem) -> U16 {\n"
+                        "  unsafe {\n"
+                        "    return port_inw(nosuch());\n"
+                        "  }\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad port address");
+    expect_codegen_diag("fn main(pm: cap phys.mem) -> Int {\n"
+                        "  unsafe {\n"
+                        "    let v: U8 = phys_read_u8(nosuch());\n"
+                        "  }\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad runtime read addr");
+    expect_codegen_diag("fn main(pm: cap phys.mem) -> Int {\n"
+                        "  unsafe {\n"
+                        "    phys_write_u8(nosuch(), 0);\n"
+                        "  }\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad runtime write addr");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let q: [U8; 2] = [0; 2];\n"
+                        "  return addr_of(nosuch());\n"
+                        "}\n",
+                        "unknown function 'nosuch'", "bad addr_of target");
+}
+
+static void check_codegen_port_walkers()
+{
+    // A port read in the call-argument position still triggers the
+    // freestanding port prologue.
+    expect_codegen_contains("fn foo(x: U8) -> Int {\n"
+                            "  return 0;\n"
+                            "}\n"
+                            "fn main() -> Int {\n"
+                            "  return foo(port_inb(0x3FD));\n"
+                            "}\n",
+                            "curlee_port_inb", "port call argument");
+    // A port write in a then-block is found by the statement walker.
+    expect_codegen_contains("fn main(pm: cap phys.mem) -> Int {\n"
+                            "  unsafe {\n"
+                            "    let x: Int = 0;\n"
+                            "    if (x == 0) {\n"
+                            "      port_outb(0x3FD, 0);\n"
+                            "    }\n"
+                            "  }\n"
+                            "  return x;\n"
+                            "}\n",
+                            "curlee_port_outb", "port then block");
+    // A port read as a match scrutinee is found by the expression walker.
+    expect_codegen_contains("enum E { A; B; }\n"
+                            "fn main() -> Int {\n"
+                            "  match (port_inw(0x3FD)) {\n"
+                            "    E::A => {\n"
+                            "      return 1;\n"
+                            "    }\n"
+                            "    E::B => {\n"
+                            "      return 0;\n"
+                            "    }\n"
+                            "  }\n"
+                            "}\n",
+                            "curlee_port_inw", "port match scrutinee");
+    // A ghost let holding a port read is found by the statement walker.
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  ghost let g = port_inw(0x3FD);\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "curlee_port_inw", "port ghost let");
+    // A contract ghost let holding a port read is found by the program walker.
+    expect_codegen_contains("fn main() -> Int [ ghost let g = port_inw(0x3FD); ] {\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "curlee_port_inw", "port contract ghost");
 }
 
 static void check_port_io_freestanding_positions()
@@ -1061,6 +1861,15 @@ int main(int argc, char** argv)
     check_large_integer_array_literal();
     check_large_control_flow_targets();
     check_port_io_freestanding_positions();
+    check_codegen_run_guards();
+    check_codegen_static_guards();
+    check_codegen_terminators();
+    check_codegen_param_walker_guards();
+    check_codegen_let_array_guards();
+    check_codegen_expr_errors();
+    check_codegen_call_errors();
+    check_codegen_phys_errors();
+    check_codegen_port_walkers();
     check_codegen_helper_units();
     check_narrowing_loop_guards();
 
