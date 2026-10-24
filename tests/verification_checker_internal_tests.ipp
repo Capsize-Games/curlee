@@ -4779,6 +4779,33 @@ int main()
     }
 
     {
+        // A store through a const-valued array is rejected before any
+        // bounds work: the type checker screens this shape at the
+        // surface, so the verifier arm is pinned directly.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::verification::ArrayMeta meta;
+        meta.elem_kind = curlee::types::TypeKind::Int;
+        meta.len = 2;
+        meta.const_values = std::vector<std::int64_t>{1, 2};
+        v.array_meta_.insert_or_assign("const_arr", meta);
+        curlee::parser::IndexAssignStmt st;
+        st.name = "const_arr";
+        st.index = make_expr(s, curlee::parser::IntExpr{.lexeme = "0"});
+        st.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
+        const auto before = v.diags_.size();
+        v.check_stmt_node(st, s, curlee::types::TypeKind::Int);
+        if (v.diags_.size() != before + 1)
+        {
+            fail("expected one diagnostic for const array store");
+        }
+        if (v.diags_.back().message.find("this array is immutable") ==
+            std::string::npos)
+        {
+            fail("const array store wrong diagnostic");
+        }
+    }
+
+    {
         // lower_ghost_let binds a Bool snapshot into the given context.
         const curlee::source::Span s{.start = 0, .end = 1};
         curlee::parser::GhostLetStmt gls;
