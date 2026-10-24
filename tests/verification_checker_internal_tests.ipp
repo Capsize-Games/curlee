@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include <cstdlib>
+#include <curlee/lexer/lexer.h>
 #include <curlee/lexer/token.h>
 #include <curlee/parser/ast.h>
+#include <curlee/parser/parser.h>
 #include <curlee/types/type.h>
 #include <curlee/verification/checker.h>
 #include <curlee/verification/predicate_lowering.h>
@@ -4234,6 +4236,158 @@ int main()
         {
             fail("expected underscores-only to not convert");
         }
+    }
+
+    {
+        // Signature helpers: cover the defense-in-depth rejection arms
+        // the type checker normally screens first.
+        const curlee::source::Span s{.start = 0, .end = 1};
+
+        // A non-reference array type name is not a signature type.
+        {
+            curlee::parser::TypeName name;
+            name.span = s;
+            name.name = "Int";
+            name.array_len = std::string("2");
+            const auto before = v.diags_.size();
+            if (v.supported_type(name).has_value())
+            {
+                fail("expected non-reference array to be unsupported");
+            }
+            if (v.diags_.size() != before + 1)
+            {
+                fail("expected one diagnostic for non-reference array");
+            }
+        }
+
+        // An unknown type name is rejected.
+        {
+            curlee::parser::TypeName name;
+            name.span = s;
+            name.name = "Nope";
+            if (v.supported_type(name).has_value())
+            {
+                fail("expected unknown type to be unsupported");
+            }
+        }
+
+        // Array and capability annotations are not scalar struct fields.
+        {
+            curlee::parser::TypeName array_name;
+            array_name.span = s;
+            array_name.name = "Int";
+            array_name.array_len = std::string("2");
+            if (v.scalar_struct_field_kind(array_name).has_value())
+            {
+                fail("expected array annotation to not be a scalar field");
+            }
+        }
+
+        // Binding fields of an unknown struct silently does nothing.
+        {
+            const auto before = v.diags_.size();
+            v.bind_struct_fields("b", "Nope");
+            if (v.diags_.size() != before)
+            {
+                fail("expected no diagnostic for unknown struct bind");
+            }
+            if (v.lower_ctx_.struct_field_vars.contains("b"))
+            {
+                fail("expected no symbols for unknown struct bind");
+            }
+        }
+
+        // Struct field kind queries fail for unknown structs and fields.
+        {
+            if (v.struct_field_kind("Nope", "x").has_value())
+            {
+                fail("expected unknown struct to have no field kind");
+            }
+            const std::string src = "struct S { x: Int; }\n";
+            const auto lexed = curlee::lexer::lex(src);
+            if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
+            {
+                fail("lex failed");
+            }
+            const auto parsed = curlee::parser::parse(
+                std::get<std::vector<curlee::lexer::Token>>(lexed));
+            if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(parsed))
+            {
+                fail("parse failed");
+            }
+            v.collect_structs(std::get<curlee::parser::Program>(parsed));
+            if (v.struct_field_kind("S", "zzz").has_value())
+            {
+                fail("expected unknown field to have no field kind");
+            }
+            if (!v.struct_field_kind("S", "x").has_value())
+            {
+                fail("expected known field to have a field kind");
+            }
+        }
+
+        // Parameter collection rejects a malformed by-reference array.
+        {
+            curlee::parser::Function fn;
+            fn.name = "g";
+            curlee::parser::Function::Param param;
+            param.span = s;
+            param.name = "a";
+            param.type.name = "Bool";
+            param.type.is_ref = true;
+            param.type.array_len = std::string("2");
+            fn.params.push_back(std::move(param));
+            curlee::verification::FunctionSig sig;
+            const auto before = v.diags_.size();
+            const bool ok = v.collect_param_types(fn, sig);
+            if (ok)
+            {
+                fail("expected collect_param_types to reject bad ref array");
+            }
+            if (v.diags_.size() != before + 1)
+            {
+                fail("expected one diagnostic for bad ref array param");
+            }
+            if (v.diags_.back().message.find("unsupported by-reference array") ==
+                std::string::npos)
+            {
+                fail("collect_param_types wrong diagnostic for bad ref array");
+            }
+        }
+
+        // By-reference array info rejects non-element, missing-length,
+        // and zero-length shapes.
+        {
+            curlee::parser::TypeName bad_elem;
+            bad_elem.span = s;
+            bad_elem.name = "Bool";
+            bad_elem.is_ref = true;
+            bad_elem.array_len = std::string("2");
+            if (v.ref_array_info(bad_elem).has_value())
+            {
+                fail("expected Bool by-ref array to be unsupported");
+            }
+
+            curlee::parser::TypeName no_len;
+            no_len.span = s;
+            no_len.name = "U8";
+            no_len.is_ref = true;
+            if (v.ref_array_info(no_len).has_value())
+            {
+                fail("expected length-less by-ref array to be unsupported");
+            }
+
+            curlee::parser::TypeName zero_len;
+            zero_len.span = s;
+            zero_len.name = "U8";
+            zero_len.is_ref = true;
+            zero_len.array_len = std::string("0");
+            if (v.ref_array_info(zero_len).has_value())
+            {
+                fail("expected zero-length by-ref array to be unsupported");
+            }
+        }
+
     }
 
     std::cout << "OK\n";

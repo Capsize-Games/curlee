@@ -1060,10 +1060,16 @@ class Checker
     // defense in depth).
     void check_constant_index_bounds(const Type& array_t, const Expr& index, Span access_span)
     {
+        // GCOVR_EXCL_START: unreachable — both callers establish kind ==
+        // Array before calling (the store path returns on non-Array bindings
+        // and the read path returns on non-Array bases), and every
+        // Array-typed binding carries a validated length (annotation,
+        // literal-count, and ingest paths all reject length-less arrays
+        // before registration).
         if (array_t.kind != TypeKind::Array || !array_t.array_len.has_value())
         {
             return;
-        }
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
         const std::uint64_t len = *array_t.array_len;
 
         if (const auto* lit = plain_int_literal(index); lit != nullptr)
@@ -1628,8 +1634,7 @@ class Checker
         {
             error_at(span, "invalid array index expression");
             return std::nullopt;
-        }
-        // GCOVR_EXCL_STOP
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
 
         // The base must be a plain array binding (GroupExpr unwrapped); the
         // MVP has no arrays as first-class values and no multi-dimensional
@@ -1719,8 +1724,7 @@ class Checker
         {
             error_at(span, "array literal must have at least one element");
             return std::nullopt;
-        }
-        // GCOVR_EXCL_STOP
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
         std::optional<TypeKind> elem_kind;
         for (const auto& el : e.list_elements)
         {
@@ -1750,8 +1754,7 @@ class Checker
         {
             error_at(span, "invalid array literal");
             return std::nullopt;
-        }
-        // GCOVR_EXCL_STOP
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
         const auto value_t = check_expr(*e.value);
         if (!value_t.has_value())
         {
@@ -1955,8 +1958,7 @@ class Checker
                      "verification of floating-point comparisons in conditions is not "
                      "implemented yet");
             return;
-        }
-        // GCOVR_EXCL_STOP
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
         error_at(e.span, "floating-point comparisons are not supported in this position yet");
     }
 
@@ -2140,8 +2142,7 @@ class Checker
         {
             error_at(span, "invalid member access");
             return std::nullopt;
-        }
-        // GCOVR_EXCL_STOP
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
 
         const auto base_t = check_expr(*e.base);
         if (!base_t.has_value())
@@ -2167,8 +2168,7 @@ class Checker
         {
             error_at(span, "unknown struct type '" + std::string(base_t->name) + "'");
             return std::nullopt;
-        }
-        // GCOVR_EXCL_STOP
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
 
         const auto fit = it->second.fields.find(e.member);
         if (fit == it->second.fields.end())
@@ -2988,8 +2988,7 @@ class Checker
             {
                 error_at(span, "unknown enum type '" + std::string(variant->lhs) + "'");
                 return std::nullopt;
-            }
-            // GCOVR_EXCL_STOP
+            } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
 
             const auto var_it = enum_it->second.variants.find(variant->rhs);
             if (var_it == enum_it->second.variants.end())
@@ -3095,8 +3094,7 @@ class Checker
         {
             error_at(span, "physical address must be a constant literal");
             return std::nullopt;
-        }
-        // GCOVR_EXCL_STOP
+        } // GCOVR_EXCL_STOP GCOVR_EXCL_LINE
 
         const auto elem_kind = phys_element_kind_from_name(e.element_kind);
         if (!elem_kind.has_value())

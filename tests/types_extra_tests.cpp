@@ -1979,6 +1979,95 @@ fn main(v: E) -> Unit {
                          "  let a: [U8; 2] = [1, 2];\n"
                          "  return 0;\n"
                          "}"));
+        // A conversion call takes exactly one argument.
+        expect_diag(run_tc("fn main() -> F32 {\n"
+                           "  return f32(1, 2);\n"
+                           "}"),
+                    "f32 expects exactly 1 argument(s)");
+        // A conversion of an unsupported type names the expected kinds.
+        expect_diag(run_tc("fn main() -> F32 {\n"
+                           "  return f32(\"hi\");\n"
+                           "}"),
+                    "f32 expects an Int, F32 or F64 argument, got String");
+        // Runtime phys reads and writes outside `unsafe` stop at the gate.
+        expect_diag(run_tc("fn main() -> U8 {\n"
+                           "  return phys_read_u8(5);\n"
+                           "}"),
+                    "physical memory access requires an unsafe block");
+        expect_diag(run_tc("fn main() -> Unit {\n"
+                           "  phys_write_u8(5, 1);\n"
+                           "  return;\n"
+                           "}"),
+                    "physical memory access requires an unsafe block");
+        // A parenthesized array binding is a valid address-of target.
+        expect_ok(run_tc("fn f(pm: cap phys.mem) -> Int {\n"
+                         "  unsafe {\n"
+                         "    let a: [U8; 4] = [0; 4];\n"
+                         "    return addr_of((a));\n"
+                         "  }\n"
+                         "}\n"
+                         "fn main() -> Int { return 0; }"));
+        // Address-of and by-reference arguments resolve their target.
+        expect_diag(run_tc("fn f(pm: cap phys.mem) -> Int {\n"
+                           "  unsafe {\n"
+                           "    return addr_of(zzz);\n"
+                           "  }\n"
+                           "}\n"
+                           "fn main() -> Int { return 0; }"),
+                    "unknown name 'zzz'");
+        expect_diag(run_tc("fn g(a: &[U8; 4]) -> Int { return 0; }\n"
+                           "fn main() -> Int {\n"
+                           "  return g(&zzz);\n"
+                           "}"),
+                    "unknown name 'zzz'");
+        // A ghost snapshot with an unknown annotation type stops early.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  ghost let g: Foo = 1;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "unknown type 'Foo'");
+        // Stores with an uncheckable right-hand side stop after the
+        // right-hand side fails.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let x: Int = 0;\n"
+                           "  x = zzz;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "unknown name 'zzz'");
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [Int; 2] = [1, 2];\n"
+                           "  a[0] = zzz;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "unknown name 'zzz'");
+        expect_diag(run_tc("struct S { x: Int; }\n"
+                           "fn main() -> Int {\n"
+                           "  let a: [S; 2] = [S { x: 1 }; 2];\n"
+                           "  a[0].x = zzz;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "unknown name 'zzz'");
+        // A struct literal missing a field names it.
+        expect_diag(run_tc("struct S { x: Int; y: Int; }\n"
+                           "fn main() -> Int {\n"
+                           "  let s: S = S { x: 1 };\n"
+                           "  return 0;\n"
+                           "}"),
+                    "missing required field 'y'");
+
+        // Variable operands defeat the parser's literal folding, so each
+        // operator's own case label is jumped to (a literal-only program
+        // never leaves its first label).
+        expect_ok(run_tc("fn f(x: Int, y: Int) -> Int { return x - y; }\n"
+                         "fn main() -> Int { return f(1, 2); }"));
+        expect_ok(run_tc("fn f(x: Int, y: Int) -> Int { return x | y; }\n"
+                         "fn main() -> Int { return f(1, 2); }"));
+        expect_ok(run_tc("fn f(x: Int, y: Int) -> Int { return x << y; }\n"
+                         "fn main() -> Int { return f(1, 2); }"));
+        expect_ok(run_tc("fn f(x: Int, y: Int) -> Bool { return x < y; }\n"
+                         "fn main() -> Bool { return f(1, 2); }"));
+        expect_ok(run_tc("fn f(x: Int, y: Int) -> Bool { return x > y; }\n"
+                         "fn main() -> Bool { return f(1, 2); }"));
     }
 
     std::cout << "OK\n";
