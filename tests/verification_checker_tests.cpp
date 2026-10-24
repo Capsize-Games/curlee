@@ -4381,6 +4381,36 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
             fail("expected non-negativity diagnostic for negative U64 store");
         }
     }
+    // A struct parameter with an untracked (String) field verifies: the
+    // field is skipped when binding per-field symbols.
+    {
+        const std::string source = "struct S { x: String; }\n"
+                                   "fn f(s: S) -> Int [ ensures result == 0; ] {\n"
+                                   "  return 0;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "string field struct");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected struct with String field to verify");
+        }
+    }
+    // A ghost function with an unsupported parameter type is rejected.
+    {
+        const std::string source = "ghost fn g(x: String) -> Int { return 0; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "ghost string param");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for ghost String param");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "verification does not support type 'String'"))
+        {
+            fail("expected unsupported-type diagnostic for ghost String param");
+        }
+    }
 
     std::cout << "OK\n";
     return 0;
