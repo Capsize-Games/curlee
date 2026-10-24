@@ -5115,6 +5115,194 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
         }
     }
 
+    // A symbolic index into a struct array fails the bounds obligation
+    // discharged while resolving the field access.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn main(i: Int) -> Int {\n"
+                                   "  let pts: [Pt; 2] = [Pt{ x: 1 }; 2];\n"
+                                   "  return pts[i].x;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "struct array symbolic read");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected struct array symbolic read to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "array index out of bounds for 'pts'"))
+        {
+            fail("expected bounds diagnostic for struct array symbolic read");
+        }
+    }
+    // A symbolic store index with no bounding facts fails the store's
+    // bounds obligation.
+    {
+        const std::string source = "fn main(i: Int) -> Int {\n"
+                                   "  let a: [Int; 2] = [1, 2];\n"
+                                   "  a[i] = 5;\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "symbolic store index");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected symbolic store index to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "array index out of bounds for 'a'"))
+        {
+            fail("expected bounds diagnostic for symbolic store index");
+        }
+    }
+    // A symbolic index into a struct array fails the write path's bounds
+    // obligation as well.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn main(i: Int) -> Int {\n"
+                                   "  let pts: [Pt; 2] = [Pt{ x: 1 }; 2];\n"
+                                   "  pts[i].x = 5;\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "struct array symbolic write");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected struct array symbolic write to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "array index out of bounds for 'pts'"))
+        {
+            fail("expected bounds diagnostic for struct array symbolic write");
+        }
+    }
+    // A struct literal field that reads out of bounds fails while the
+    // literal's fields are lowered.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn main(i: Int) -> Int {\n"
+                                   "  let a: [Int; 2] = [1, 2];\n"
+                                   "  let p: Pt = Pt{ x: a[i] };\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "struct literal oob field");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected struct literal oob field to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "array index out of bounds for 'a'"))
+        {
+            fail("expected bounds diagnostic for struct literal oob field");
+        }
+    }
+    // A struct-array member read in a walked call argument fails the
+    // walk's bounds obligation.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn h(n: Int, y: F32) -> Int { return n; }\n"
+                                   "fn main(i: Int) -> Int {\n"
+                                   "  let pts: [Pt; 2] = [Pt{ x: 1 }; 2];\n"
+                                   "  let f: F32 = 1.0;\n"
+                                   "  return h(pts[i].x, f);\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "walked struct member oob");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected walked struct member oob to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "array index out of bounds for 'pts'"))
+        {
+            fail("expected bounds diagnostic for walked struct member oob");
+        }
+    }
+    // A ghost snapshot of a float literal is rejected: floats have no
+    // solver carrier.
+    {
+        const std::string source = "fn main() -> Int {\n"
+                                   "  ghost let g = 1.5;\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "ghost let float");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected ghost float snapshot to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "ghost snapshots of floating-point values are not supported"))
+        {
+            fail("expected float diagnostic for ghost float let");
+        }
+    }
+    // Float subtraction discharges the magnitude obligation path.
+    {
+        const std::string source =
+            "fn f(x: F32, y: F32) -> F32 [ ensures result > 0.0; ] { return x - y; }\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float subtraction");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected float subtraction to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "floating-point magnitude obligation not discharged"))
+        {
+            fail("expected magnitude diagnostic for float subtraction");
+        }
+    }
+    // Float multiplication of two symbolic terms is rejected.
+    {
+        const std::string source =
+            "fn f(x: F32, y: F32) -> F32 [ ensures result > 0.0; ] { return x * y; }\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float multiplication");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected float multiplication to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "non-linear multiplication of two floating-point terms is not supported"))
+        {
+            fail("expected non-linear diagnostic for float multiplication");
+        }
+    }
+    // Float division by a symbolic divisor is rejected.
+    {
+        const std::string source =
+            "fn f(x: F32, y: F32) -> F32 [ ensures result > 0.0; ] { return x / y; }\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float division");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected float division to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "division by a non-constant floating-point divisor is not supported"))
+        {
+            fail("expected divisor diagnostic for float division");
+        }
+    }
+    // Bitwise xor and logical shift on variables verify.
+    {
+        const std::string source = "fn main(x: Int, y: Int) -> Int {\n"
+                                   "  let a: Int = x ^ y;\n"
+                                   "  let b: Int = x >> 1;\n"
+                                   "  return a + b;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "bitwise xor and shift");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected bitwise xor and shift to verify");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }
