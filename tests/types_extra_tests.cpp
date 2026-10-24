@@ -1757,6 +1757,90 @@ fn main(v: E) -> Unit {
         expect_diag(run_tc("ghost fn g(x: Int) -> Int { return x; }\n"
                            "fn main() -> Int { return g(1, 2); }"),
                     "wrong number of arguments for call to 'g'");
+
+        // A `const` array list literal with a non-constant element is
+        // rejected (the resolver never runs in this harness, so the static
+        // reference stays an unresolvable, non-constant element here).
+        expect_diag(run_tc("static s: Int = 5;\n"
+                           "const A: [Int; 2] = [s, 2];\n"
+                           "fn main() -> Int { return 0; }"),
+                    "every element must be a compile-time constant");
+        // Assignment to an unknown name (the CLI resolver reports this
+        // first; calling type_check directly reaches the checker's own arm).
+        expect_diag(run_tc("fn main() -> Int { zzz = 1; return 0; }"),
+                    "cannot assign to unknown name 'zzz'");
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [Int; 2] = [1, 2];\n"
+                           "  bbb[0] = 1;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "cannot assign to unknown name 'bbb'");
+        // Element write to a non-array binding.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let x: Int = 5;\n"
+                           "  x[0] = 1;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "cannot index non-array binding 'x'");
+        // Whole-element assignment to a struct array is rejected; only
+        // individual fields may be written.
+        expect_diag(run_tc("struct S { x: Int; }\n"
+                           "fn main() -> Int {\n"
+                           "  let a: [S; 2] = [S { x: 1 }; 2];\n"
+                           "  a[0] = S { x: 3 };\n"
+                           "  return 0;\n"
+                           "}"),
+                    "whole-element assignment to struct array 'a'");
+        // Struct array field write with a mismatched value type.
+        expect_diag(run_tc("struct S { x: Int; }\n"
+                           "fn main() -> Int {\n"
+                           "  let a: [S; 2] = [S { x: 1 }; 2];\n"
+                           "  a[0].x = true;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "struct field type mismatch in assignment to 'a[i].x'");
+        // Rule B ref-array aliasing: the callee names a module static
+        // directly and the call also passes it as `&mut`.
+        expect_diag(run_tc("static q: [U8; 4] = [0; 4];\n"
+                           "fn g(a: &[U8; 4]) -> Int { return q[0]; }\n"
+                           "fn main() -> Int { return g(&mut q); }"),
+                    "cannot also be passed to it as '&mut'");
+        // `&x` on a non-array binding.
+        expect_diag(run_tc("fn g(a: &[U8; 4]) -> Int { return 0; }\n"
+                           "fn main() -> Int {\n"
+                           "  let x: Int = 5;\n"
+                           "  return g(&x);\n"
+                           "}"),
+                    "'&'/'&mut' expects a fixed-size array binding");
+        // A repeat literal with a zero count is rejected.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [Int; 2] = [1; 0];\n"
+                           "  return 0;\n"
+                           "}"),
+                    "array literal count must be a positive integer literal");
+        // Bitwise operators with a non-integer operand.
+        expect_diag(run_tc("fn main() -> Int { return 1 & true; }"),
+                    "expect Int or unsigned integer operands");
+        // Ghost-let type mismatch names the ghost-let rule.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  ghost let g: Bool = 1;\n"
+                           "  return 0;\n"
+                           "}"),
+                    "type mismatch in ghost let");
+        // A constant out-of-bounds index is a type-check error (moved from
+        // verification_checker_tests.cpp, whose helper requires typecheck
+        // to succeed).
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [Int; 2] = [1, 2];\n"
+                           "  return a[5];\n"
+                           "}"),
+                    "array index out of bounds");
+        // A zero-length array type is a type-check error (moved likewise).
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let a: [U8; 0] = [0; 0];\n"
+                           "  return 0;\n"
+                           "}"),
+                    "array length must be a positive integer literal");
     }
 
     std::cout << "OK\n";

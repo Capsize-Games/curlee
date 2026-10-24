@@ -4123,6 +4123,224 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
         }
     }
 
+    // --- Float, literal and array edge diagnostics ---
+
+    // A non-finite F32 literal in a verified return is rejected once the
+    // function carries a contract (which forces lowering of the return).
+    {
+        const std::string source = "fn f() -> F32 [ ensures result > 0.0; ] {\n"
+                                   "  return 1e40;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "non-finite F32 return");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for non-finite F32 return");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "outside the representable range of F32"))
+        {
+            fail("expected range diagnostic for non-finite F32 return");
+        }
+    }
+    // Non-linear Int multiplication is rejected in contracts.
+    {
+        const std::string source =
+            "fn f(x: Int, y: Int) -> Int [ ensures result == x * y; ] {\n"
+            "  return x * y;\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "non-linear mult");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for non-linear multiplication");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "non-linear multiplication is not supported"))
+        {
+            fail("expected non-linear diagnostic for Int multiplication");
+        }
+    }
+    // A float `<` in a branch condition verifies (covers the float Less path).
+    {
+        const std::string source = "fn f(x: F32, y: F32) -> Int {\n"
+                                   "  if (x < y) {\n"
+                                   "    return 1;\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float less branch");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected float `<` branch to verify");
+        }
+    }
+    // A lowercase hex port literal verifies and exercises the lowercase
+    // digit conversion (the callee contract rejects the opaque result, which
+    // is asserted; the literal lowering runs first).
+    {
+        const std::string source =
+            "fn f(pm: cap phys.mem) -> U16 [ ensures result > 0; ] {\n"
+            "  unsafe {\n"
+            "    return port_inw(0xab);\n"
+            "  }\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "lowercase hex port");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for lowercase hex port return");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot prove ensures on opaque port I/O read result"))
+        {
+            fail("expected opaque diagnostic for lowercase hex port return");
+        }
+    }
+    // A constant out-of-bounds index is rejected at type-check time (see the
+    // direct type_check test in types_extra_tests.cpp).
+    // A narrowing store outside the element range is rejected.
+    {
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let a: [U8; 2] = [0; 2];\n"
+                                   "  a[0] = 300;\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "narrowing store");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for out-of-range narrowing store");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "narrowing store out of range"))
+        {
+            fail("expected range diagnostic for narrowing store");
+        }
+    }
+    // A `true` Bool const folds and verifies in contracts and bodies.
+    {
+        const std::string source = "const B: Bool = true;\n"
+                                   "fn main() -> Bool [ ensures B; ] {\n"
+                                   "  return B;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "true Bool const");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected true Bool const to verify");
+        }
+    }
+    // Static invariants: a good initializer verifies, a bad one fails.
+    {
+        const std::string good = "static level: [Int; 4] = [0; 4]\n"
+                                 "  invariant forall i in 0..4: 0 <= level[i] && "
+                                 "level[i] <= 100;\n"
+                                 "fn main() -> Int {\n"
+                                 "  return 0;\n"
+                                 "}\n";
+        const auto verified = verify_program(good, "static invariant good");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected good static invariant to verify");
+        }
+    }
+    {
+        const std::string bad = "static level: [Int; 4] = [200; 4]\n"
+                                "  invariant forall i in 0..4: 0 <= level[i] && "
+                                "level[i] <= 100;\n"
+                                "fn main() -> Int {\n"
+                                "  return 0;\n"
+                                "}\n";
+        const auto verified = verify_program(bad, "static invariant bad");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for bad static invariant");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "does not hold for its initial value"))
+        {
+            fail("expected initial-value diagnostic for bad static invariant");
+        }
+    }
+    // A zero-length array type is rejected at type-check time (see the
+    // direct type_check test in types_extra_tests.cpp).
+    // Reassigning a float variable from another float variable verifies.
+    {
+        const std::string source = "fn main() -> F32 {\n"
+                                   "  let x: F32 = 0.0;\n"
+                                   "  let y: F32 = 0.0;\n"
+                                   "  y = x;\n"
+                                   "  return y;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "float var reassignment");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected float variable reassignment to verify");
+        }
+    }
+    // Int -> F32 conversion lowers (the magnitude obligation fires after).
+    {
+        const std::string source =
+            "fn f(x: Int) -> F32 [ ensures result > 0.0; ] {\n"
+            "  return f32(x);\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "int to f32 conversion");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for Int to F32 conversion");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "exact only for a value within the format's exact-integer limit"))
+        {
+            fail("expected exactness diagnostic for Int to F32 conversion");
+        }
+    }
+    // F32 -> F64 widening lowers (the magnitude obligation fires after).
+    {
+        const std::string source =
+            "fn f(y: F32) -> F64 [ ensures result > 0.0; ] {\n"
+            "  return f64(y);\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "f32 to f64 widening");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for F32 to F64 widening");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "magnitude obligation not discharged"))
+        {
+            fail("expected magnitude diagnostic for F32 to F64 widening");
+        }
+    }
+    // F64 -> F32 narrowing lowers with rounding (magnitude fires after).
+    {
+        const std::string source =
+            "fn f(y: F64) -> F32 [ ensures result > 0.0; ] {\n"
+            "  return f32(y);\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "f64 to f32 narrowing");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for F64 to F32 narrowing");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "magnitude obligation not discharged"))
+        {
+            fail("expected magnitude diagnostic for F64 to F32 narrowing");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }
