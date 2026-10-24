@@ -4598,9 +4598,13 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
             fail("expected element-kind diagnostic for struct static invariant");
         }
     }
-    // A program with a requires-guarded unsigned callee and a port read
-    // is a hard error, not a silent skip (the opaque-read contract check
-    // fires on this shape).
+    // A requires-guarded unsigned callee alongside a port read is a hard
+    // error, not a silent skip: the callee-side contract check refuses
+    // the opaque unsigned parameter.
+    //
+    // NOTE: this pins the callee-side diagnostic. The call-site
+    // provenance check below needs an actual call with a U8-typed
+    // opaque argument.
     {
         const std::string source =
             "fn consume(x: U8) -> Int [ requires x <= 10; ] { return 0; }\n"
@@ -4619,6 +4623,29 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
                 "cannot prove contract on opaque MMIO read value"))
         {
             fail("expected opaque-contract diagnostic for port read guarded call");
+        }
+    }
+    // A U8-typed port read passed to a requires-guarded unsigned
+    // parameter is a hard error at the call site: opaque argument
+    // provenance for a non-scalar parameter never degrades to a model.
+    {
+        const std::string source =
+            "fn consume(x: U8) -> Int [ requires x <= 10; ] { return 0; }\n"
+            "fn main(pm: cap phys.mem) -> Int {\n"
+            "  unsafe {\n"
+            "    return consume(port_inb(0x60));\n"
+            "  }\n"
+            "}\n";
+        const auto verified = verify_program(source, "port read guarded call site");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected port read guarded call to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot prove call contract on opaque port I/O read argument"))
+        {
+            fail("expected call-site diagnostic for port read guarded call");
         }
     }
     // A port read passed to a requires-guarded Int parameter fails the
@@ -4644,7 +4671,9 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
         }
     }
     // A module-array read passed to a requires-guarded unsigned parameter
-    // is the same hard error: module contents are opaque to the solver.
+    // is the same callee-side hard error: module contents are opaque to
+    // the solver, so the contract on the unsigned parameter cannot be
+    // proved.
     {
         const std::string source = "static g: [U8; 2] = [0; 2];\n"
                                    "fn consume(x: U8) -> Int [ requires x <= 10; ] "
@@ -4660,6 +4689,429 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
                 "cannot prove contract on opaque MMIO read value"))
         {
             fail("expected opaque-contract diagnostic for global array read call");
+        }
+    }
+    // A list initializer with a non-literal element verifies: elements
+    // that do not lower to literal Ints simply get no per-slot fact.
+    {
+        const std::string source = "fn main(x: Int) -> Int {\n"
+                                   "  let a: [Int; 3] = [x, 0, 1];\n"
+                                   "  return a[1];\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "non-literal list element");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected non-literal list element to verify");
+        }
+    }
+    // A repeat initializer longer than the per-slot bound verifies
+    // without per-slot facts.
+    {
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let a: [Int; 65] = [0; 65];\n"
+                                   "  return a[3];\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "long repeat initializer");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected long repeat initializer to verify");
+        }
+    }
+    // A ghost snapshot of a String expression is rejected: strings have
+    // no solver carrier. (The message prefix differs from the filtered
+    // "does not support type '...'" family, so this is CLI-faithful.)
+    {
+        const std::string source = "fn main() -> Int {\n"
+                                   "  ghost let s = \"hi\";\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "ghost let string");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected ghost String snapshot to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "verification does not support String expressions"))
+        {
+            fail("expected String-expression diagnostic for ghost let");
+        }
+    }
+    // A ghost snapshot of a Bool binds a Bool snapshot constant.
+    {
+        const std::string source = "fn main(x: Int) -> Int {\n"
+                                   "  ghost let g = true;\n"
+                                   "  return x;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "ghost let bool");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected ghost Bool snapshot to verify");
+        }
+    }
+    // A ghost snapshot of a struct literal is rejected: only scalar
+    // snapshots are modelable.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn main() -> Int {\n"
+                                   "  ghost let g = Pt{ x: 1 };\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "ghost let struct");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected ghost struct snapshot to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "unsupported expression in verification"))
+        {
+            fail("expected unsupported-expression diagnostic for ghost struct let");
+        }
+    }
+    // A contract-block ghost let over a Bool parameter binds a Bool
+    // snapshot at each call site (the callee-snapshot binder's Bool
+    // arm, which body-level ghost lets never reach).
+    {
+        const std::string source = "fn idb(b: Bool) -> Bool\n"
+                                   "  [ ghost let flag = b;\n"
+                                   "    ensures result == flag; ]\n"
+                                   "{\n"
+                                   "  return b;\n"
+                                   "}\n"
+                                   "fn main() -> Int {\n"
+                                   "  let t: Bool = true;\n"
+                                   "  let v: Bool = idb(t);\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "contract ghost let bool");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected contract Bool snapshot to verify");
+        }
+    }
+    // A contract float literal that underflows to zero is rejected.
+    {
+        const std::string source = "fn f(x: F32) -> F32 [ requires x > 1e-999; ] "
+                                   "{ return x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "underflowing float literal");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected underflowing float literal to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "underflows to zero in F64"))
+        {
+            fail("expected underflow diagnostic for float literal");
+        }
+    }
+    // A contract float literal in the subnormal range is rejected: the
+    // error model does not cover subnormals.
+    {
+        const std::string source = "fn f(x: F64) -> F64 [ requires x > 1e-310; ] "
+                                   "{ return x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "subnormal float literal");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected subnormal float literal to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "in the subnormal range of F64"))
+        {
+            fail("expected subnormal diagnostic for float literal");
+        }
+    }
+    // A contract float literal outside the representable range is
+    // rejected.
+    {
+        const std::string source =
+            "fn f(x: F64) -> F64 [ requires x < 99999999999999999999999e999999999; ] "
+            "{ return x; }\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "unrepresentable float literal");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected unrepresentable float literal to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "outside the representable range of F64"))
+        {
+            fail("expected range diagnostic for float literal");
+        }
+    }
+    // Arithmetic mixing a float with an Int is rejected in a predicate.
+    {
+        const std::string source = "fn f(x: F32) -> F32 [ requires x + 1 > 0.0; ] "
+                                   "{ return x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float-int arithmetic mix");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected float-int mix to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot be combined with an Int/Bool value"))
+        {
+            fail("expected mixing diagnostic for float-int arithmetic");
+        }
+    }
+    // Comparing a float with an Int is rejected in a predicate.
+    {
+        const std::string source = "fn f(x: F32) -> F32 [ requires x > 1; ] "
+                                   "{ return x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float-int comparison mix");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected float-int comparison to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "cannot be compared with an Int/Bool value"))
+        {
+            fail("expected mixing diagnostic for float-int comparison");
+        }
+    }
+    // The float remainder operator is rejected in a predicate.
+    {
+        const std::string source = "fn f(x: F32) -> F32 [ requires x % 2.0 > 0.0; ] "
+                                   "{ return x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float remainder");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected float remainder to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "'%' is not supported on floating-point operands"))
+        {
+            fail("expected remainder diagnostic for float operands");
+        }
+    }
+    // Bitwise operators reject float operands in a predicate.
+    {
+        const std::string source = "fn f(x: F32) -> F32 [ requires (x << 1) > 0.0; ] "
+                                   "{ return x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "float shift");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected float shift to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "bitwise operators do not support floating-point operands"))
+        {
+            fail("expected bitwise diagnostic for float shift");
+        }
+    }
+    // A struct member contract verifies on a plain name base.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn f(p: Pt) -> Int [ requires p.x > 0; ] "
+                                   "{ return p.x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "struct member contract");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected struct member contract to verify");
+        }
+    }
+    // A struct member access through a parenthesized base is rejected:
+    // predicates require a plain name base.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn f(p: Pt) -> Int [ requires (p).x > 0; ] "
+                                   "{ return p.x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "grouped member contract");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected grouped member contract to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "requires a plain name base"))
+        {
+            fail("expected plain-base diagnostic for grouped member");
+        }
+    }
+    // A member contract on a non-struct value is rejected.
+    {
+        const std::string source = "fn f(a: Int) -> Int [ requires a.x > 0; ] "
+                                   "{ return a; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "non-struct member contract");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected non-struct member contract to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "'a' is not a struct value here"))
+        {
+            fail("expected struct-value diagnostic for non-struct member");
+        }
+    }
+    // An unknown struct field in a contract is rejected.
+    {
+        const std::string source = "struct Pt { x: Int; }\n"
+                                   "fn f(p: Pt) -> Int [ requires p.zzz > 0; ] "
+                                   "{ return p.x; }\n"
+                                   "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "unknown field contract");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected unknown field contract to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "unknown or unmodeled struct field 'zzz'"))
+        {
+            fail("expected unknown-field diagnostic for member contract");
+        }
+    }
+    // A fuel-bound function with an unsafe block verifies: costing
+    // descends into the unsafe body.
+    {
+        const std::string source =
+            "fn main(pm: cap phys.mem) -> Int [ fuel 50; ] {\n"
+            "  unsafe {\n"
+            "    let v: U8 = port_inb(0x60);\n"
+            "    return 0;\n"
+            "  }\n"
+            "}\n";
+        const auto verified = verify_program(source, "unsafe block fuel");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected unsafe block fuel program to verify");
+        }
+    }
+    // An empty unsafe block verifies under fuel: the empty body costs
+    // zero.
+    {
+        const std::string source = "fn main() -> Int [ fuel 50; ] {\n"
+                                   "  unsafe {\n"
+                                   "  }\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "empty unsafe fuel");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected empty unsafe fuel program to verify");
+        }
+    }
+    // A parenthesized expression in a fuel function costs its inner
+    // expression.
+    {
+        const std::string source = "fn main(x: Int) -> Int [ fuel 50; ] {\n"
+                                   "  let y: Int = (x + 1);\n"
+                                   "  return y;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "grouped expression fuel");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected grouped expression fuel program to verify");
+        }
+    }
+    // A fuel function with an else-less if verifies: costing collects
+    // bindings from the taken branch only.
+    {
+        const std::string source = "fn main(x: Int) -> Int [ fuel 50; ] {\n"
+                                   "  let y: Int = 0;\n"
+                                   "  if (x > 0) {\n"
+                                   "    y = 1;\n"
+                                   "  }\n"
+                                   "  return y;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "if without else fuel");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected if-without-else fuel program to verify");
+        }
+    }
+    // A decreases variant that mentions a ghost call (with canceling
+    // terms, so entry and preservation still prove) exercises the cost
+    // scan's call-argument walk without tripping it: the shadowed body
+    // name is never mentioned.
+    {
+        const std::string source =
+            "ghost fn gid(x: Int) -> Int { return x; }\n"
+            "fn main(n: Int) -> Int [ requires n >= 0; requires n <= 5; fuel 500; ] {\n"
+            "  let i: Int = 0;\n"
+            "  while (i < n)\n"
+            "    [ decreases (n - i) + gid(n) - gid(n); ]\n"
+            "  {\n"
+            "    let q: Int = 1;\n"
+            "    i = i + 1;\n"
+            "  }\n"
+            "  return i;\n"
+            "}\n";
+        const auto verified = verify_program(source, "ghost call decreases no shadow");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
+        {
+            fail("expected unmentioned-shadow decreases to verify");
+        }
+    }
+    // A decreases variant mentioning a parameter shadowed by a body let
+    // is rejected before any bound is accepted.
+    {
+        const std::string source =
+            "fn main(n: Int, q: Int) -> Int [ requires n >= 0; requires q > 0; fuel 500; ] {\n"
+            "  let i: Int = 0;\n"
+            "  while (i < n)\n"
+            "    [ decreases n - i + q; ]\n"
+            "  {\n"
+            "    let q: Int = 1;\n"
+            "    i = i + 1;\n"
+            "  }\n"
+            "  return i;\n"
+            "}\n";
+        const auto verified = verify_program(source, "shadowed decreases variant");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected shadowed decreases variant to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "references a name shadowed in the loop body"))
+        {
+            fail("expected shadowing diagnostic for decreases variant");
+        }
+    }
+    // The same shadowing rejection fires when the shadowed name reaches
+    // the variant through a ghost call argument: the call terms cancel,
+    // so the entry and preservation proofs pass and the cost scan runs.
+    {
+        const std::string source =
+            "ghost fn gid(x: Int) -> Int { return x; }\n"
+            "fn main(n: Int, q: Int) -> Int [ requires n >= 0; fuel 500; ] {\n"
+            "  let i: Int = 0;\n"
+            "  while (i < n)\n"
+            "    [ decreases (n - i) + gid(q) - gid(q); ]\n"
+            "  {\n"
+            "    let q: Int = 1;\n"
+            "    i = i + 1;\n"
+            "  }\n"
+            "  return i;\n"
+            "}\n";
+        const auto verified = verify_program(source, "shadowed decreases call argument");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected shadowed call-argument variant to fail verification");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "references a name shadowed in the loop body"))
+        {
+            fail("expected shadowing diagnostic for call-argument variant");
         }
     }
 

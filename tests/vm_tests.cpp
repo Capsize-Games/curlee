@@ -302,6 +302,22 @@ static void check_array_guards()
         store.emit(vm::OpCode::Return);
         expect_run_error(store, "narrowing store out of range");
     }
+
+    // ArrayGet with an empty stack underflows.
+    {
+        vm::Chunk get;
+        get.emit(vm::OpCode::ArrayGet);
+        get.emit(vm::OpCode::Return);
+        expect_run_error(get, "stack underflow");
+    }
+
+    // ArraySet with an empty stack underflows.
+    {
+        vm::Chunk set;
+        set.emit(vm::OpCode::ArraySet);
+        set.emit(vm::OpCode::Return);
+        expect_run_error(set, "stack underflow");
+    }
 }
 
 int main(int argc, char** argv)

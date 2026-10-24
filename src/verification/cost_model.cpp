@@ -380,9 +380,13 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
                 z3::expr total = ctx.ctx.int_val(1);
                 for (const auto& field : node.fields)
                 {
-                    if (field.value == nullptr)
+                    // Defensive: the parser is the only product
+                    // construction site for struct literal fields and
+                    // always sets the value or rejects the literal, so a
+                    // null field value never reaches the cost walk.
+                    if (field.value == nullptr) // GCOVR_EXCL_LINE
                     {
-                        continue;
+                        continue; // GCOVR_EXCL_LINE
                     }
                     auto fcost = cost_expr(*field.value, ctx, fuel_table);
                     if (std::holds_alternative<Diagnostic>(fcost))
@@ -485,9 +489,14 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
     // `f(args)` costs `declared_fuel_of(f)` from the call-graph fuel table, plus
     // the call-site overhead (argument evaluation + the Call instruction).
     const auto callee = cost_model_detail::direct_call_name(call.callee.get());
-    if (!callee.has_value())
+    // Defensive: the type checker rejects every callee that is neither a
+    // plain name nor a module-qualified member chain before verification
+    // runs, and direct_call_name accepts both, so an unnamed callee never
+    // reaches the cost walk.
+    if (!callee.has_value()) // GCOVR_EXCL_LINE
     {
-        return error_at(call.callee->span, "fuel cost: calls must name a function directly");
+        return error_at(call.callee->span, // GCOVR_EXCL_LINE
+                        "fuel cost: calls must name a function directly"); // GCOVR_EXCL_LINE
     }
 
     // Recursion / call-graph cycle detection: if the callee is already on the

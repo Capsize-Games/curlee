@@ -331,6 +331,14 @@ static void check_static_decl_errors()
     {
         fail("expected scalar ingest static to fail");
     }
+    if (!parse_fails_with("static a: [U8; 2] = ingest(123);\n"
+                           "fn main() -> Int {\n"
+                           "  return 0;\n"
+                           "}\n",
+                           "ingest path must be a string literal"))
+    {
+        fail("expected non-string ingest path to fail");
+    }
     if (!parse_fails_with("static x: Int = ;\n"
                            "fn main() -> Int {\n"
                            "  return 0;\n"
@@ -533,6 +541,18 @@ static void check_loop_contract_errors()
                            "'for' already generates a 'decreases' clause"))
     {
         fail("expected for-loop decreases to fail");
+    }
+    if (!parse_fails_with("fn main() -> Int {\n"
+                           "  for (i in 0..3) {\n"
+                           "    while (i < 10) {\n"
+                           "      i = i + 1;\n"
+                           "    }\n"
+                           "  }\n"
+                           "  return 0;\n"
+                           "}\n",
+                           "cannot assign to 'i'"))
+    {
+        fail("expected nested induction assignment to fail");
     }
     (void)parse_ok("fn main() -> Int {\n"
                    "  let t: Int = 0;\n"
