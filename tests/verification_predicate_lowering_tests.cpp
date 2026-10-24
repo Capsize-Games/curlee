@@ -798,6 +798,42 @@ int main()
         }
     }
 
+    {
+        // lower_float_literal rejects every malformed lexeme the lexer
+        // cannot produce: the verifier never trusts the token text.
+        Solver solver;
+        auto& ctx = solver.context();
+        for (const char* bad : {"", "e5", "1e", "1e+", "1eX", "1.2.3",
+                                "1x", ".", "-", "0x1p3"})
+        {
+            std::string error;
+            const auto term = lower_float_literal(
+                ctx, bad, curlee::types::TypeKind::F64, error);
+            if (term.has_value())
+            {
+                fail(std::string("expected lower_float_literal('") + bad +
+                     "') to fail");
+            }
+            if (error.find("invalid floating-point literal '") == std::string::npos)
+            {
+                fail(std::string("wrong error for lower_float_literal('") + bad +
+                     "')");
+            }
+        }
+        // Well-formed lexemes lower, including underscores and exponents.
+        for (const char* good : {"0.0", "1.5", "1__2.5", "1e3", "1E-3", "0.5"})
+        {
+            std::string error;
+            const auto term = lower_float_literal(
+                ctx, good, curlee::types::TypeKind::F64, error);
+            if (!term.has_value())
+            {
+                fail(std::string("expected lower_float_literal('") + good +
+                     "') to lower");
+            }
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

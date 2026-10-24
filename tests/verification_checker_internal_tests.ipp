@@ -4522,6 +4522,279 @@ int main()
 
     }
 
+    {
+        // resolve_struct_array_field_access propagates a field failure.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        auto idx = make_expr(s, curlee::parser::IntExpr{.lexeme = "0"});
+        auto r = v.resolve_struct_array_field_access(s, "struct_arr", idx, "y");
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+        {
+            fail("expected resolve(unknown field) to error");
+        }
+        if (std::get<curlee::diag::Diagnostic>(r).message.find(
+                "unknown or unmodeled struct field 'y'") == std::string::npos)
+        {
+            fail("resolve(unknown field) wrong diagnostic");
+        }
+    }
+
+    {
+        // resolve_struct_array_field_access propagates an index failure
+        // once the field resolves. Needs a real field: collect a struct,
+        // register a struct array carrying it, then pass a bad index.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        const std::string src = "struct S2 { x: Int; }\n";
+        const auto lexed = curlee::lexer::lex(src);
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
+        {
+            fail("lex failed");
+        }
+        const auto parsed = curlee::parser::parse(
+            std::get<std::vector<curlee::lexer::Token>>(lexed));
+        if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(parsed))
+        {
+            fail("parse failed");
+        }
+        v.collect_structs(std::get<curlee::parser::Program>(parsed));
+        curlee::verification::ArrayMeta meta;
+        meta.elem_kind = curlee::types::TypeKind::Struct;
+        meta.struct_name = "S2";
+        meta.len = 2;
+        v.array_meta_.insert_or_assign("sarr", meta);
+        v.lower_ctx_.array_field_vars.insert_or_assign(
+            "sarr", std::unordered_map<std::string_view, z3::expr>{
+                        {"x", v.fresh_array_symbol("sarr.x")}});
+        auto bad = make_expr(s, curlee::parser::NameExpr{.name = "no_such_index"});
+        auto r = v.resolve_struct_array_field_access(s, "sarr", bad, "x");
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+        {
+            fail("expected resolve(bad index) to error");
+        }
+        if (std::get<curlee::diag::Diagnostic>(r).message.find("unknown name 'no_such_index'") ==
+            std::string::npos)
+        {
+            fail("resolve(bad index) wrong diagnostic");
+        }
+    }
+
+    {
+        // check_array_let with an unsupported element type declares
+        // nothing: it only scans the initializer for call obligations.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::parser::LetStmt st;
+        st.name = "sa";
+        st.type.span = s;
+        st.type.name = "String";
+        st.type.array_len = std::string("2");
+        st.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "0"});
+        const auto before = v.diags_.size();
+        v.check_array_let(st);
+        if (v.diags_.size() != before)
+        {
+            fail("expected no diagnostic for unsupported array element let");
+        }
+        if (v.lower_ctx_.array_vars.contains("sa") || v.array_meta_.contains("sa"))
+        {
+            fail("expected no array binding for unsupported element let");
+        }
+    }
+
+    {
+        // check_array_let with a zero length reports the length
+        // diagnostic and scans the initializer.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::parser::LetStmt st;
+        st.name = "za";
+        st.type.span = s;
+        st.type.name = "Int";
+        st.type.array_len = std::string("0");
+        st.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "0"});
+        const auto before = v.diags_.size();
+        v.check_array_let(st);
+        if (v.diags_.size() != before + 1)
+        {
+            fail("expected one diagnostic for zero-length array let");
+        }
+        if (v.diags_.back().message.find(
+                "array length must be a positive integer literal") == std::string::npos)
+        {
+            fail("zero-length array let wrong diagnostic");
+        }
+    }
+
+    {
+        // lower_struct_literal_field rejects every unmodelable shape, and
+        // lower_struct_literal_fields rejects an unknown struct.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        const std::string src = "struct S2 { x: Int; }\nstruct T2 { w: String; }\n";
+        const auto lexed = curlee::lexer::lex(src);
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
+        {
+            fail("lex failed");
+        }
+        const auto parsed = curlee::parser::parse(
+            std::get<std::vector<curlee::lexer::Token>>(lexed));
+        if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(parsed))
+        {
+            fail("parse failed");
+        }
+        v.collect_structs(std::get<curlee::parser::Program>(parsed));
+        const auto* decl_s = v.struct_decls_.at("S2");
+        const auto* decl_t = v.struct_decls_.at("T2");
+
+        // Unknown field name.
+        curlee::parser::StructLiteralExprField unknown;
+        unknown.span = s;
+        unknown.name = "zzz";
+        unknown.value = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        if (v.lower_struct_literal_field(*decl_s, unknown).has_value())
+        {
+            fail("expected unknown struct literal field to be skipped");
+        }
+        // Untracked (String) field type.
+        curlee::parser::StructLiteralExprField untracked;
+        untracked.span = s;
+        untracked.name = "w";
+        untracked.value = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        if (v.lower_struct_literal_field(*decl_t, untracked).has_value())
+        {
+            fail("expected untracked struct literal field to be skipped");
+        }
+        // Missing value.
+        curlee::parser::StructLiteralExprField noval;
+        noval.span = s;
+        noval.name = "x";
+        noval.value = nullptr;
+        if (v.lower_struct_literal_field(*decl_s, noval).has_value())
+        {
+            fail("expected valueless struct literal field to be skipped");
+        }
+        // Unlowerable value.
+        curlee::parser::StructLiteralExprField badval;
+        badval.span = s;
+        badval.name = "x";
+        badval.value = make_expr_ptr(
+            make_expr(s, curlee::parser::StringExpr{.lexeme = "\"x\""}));
+        if (v.lower_struct_literal_field(*decl_s, badval).has_value())
+        {
+            fail("expected unlowerable struct literal field to be skipped");
+        }
+        // Unknown struct for the whole literal.
+        curlee::parser::StructLiteralExpr lit;
+        lit.type_name = "Nope";
+        if (v.lower_struct_literal_fields(lit, "Nope").has_value())
+        {
+            fail("expected unknown struct literal to be skipped");
+        }
+    }
+
+    {
+        // check_call with a non-scalar parameter and an argument mixing
+        // module state with an opaque read is a hard error naming the
+        // module state (no U8-typed global expression survives the type
+        // checker, so the combination is built directly).
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::parser::Function decl;
+        decl.name = "takes_u8";
+        decl.return_type = curlee::parser::TypeName{.span = s, .name = "Int"};
+        curlee::parser::Function::Param param;
+        param.span = s;
+        param.name = "x";
+        param.type = curlee::parser::TypeName{.span = s, .name = "U8"};
+        param.refinement = std::nullopt;
+        decl.params.push_back(std::move(param));
+        curlee::verification::FunctionSig sig;
+        sig.decl = &decl;
+        sig.params = {curlee::types::TypeKind::U8};
+        sig.result = curlee::types::TypeKind::Int;
+        v.functions_.insert_or_assign("takes_u8", sig);
+        v.opaque_global_vars_.insert("gg");
+
+        auto global = make_expr(s, curlee::parser::NameExpr{.name = "gg"});
+        auto port = make_expr(
+            s, curlee::parser::PortIOExpr{
+                   .op = "port_inb",
+                   .port = make_expr_ptr(
+                       make_expr(s, curlee::parser::IntExpr{.lexeme = "0x60"})),
+                   .value = nullptr});
+        curlee::parser::BinaryExpr mixed{
+            .op = curlee::lexer::TokenKind::Plus,
+            .lhs = make_expr_ptr(std::move(global)),
+            .rhs = make_expr_ptr(std::move(port))};
+        curlee::parser::CallExpr call;
+        call.callee = make_expr_ptr(
+            make_expr(s, curlee::parser::NameExpr{.name = "takes_u8"}));
+        call.args.push_back(make_expr(s, std::move(mixed)));
+        const auto before = v.diags_.size();
+        v.check_call(call);
+        if (v.diags_.size() != before + 1)
+        {
+            fail("expected one diagnostic for global-state guarded call");
+        }
+        if (v.diags_.back().message.find(
+                "cannot prove call contract on module-level mutable state") ==
+            std::string::npos)
+        {
+            fail("global-state guarded call wrong diagnostic");
+        }
+    }
+
+    {
+        // store_array_element with a non-Int index returns silently: no
+        // diagnostic and no rebinding of the array term.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::verification::ArrayMeta meta;
+        meta.elem_kind = curlee::types::TypeKind::Int;
+        meta.len = 2;
+        v.array_meta_.insert_or_assign("store_arr", meta);
+        v.lower_ctx_.array_vars.insert_or_assign(
+            "store_arr", v.fresh_array_symbol("store_arr"));
+        const z3::expr before_term =
+            v.lower_ctx_.array_vars.at("store_arr");
+        curlee::parser::IndexAssignStmt st;
+        st.name = "store_arr";
+        st.index = make_expr(s, curlee::parser::BoolExpr{.value = true});
+        st.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "5"});
+        const auto before_diags = v.diags_.size();
+        const auto before_facts = v.facts_.size();
+        v.store_array_element(
+            st, s, v.array_meta_.at("store_arr"),
+            v.lower_ctx_.array_vars.at("store_arr"));
+        if (v.diags_.size() != before_diags)
+        {
+            fail("expected no diagnostic for non-Int index store");
+        }
+        if (v.facts_.size() != before_facts)
+        {
+            fail("expected no new facts for non-Int index store");
+        }
+        const z3::expr after_term =
+            v.lower_ctx_.array_vars.at("store_arr");
+        if (!Z3_is_eq_ast(before_term.ctx(), before_term, after_term))
+        {
+            fail("expected no array rebinding for non-Int index store");
+        }
+    }
+
+    {
+        // lower_ghost_let binds a Bool snapshot into the given context.
+        const curlee::source::Span s{.start = 0, .end = 1};
+        curlee::parser::GhostLetStmt gls;
+        gls.name = "gb";
+        gls.value = make_expr(s, curlee::parser::BoolExpr{.value = true});
+        auto snap = v.lower_ghost_let(gls, v.lower_ctx_);
+        if (!snap.has_value())
+        {
+            fail("expected Bool ghost snapshot to lower");
+        }
+        if (!v.lower_ctx_.bool_vars.contains("gb"))
+        {
+            fail("expected Bool ghost snapshot binding");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }
