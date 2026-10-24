@@ -4340,6 +4340,47 @@ fn m(x: Int) -> Int [ requires x > 1.5; ] {
             fail("expected magnitude diagnostic for F64 to F32 narrowing");
         }
     }
+    // A symbolic out-of-bounds read is rejected by the verifier (the
+    // type checker only gates constant indices).
+    {
+        const std::string source =
+            "fn f(i: Int) -> Int [ requires i == 5; ] {\n"
+            "  let a: [Int; 2] = [1, 2];\n"
+            "  return a[i];\n"
+            "}\n"
+            "fn main() -> Int { return 0; }\n";
+        const auto verified = verify_program(source, "symbolic oob read");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for symbolic out-of-bounds read");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "array index out of bounds for 'a'"))
+        {
+            fail("expected bounds diagnostic for symbolic out-of-bounds read");
+        }
+    }
+    // A negative narrowing store to a U64 array names the non-negativity
+    // rule (the U8 "max 255" variant is covered by the narrowing test).
+    {
+        const std::string source = "fn main() -> Int {\n"
+                                   "  let a: [U64; 2] = [0; 2];\n"
+                                   "  a[0] = 0 - 5;\n"
+                                   "  return 0;\n"
+                                   "}\n";
+        const auto verified = verify_program(source, "negative u64 store");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for negative U64 store");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "narrowing store out of range for 'a' (U64, must be non-negative)"))
+        {
+            fail("expected non-negativity diagnostic for negative U64 store");
+        }
+    }
 
     std::cout << "OK\n";
     return 0;
