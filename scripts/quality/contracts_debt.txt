@@ -4,14 +4,12 @@ examples/linear_ownership.curlee::main
 examples/linear_ownership.curlee::take_once
 examples/llm-few-shot/01_array_fill_assign.curlee::init_weekdays
 examples/llm-few-shot/01_array_fill_assign.curlee::main
-examples/llm-few-shot/01_array_fill_assign.curlee::weekday_at
 examples/llm-few-shot/02_loop_contract.curlee::main
 examples/llm-few-shot/03_fn_contract.curlee::main
 examples/llm-few-shot/04_nested_if_else.curlee::classify
 examples/llm-few-shot/04_nested_if_else.curlee::main
 examples/llm-few-shot/05_modulo.curlee::is_even
 examples/llm-few-shot/05_modulo.curlee::main
-examples/llm-few-shot/06_u8_array.curlee::crc_at
 examples/llm-few-shot/06_u8_array.curlee::init_crc
 examples/llm-few-shot/06_u8_array.curlee::main
 examples/llm-few-shot/07_refinement_where.curlee::main
@@ -22,7 +20,6 @@ examples/llm-few-shot/10_extern_fn.curlee::main
 examples/llm-few-shot/11_capability.curlee::main
 examples/llm-few-shot/12_bitwise.curlee::main
 examples/llm-few-shot/12_bitwise.curlee::pack_rgb
-examples/llm-few-shot/13_byte_lookup_table.curlee::greeting_byte
 examples/llm-few-shot/13_byte_lookup_table.curlee::init_greeting
 examples/llm-few-shot/13_byte_lookup_table.curlee::main
 examples/llm-few-shot/14_packed_value.curlee::main
@@ -33,7 +30,7 @@ examples/llm-few-shot/17_u8_widening_to_int.curlee::main
 examples/llm-few-shot/18_const_grid.curlee::main
 examples/llm-few-shot/19_else_if_chain.curlee::main
 examples/llm-few-shot/20_for_loop.curlee::main
-examples/llm-few-shot/21_break_continue.curlee::main
+examples/llm-few-shot/21_continue_return.curlee::main
 examples/llm-few-shot/22_struct_signatures.curlee::main
 examples/llm-few-shot/23_struct_array.curlee::fill
 examples/llm-few-shot/23_struct_array.curlee::main

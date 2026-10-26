@@ -1,0 +1,30 @@
+// `continue` and early `return` inside a bounded `for` loop.
+// `continue` skips a candidate that fails either filter (the `for`
+// loop's generated induction step still runs first, so the loop keeps
+// making progress); `return` stops at the first candidate that passes
+// both. The match is returned directly at the exit point: carrying it
+// out through a `break` into an accumulator would leave the post-loop
+// value unproven, so `ensures` could no longer be discharged. Because
+// the loop can exit early, `ensures` only claims what the disjunction
+// of every exit path supports — not that the loop ran to completion,
+// and never a fact about `i` itself, since `i` is out of scope once
+// the loop ends either way.
+fn first_odd_multiple_of_three(limit: Int) -> Int
+  [ requires limit > 0;
+    ensures result == -1 || (result >= 0 && result < limit); ]
+{
+  for (i in 0..limit) {
+    if (i % 3 != 0) {
+      continue;
+    }
+    if (i % 2 == 0) {
+      continue;
+    }
+    return i;
+  }
+  return -1;
+}
+
+fn main() -> Int {
+  return first_odd_multiple_of_three(20);
+}
