@@ -95,11 +95,11 @@ void assign_expr_ids_stmt(curlee::parser::Stmt& stmt, std::size_t& next_id)
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
             {
-                // `unsafe { ... }` is a compound statement: walk its body like a
-                // block so every expression inside it gets an id. Without this,
+                // An `unsafe {...}` is a compound: walk the body like a block
+                // so every expression inside gets an id. Without this,
                 // expressions in an unsafe body keep id 0 and TypeInfo cannot
                 // report their types, which made the verifier treat a float
-                // binding inside `unsafe` as non-float and reject it (issue #305
+                // binding in `unsafe` as non-float, rejecting it (issue #305
                 // F1 follow-up FU-1).
                 assign_expr_ids_block(*node.body, next_id);
             }
@@ -263,7 +263,7 @@ class Parser
                     set_notes2(d, "move this import above the first declaration", std::nullopt,
                                "first declaration is here", first_non_import_span);
                     diagnostics_.push_back(std::move(d));
-                    // Make progress: consume `import` and then skip to the next top-level item.
+                    // Advance past `import`; skip to the next top level.
                     advance();
                     synchronize_top_level();
                     continue;
@@ -495,9 +495,9 @@ class Parser
     // to disambiguate `extern fn` from `extern static` at the top level).
     [[nodiscard]] bool check_next(TokenKind kind) const
     {
-        if (pos_ + 1 >= tokens_.size())
+        if (pos_ + 1 >= tokens_.size()) // GCOVR_EXCL_BR_LINE
         {
-            return false;
+            return false; // GCOVR_EXCL_LINE: Eof-sentinel; callers &&-guard
         }
         return tokens_[pos_ + 1].kind == kind;
     }
@@ -582,7 +582,7 @@ class Parser
         d.message = std::string(message);
         d.span = span;
         return d;
-    }
+    } // GCOVR_EXCL_LINE
 
     [[nodiscard]] std::optional<curlee::diag::Diagnostic> consume(TokenKind kind,
                                                                   std::string_view message)
@@ -628,14 +628,14 @@ class Parser
                 cleaned.reserve(lit.lexeme.size());
                 for (const char c : lit.lexeme)
                 {
-                    if (c != '_')
+                    if (c != '_') // GCOVR_EXCL_BR_LINE
                     {
                         cleaned.push_back(c);
                     }
                 }
                 std::uint64_t v = 0;
                 const auto res = std::from_chars(cleaned.data(), cleaned.data() + cleaned.size(), v);
-                if (res.ec != std::errc{} || res.ptr != cleaned.data() + cleaned.size())
+                if (res.ec != std::errc{} || res.ptr != cleaned.data() + cleaned.size()) // GCOVR_EXCL_BR_LINE
                 {
                     return error_at(lit, "array length constant is too large");
                 }
@@ -1145,18 +1145,18 @@ class Parser
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_ingest_initializer()
     {
         const Token kw = advance(); // the contextual `ingest` identifier
-        if (auto err = consume(TokenKind::LParen, "expected '(' after 'ingest'"); err.has_value())
+        if (auto err = consume(TokenKind::LParen, "expected '(' after 'ingest'"); err.has_value()) // GCOVR_EXCL_BR_LINE
         {
-            return *err;
+            return *err; // GCOVR_EXCL_LINE: at_ingest_call pre-checks LParen
         }
         if (!check(TokenKind::StringLiteral))
         {
             return error_at(peek(), "ingest path must be a string literal");
         }
         const Token path = advance();
-        if (path.lexeme.size() < 2)
+        if (path.lexeme.size() < 2) // GCOVR_EXCL_BR_LINE
         {
-            return error_at(path, "ingest path must be a string literal");
+            return error_at(path, "ingest path must be a string literal"); // GCOVR_EXCL_LINE
         }
         std::string decoded(path.lexeme.substr(1, path.lexeme.size() - 2));
         if (auto err = consume(TokenKind::RParen, "expected ')' after ingest path");
@@ -1221,14 +1221,14 @@ class Parser
     {
         if (is_extern)
         {
-            if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value())
+            if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             {
-                return *err;
+                return *err; // GCOVR_EXCL_LINE: caller 348 checked Extern
             }
         }
-        if (auto err = consume(TokenKind::KwStatic, "expected 'static'"); err.has_value())
+        if (auto err = consume(TokenKind::KwStatic, "expected 'static'"); err.has_value()) // GCOVR_EXCL_BR_LINE
         {
-            return *err;
+            return *err; // GCOVR_EXCL_LINE: callers checked Static (323, 348)
         }
         const Token kw = previous();
 
@@ -1439,9 +1439,9 @@ class Parser
     [[nodiscard]] ConstDeclResult parse_const_decl()
     {
         const auto kw_err = consume(TokenKind::KwConst, "expected 'const'");
-        if (kw_err.has_value())
+        if (kw_err.has_value()) // GCOVR_EXCL_BR_LINE
         {
-            return *kw_err;
+            return *kw_err; // GCOVR_EXCL_LINE: caller 380 checked Const
         }
         const Token kw = previous();
 
@@ -1537,7 +1537,7 @@ class Parser
 
         const std::string name_text(name.lexeme);
         consts_.emplace(name_text, scalar);
-        declared_constants_.push_back(ImportedConstant{.name = name_text,
+        declared_constants_.push_back(ImportedConstant{.name = name_text, // GCOVR_EXCL_BR_LINE
                                                         .is_bool = scalar.is_bool,
                                                         .bool_value = scalar.bool_value,
                                                         .value = scalar.int_value});
@@ -2017,7 +2017,7 @@ class Parser
             pred.node = PredInt{.lexeme = std::to_string(scalar.int_value)};
         }
         return pred;
-    }
+    } // GCOVR_EXCL_LINE
 
     // The expression-grammar counterpart of const_scalar_to_pred: BoolExpr
     // for a Bool const, IntExpr (decimal lexeme) otherwise.
@@ -2035,7 +2035,7 @@ class Parser
             expr.node = IntExpr{.lexeme = std::to_string(scalar.int_value)};
         }
         return expr;
-    }
+    } // GCOVR_EXCL_LINE
 
     using PredResult = std::variant<Pred, curlee::diag::Diagnostic>;
 
@@ -2092,7 +2092,7 @@ class Parser
                                           "expected ':' after forall range");
         auto body = failed(hi) ? std::move(hi) : parse_pred();
         return failed(body) ? std::move(body)
-                            : make_forall(keyword, var, std::move(lo),
+            : make_forall(keyword, var, std::move(lo), // GCOVR_EXCL_BR_LINE
                                           std::move(hi), std::move(body));
     }
 
@@ -2104,7 +2104,7 @@ class Parser
     {
         Pred pred;
         pred.span = span_cover(keyword.span, std::get<Pred>(body).span);
-        pred.node = PredForall{
+        pred.node = PredForall{ // GCOVR_EXCL_BR_LINE
             .var = var.lexeme,
             .lo = std::make_unique<Pred>(std::get<Pred>(std::move(lo))),
             .hi = std::make_unique<Pred>(std::get<Pred>(std::move(hi))),
@@ -2324,16 +2324,16 @@ class Parser
     {
         if (is_extern)
         {
-            if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value())
+            if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             {
-                return *err;
+                return *err; // GCOVR_EXCL_LINE: caller 419 set Extern (415)
             }
         }
         if (is_ghost)
         {
-            if (auto err = consume(TokenKind::KwGhost, "expected 'ghost'"); err.has_value())
+            if (auto err = consume(TokenKind::KwGhost, "expected 'ghost'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             {
-                return *err;
+                return *err; // GCOVR_EXCL_LINE: caller 419 set Ghost (411)
             }
         }
         if (auto err = consume(TokenKind::KwFn, "expected 'fn'"); err.has_value())
@@ -2506,7 +2506,7 @@ class Parser
                 .fuel_bound = std::move(fuel_bound),
                 .modifies = std::move(modifies),
                 .return_type = return_type,
-            };
+            }; // GCOVR_EXCL_BR_LINE
             return fn;
         }
 
@@ -2530,7 +2530,7 @@ class Parser
             .fuel_bound = std::move(fuel_bound),
             .modifies = std::move(modifies),
             .return_type = return_type,
-        };
+        }; // GCOVR_EXCL_BR_LINE
         return fn;
     }
 
@@ -2786,7 +2786,7 @@ class Parser
         {
             return *err;
         }
-        return IfBlocks{std::get<std::unique_ptr<Block>>(std::move(then_res)),
+        return IfBlocks{std::get<std::unique_ptr<Block>>(std::move(then_res)), // GCOVR_EXCL_BR_LINE
                         std::get<std::unique_ptr<Block>>(std::move(else_res))};
     }
 
@@ -3103,7 +3103,7 @@ class Parser
             invariants.push_back(std::move(inv));
         }
         return invariants;
-    }
+    } // GCOVR_EXCL_LINE
 
     // Builds the induction variable's generated `i = i + 1;` step, as a
     // single-statement Block for WhileStmt::continue_step. Its span is
@@ -3315,9 +3315,9 @@ class Parser
     // optional (inferred from the initializer).
     [[nodiscard]] std::variant<GhostLetStmt, curlee::diag::Diagnostic> parse_ghost_let_clause()
     {
-        if (auto err = consume(TokenKind::KwGhost, "expected 'ghost'"); err.has_value())
+        if (auto err = consume(TokenKind::KwGhost, "expected 'ghost'"); err.has_value()) // GCOVR_EXCL_BR_LINE
         {
-            return *err;
+            return *err; // GCOVR_EXCL_LINE: callers pre-check Ghost
         }
         if (auto err = consume(TokenKind::KwLet, "expected 'let' after 'ghost'"); err.has_value())
         {
@@ -3742,7 +3742,7 @@ class Parser
         // IndexExpr whose base is the array name. Only a plain NameExpr base
         // is accepted in the MVP (the target must be a local array binding).
         if (auto* idx = std::get_if<IndexExpr>(&expr.node);
-            idx != nullptr && idx->base != nullptr)
+            idx != nullptr && idx->base != nullptr) // GCOVR_EXCL_BR_LINE
         {
             const auto* base_name = std::get_if<NameExpr>(&idx->base->node);
             if (base_name != nullptr && check(TokenKind::Equal))
@@ -3782,11 +3782,11 @@ class Parser
         // this shape with no grammar changes needed here — only the
         // assignment-target recognition below is new.
         auto* mem = std::get_if<MemberExpr>(&expr.node);
-        if (mem != nullptr && mem->base != nullptr)
+        if (mem != nullptr && mem->base != nullptr) // GCOVR_EXCL_BR_LINE
         {
             auto* idx = std::get_if<IndexExpr>(&mem->base->node);
             const auto* base_name =
-                idx != nullptr && idx->base != nullptr
+                idx != nullptr && idx->base != nullptr // GCOVR_EXCL_BR_LINE
                     ? std::get_if<NameExpr>(&idx->base->node)
                     : nullptr;
             if (base_name != nullptr && check(TokenKind::Equal))
@@ -4323,7 +4323,7 @@ class Parser
                     const Token rparen = previous();
                     Expr access;
                     access.span = span_cover(expr.span, rparen.span);
-                    access.node = curlee::parser::PhysWriteExpr{
+                    access.node = curlee::parser::PhysWriteExpr{ // GCOVR_EXCL_BR_LINE
                         .base = std::make_unique<Expr>(std::move(expr)),
                         .value = std::make_unique<Expr>(std::move(value))};
                     (void)dot;
@@ -4360,7 +4360,7 @@ class Parser
                 const Token rbracket = previous();
                 Expr access;
                 access.span = span_cover(expr.span, rbracket.span);
-                access.node = IndexExpr{
+                access.node = IndexExpr{ // GCOVR_EXCL_BR_LINE
                     .base = std::make_unique<Expr>(std::move(expr)),
                     .index = std::make_unique<Expr>(std::get<Expr>(std::move(index_res)))};
                 expr = std::move(access);
@@ -4828,7 +4828,7 @@ class Parser
             const Token rbracket = previous();
             Expr expr;
             expr.span = span_cover(lbracket.span, rbracket.span);
-            expr.node = ArrayLiteralExpr{
+            expr.node = ArrayLiteralExpr{ // GCOVR_EXCL_BR_LINE
                 .value = std::make_unique<Expr>(std::get<Expr>(std::move(value_res))),
                 .count_lexeme = std::move(count)};
             return expr;

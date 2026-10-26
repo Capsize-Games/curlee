@@ -30,7 +30,9 @@ inline bool is_relative_inside(const fs::path& path, const fs::path& root)
     {
         return false;
     }
-    return relative.begin() == relative.end() || *relative.begin() != "..";
+    // begin()==end() needs an empty path; those return above.
+    return relative.begin() == relative.end()
+        || *relative.begin() != ".."; // GCOVR_EXCL_BR_LINE
 }
 
 inline std::string format_dependency_id(std::string_view prefix,

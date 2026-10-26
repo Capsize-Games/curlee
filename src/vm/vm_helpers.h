@@ -62,7 +62,7 @@ inline VmResult profiled_success(Value value,
     result.command_stream = std::move(command_stream);
     record_success_fuel_profile(result, fuel_limit, fuel_remaining);
     return result;
-}
+} // GCOVR_EXCL_LINE
 
 namespace vm_detail
 {

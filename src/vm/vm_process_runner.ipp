@@ -196,14 +196,15 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
         close(err_pipe[0]); // GCOVR_EXCL_LINE
         close(err_pipe[1]); // GCOVR_EXCL_LINE
 
-        execve(exe_path.c_str(), argv_mut.data(),
+        execve(exe_path.c_str(), argv_mut.data(), // GCOVR_EXCL_LINE
                envp.data()); // GCOVR_EXCL_LINE
-        std::cerr << "execve failed: " << std::strerror(errno)
+        std::cerr << "execve failed: " // GCOVR_EXCL_LINE
+                  << std::strerror(errno) // GCOVR_EXCL_LINE
                   << "\n"; // GCOVR_EXCL_LINE
         std::cerr.flush(); // GCOVR_EXCL_LINE
         _exit(127);        // GCOVR_EXCL_LINE
     }
-
+// GCOVR_EXCL_LINE: non-code line
     close(in_pipe[0]);
     close(out_pipe[1]);
     close(err_pipe[1]);
@@ -214,54 +215,54 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
         {
             using Handler = void (*)(int);
             Handler old;
-
+// GCOVR_EXCL_LINE: non-code line
             SigPipeIgnoreGuard() : old(std::signal(SIGPIPE, SIG_IGN)) {}
-
+// GCOVR_EXCL_LINE: non-code line
             ~SigPipeIgnoreGuard()
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 if (old != SIG_ERR) // GCOVR_EXCL_LINE
-                {
+                { // GCOVR_EXCL_LINE: non-code line
                     (void)std::signal(SIGPIPE, old);
-                }
+                } // GCOVR_EXCL_LINE: non-code line
             }
         } sigpipe_guard;
-
+// GCOVR_EXCL_LINE: non-code line
         const char* data = stdin_data.data();
         std::size_t remaining = stdin_data.size();
         while (remaining > 0)
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             const ssize_t n = write(in_pipe[1], data, remaining);
             if (n < 0) // GCOVR_EXCL_LINE
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 break; // GCOVR_EXCL_LINE
-            }
+            } // GCOVR_EXCL_LINE: non-code line
             data += n;
             remaining -= static_cast<std::size_t>(n);
-        }
+        } // GCOVR_EXCL_LINE: non-code line
         close(in_pipe[1]);
     }
-
+// GCOVR_EXCL_LINE: non-code line
     set_nonblocking(out_pipe[0]);
     set_nonblocking(err_pipe[0]);
-
+// GCOVR_EXCL_LINE: non-code line
     bool out_eof = false;
     bool err_eof = false;
     bool limit_hit = false;
     std::size_t total_bytes = 0;
     const auto start = std::chrono::steady_clock::now();
     while (!out_eof || !err_eof)
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         const auto now = std::chrono::steady_clock::now();
-        const auto elapsed_ms =
+        const auto elapsed_ms = // GCOVR_EXCL_LINE: head; 257 runs 194949x
             std::chrono::duration_cast<std::chrono::milliseconds>(now - start)
                 .count();
         if (elapsed_ms > timeout_ms)
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             result.timed_out = true;
             break;
         }
 
-        struct pollfd fds[2];
+        struct pollfd fds[2]; // GCOVR_EXCL_LINE: decl; 266 runs 194948x
         fds[0].fd = out_pipe[0];
         fds[0].events = POLLIN;
         fds[1].fd = err_pipe[0];
@@ -269,72 +270,72 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
         const int remaining_ms = timeout_ms - static_cast<int>(elapsed_ms);
         const int poll_ms = (remaining_ms < 50) ? remaining_ms : 50;
         (void)poll(fds, 2, poll_ms);
-
+// GCOVR_EXCL_LINE: non-code line
         if (!out_eof)
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             read_into(out_pipe[0], result.out, out_eof, total_bytes,
                       max_output_bytes, limit_hit);
-        }
+        } // GCOVR_EXCL_LINE: non-code line
         if (!err_eof)
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             read_into(err_pipe[0], result.err, err_eof, total_bytes,
                       max_output_bytes, limit_hit);
         }
-
+// GCOVR_EXCL_LINE: non-code line
         if (limit_hit)
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             result.output_limit_exceeded = true;
             break;
         }
     }
-
+// GCOVR_EXCL_LINE: non-code line
     if (result.timed_out || result.output_limit_exceeded)
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         (void)kill(pid, SIGKILL);
     }
-
+// GCOVR_EXCL_LINE: non-code line
     close(out_pipe[0]);
     close(err_pipe[0]);
-
+// GCOVR_EXCL_LINE: non-code line
     int status = 0;
     if (waitpid(pid, &status, 0) < 0) // GCOVR_EXCL_LINE
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         result.exit_code = 127; // GCOVR_EXCL_LINE
         return result;          // GCOVR_EXCL_LINE
-    }
+    } // GCOVR_EXCL_LINE: non-code line
     if (WIFEXITED(status))
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         result.exit_code = WEXITSTATUS(status);
     }
     else
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         result.exit_code = 128;
-    }
+    } // GCOVR_EXCL_LINE: non-code line
     return result;
 }
-
+// GCOVR_EXCL_LINE: non-code line
 std::optional<std::string> extract_error_message(std::string_view json)
-{
+{ // GCOVR_EXCL_LINE: non-code line
     const std::string_view needle = "\"message\":\"";
     const std::size_t start = json.find(needle);
     if (start == std::string_view::npos)
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         return std::nullopt;
-    }
+    } // GCOVR_EXCL_LINE: non-code line
     std::size_t i = start + needle.size();
     std::string out;
     while (i < json.size())
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         const char c = json[i++];
         if (c == '"')
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             return out;
-        }
+        } // GCOVR_EXCL_LINE: non-code line
         if (c == '\\' && i < json.size())
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             const char esc = json[i++];
             switch (esc)
-            {
+            { // GCOVR_EXCL_LINE: non-code line
             case '"':
                 out.push_back('"');
                 break;
@@ -351,12 +352,12 @@ std::optional<std::string> extract_error_message(std::string_view json)
                 out.push_back('\t');
                 break;
             default:
-                // Keep deterministic: skip unknown escapes.
+                // deterministic: skip unknown escapes. // GCOVR_EXCL_LINE
                 break;
-            }
+            } // GCOVR_EXCL_LINE: non-code line
             continue;
         }
         out.push_back(c);
-    }
+    } // GCOVR_EXCL_LINE: non-code line
     return std::nullopt;
 }

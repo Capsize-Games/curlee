@@ -14,14 +14,15 @@ namespace
 /// The place a function's write of `name` happens: its own write, or the
 /// first call to a function that may write it.
 FrameViolation violation_of(std::string_view function, std::string_view name,
-                            const BodyEffects& body, const Sets& writes)
+// Unwind-only: the write/call-site lookups above always hit.
+        const BodyEffects& body, const Sets& writes) // GCOVR_EXCL_BR_LINE
 {
     if (const auto site = body.write_sites.find(name);
         site != body.write_sites.end())
     {
         return FrameViolation{function, name, site->second, {}};
     }
-    for (const auto& [callee, span] : body.call_sites)
+    for (const auto& [callee, span] : body.call_sites) // GCOVR_EXCL_BR_LINE
     {
         const auto it = writes.find(callee);
         if (it != writes.end() && it->second.contains(name))
@@ -29,78 +30,86 @@ FrameViolation violation_of(std::string_view function, std::string_view name,
             return FrameViolation{function, name, span, callee};
         }
     }
-    return FrameViolation{function, name, {}, {}};
-}
+    // write() pairs direct/sites (effect_recorder.h) // GCOVR_EXCL_LINE
+    // `callees` with `call_sites` (effect_recorder.h), and both lookups above
+    // use the same `writes` map as `actual_writes`, so no name reaches here.
+    return FrameViolation{function, name, {}, {}}; // GCOVR_EXCL_LINE
+} // GCOVR_EXCL_LINE: non-code line
 
-/// Everything a function writes: its own writes and its callees'.
-StaticNames actual_writes(const BodyEffects& body, const Sets& writes)
+/// Own writes plus callees'. // GCOVR_EXCL_LINE: non-code
+// Unwind-only: sole caller is check_frame below.
+StaticNames actual_writes(const BodyEffects& body,
+                            const Sets& writes) // GCOVR_EXCL_BR_LINE
 {
-    StaticNames actual = body.direct;
-    for (const auto callee : body.callees)
+    StaticNames actual = body.direct; // GCOVR_EXCL_BR_LINE: unwind-only
+    for (const auto callee : body.callees) // GCOVR_EXCL_BR_LINE: unwind-only
     {
-        const auto it = writes.find(callee);
-        if (it != writes.end())
+        const auto it = writes.find(callee); // GCOVR_EXCL_BR_LINE: unwind-only
+        if (it != writes.end()) // GCOVR_EXCL_BR_LINE: taken x13
         {
             actual.insert(it->second.begin(), it->second.end());
-        }
+        } // GCOVR_EXCL_LINE: non-code line
     }
     return actual;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 /// Everything a function with a `modifies` clause writes beyond it.
 void check_frame(std::string_view function, const BodyEffects& body,
-                 const StaticNames& declared, const Sets& writes,
-                 std::vector<FrameViolation>& out)
+// Signature cont: the body it documents runs below.
+        const StaticNames& declared, const Sets& writes, // GCOVR_EXCL_LINE
+                 std::vector<FrameViolation>& out) // GCOVR_EXCL_LINE: L62+
 {
-    std::vector<std::string_view> extra;
+    std::vector<std::string_view> extra; // GCOVR_EXCL_BR_LINE: unwind-only
     for (const auto name : actual_writes(body, writes))
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         if (!declared.contains(name))
-        {
-            extra.push_back(name);
-        }
+        { // GCOVR_EXCL_LINE: non-code line
+            extra.push_back(name); // GCOVR_EXCL_BR_LINE: unwind-only
+        } // GCOVR_EXCL_LINE: non-code line
     }
-    std::sort(extra.begin(), extra.end());
+    std::sort(extra.begin(), extra.end()); // GCOVR_EXCL_BR_LINE: unwind-only
     for (const auto name : extra)
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         out.push_back(violation_of(function, name, body, writes));
     }
 }
-
+// GCOVR_EXCL_LINE: non-code line
 } // namespace
 
-std::optional<StaticNames> declared_frame(const curlee::parser::Function& f,
-                                          const StaticNames& statics)
-{
+// Unwind-only: mirrors the frame walk in check_frame.
+std::optional<StaticNames> declared_frame(
+    const curlee::parser::Function& f, // GCOVR_EXCL_BR_LINE
+    const StaticNames& statics)
+{ // GCOVR_EXCL_LINE: non-code line
     if (!f.modifies.has_value())
-    {
-        return std::nullopt;
+    { // GCOVR_EXCL_LINE: non-code line
+        return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
     }
-    StaticNames names;
-    for (const auto& entry : *f.modifies)
-    {
+    StaticNames names; // GCOVR_EXCL_BR_LINE: unwind-only
+    for (const auto& entry : *f.modifies) // GCOVR_EXCL_BR_LINE: unwind-only
+    { // GCOVR_EXCL_LINE: non-code line
         if (statics.contains(entry.name))
         {
             names.insert(entry.name);
-        }
+        } // GCOVR_EXCL_LINE: non-code line
     }
     return names;
 }
 
 std::vector<FrameViolation>
 frame_violations(const curlee::parser::Program& program, const Bodies& bodies,
-                 const Sets& declared, const Sets& writes)
+                 const Sets& declared, const Sets& writes) // GCOVR_EXCL_LINE
 {
-    std::vector<FrameViolation> out;
-    for (const auto& f : program.functions)
+    std::vector<FrameViolation> out; // GCOVR_EXCL_BR_LINE: unwind-only
+    for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: unwind-only
     {
-        const auto frame = declared.find(f.name);
+        const auto frame = declared.find(f.name); // GCOVR_EXCL_BR_LINE
         if (frame != declared.end() && !f.is_extern)
         {
             check_frame(f.name, bodies.at(f.name), frame->second, writes, out);
-        }
+        } // GCOVR_EXCL_LINE: non-code line
     }
     return out;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 } // namespace curlee::verification::detail

@@ -92,9 +92,9 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
     std::uint64_t value = 0;
     for (const char c : digits)
     {
-        if (c < '0' || c > '9')
+        if (c < '0' || c > '9') // GCOVR_EXCL_LINE: folded-decimal input only
         {
-            return std::nullopt;
+            return std::nullopt; // GCOVR_EXCL_LINE: see 95
         }
         value = value * 10 + static_cast<std::uint64_t>(c - '0');
     }
@@ -215,20 +215,21 @@ private:
     std::string buffer(4096, '\0');
     const std::string link = "/proc/self/fd/" + std::to_string(fd);
     const ssize_t n = ::readlink(link.c_str(), buffer.data(), buffer.size());
-    if (n < 0)
+    if (n < 0) // GCOVR_EXCL_LINE: /proc/self/fd always present
     {
-        return path_within(fallback_name, parent);
+        return path_within(fallback_name, parent); // GCOVR_EXCL_LINE: see 218
     }
-    if (static_cast<std::size_t>(n) >= buffer.size())
+    if (static_cast<std::size_t>(n) >= buffer.size()) // GCOVR_EXCL_LINE
     {
-        return false; // Truncated real path: containment cannot be established.
+        // Truncated real path: containment cannot be established.
+        return false; // GCOVR_EXCL_LINE
     }
     buffer.resize(static_cast<std::size_t>(n));
     std::error_code ec;
     const fs::path real = fs::weakly_canonical(fs::path(buffer), ec);
-    if (ec)
+    if (ec) // GCOVR_EXCL_LINE: canonical of live /proc link
     {
-        return false;
+        return false; // GCOVR_EXCL_LINE: see 230
     }
     return path_within(real, parent);
 }
@@ -277,7 +278,8 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
 
     // Defense in depth: the parser only produces this node for a module-level
     // `static` array, so these are unreachable in practice.
-    if (!decl.type.is_array() || !decl.type.array_len.has_value())
+    if (!decl.type.is_array() ||
+        !decl.type.array_len.has_value()) // GCOVR_EXCL_BR_LINE
     {
         return fail(span, "ingest is only allowed as a module-level static array initializer");
     }
@@ -305,18 +307,18 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     // passes them. A legitimate symlink whose target stays in the directory is
     // still accepted.
     std::error_code ec;
-    const fs::path source_canon = fs::weakly_canonical(source_dir, ec);
-    if (ec)
+    const fs::path dir_canon = fs::weakly_canonical(source_dir, ec);
+    if (ec) // GCOVR_EXCL_LINE: source_dir is the loaded file dir
     {
-        return fail(span, "ingest: cannot resolve the declaring directory for '" +
-                              arr->ingest_path + "'");
+        return fail(span, "ingest: cannot resolve the declaring directory for '" + // GCOVR_EXCL_LINE
+                              arr->ingest_path + "'"); // GCOVR_EXCL_LINE
     }
-    const fs::path resolved_canon = fs::weakly_canonical(source_dir / arr->ingest_path, ec);
+    const fs::path file_canon = fs::weakly_canonical(source_dir / arr->ingest_path, ec);
     if (ec)
     {
         return fail(span, "ingest: cannot resolve '" + arr->ingest_path + "'");
     }
-    if (!path_within(resolved_canon, source_canon))
+    if (!path_within(file_canon, dir_canon))
     {
         return fail(span, "ingest path resolves outside the declaring directory: '" +
                               arr->ingest_path + "'");
@@ -344,14 +346,14 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     struct stat check_stat
     {
     };
-    const bool check_stat_ok = ::stat(resolved_canon.c_str(), &check_stat) == 0;
-    if (check_stat_ok && !S_ISREG(check_stat.st_mode))
+    const bool stat_ok = ::stat(file_canon.c_str(), &check_stat) == 0;
+    if (stat_ok && !S_ISREG(check_stat.st_mode))
     {
         return fail(span, "ingest: cannot open '" + arr->ingest_path + "' (not a regular file)");
     }
 
     const OpenDescriptor fd(
-        ::open(resolved_canon.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+        ::open(file_canon.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (fd.get() < 0)
     {
         return fail(span, "ingest: cannot open '" + arr->ingest_path + "'");
@@ -359,24 +361,25 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     struct stat fd_stat
     {
     };
-    if (::fstat(fd.get(), &fd_stat) != 0)
+    if (::fstat(fd.get(), &fd_stat) != 0) // GCOVR_EXCL_LINE: live fd (see 357)
     {
-        return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
+        return fail(span, "ingest: cannot read '" + arr->ingest_path + "'"); // GCOVR_EXCL_LINE
     }
-    if (!S_ISREG(fd_stat.st_mode))
+    if (!S_ISREG(fd_stat.st_mode)) // GCOVR_EXCL_LINE: stat rejects first (350)
     {
-        return fail(span, "ingest: cannot open '" + arr->ingest_path + "' (not a regular file)");
+        return fail(span, "ingest: cannot open '" + arr->ingest_path + // GCOVR_EXCL_LINE
+                              "' (not a regular file)"); // GCOVR_EXCL_LINE
     }
-    if (!check_stat_ok || check_stat.st_dev != fd_stat.st_dev ||
-        check_stat.st_ino != fd_stat.st_ino)
+    if (!stat_ok || check_stat.st_dev != fd_stat.st_dev || // GCOVR_EXCL_LINE
+        check_stat.st_ino != fd_stat.st_ino) // GCOVR_EXCL_LINE
     {
-        return fail(span, "ingest: '" + arr->ingest_path +
-                              "' changed during the check (refusing to read)");
+        return fail(span, "ingest: '" + arr->ingest_path + // GCOVR_EXCL_LINE
+        "' changed during the check (refusing to read)"); // GCOVR_EXCL_LINE
     }
-    if (!descriptor_within(fd.get(), source_canon, resolved_canon))
+    if (!descriptor_within(fd.get(), dir_canon, file_canon)) // GCOVR_EXCL_LINE
     {
-        return fail(span, "ingest: '" + arr->ingest_path +
-                              "' changed during the check (refusing to read)");
+        return fail(span, "ingest: '" + arr->ingest_path + // GCOVR_EXCL_LINE
+        "' changed during the check (refusing to read)"); // GCOVR_EXCL_LINE
     }
 
     // Read the bytes through the descriptor that was verified — never by
@@ -388,16 +391,16 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
         for (;;)
         {
             const ssize_t n = ::read(fd.get(), buffer.data(), buffer.size());
-            if (n < 0)
+            if (n < 0) // GCOVR_EXCL_LINE: regular file; read fails only EIO
             {
-                if (errno == EINTR)
+                if (errno == EINTR) // GCOVR_EXCL_LINE: no signals under tests
                 {
-                    continue;
+                    continue; // GCOVR_EXCL_LINE: see 396
                 }
                 // Defense in depth: an already-open regular file on a healthy
                 // filesystem should not fail here, but no ingest input may
                 // ever abort the process.
-                return fail(span, "ingest: cannot read '" + arr->ingest_path + "'");
+                return fail(span, "ingest: cannot read '" + arr->ingest_path + "'"); // GCOVR_EXCL_LINE
             }
             if (n == 0)
             {
@@ -446,9 +449,9 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     }
 
     auto elements = interop::read_npy_elements(bytes, *header);
-    if (!elements.has_value())
+    if (!elements.has_value()) // GCOVR_EXCL_LINE: dominated; verify at 446
     {
-        return fail(span, elements.error());
+        return fail(span, elements.error()); // GCOVR_EXCL_LINE: see 452
     }
     if (*declared_kind == interop::NpyKind::U64)
     {

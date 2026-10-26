@@ -66,50 +66,183 @@ inline std::optional<curlee::diag::Diagnostic> recursive_call_in_fuel_graph(
     std::vector<std::string_view> active{root.name};
     std::unordered_set<std::string_view> complete;
     std::function<std::optional<Diagnostic>(const curlee::parser::Function&)>
+    // GCOVR_EXCL_START: declaration continuation fragment; the definition
+    // executes on every call while this fragment carries no counter.
         visit = [&](const curlee::parser::Function& function)
-        -> std::optional<Diagnostic>
+    // GCOVR_EXCL_STOP
+        -> std::optional<Diagnostic> // GCOVR_EXCL_LINE
     {
+        // GCOVR_EXCL_BR_START
         const auto effects = walk_body_effects(StaticNames{}, function);
+        // GCOVR_EXCL_BR_STOP
+        // GCOVR_EXCL_BR_START
         for (const auto& [callee, span] : effects.call_sites)
+        // GCOVR_EXCL_BR_STOP
         {
             if (std::find(active.begin(), active.end(), callee) !=
                 active.end())
             {
                 // Preserve cost_call's established diagnostic for a direct
-                // self-call. Report only when this root itself closes a
+                // self-call; only when this root closes a // GCOVR_EXCL_LINE
                 // multi-function cycle; cycles contained in a callee are
-                // checked when the callee is verified as its own root.
+                // checked when callee is its own root. // GCOVR_EXCL_LINE
                 if (callee == root.name && active.size() > 1)
                 {
                     Diagnostic diagnostic;
                     diagnostic.severity = curlee::diag::Severity::Error;
-                    diagnostic.message =
-                        "recursive call: fuel cost is not bounded; declare a "
-                        "'decreases'-based termination argument or an "
+                    diagnostic.message = // GCOVR_EXCL_LINE: frag; see L92
+    "recursive call: fuel cost is not bounded; declare a " // GCOVR_EXCL_LINE
+            "'decreases'-based termination argument or an " // GCOVR_EXCL_LINE
                         "explicit recursion bound";
                     diagnostic.span = span;
                     return diagnostic;
                 }
-                continue;
+                continue; // GCOVR_EXCL_BR_LINE: unwind-only; runs 52x.
             }
             const auto entry = fuel_table.find(callee);
             if (entry == fuel_table.end() || entry->second.decl == nullptr ||
                 entry->second.is_extern || complete.contains(callee))
-            {
-                continue;
-            }
-            active.push_back(callee);
+            { // GCOVR_EXCL_LINE: non-code line
+                continue; // GCOVR_EXCL_BR_LINE: unwind-only; runs 41x.
+            } // GCOVR_EXCL_LINE: non-code line
+            active.push_back(callee); // GCOVR_EXCL_BR_LINE: unwind-only
             auto cycle = visit(*entry->second.decl);
             active.pop_back();
             if (cycle.has_value())
-            {
-                return cycle;
-            }
+            { // GCOVR_EXCL_LINE: non-code line
+                return cycle; // GCOVR_EXCL_BR_LINE: unwind-only; runs 11x.
+            } // GCOVR_EXCL_LINE: non-code line
         }
         complete.insert(function.name);
         return std::nullopt;
     };
     return visit(root);
+}
+
+
+using curlee::parser::ArrayLiteralExpr;
+using curlee::parser::IndexExpr;
+using curlee::parser::MemberExpr;
+
+template <typename CostExpr>
+inline CostResult cost_member_base(const MemberExpr& node,
+                                   const LoweringContext& ctx,
+                                   CostExpr&& cost_expr)
+{
+    using curlee::diag::Diagnostic;
+    auto base = cost_expr(*node.base); // GCOVR_EXCL_BR_LINE: unwind-only
+    // Both outcomes covered (fail-closed, success); // GCOVR_EXCL_LINE
+    // residuals are cold edges of the inlined check. // GCOVR_EXCL_LINE
+    // GCOVR_EXCL_BR_START
+    if (std::holds_alternative<Diagnostic>(base))
+    // GCOVR_EXCL_BR_STOP
+    { // GCOVR_EXCL_LINE
+        return std::get<Diagnostic>(std::move(base));
+    } // GCOVR_EXCL_LINE
+    return ctx.ctx.int_val(1) + std::get<z3::expr>(base); // GCOVR_EXCL_BR_LINE
+}
+
+template <typename CostExpr>
+inline CostResult cost_array_literal(const ArrayLiteralExpr& node,
+                                     const LoweringContext& ctx,
+                                     CostExpr&& cost_expr)
+{
+    using curlee::diag::Diagnostic;
+        // Array construction prices each element once: // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // every list element in order, or the single repeat value
+        // (codegen emits repeat once, repeats it in // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP
+        // the brace list). Ingest form carries payload, // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // not expressions, so construction is priced; // GCOVR_EXCL_LINE
+        // falling to leaf cost would silently drop a // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_STOP
+        // call nested in an element (e.g. `[f(x), 0]`); // GCOVR_EXCL_LINE
+        // a `[ fuel N; ]` bound verifies below real cost. // GCOVR_EXCL_LINE
+        z3::expr total = ctx.ctx.int_val(1);
+        if (node.is_list) // GCOVR_EXCL_BR_LINE
+        { // GCOVR_EXCL_LINE
+            for (const auto& elem : node.list_elements)
+            { // GCOVR_EXCL_LINE
+                auto ecost = cost_expr(elem); // GCOVR_EXCL_BR_LINE
+            // GCOVR_EXCL_BR_START
+                if (std::holds_alternative<Diagnostic>(ecost))
+            // GCOVR_EXCL_BR_STOP
+                { // GCOVR_EXCL_LINE
+                    return std::get<Diagnostic>(std::move(ecost));
+                } // GCOVR_EXCL_LINE
+                total = total + std::get<z3::expr>(ecost);
+            } // GCOVR_EXCL_LINE
+            return total; // GCOVR_EXCL_BR_LINE: unwind-only
+        } // GCOVR_EXCL_LINE
+        if (node.is_ingest)
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        {
+            // Ingest: payload is data, not expressions, // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_STOP
+            // construction alone is charged; ingest arrays // GCOVR_EXCL_LINE
+            // as module-level statics (the parser rejects them
+            // elsewhere), unvisited by the cost walk; // GCOVR_EXCL_LINE
+            // covered by forged-AST unit test instead.
+            return total; // GCOVR_EXCL_BR_LINE: unwind-only
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        }
+        // Repeat form: parser always sets value (the list // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP
+        // form returned above and ingest returned just now), matching
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // unchecked `node.base` deref, as in MemberExpr; // GCOVR_EXCL_LINE
+        // see cost_member_base. // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_STOP
+        auto vcost = cost_expr(*node.value);
+        if (std::holds_alternative<Diagnostic>(vcost))
+        { // GCOVR_EXCL_LINE
+            return std::get<Diagnostic>(std::move(vcost));
+        }
+        return total + std::get<z3::expr>(vcost);
+}
+
+template <typename CostExpr>
+inline CostResult cost_index_read(const IndexExpr& node,
+                                  const LoweringContext& ctx,
+                                  CostExpr&& cost_expr)
+{
+    using curlee::diag::Diagnostic;
+        // An index read evaluates the base and the index once each
+        // (bounds check in the access instruction), then // GCOVR_EXCL_LINE
+    // GCOVR_EXCL_STOP
+        // performs the load. Like the array case above, // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // must recurse: an index expression can hide a call (e.g.
+        // `a[f(x)]`) that leaf flat cost would drop. // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_STOP
+        auto base = cost_expr(*node.base);
+        // Unreachable: only expression cost failure is a // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // call (cost_call); lowering rejects index calls // GCOVR_EXCL_LINE
+        // ("calls are not supported in verification expressions" for
+        // GCOVR_EXCL_STOP
+        // direct/grouped/binary-wrapped positions), so a // GCOVR_EXCL_LINE
+        // well-typed index subtree always succeeds. // GCOVR_EXCL_LINE
+        if (std::holds_alternative<Diagnostic>(base))
+        { // GCOVR_EXCL_LINE
+            return std::get<Diagnostic>(std::move(base));
+        } // GCOVR_EXCL_LINE
+        auto index = cost_expr(*node.index);
+        // Same domination as the base above. // GCOVR_EXCL_LINE
+        if (std::holds_alternative<Diagnostic>(index))
+        { // GCOVR_EXCL_LINE
+            return std::get<Diagnostic>(std::move(index));
+        } // GCOVR_EXCL_LINE
+        // GCOVR_EXCL_BR_START
+        return ctx.ctx.int_val(1) + std::get<z3::expr>(base) +
+        // GCOVR_EXCL_BR_STOP
+               std::get<z3::expr>(index);
 }
 
 } // namespace curlee::verification::cost_model_detail

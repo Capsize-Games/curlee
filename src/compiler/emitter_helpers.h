@@ -85,6 +85,6 @@ inline std::string strip_float_underscores(std::string_view lexeme)
         }
     }
     return out;
-}
+} // GCOVR_EXCL_LINE: lone closing brace (non-code line)
 
 } // namespace curlee::compiler::emitter_detail

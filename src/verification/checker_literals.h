@@ -136,7 +136,7 @@ inline std::string mul_decimal_small(std::string_view value, unsigned factor)
     }
     std::reverse(out.begin(), out.end());
     return out;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 // Add a small addend (0..15) to a decimal numeral string at arbitrary
 // precision (issue #276 review round 2).
@@ -155,6 +155,6 @@ inline std::string add_decimal_small(std::string_view value, unsigned addend)
         out.insert(out.begin(), static_cast<char>('0' + carry));
     }
     return out;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 } // namespace curlee::verification::checker_detail

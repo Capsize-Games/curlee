@@ -15,7 +15,7 @@ Sets contract_statics(const curlee::parser::Program& program,
         contracts[f.name] = contract_static_mentions(f, statics);
     }
     return contracts;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 namespace
 {
@@ -51,7 +51,7 @@ Sets mentioned_statics(const Bodies& bodies, const Sets& contracts)
         }
     }
     return mentions;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 Sets touched_statics(const Bodies& bodies, const Sets& writes,
                      const Sets& mentions)
@@ -68,6 +68,6 @@ Sets touched_statics(const Bodies& bodies, const Sets& writes,
     }
     close_over_calls(bodies, touches, {});
     return touches;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 } // namespace curlee::verification::detail

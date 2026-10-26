@@ -274,13 +274,13 @@ inline bool operator==(const Value& a, const Value& b)
         }
         return true;
     case ValueKind::Enum:
-        if (a.enum_name != b.enum_name || a.variant_name != b.variant_name) // GCOVR_EXCL_LINE
+        if (a.enum_name != b.enum_name || a.variant_name != b.variant_name)
         {
             return false;
         }
-        if (a.payload == nullptr || b.payload == nullptr) // GCOVR_EXCL_LINE
+        if (a.payload == nullptr || b.payload == nullptr)
         {
-            return a.payload == nullptr && b.payload == nullptr; // GCOVR_EXCL_LINE
+            return a.payload == nullptr && b.payload == nullptr;
         }
         return *a.payload == *b.payload;
     case ValueKind::Vec:
