@@ -6,6 +6,10 @@ fn mod_op(a: Int, b: Int) -> Int {
   return a % b;
 }
 
+fn div_op(a: Int, b: Int) -> Int {
+  return a / b;
+}
+
 fn main() -> Int {
-  return pack(0) + mod_op(17, 5);
+  return pack(0) + mod_op(17, 5) + div_op(17, 5);
 }
