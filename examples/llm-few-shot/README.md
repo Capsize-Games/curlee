@@ -53,7 +53,7 @@ real diagnostic output.
 | `18_const_grid.curlee` | `const` scalars in array lengths/contracts; a `const` array list literal |
 | `19_else_if_chain.curlee` | `else if` chain, any number of arms plus a final `else` |
 | `20_for_loop.curlee` | Bounded `for (i in a..b)` loop, no hand-written contract needed |
-| `21_break_continue.curlee` | `break`/`continue` inside a `for` loop, `ensures` weakened for early exit |
+| `21_continue_return.curlee` | `continue` + early `return` inside a `for` loop, `ensures` weakened for early exit |
 | `22_struct_signatures.curlee` | Struct parameter/return by value, field-level `ensures` on the result |
 | `23_struct_array.curlee` | Array of structs, per-field `for`-loop fill, no `--strict-loops` guard needed |
 
