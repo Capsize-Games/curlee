@@ -1444,12 +1444,15 @@ class Verifier
                     // facts at a constant index, min/max otherwise) take
                     // precedence over the ingest path; the two are
                     // mutually exclusive by construction (a `const` array
-                    // is never `ingest(...)`).
-                    const auto const_vals = const_list_values(g.value);
-                    const auto bounds =
-                        const_vals.has_value()
-                            ? std::optional(min_max_of(*const_vals))
-                            : ingest_min_max(g.value);
+                    // is never `ingest(...)`). A list-initialised `static`
+                    // is mutable (issue #318): only `const` arrays decode
+                    // their list literal here, so a `static` stays mutable
+                    // with no per-element facts, like a repeat fill.
+                    const auto const_vals = g.is_const
+                        ? const_list_values(g.value) : ConstValues{};
+                    const auto bounds = const_vals.has_value()
+                        ? std::optional(min_max_of(*const_vals))
+                        : ingest_min_max(g.value);
                     globals_.emplace(
                         g.name, GlobalMeta{.kind = TypeKind::Array,
                                            .elem_kind = elem->kind,
