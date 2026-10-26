@@ -409,9 +409,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("div expects Int", span);
             }
-            if (rhs->int_value == 0)
+            if (auto err = div_error(false, lhs->int_value, rhs->int_value))
             {
-                return err_result("divide by zero", span);
+                return err_result(err, span);
             }
             push(Value::int_v(lhs->int_value / rhs->int_value));
             break;
@@ -640,9 +640,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("mod expects Int", span);
             }
-            if (rhs->int_value == 0)
+            if (auto err = div_error(true, lhs->int_value, rhs->int_value))
             {
-                return err_result("modulo by zero", span);
+                return err_result(err, span);
             }
             push(Value::int_v(lhs->int_value % rhs->int_value));
             break;

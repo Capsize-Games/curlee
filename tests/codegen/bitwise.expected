@@ -3,8 +3,20 @@
 
 #include <stdint.h>
 
+extern _Noreturn void curlee_panic(const char* msg);
+static inline int64_t curlee_divmod_guard(int64_t lhs,
+    int64_t rhs, const char* msg, int is_mod)
+{
+    if (rhs == 0 || (lhs == INT64_MIN && rhs == -1))
+    {
+        curlee_panic(msg);
+    }
+    return is_mod ? lhs % rhs : lhs / rhs;
+}
+
 static int64_t curlee_pack(int64_t v);
 static int64_t curlee_mod_op(int64_t a, int64_t b);
+static int64_t curlee_div_op(int64_t a, int64_t b);
 int64_t curlee_main(void);
 
 static int64_t curlee_pack(int64_t v)
@@ -14,11 +26,16 @@ static int64_t curlee_pack(int64_t v)
 
 static int64_t curlee_mod_op(int64_t a, int64_t b)
 {
-    return (a % b);
+    return curlee_divmod_guard(a, b, "integer modulo by zero or overflow in 'mod_op' (byte 152)", 1);
+}
+
+static int64_t curlee_div_op(int64_t a, int64_t b)
+{
+    return curlee_divmod_guard(a, b, "integer division by zero or overflow in 'div_op' (byte 206)", 0);
 }
 
 int64_t curlee_main(void)
 {
-    return (curlee_pack(0) + curlee_mod_op(17, 5));
+    return ((curlee_pack(0) + curlee_mod_op(17, 5)) + curlee_div_op(17, 5));
 }
 

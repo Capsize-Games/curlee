@@ -72,11 +72,17 @@ using curlee::parser::WhileStmt;
 using curlee::source::Span;
 using codegen_detail::c_type_for_core;
 using codegen_detail::c_type_for_phys_element;
+using codegen_detail::divmod_guard_message;
+using codegen_detail::divmod_guard_text;
 using codegen_detail::error_at;
+using codegen_detail::escape_c_string;
+using codegen_detail::find_main;
 using codegen_detail::error_at_function;
+using codegen_detail::index_base_name;
 using codegen_detail::mangle_name;
 using codegen_detail::mangle_type_name;
 using codegen_detail::mangle_variant_name;
+using codegen_detail::narrowing_bound_literal;
 using codegen_detail::strip_underscores;
 
 bool collect_member_chain(const Expr& expr,
@@ -363,6 +369,8 @@ class CWriter
 
     [[nodiscard]] const std::string& str() const { return out_; }
 
+    void append_raw(const std::string& text) { out_.append(text); }
+
   private:
     std::string out_;
     int depth_ = 0;
@@ -463,15 +471,17 @@ class CEmitter
         }
 
         // The port I/O helpers are emitted only when the program uses them,
-        // keeping unrelated golden output byte-identical. Likewise the two
+        // keeping unrelated golden output byte-identical. Likewise the
         // runtime guard helpers: only when there is a span to guard with
         // each (a narrowing store into U8/U16/U32 reuses the bounds guard —
         // see guard_narrowing_value's comment — so only U64 needs its own).
+        // The prologue itself is written last (see the tail of run): any
+        // `/`/`%` in a body sets uses_divmod_guard_ on the way through
+        // guard_divmod, and the prologue must know that before emitting.
         const bool uses_port_io = program_uses_port_io(program);
         const bool uses_bounds_guard =
             !unproven_spans_.empty() || has_narrowing_bound_guard();
         const bool uses_nonneg_guard = has_narrowing_nonneg_guard();
-        emit_prologue(uses_port_io, uses_bounds_guard, uses_nonneg_guard);
 
         // Forward declarations for all nominal types so that struct and enum
         // definitions can reference each other in any order (the type checker
@@ -534,6 +544,13 @@ class CEmitter
             }
         }
 
+        // Bodies are done: move them aside, write the prologue (which now
+        // knows every helper the bodies need), and append them verbatim.
+        CWriter bodies;
+        std::swap(writer_, bodies);
+        emit_prologue(uses_port_io, uses_bounds_guard, uses_nonneg_guard);
+        writer_.append_raw(bodies.str());
+
         return writer_.str();
     }
 
@@ -563,6 +580,11 @@ class CEmitter
     // Latch so the no-SSE float rejection is reported exactly once, at the first
     // float use (a precise span), rather than once per lowering site.
     bool float_reject_reported_ = false;
+
+    // Set while emitting bodies (see run's two-pass tail): whether any
+    // integer `/`/`%` was wrapped with the divisor guard, and so whether
+    // the prologue must declare curlee_panic and define the helper.
+    bool uses_divmod_guard_ = false;
 
     // (start, end) byte-span keys of array accesses that need a runtime
     // bounds guard (set_unproven_array_accesses); empty unless the caller
@@ -825,18 +847,6 @@ class CEmitter
         return false;
     }
 
-    static const Function* find_main(const Program& program)
-    {
-        for (const auto& f : program.functions)
-        {
-            if (f.name == "main")
-            {
-                return &f;
-            }
-        }
-        return nullptr;
-    }
-
     // Reject function signatures whose parameter or return types have no valid
     // C representation on the freestanding target. Runs before ANY emission so
     // no partial/malformed C is produced.
@@ -916,15 +926,19 @@ class CEmitter
         {
             emit_port_io_helpers();
         }
-        if (uses_bounds_guard || uses_nonneg_guard)
+        if (uses_bounds_guard || uses_nonneg_guard || uses_divmod_guard_)
         {
             // `curlee_panic` is declared, not included: codegen.h documents
             // the emitted C's only dependency as <stdint.h>, and the
             // declaration is enough to match runtime/rt.h's ABI at link
             // time. Declared once here rather than in each guard helper
-            // below, so both can be emitted together without a duplicate.
+            // below, so all three can be emitted together without a duplicate.
             writer_.line("extern _Noreturn void curlee_panic("
                          "const char* msg);");
+        }
+        if (uses_divmod_guard_)
+        {
+            emit_divmod_guard_helper();
         }
         if (uses_bounds_guard)
         {
@@ -970,6 +984,26 @@ class CEmitter
         writer_.line("curlee_panic(msg);");
         writer_.close_brace();
         writer_.line("return v;");
+        writer_.close_brace();
+        writer_.newline();
+    }
+
+    // The integer divisor guard (issue #326): a zero divisor traps the
+    // freestanding target with SIGFPE, as does `INT64_MIN / -1` (and
+    // `%`), which is undefined behavior in C. Every emitted `/`/`%`
+    // goes through this helper, so neither case can reach the raw
+    // operator. One helper covers both operators via `is_mod`; a call
+    // evaluates each operand exactly once.
+    void emit_divmod_guard_helper()
+    {
+        writer_.line("static inline int64_t curlee_divmod_guard(int64_t lhs,");
+        writer_.line("    int64_t rhs, const char* msg, int is_mod)");
+        writer_.open_brace();
+        writer_.line("if (rhs == 0 || (lhs == INT64_MIN && rhs == -1))");
+        writer_.open_brace();
+        writer_.line("curlee_panic(msg);");
+        writer_.close_brace();
+        writer_.line("return is_mod ? lhs % rhs : lhs / rhs;");
         writer_.close_brace();
         writer_.newline();
     }
@@ -2022,44 +2056,6 @@ class CEmitter
         writer_.line(std::string(stmt.name) + " = " + value + ";");
     }
 
-    // Minimal C string-literal escaping for the bounds-guard panic message:
-    // the first string literal codegen itself emits into generated C (a
-    // Curlee `String` literal is rejected outright — see the StringExpr
-    // case below). Curlee identifiers cannot contain '"' or '\\', but this
-    // stays correct if that ever changes.
-    static std::string escape_c_string(std::string_view text)
-    {
-        std::string out;
-        out.reserve(text.size());
-        for (const char c : text)
-        {
-            if (c == '"' || c == '\\')
-            {
-                out.push_back('\\');
-            }
-            out.push_back(c);
-        }
-        return out;
-    }
-
-    // Unwraps GroupExpr to find the plain array-binding name an IndexExpr
-    // indexes — the type checker requires exactly this shape (see
-    // type_check.cpp's check_expr_node(IndexExpr&)) — for the bounds-guard
-    // panic message below.
-    static std::string_view index_base_name(const Expr& base_expr)
-    {
-        const Expr* cur = &base_expr;
-        while (const auto* g = std::get_if<GroupExpr>(&cur->node))
-        {
-            cur = g->inner.get();
-        }
-        if (const auto* n = std::get_if<NameExpr>(&cur->node))
-        {
-            return n->name;
-        }
-        return "?";
-    }
-
     // codegen has no SourceFile/line-map (codegen.h documents the emitted
     // C's only dependency as <stdint.h>, and a freestanding kernel has no
     // source text to consult at run time either), so this names the
@@ -2118,24 +2114,6 @@ class CEmitter
                "; not proven for every loop iteration)";
     }
 
-    // The C literal for curlee_bounds_guard's `len` argument when reused
-    // for a narrowing store: one past the element kind's max value (so
-    // `0 <= v < len` matches the obligation `0 <= v <= max`). Only called
-    // for U8/U16/U32; U64's own max does not fit int64_t (see
-    // guard_narrowing_value).
-    static std::string narrowing_bound_literal(curlee::types::TypeKind kind)
-    {
-        switch (kind)
-        {
-        case curlee::types::TypeKind::U8:
-            return "256";
-        case curlee::types::TypeKind::U16:
-            return "65536";
-        default:
-            return "4294967296"; // U32
-        }
-    }
-
     // Wraps an already-emitted value expression with the runtime range
     // guard when the verifier could not prove it fits the target array's
     // unsigned element width for every loop iteration; otherwise returns
@@ -2159,6 +2137,25 @@ class CEmitter
         const std::string bound = narrowing_bound_literal(*kind);
         return "curlee_bounds_guard(" + value + ", " + bound + ", \"" + msg +
                "\")";
+    }
+
+    // Wraps an already-emitted `/`/`%` operand pair with the runtime
+    // divisor guard (issue #326), recording that the prologue must
+    // define the helper. Float division is untouched (see
+    // is_float_divmod).
+    std::string guard_divmod(Span span, const std::string& lhs,
+                             const std::string& rhs, bool is_mod)
+    {
+        if (codegen_detail::is_float_divmod(type_info_,
+                                            current_expr_id_))
+        {
+            return is_mod ? "(" + lhs + " % " + rhs + ")"
+                          : "(" + lhs + " / " + rhs + ")";
+        }
+        uses_divmod_guard_ = true;
+        const std::string msg = escape_c_string(
+            divmod_guard_message(current_function_name_, span, is_mod));
+        return divmod_guard_text(lhs, rhs, msg, is_mod);
     }
 
     // `arr[i] = v;` is a plain C array element write: the array binding
@@ -2481,9 +2478,9 @@ class CEmitter
         case TokenKind::Star:
             return "(" + lhs + " * " + rhs + ")";
         case TokenKind::Slash:
-            return "(" + lhs + " / " + rhs + ")";
+            return guard_divmod(span, lhs, rhs, false);
         case TokenKind::Percent:
-            return "(" + lhs + " % " + rhs + ")";
+            return guard_divmod(span, lhs, rhs, true);
         case TokenKind::Amp:
             return "(" + lhs + " & " + rhs + ")";
         case TokenKind::Pipe:
