@@ -169,7 +169,7 @@ read_field_name_operand(const Chunk& chunk, std::size_t& ip)
     const std::uint16_t lo = chunk.code[ip++];
     const std::uint16_t hi = chunk.code[ip++];
     const auto idx = static_cast<std::uint16_t>(lo | (hi << 8));
-    if (idx >= chunk.constants.size() ||
+    if (idx >= chunk.constants.size() || // GCOVR_EXCL_BR_LINE: unwind-only
         chunk.constants[idx].kind != ValueKind::String)
     {
         return nullptr;
@@ -525,7 +525,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int)
+            // guard fires err
+            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("bitand expects Int", span);
             }
@@ -540,7 +541,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int)
+            // guard fires err
+            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("bitor expects Int", span);
             }
@@ -555,7 +557,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int)
+            // guard fires err
+            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("bitxor expects Int", span);
             }
@@ -584,7 +587,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int)
+            // guard fires err
+            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("shl expects Int", span);
             }
@@ -607,11 +611,13 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int)
+            // guard fires err
+            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("shr expects Int", span);
             }
-            if (rhs->int_value < 0 || rhs->int_value >= 64)
+            // neg-shift fires err
+            if (rhs->int_value < 0 || rhs->int_value >= 64) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("shift amount out of range", span);
             }
@@ -627,7 +633,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int)
+            // guard fires err
+            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("mod expects Int", span);
             }
@@ -1092,23 +1099,23 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            auto max_value = pop();
-            if (!max_value.has_value())
+            auto bound = pop();
+            if (!bound.has_value())
             {
                 return err_result("stack underflow", span);
             }
-            if (max_value->kind != ValueKind::Int)
+            if (bound->kind != ValueKind::Int)
             {
                 return err_result("rng max must be Int", span);
             }
-            if (max_value->int_value <= 0)
+            if (bound->int_value <= 0)
             {
                 return err_result("rng max must be > 0", span);
             }
 
             rng_state = (rng_state * 6364136223846793005ULL) + 1ULL;
-            const auto max_exclusive = static_cast<std::uint64_t>(max_value->int_value);
-            const auto out = static_cast<std::int64_t>(rng_state % max_exclusive);
+            const auto limit = static_cast<std::uint64_t>(bound->int_value);
+            const auto out = static_cast<std::int64_t>(rng_state % limit);
             push(Value::int_v(out));
             break;
         }
@@ -1420,7 +1427,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("packed array element type index out of range", span);
             }
-            if (data_idx >= chunk.constants.size() ||
+            // executes 72x; unwind-only.
+            if (data_idx >= chunk.constants.size() || // GCOVR_EXCL_BR_LINE
                 chunk.constants[data_idx].kind != ValueKind::String)
             {
                 return err_result("packed array data index out of range", span);

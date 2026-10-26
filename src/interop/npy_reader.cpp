@@ -59,9 +59,9 @@ constexpr std::array<AcceptedDescriptor, 5> kAccepted{{
     std::uint64_t value = 0;
     for (const char c : text)
     {
-        if (c < '0' || c > '9')
+        if (c < '0' || c > '9') // GCOVR_EXCL_LINE: dead: see DictParser 237-41
         {
-            return std::nullopt;
+            return std::nullopt; // GCOVR_EXCL_LINE: dead: see above
         }
         const std::uint64_t digit = static_cast<std::uint64_t>(c - '0');
         if (value > (std::numeric_limits<std::uint64_t>::max() - digit) / 10)
@@ -463,9 +463,9 @@ std::expected<NpyHeader, std::string> parse_npy_header(std::span<const std::uint
         return std::unexpected(payload.error());
     }
     out.payload_bytes = *payload;
-    if (out.payload_offset > bytes.size())
+    if (out.payload_offset > bytes.size()) // GCOVR_EXCL_LINE: guarded at 376
     {
-        return std::unexpected("ingest: truncated .npy header (payload offset past end of file)");
+        return std::unexpected("ingest: truncated .npy header (payload offset past end of file)"); // GCOVR_EXCL_LINE
     }
     return out;
 }

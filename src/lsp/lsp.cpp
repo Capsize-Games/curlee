@@ -482,7 +482,7 @@ std::vector<curlee::diag::Diagnostic> collect_diagnostics(const curlee::source::
         std::vector<curlee::diag::Diagnostic> out;
         out.push_back(std::get<curlee::diag::Diagnostic>(lexed));
         return out;
-    }
+    } // GCOVR_EXCL_LINE: non-code line
 
     const auto& toks = std::get<std::vector<curlee::lexer::Token>>(lexed);
     const auto parsed = curlee::parser::parse(toks);

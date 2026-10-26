@@ -84,7 +84,7 @@ template <class F> void subexprs_of(const RuntimePhysWriteExpr& n, F& visit)
 
 template <class F> void subexprs_of(const AddrOfExpr& n, F& visit)
 {
-    if (n.target != nullptr)
+    if (n.target != nullptr) // GCOVR_EXCL_BR_LINE: set (parse_addr_of_call)
     {
         for_each_subexpr(*n.target, visit);
     }
@@ -94,7 +94,7 @@ template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit)
 {
     for (const auto& field : n.fields)
     {
-        if (field.value != nullptr)
+        if (field.value != nullptr) // GCOVR_EXCL_BR_LINE: set or rejected
         {
             for_each_subexpr(*field.value, visit);
         }

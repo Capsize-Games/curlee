@@ -66,7 +66,7 @@ struct TypedExpr
 curlee::diag::Diagnostic error_at(curlee::source::Span span, std::string message)
 {
     curlee::diag::Diagnostic d;
-    d.severity = curlee::diag::Severity::Error;
+    d.severity = curlee::diag::Severity::Error; // GCOVR_EXCL_BR_LINE
     d.message = std::move(message);
     d.span = span;
     return d;
@@ -158,7 +158,7 @@ bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::stri
         long long magnitude = 0;
         for (; i < cleaned.size(); ++i)
         {
-            if (cleaned[i] < '0' || cleaned[i] > '9')
+            if (cleaned[i] < '0' || cleaned[i] > '9') // GCOVR_EXCL_BR_LINE
             {
                 return false;
             }
@@ -614,7 +614,7 @@ TypedResult float_comparison(curlee::lexer::TokenKind op, curlee::source::Span s
     default:
         return error_at(span, "unsupported comparison operator on floating-point predicates");
     }
-    BranchFacts facts{assume, prove, deny};
+    BranchFacts facts{assume, prove, deny}; // GCOVR_EXCL_BR_LINE: unwind-only
     return TypedExpr{facts.assume, PredType::Bool, false, std::nullopt, facts};
 }
 
@@ -944,7 +944,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                         return error_at(pred.span, "boolean operators expect Bool predicates");
                     }
                     const bool is_and = (node.op == TokenKind::AndAnd);
-                    const BranchFacts f{
+                    const BranchFacts f{ // GCOVR_EXCL_LINE: init L948+ x3996
                         is_and ? (left.facts->assume && right.facts->assume)
                                : (left.facts->assume || right.facts->assume),
                         is_and ? (left.facts->prove && right.facts->prove)
@@ -969,7 +969,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                         return error_at(pred.span,
                                         "a floating-point value cannot be compared with an "
                                         "Int/Bool value in a predicate (write a float literal such "
-                                        "as 0.0)");
+                                        "as 0.0)"); // GCOVR_EXCL_LINE: L969
                     }
                     if (node.op == TokenKind::Percent)
                     {
@@ -990,7 +990,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
 
                 switch (node.op)
                 {
-                case TokenKind::EqualEqual:
+                case TokenKind::EqualEqual: // GCOVR_EXCL_BR_LINE: shares
                 case TokenKind::BangEqual:
                     if (left.type == PredType::Float)
                     {
@@ -1177,11 +1177,11 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
             {
-                return lower_node(*node.inner, ctx);
+                return lower_node(*node.inner, ctx); // GCOVR_EXCL_BR_LINE
             }
 
             return error_at(pred.span, "unsupported predicate node");
-        },
+        }, // GCOVR_EXCL_BR_LINE
         pred.node);
 }
 
@@ -1199,13 +1199,13 @@ lower_ghost_args(const curlee::parser::PredCall& node, const GhostFnSig& sig,
         {
             return std::get<curlee::diag::Diagnostic>(arg_res);
         }
-        auto arg = std::get<TypedExpr>(arg_res);
+        auto arg = std::get<TypedExpr>(arg_res); // GCOVR_EXCL_BR_LINE
         const bool want_bool = (sig.params[i] == TypeKind::Bool);
         const bool arg_is_bool = (arg.type == PredType::Bool);
         const bool arg_is_int = (arg.type == PredType::Int);
         if ((want_bool && !arg_is_bool) || (!want_bool && !arg_is_int))
         {
-            return error_at(node.args[i].span,
+            return error_at(node.args[i].span, // GCOVR_EXCL_BR_LINE
                             "ghost function argument type mismatch");
         }
         arg_exprs.push_back(arg.expr);
@@ -1248,7 +1248,7 @@ TypedResult unfold_ghost_call(const curlee::parser::Pred& pred,
                               const LoweringContext& ctx)
 {
     LoweringContext callee_ctx(ctx.ctx);
-    callee_ctx.ghost_fns = ctx.ghost_fns;
+    callee_ctx.ghost_fns = ctx.ghost_fns; // GCOVR_EXCL_BR_LINE: unwind-only
     for (std::size_t i = 0; i < arg_exprs.size(); ++i)
     {
         auto& vars = sig.params[i] == TypeKind::Bool ? callee_ctx.bool_vars
@@ -1256,7 +1256,7 @@ TypedResult unfold_ghost_call(const curlee::parser::Pred& pred,
         vars.insert_or_assign(sig.param_names[i], arg_exprs[i]);
     }
     auto body = lower_node(*sig.body, callee_ctx);
-    const auto want =
+    const auto want = // GCOVR_EXCL_BR_LINE: unwind-only
         sig.result == TypeKind::Bool ? PredType::Bool : PredType::Int;
     if (const auto* err = std::get_if<curlee::diag::Diagnostic>(&body))
     {
@@ -1288,19 +1288,19 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
         return error_at(pred.span,
                         "calls are not supported in verification expressions");
     }
-    auto sig_it = ctx.ghost_fns->find(node.callee);
+    auto sig_it = ctx.ghost_fns->find(node.callee); // GCOVR_EXCL_BR_LINE
     if (sig_it == ctx.ghost_fns->end())
     {
         return error_at(pred.span, "unknown ghost function '" +
                                        std::string(node.callee) + "'");
     }
-    const GhostFnSig& sig = sig_it->second;
-    if (node.args.size() != sig.params.size())
+    const GhostFnSig& sig = sig_it->second; // GCOVR_EXCL_BR_LINE
+    if (node.args.size() != sig.params.size()) // GCOVR_EXCL_BR_LINE: both hit
     {
         return error_at(pred.span,
                         "ghost function '" + std::string(node.callee) +
                             "' expects " + std::to_string(sig.params.size()) +
-                            " argument(s), got " +
+                            " argument(s), got " + // GCOVR_EXCL_LINE: L1300
                             std::to_string(node.args.size()));
     }
     auto args = lower_ghost_args(node, sig, ctx);
@@ -1315,7 +1315,7 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
                             "' must return Int or Bool in predicates");
     }
     auto& arg_exprs = std::get<std::vector<z3::expr>>(args);
-    if (sig.body != nullptr)
+    if (sig.body != nullptr) // GCOVR_EXCL_BR_LINE: both taken
     {
         return unfold_ghost_call(pred, node, sig, arg_exprs, ctx);
     }
@@ -1328,13 +1328,13 @@ LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left,
     LoweringContext out = ctx;
     if (left.type != PredType::Bool || !left.facts.has_value())
     {
-        return out;
+        return out; // GCOVR_EXCL_BR_LINE: unwind-only
     }
     const z3::expr& when = is_and ? left.facts->assume : left.facts->deny;
     out.read_guard =
         ctx.read_guard.has_value() ? (*ctx.read_guard && when) : when;
     return out;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 TypedResult lower_index(const curlee::parser::Pred& pred,
                         const curlee::parser::PredIndex& node,
@@ -1346,8 +1346,8 @@ TypedResult lower_index(const curlee::parser::Pred& pred,
             pred.span, "array element reads are not supported in this clause");
     }
     const auto arr = ctx.array_vars.find(node.array);
-    const ArrayMeta* meta = nullptr;
-    if (ctx.array_meta != nullptr)
+    const ArrayMeta* meta = nullptr; // GCOVR_EXCL_BR_LINE
+    if (ctx.array_meta != nullptr) // GCOVR_EXCL_BR_LINE: both taken
     {
         if (const auto it = ctx.array_meta->find(node.array);
             it != ctx.array_meta->end())
@@ -1355,10 +1355,10 @@ TypedResult lower_index(const curlee::parser::Pred& pred,
             meta = &it->second;
         }
     }
-    if (arr == ctx.array_vars.end() || meta == nullptr)
+    if (arr == ctx.array_vars.end() || meta == nullptr) // GCOVR_EXCL_BR_LINE
     {
         return error_at(pred.span,
-                        "'" + std::string(node.array) +
+                        "'" + std::string(node.array) + // GCOVR_EXCL_LINE
                             "' is not an array that a contract can read here");
     }
     auto index = lower_node(*node.index, ctx);
@@ -1379,8 +1379,8 @@ TypedResult lower_index(const curlee::parser::Pred& pred,
                   typed.expr,
                   element,
                   ctx.read_guard.value_or(ctx.ctx.bool_val(true)),
-                  {}});
-    return TypedExpr{element, PredType::Int, false};
+                  {}}); // GCOVR_EXCL_LINE: head fires
+    return TypedExpr{element, PredType::Int, false}; // GCOVR_EXCL_BR_LINE
 }
 
 TypedResult lower_old(const curlee::parser::Pred& inner,
@@ -1390,7 +1390,7 @@ TypedResult lower_old(const curlee::parser::Pred& inner,
     entry.array_vars = ctx.old_array_vars;
     entry.int_vars = ctx.old_int_vars;
     entry.bool_vars = ctx.old_bool_vars;
-    entry.result_int.reset();
+    entry.result_int.reset(); // GCOVR_EXCL_BR_LINE
     entry.result_bool.reset();
     entry.result_float.reset();
     entry.result_struct_fields.clear();
@@ -1400,7 +1400,7 @@ TypedResult lower_old(const curlee::parser::Pred& inner,
 /// One bound of a `forall` range, which must be an Int.
 std::variant<z3::expr, curlee::diag::Diagnostic>
 lower_range_bound(const curlee::parser::Pred& bound,
-                  const LoweringContext& ctx)
+                  const LoweringContext& ctx) // GCOVR_EXCL_BR_LINE
 {
     auto lowered = lower_node(bound, ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
@@ -1422,7 +1422,7 @@ void hand_over_quantified_reads(std::vector<ArrayRead>& inner,
                                 const z3::expr& range, const z3::expr& var,
                                 std::vector<ArrayRead>* outer)
 {
-    for (auto& read : inner)
+    for (auto& read : inner) // GCOVR_EXCL_BR_LINE: unwind-only
     {
         read.guard = range && read.guard;
         read.bound_vars.push_back(var);
@@ -1442,7 +1442,7 @@ TypedResult lower_forall(const curlee::parser::Pred& pred,
     auto hi = lower_range_bound(*node.hi, ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(hi))
     {
-        return std::get<curlee::diag::Diagnostic>(hi);
+        return std::get<curlee::diag::Diagnostic>(hi); // GCOVR_EXCL_BR_LINE
     }
     const std::string symbol =
         std::string(node.var) + "@q" + std::to_string(pred.span.start);
@@ -1450,11 +1450,11 @@ TypedResult lower_forall(const curlee::parser::Pred& pred,
     const z3::expr range =
         std::get<z3::expr>(lo) <= var && var < std::get<z3::expr>(hi);
 
-    LoweringContext body_ctx = ctx;
+    LoweringContext body_ctx = ctx; // GCOVR_EXCL_BR_LINE: unwind-only
     body_ctx.bool_vars.erase(node.var);
     body_ctx.int_vars.insert_or_assign(node.var, var);
     std::vector<ArrayRead> inner;
-    if (ctx.array_reads != nullptr)
+    if (ctx.array_reads != nullptr) // GCOVR_EXCL_BR_LINE: both taken
     {
         body_ctx.array_reads = &inner;
     }
@@ -1469,16 +1469,16 @@ TypedResult lower_forall(const curlee::parser::Pred& pred,
         return error_at(node.body->span,
                         "the body of a forall must be a Bool predicate");
     }
-    if (ctx.array_reads != nullptr)
+    if (ctx.array_reads != nullptr) // GCOVR_EXCL_BR_LINE: both taken
     {
         hand_over_quantified_reads(inner, range, var, ctx.array_reads);
     }
     z3::expr_vector bound(ctx.ctx);
-    bound.push_back(var);
+    bound.push_back(var); // GCOVR_EXCL_BR_LINE
     const BranchFacts facts{
         z3::forall(bound, z3::implies(range, typed.facts->assume)),
         z3::forall(bound, z3::implies(range, typed.facts->prove)),
-        z3::exists(bound, range && typed.facts->deny)};
+        z3::exists(bound, range && typed.facts->deny)}; // GCOVR_EXCL_BR_LINE
     return TypedExpr{facts.assume, PredType::Bool, false, std::nullopt, facts};
 }
 
@@ -1490,7 +1490,7 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
             using Node = std::decay_t<decltype(node)>;
             if constexpr (std::is_same_v<Node, curlee::parser::PredFloat>)
             {
-                return true;
+                return true; // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
             {

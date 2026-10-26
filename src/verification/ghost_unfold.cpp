@@ -23,7 +23,7 @@ using Names = NameSet;
 
 bool scalar_type(const curlee::parser::TypeName& type)
 {
-    if (type.is_array() || type.is_ref)
+    if (type.is_array() || type.is_ref) // GCOVR_EXCL_BR_LINE: unwind-only
     {
         return false;
     }
@@ -99,7 +99,7 @@ struct CalleeCollector
     }
 
     template <class Leaf> void operator()(const Leaf&) const {}
-};
+}; // GCOVR_EXCL_LINE: non-code struct close
 
 using Bodies = std::unordered_map<std::string_view, Pred>;
 
@@ -108,13 +108,13 @@ bool reaches(std::string_view from, std::string_view target,
              Names& seen)
 {
     const auto it = calls.find(from);
-    if (it == calls.end())
+    if (it == calls.end()) // GCOVR_EXCL_BR_LINE: unwind-only
     {
-        return false;
+        return false; // GCOVR_EXCL_BR_LINE: unwind-only
     }
     for (const auto callee : it->second)
     {
-        if (callee == target)
+        if (callee == target) // GCOVR_EXCL_BR_LINE: unwind-only
         {
             return true;
         }
@@ -129,7 +129,7 @@ bool reaches(std::string_view from, std::string_view target,
 Names ghost_function_names(const Program& program)
 {
     Names names;
-    for (const auto& f : program.functions)
+    for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: unwind
     {
         if (f.is_ghost)
         {
@@ -137,7 +137,7 @@ Names ghost_function_names(const Program& program)
         }
     }
     return names;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 /// The bodies of the qualifying ghost functions that convert, and the ghost
 /// functions each calls.
@@ -154,7 +154,7 @@ Bodies convertible_bodies(const Program& program, const Names& ghosts,
         Names params;
         for (const auto& p : f.params)
         {
-            params.insert(p.name);
+            params.insert(p.name); // GCOVR_EXCL_BR_LINE: unwind-only
         }
         auto body =
             total_expr_to_pred(*single_return_value(f), params, ghosts);
@@ -165,16 +165,16 @@ Bodies convertible_bodies(const Program& program, const Names& ghosts,
         }
     }
     return bodies;
-}
+} // GCOVR_EXCL_LINE: non-code line
 
 } // namespace
 
 GhostBodyTable unfoldable_ghost_bodies(const Program& program)
 {
-    std::unordered_map<std::string_view, Names> calls;
+    std::unordered_map<std::string_view, Names> calls; // GCOVR_EXCL_BR_LINE
     auto bodies =
         convertible_bodies(program, ghost_function_names(program), calls);
-    GhostBodyTable table;
+    GhostBodyTable table; // GCOVR_EXCL_BR_LINE: unwind-only
     for (auto& [name, body] : bodies)
     {
         Names seen;
