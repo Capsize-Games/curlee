@@ -5128,16 +5128,18 @@ class Verifier
         // must not silently skip a marked function. Lower arithmetic
         // nodes with `lower_expr` so the range obligations fire; the
         // subtree is already lowered, so it is not walked again.
-        if (strict_overflow_enabled() &&
-            (std::holds_alternative<curlee::parser::BinaryExpr>(e.node) ||
-             std::holds_alternative<curlee::parser::UnaryExpr>(e.node)))
+        if (std::holds_alternative<curlee::parser::BinaryExpr>(e.node) ||
+            std::holds_alternative<curlee::parser::UnaryExpr>(e.node))
         {
-            auto lowered = lower_expr(e);
-            if (std::holds_alternative<Diagnostic>(lowered))
+            if (strict_overflow_enabled())
             {
-                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                auto lowered = lower_expr(e);
+                if (std::holds_alternative<Diagnostic>(lowered))
+                {
+                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                }
+                return;
             }
-            return;
         }
         auto visit = [&](const Expr& child) { walk_expr_for_obligations(child); };
         if (for_each_structural_expr_child(e, visit))
