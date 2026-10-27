@@ -1,67 +1,60 @@
 # Curlee documentation
 
-This directory holds in-repo documentation. The detailed, evolving language
-reference (supported fragment, syntax, modules, execution model, release
-policy) currently lives in the project's GitHub wiki, which is the source of
-truth while Curlee is in "production-readiness stabilization":
+Maintained project documentation lives in this directory. The GitHub Wiki has
+been migrated into the repository; see [the migration provenance](wiki-migration-history.md)
+for the source revision and author of each imported page. The wiki is no longer
+the documentation authority.
 
-- Wiki home: https://github.com/w4ffl35/curlee/wiki
-- Supported fragment + stability: https://github.com/w4ffl35/curlee/wiki/Stability-and-Supported-Fragment
+## Current references
 
-> If this repository is transferred to a different owner/organization, update
-> the wiki links above (and in the README) to the new location.
-
-## In-repo resources
-
-| File | Purpose |
+| Page | Purpose |
 | --- | --- |
-| [`../README.md`](../README.md) | Project overview, build & run instructions |
-| [`modules.md`](modules.md) | Import resolution, merged visibility, and module linking |
-| [`cpp23-best-practices.md`](cpp23-best-practices.md) | C++23 reference for LLM agents contributing code |
-| [`loop-contracts.md`](loop-contracts.md) | Loop invariants and `decreases` variant clauses (issue #261) |
-| [`contract-language.md`](contract-language.md) | What `requires`/`ensures` can state: ghost functions, array reads, static invariants, `modifies` |
-| [`fuel-contracts.md`](fuel-contracts.md) | Static fuel bounds / WCET contract clauses (issue #262) |
-| [`addr-of.md`](addr-of.md) | `addr_of(arr)` — physical address of a Curlee-owned array (issue #286) and the alignment guarantee |
-| [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Contributor guide |
-| [`../SECURITY.md`](../SECURITY.md) | Vulnerability reporting |
-| [`../.github/compatibility-policy.json`](../.github/compatibility-policy.json) | Semver/bundle-format compatibility policy |
-| [`../plans/issues/10-float-type-verification.md`](../plans/issues/10-float-type-verification.md) | Decision doc + F1/F2/F3 implementation logs: floating-point type (`F32`/`F64`) and its verification strategy (issue #305) — **implemented** (F1 front end + F2 execution + F3 verification); i386 freestanding and `build --link` exclude floats (#314) |
-| [`../plans/issues/11-constant-array-ingestion.md`](../plans/issues/11-constant-array-ingestion.md) | Spec + I-A implementation log: build-time constant-array ingestion from `.npy` into module-level `static` arrays (issue #306, tracker #311) — **implemented for integer element kinds**; float payloads (I-B) and `--ingest-root`/`--ingest-hash` (I-C) not shipped |
-| [`../LICENSE`](../LICENSE) | MIT license |
+| [`Stability-and-Supported-Fragment.md`](Stability-and-Supported-Fragment.md) | Implemented language and target support |
+| [`Language-Syntax.md`](Language-Syntax.md) | Syntax reference |
+| [`Verification-Scope.md`](Verification-Scope.md) | What verification proves and the limits of its logic |
+| [`Modules-and-Imports.md`](Modules-and-Imports.md) | Import resolution, visibility, and module linking |
+| [`Running-Programs.md`](Running-Programs.md) | VM, freestanding build, capabilities, and execution behavior |
+| [`Bundles.md`](Bundles.md) | Bundle format and local bundle commands |
+| [`bundle-distribution.md`](bundle-distribution.md) | Distribution status and deferral rationale |
+| [`platform-support.md`](platform-support.md) | Host-platform boundary and build evidence |
+| [`verification-roadmap.md`](verification-roadmap.md) | Use case, scope rules, and tracked verification work |
+| [`governance-plan.md`](governance-plan.md) | Maintainer decisions that remain open |
 
-## Build & test quick reference
+## In-repository guides
+
+| Page | Purpose |
+| --- | --- |
+| [`contract-language.md`](contract-language.md) | Contracts over arrays and statics, ghost functions, frame clauses, and static invariants |
+| [`loop-contracts.md`](loop-contracts.md) | Loop invariants, `decreases`, `break`, and `continue` |
+| [`fuel-contracts.md`](fuel-contracts.md) | Static fuel bounds |
+| [`modules.md`](modules.md) | Import and visibility rules |
+| [`addr-of.md`](addr-of.md) | `addr_of` behavior and alignment constraints |
+| [`cpp23-best-practices.md`](cpp23-best-practices.md) | C++23 implementation guidance |
+| [`quality-checks.md`](quality-checks.md) | Curlee source quality checks |
+| [`llm-system-prompt.md`](llm-system-prompt.md) | Prompt used by the sample-generation workflow |
+| [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Contribution process |
+| [`../SECURITY.md`](../SECURITY.md) | Vulnerability reporting |
+| [`../LICENSE`](../LICENSE) and [`../LICENSE_SCOPE.md`](../LICENSE_SCOPE.md) | Current license and scope |
+
+## Migrated proposals and historical pages
+
+Pages named `Future` or otherwise labeled as proposals describe unimplemented
+designs, not current language commitments. The RC validation report is a
+historical record. The release checklist contains release targets and evidence
+that must be checked against the current workflows before a release. The
+provenance index distinguishes these pages from current references.
+
+## Build and test quick reference
+
+On Linux, install CMake, Ninja, a C++23 compiler, `pkg-config`, and Z3
+development files (or allow CMake to build its pinned Z3 dependency):
 
 ```bash
-# Dependencies (Ubuntu/Debian): cmake ninja-build g++ libz3-dev pkg-config
 cmake --preset linux-debug
 cmake --build --preset linux-debug
 ctest --preset linux-debug --output-on-failure
-
 bash scripts/smoke.sh
 ```
 
-If `libz3-dev` is not installed, CMake automatically fetches and builds Z3 from
-source (vendored path). This is exercised in CI so it keeps working.
-
-## Status notes
-
-- **Python interop is stubbed.** `python_ffi.call` is not yet implemented;
-  see the README for details.
-- **Post-MVP status.** Floats (`F32`/`F64`) are **implemented**: the front end
-  (F1), VM execution and freestanding x86_64 codegen (F2), and float contracts
-  over the linear real + error-budget model (F3) — issue #305. Named exceptions:
-  i386 freestanding and `curlee build --link` reject floats (#314), computed-float
-  equality is a hard error, and a symbolic weight × state product is out of the
-  contract fragment (#312). Constant-array ingestion (`ingest(...)`, issue #306
-  track 1, tracker #311) is **implemented for integer element kinds**; float
-  payloads are not. Open follow-ups: #309 (F4 / `QF_FP`), #310 (float array
-  element kinds), #312 (verifier-visible ingested constants), #313 (bare-`return`
-  bounds hole), #314 (SSE boot path), #315 (CLI bare-relative-filename + `import`
-  SIGABRT). This work lives on branch `issues/305-306-float-and-ingest`,
-  committed and **unpushed**.
-- **Coverage gate.** `scripts/coverage.sh` defaults to a 94% line threshold;
-  the CI gate enforces 100% line/branch/function over the non-excluded surface.
-- **`assert()` in release builds.** Curlee uses `assert()` for internal
-  invariants in the parser, resolver, verifier, and LSP. These compile out
-  under `NDEBUG` (release builds). This is an accepted trade-off while the
-  codebase stabilizes; see CONTRIBUTING.md.
+The supported host boundary and the current CI matrix are recorded in
+[`platform-support.md`](platform-support.md).
