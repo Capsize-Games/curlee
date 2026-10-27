@@ -87,7 +87,7 @@ implied.
   remain accepted by the typechecker and supported runtime paths.
 - Contract integer arithmetic is unbounded despite fixed-width runtime
   arithmetic. This known gap was reproduced during review and remains in
-  [issue #320](https://github.com/w4ffl35/curlee/issues/320). Do not rely on an
+  [issue #338](https://github.com/w4ffl35/curlee/issues/338). Do not rely on an
   accepted proof involving integer overflow as evidence of the corresponding
   runtime property.
 - Planned typestate and relational/equivalence verification are tracked in
