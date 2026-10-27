@@ -170,6 +170,7 @@ find_definition_span(const Analysis& analysis, const std::string& text,
         if (span_contains(use.span, offset))
         {
             const auto sym_index = static_cast<std::size_t>(use.target.value);
+            // ASSERT_INVARIANT: lsp.resolution-symbol-index
             assert(sym_index <
                    analysis.resolution.symbols.size()); // GCOVR_EXCL_LINE
             const auto& sym = analysis.resolution.symbols[sym_index];

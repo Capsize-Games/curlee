@@ -59,6 +59,7 @@ std::optional<Model> Solver::model_for(const std::vector<z3::expr>& vars) const
         return std::nullopt;
     }
 
+    // ASSERT_INVARIANT: solver.sat-has-model
     assert(last_model_.has_value()); // GCOVR_EXCL_LINE
 
     Model model;

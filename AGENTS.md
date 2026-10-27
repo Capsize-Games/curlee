@@ -1,0 +1,35 @@
+# Resource limits for agent work
+
+Owner correction, 2026-10-22: concurrent workers exhausted this workstation's
+resources and locked up the desktop. Preserve these limits across handoffs.
+
+- Run at most one Luna worker at a time. Do not start additional workers to
+  increase throughput.
+- Serialize builds, coverage, fuzzing and tests. Use one compiler job and one
+  test job, low CPU and I/O priority, and a memory budget.
+- Run heavy commands through `python3 scripts/run_limited.py <command> ...`.
+  Exit status 75 means the resource reserve or exclusive job slot is
+  unavailable; continue lightweight work instead of bypassing the guard.
+- Normal guarded processes have a 2 GiB `RLIMIT_AS` address-space cap. ASan
+  maps 16+ TiB of virtual shadow address space on 64-bit systems without
+  reserving that amount of physical RAM, so only the bounded fuzz execution
+  step may use `python3 scripts/run_limited.py --asan-fuzzer ...`; this mode
+  raises the virtual address-space cap to 64 TiB while retaining the same
+  exclusive slot, one-CPU affinity, low priorities, host-memory reserve, and
+  2 GiB aggregate RSS monitor. Every libFuzzer run in this mode must set
+  `-rss_limit_mb=512 -malloc_limit_mb=128`. Never use this mode for configure,
+  build, test, coverage, or other commands.
+- Keep at least 5 GiB of system memory available. Do not start heavy work
+  below 6 GiB available; stop this task's job if the reserve is reached.
+- Limit a build or test process tree to 2 GiB and avoid task-induced swapping.
+  If resource controls are unavailable, use a monitored process group and
+  per-process address-space limits; do not run an unrestricted build.
+- The guard also records `SwapFree` at job start and stops its process group
+  with exit status 75 if system swap use grows by more than 64 MiB, regardless
+  of which workload caused the change.
+- Redirect compiler output to a log and inspect bounded excerpts. Do not
+  stream thousands of warnings into the chat.
+- Reuse completed checks and build objects. Keep generated builds on the
+  task's external build volume while the root filesystem has little space.
+- Review changes adversarially before committing. Passing review does not
+  replace the repository's test and release gates.

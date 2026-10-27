@@ -35,3 +35,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/quality_gate.py --base "${{ steps.base.outputs.base }}"
+
+      - name: Enforce production assert inventory
+        run: |
+          set -euo pipefail
+          python3 scripts/assert_inventory.py
+          python3 tests/assert_inventory_tests.py

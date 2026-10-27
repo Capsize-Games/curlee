@@ -171,7 +171,7 @@ static void vm_seeded_run_wrapper_should_fill_profile_fields()
 {
     using namespace curlee::vm;
 
-    // Success path: profile uses the provided fuel as remaining when no out-of-fuel error.
+    // Success path: profile records the instructions consumed and remaining.
     {
         Chunk chunk;
         chunk.emit_constant(Value::int_v(1));
@@ -183,9 +183,9 @@ static void vm_seeded_run_wrapper_should_fill_profile_fields()
         {
             fail("expected seeded wrapper run to succeed");
         }
-        if (res.profile.fuel_limit != 7 || res.profile.fuel_used != 0 ||
-            res.profile.fuel_remaining != 7 || !res.profile.rng_seed.has_value() ||
-            *res.profile.rng_seed != std::uint64_t{123})
+        if (res.profile.fuel_limit != 7 || res.profile.fuel_used != 2 ||
+            res.profile.fuel_remaining != 5 ||
+            res.profile.rng_seed != std::optional<std::uint64_t>{123})
         {
             fail("expected seeded wrapper profile fields on success");
         }

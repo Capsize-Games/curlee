@@ -2,11 +2,10 @@
 set -euo pipefail
 
 preset="linux-debug-coverage"
-# Keep this as an incremental ratchet rather than an aspirational goal.
-# Raise over time as coverage improves.
-fail_under="94"
-fail_under_branch=""
-fail_under_function=""
+# Merge and release require complete coverage of the measured surface.
+fail_under="100"
+fail_under_branch="100"
+fail_under_function="100"
 out_dir="build/coverage"
 exclude_throw_branches=1
 exclude_unreachable_branches=1
@@ -22,11 +21,13 @@ Builds + runs tests under coverage instrumentation, then prints a coverage summa
 Defaults:
   --preset      linux-debug-coverage
   --out         build/coverage
-  --fail-under  94
+  --fail-under  100
+  --fail-under-branch    100
+  --fail-under-function  100
 
 Notes:
   --fail-under is line coverage only.
-  Branch/function coverage thresholds are optional and only enforced when provided.
+  Line, branch and function coverage each default to a blocking 100%.
 
 Requires one of:
   - gcovr (recommended), or
@@ -72,6 +73,8 @@ done
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
+
+python3 scripts/coverage_exclusions.py
 
 cmake --preset "$preset"
 cmake --build --preset "$preset"
@@ -203,6 +206,38 @@ if command -v lcov >/dev/null 2>&1 && command -v genhtml >/dev/null 2>&1; then
     fi
   done <<<"$summary"
 
+  validate_metric() {
+    local label="$1" pct="$2" covered="$3" total="$4"
+    if [[ -z "$pct" || -z "$covered" || -z "$total" ]]; then
+      echo "FAIL: missing ${label} coverage metric or counts" >&2
+      exit 1
+    fi
+    if ! [[ "$pct" =~ ^[0-9]+(\.[0-9]+)?$ && "$covered" =~ ^[0-9]+$ &&
+            "$total" =~ ^[0-9]+$ ]] ||
+       ! awk -v p="$pct" -v c="$covered" -v t="$total" \
+         'BEGIN {
+           if (t <= 0 || c > t || p > 100) exit 1
+           d = p - 100*c/t
+           if (d < 0) d = -d
+           exit !(d <= 0.11)
+         }'; then
+      echo "FAIL: invalid ${label} coverage metric or counts" >&2
+      exit 1
+    fi
+  }
+  validate_metric line "$line_pct" "$line_covered" "$line_total"
+  validate_metric function "$func_pct" "$func_covered" "$func_total"
+  validate_metric branch "$branch_pct" "$branch_covered" "$branch_total"
+
+  require_exact_coverage() {
+    local label="$1" pct="$2" covered="$3" total="$4" threshold="$5"
+    if awk -v min="$threshold" 'BEGIN { exit !(min+0 == 100) }' &&
+       [[ "$covered" != "$total" ]]; then
+      echo "FAIL: ${label} coverage ${pct}% < 100% (not all counts covered)" >&2
+      exit 1
+    fi
+  }
+
   # Same key set the gcovr branch writes, so the ratchet reads either tool.
   cat > "$out_dir/coverage-summary.json" <<EOF
 {
@@ -239,6 +274,11 @@ EOF
         exit 1
       }
     fi
+
+    require_exact_coverage line "$line_pct" "$line_covered" "$line_total" "$fail_under"
+    require_exact_coverage function "$func_pct" "$func_covered" "$func_total" "$fail_under_function"
+    require_exact_coverage branch "$branch_pct" "$branch_covered" \
+      "$branch_total" "$fail_under_branch"
   fi
 
   echo ""

@@ -328,6 +328,7 @@ class Resolver
 
     void declare(std::string_view name, Span span, std::string_view kind)
     {
+        // ASSERT_INVARIANT: resolver.declare-active-scope
         assert(!scopes_.empty()); // GCOVR_EXCL_LINE
 
         auto& scope = scopes_.back();
@@ -730,6 +731,7 @@ class Resolver
         if (collect_member_chain(*e.base, parts))
         {
             parts.push_back(e.member);
+            // ASSERT_INVARIANT: resolver.member-chain-has-qualifier
             assert(parts.size() >= 2); // GCOVR_EXCL_LINE
 
             const std::string_view member = parts.back();
@@ -755,6 +757,7 @@ class Resolver
             if (module_key.has_value())
             {
                 const auto it_mod = modules_by_path_.find(*module_key);
+                // ASSERT_INVARIANT: resolver.module-key-resolves
                 assert(it_mod != modules_by_path_.end()); // GCOVR_EXCL_LINE
 
                 const auto it_export = it_mod->second.exports.find(member);
