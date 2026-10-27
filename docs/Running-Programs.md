@@ -59,6 +59,24 @@ Bundle workflow (v1):
 - `curlee bundle verify <out.bundle>` validates integrity.
 - `curlee run --bundle <out.bundle> <entry.curlee>` executes bundled bytecode deterministically.
 
+## Trust path (where a proof ends)
+
+A proof covers Curlee's model of the source. It does not cover:
+
+- the VM bytecode encoding of that model (`curlee run` path);
+- the emitted C and its compilation by the host C compiler and
+  linker (`curlee build` path);
+- the bundle encoding (the proof field is informational, not a
+  solver certificate);
+- boot, hardware, drivers, extern bodies, the solver, and the
+  toolchain (see [Assurance-Registry](Assurance-Registry.md)).
+
+Correspondence evidence today: the VM/C smoke corpus, the
+freestanding CI boot smoke, and fixed-seed deterministic runs.
+Bounds-check translation validation is planned in
+[issue #343](https://github.com/w4ffl35/curlee/issues/343). No new
+lowering or optimization lands without a validation argument.
+
 ## Determinism
 
 Curlee’s VM is designed to be deterministic (see [Glossary](Glossary.md)): given the same bytecode and inputs, it produces the same results.
