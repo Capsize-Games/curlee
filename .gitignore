@@ -1,4 +1,5 @@
 build/
+.venv/
 
 # Agent/harness scratch (never committed).
 .headlesscode/

@@ -28,7 +28,7 @@ def percent(data: dict, metric: str) -> float | None:
 def counts(data: dict, metric: str) -> tuple[int, int] | None:
     total = data.get(f"{metric}_total")
     covered = data.get(f"{metric}_covered")
-    if isinstance(total, int) and isinstance(covered, int):
+    if type(total) is int and type(covered) is int:
         return total, covered
     return None
 
@@ -37,12 +37,16 @@ def read_state(path: Path) -> dict[str, dict[str, float]]:
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("coverage summary must be a JSON object")
     state: dict[str, dict[str, float]] = {}
     for metric in METRICS:
         pair = counts(data, metric)
         if pair is None:
             continue
         total, covered = pair
+        if total <= 0 or covered < 0 or covered > total:
+            raise ValueError(f"invalid {metric} coverage counts: {covered}/{total}")
         state[metric] = {
             "total": total,
             "covered": covered,
@@ -50,6 +54,13 @@ def read_state(path: Path) -> dict[str, dict[str, float]]:
             "percent": percent(data, metric) or 0.0,
         }
     return state
+
+
+def missing_metrics(
+    state: dict[str, dict[str, float]],
+    metrics: tuple[str, ...],
+) -> list[str]:
+    return [metric for metric in metrics if metric not in state]
 
 
 def run_coverage(preset: str, out_dir: str) -> int:
@@ -133,6 +144,9 @@ def main() -> int:
     args = parse_args()
     baseline_path = Path(args.baseline)
     metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
+    if not metrics or any(metric not in METRICS for metric in metrics):
+        print(f"coverage-gate: metrics must be selected from: {', '.join(METRICS)}")
+        return 2
 
     if not baseline_path.exists() and not args.update_baseline:
         print(f"coverage-gate: no baseline at {baseline_path}")
@@ -150,7 +164,21 @@ def main() -> int:
             print("coverage-gate: coverage run failed")
             return 1
 
-    current = read_state(summary_path(args))
+    report_path = summary_path(args)
+    if not report_path.is_file():
+        print(f"coverage-gate: coverage report missing at {report_path}")
+        return 1
+
+    try:
+        current = read_state(report_path)
+    except (OSError, ValueError) as error:
+        print(f"coverage-gate: cannot read coverage report {report_path}: {error}")
+        return 1
+
+    missing = missing_metrics(current, metrics)
+    if missing:
+        print(f"coverage-gate: report is missing metrics: {', '.join(missing)}")
+        return 1
 
     if args.update_baseline:
         write_baseline(baseline_path, current)
@@ -158,7 +186,15 @@ def main() -> int:
         print(f"coverage-gate: baseline updated at {baseline_path}")
         return 0
 
-    baseline = read_state(baseline_path)
+    try:
+        baseline = read_state(baseline_path)
+    except (OSError, ValueError) as error:
+        print(f"coverage-gate: cannot read baseline {baseline_path}: {error}")
+        return 1
+    missing = missing_metrics(baseline, metrics)
+    if missing:
+        print(f"coverage-gate: baseline is missing metrics: {', '.join(missing)}")
+        return 1
     show(metrics, baseline, current)
     found = regressions(baseline, current, metrics)
     for metric, was, now in found:
