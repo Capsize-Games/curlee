@@ -452,6 +452,12 @@ endif()
 
 add_executable(curlee_parser_tests
   tests/parser_tests.cpp
+  tests/parser_added_cases_1.cpp
+  tests/parser_added_cases_2.cpp
+  tests/parser_added_cases_3.cpp
+  tests/parser_added_cases_1.cpp
+  tests/parser_added_cases_2.cpp
+  tests/parser_added_cases_3.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
 )
@@ -483,6 +489,20 @@ add_executable(curlee_lsp_internal_tests
 target_include_directories(curlee_lsp_internal_tests PRIVATE include)
 
 add_test(NAME curlee_lsp_internal_tests COMMAND curlee_lsp_internal_tests)
+
+add_executable(curlee_lsp_internal_added_tests
+  tests/lsp_internal_added_tests.cpp
+  ${CURLEE_LSP_JSON_SOURCES}
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+)
+target_include_directories(curlee_lsp_internal_added_tests PRIVATE include)
+add_test(NAME curlee_lsp_internal_added_tests COMMAND curlee_lsp_internal_added_tests)
 
 add_executable(curlee_lsp_gap_tests
   tests/lsp_gap_tests.cpp
@@ -568,6 +588,15 @@ add_executable(curlee_types_extra_tests
 target_include_directories(curlee_types_extra_tests PRIVATE include)
 add_test(NAME curlee_types_extra_tests COMMAND curlee_types_extra_tests)
 
+add_executable(curlee_types_extra_added_tests
+  tests/types_extra_added_tests.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+)
+target_include_directories(curlee_types_extra_added_tests PRIVATE include)
+add_test(NAME curlee_types_extra_added_tests COMMAND curlee_types_extra_added_tests)
+
 add_executable(curlee_training_data_tests
   tests/training_data_tests.cpp
 )
@@ -623,6 +652,7 @@ add_test(NAME curlee_cli_version_tests COMMAND curlee_cli_version_tests)
 
 add_executable(curlee_cli_bad_args_tests
   tests/cli_bad_args_tests.cpp
+  tests/cli_bad_args_added_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_cli_bad_args_tests PRIVATE include)
@@ -938,6 +968,7 @@ set_tests_properties(
 
 add_executable(curlee_vm_tests
   tests/vm_tests.cpp
+  tests/vm_array_guards_tests.cpp
   src/vm/vm.cpp
 )
 target_include_directories(curlee_vm_tests PRIVATE include)
@@ -1044,6 +1075,7 @@ set_tests_properties(curlee_e2e_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURC
 
 add_executable(curlee_compiler_tests
   tests/compiler_tests.cpp
+  tests/compiler_emitter_literal_tests.cpp
   src/compiler/emitter.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
@@ -1109,6 +1141,10 @@ add_test(NAME curlee_vm_integer_division_tests
 
 add_executable(curlee_verification_cost_model_tests
   tests/verification_cost_model_tests.cpp
+  tests/verification_cost_model_cases_1.cpp
+  tests/verification_cost_model_cases_2.cpp
+  tests/verification_cost_model_cases_3.cpp
+  tests/verification_cost_model_cases_4.cpp
 )
 target_include_directories(curlee_verification_cost_model_tests PRIVATE include)
 target_link_libraries(curlee_verification_cost_model_tests
@@ -1120,6 +1156,7 @@ add_test(NAME curlee_verification_cost_model_tests
 
 add_executable(curlee_verification_predicate_lowering_tests
   tests/verification_predicate_lowering_tests.cpp
+  tests/verification_predicate_lowering_added_tests.cpp
   src/verification/ghost_unfold.cpp
   src/verification/total_expr_pred.cpp
   src/verification/predicate_lowering.cpp
@@ -1140,6 +1177,11 @@ add_test(
 
 add_executable(curlee_verification_checker_tests
   tests/verification_checker_tests.cpp
+  tests/verification_checker_cases_1.cpp
+  tests/verification_checker_cases_2.cpp
+  tests/verification_checker_cases_3.cpp
+  tests/verification_checker_cases_4.cpp
+  tests/verification_checker_cases_5.cpp
   src/compiler/emitter.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
@@ -1194,6 +1236,10 @@ add_test(NAME curlee_expected_tests COMMAND curlee_expected_tests)
 
 add_executable(curlee_codegen_tests
   tests/codegen_tests.cpp
+  tests/codegen_direct_cases_1.cpp
+  tests/codegen_direct_cases_2.cpp
+  tests/codegen_direct_cases_3.cpp
+  tests/codegen_direct_cases_4.cpp
   ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_codegen_tests PRIVATE include)
