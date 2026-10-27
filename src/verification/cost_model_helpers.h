@@ -215,7 +215,6 @@ inline CostResult cost_index_read(const IndexExpr& node,
     using curlee::diag::Diagnostic;
         // An index read evaluates the base and the index once each
         // (bounds check in the access instruction), then // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
         // performs the load. Like the array case above, // GCOVR_EXCL_LINE
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // must recurse: an index expression can hide a call (e.g.
