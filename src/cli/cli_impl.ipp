@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+#include "cli_argument_helpers.h"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -39,6 +40,13 @@ namespace curlee::cli
 namespace
 {
 
+using cli_detail::DiagOutputFormat;
+using cli_detail::ProfileOutputFormat;
+using cli_detail::parse_diag_output_format;
+using cli_detail::parse_profile_output_format;
+using cli_detail::parse_size;
+using cli_detail::parse_u64;
+
 #ifndef CURLEE_VERSION
 #define CURLEE_VERSION "0.0.0"
 #endif
@@ -64,18 +72,6 @@ struct DependencyLockfile
     int format_version = kDepsLockFormatVersion;
     std::string entry_hash;
     std::vector<curlee::bundle::ImportPin> imports;
-};
-
-enum class DiagOutputFormat
-{
-    Text,
-    Json,
-};
-
-enum class ProfileOutputFormat
-{
-    Text,
-    Json,
 };
 
 struct RuntimeProfileOptions
@@ -436,7 +432,8 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
     const auto lexeme = std::string(int_pred->lexeme);
     const auto parsed = std::from_chars(lexeme.data(), lexeme.data() + lexeme.size(), declared);
     // dominated
-    if (parsed.ec != std::errc{} || parsed.ptr != lexeme.data() + lexeme.size()) // GCOVR_EXCL_BR_LINE
+    if (parsed.ec != std::errc{} ||
+        parsed.ptr != lexeme.data() + lexeme.size()) // GCOVR_EXCL_BR_LINE
     {
         return; // Unparsable literal: skip.
     }
@@ -446,7 +443,8 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
     // executed by no test; it exists to surface the next under-count.
     if (profile.fuel_used > declared) // GCOVR_EXCL_LINE
     {
-        std::cerr << "curlee warning: runtime fuel_used (" << profile.fuel_used // GCOVR_EXCL_LINE
+        std::cerr << "curlee warning: runtime fuel_used ("
+                  << profile.fuel_used // GCOVR_EXCL_LINE
                   << ") exceeds the declared static fuel bound (" << declared // GCOVR_EXCL_LINE
                   << ") on 'main'; the cost model may be too optimistic\n"; // GCOVR_EXCL_LINE
     }
@@ -542,7 +540,8 @@ bool import_pins_equal(const std::vector<curlee::bundle::ImportPin>& lhs,
     for (std::size_t i = 0; i < lhs.size(); ++i)
     {
         // match+diff taken
-        if (lhs[i].path != rhs[i].path || lhs[i].hash != rhs[i].hash) // GCOVR_EXCL_BR_LINE
+        if (lhs[i].path != rhs[i].path ||
+            lhs[i].hash != rhs[i].hash) // GCOVR_EXCL_BR_LINE
         {
             return false;
         }
@@ -573,7 +572,8 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, 
 
     std::string line;
     // good+bad taken
-    if (!std::getline(in, line) || line != kDepsLockHeader) // GCOVR_EXCL_BR_LINE
+    if (!std::getline(in, line) ||
+        line != kDepsLockHeader) // GCOVR_EXCL_BR_LINE
     {
         error = "invalid lockfile header";
         return false;
@@ -604,7 +604,8 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, 
             const char* end = value.data() + value.size();
             const auto parse_result = std::from_chars(begin, end, parsed);
             // good+bad taken
-            if (parse_result.ec != std::errc{} || parse_result.ptr != end) // GCOVR_EXCL_BR_LINE
+            if (parse_result.ec != std::errc{} ||
+                parse_result.ptr != end) // GCOVR_EXCL_BR_LINE
             {
                 error = "invalid lockfile format version";
                 return false;
@@ -629,7 +630,8 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, 
             {
                 const auto pos = entry.find(':');
                 // runs 17x.
-                if (pos == std::string::npos || pos == 0 || pos + 1 >= entry.size()) // GCOVR_EXCL_BR_LINE
+                if (pos == std::string::npos || pos == 0 ||
+                    pos + 1 >= entry.size()) // GCOVR_EXCL_BR_LINE
                 {
                     error = "invalid lockfile import pin";
                     return false;
@@ -954,11 +956,21 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 d.severity = diag::Severity::Error;
                 d.message = "duplicate const across modules: '" + name + "'";
                 // unwind-only
-                d.notes.push_back(diag::Related{.message = "first declared in " + first_path, // GCOVR_EXCL_BR_LINE
-                                                .span = std::nullopt});
+                d.notes.push_back(
+                    diag::Related{
+                        .message = // GCOVR_EXCL_BR_LINE
+                            "first declared in " + first_path,
+                        .span = std::nullopt
+                    }
+                );
                 // unwind-only
-                d.notes.push_back(diag::Related{.message = "also declared in " + second_path, // GCOVR_EXCL_BR_LINE
-                                                .span = std::nullopt});
+                d.notes.push_back(
+                    diag::Related{
+                        .message = // GCOVR_EXCL_BR_LINE
+                            "also declared in " + second_path,
+                        .span = std::nullopt
+                    }
+                );
                 emit_diagnostic(std::cerr, d, importing_file, diag_format);
                 return false;
             };
@@ -969,7 +981,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 {
                     const auto [owner, inserted] = owner_by_name.emplace(constant.name, path);
                     // dead; owner check first
-                    if (!inserted && owner->second != path) // GCOVR_EXCL_BR_LINE
+                    if (!inserted &&
+                        owner->second != path) // GCOVR_EXCL_BR_LINE
                     {
                         return report_duplicate(constant.name, owner->second, path);
                     }
@@ -1069,7 +1082,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 const diag::Diagnostic d{
                     .severity = diag::Severity::Error,
                     // folded into init head
-                    .message = "import graph too deep (possible cycle)", // GCOVR_EXCL_LINE
+                    .message =
+                        "import graph too deep (possible cycle)", // GCOVR_EXCL_LINE
                     .span = std::nullopt,
                     .notes = {},
                     .file_path = std::nullopt,
@@ -1173,7 +1187,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                     const diag::Diagnostic d{
                         .severity = diag::Severity::Error,
                         // folded into init head
-                        .message = "imported modules must not define 'main'", // GCOVR_EXCL_LINE
+                        .message =
+                            "imported modules must not define 'main'", // GCOVR_EXCL_LINE
                         .span = f.span,
                         .notes = {},
                         .file_path = std::nullopt,
@@ -1229,7 +1244,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 auto reparsed = parser::parse(toks, defines, imported_constants,
                                               &module_constants);
                 // dead
-                if (std::holds_alternative<std::vector<diag::Diagnostic>>(reparsed)) // GCOVR_EXCL_BR_LINE
+                if (std::holds_alternative<std::vector<diag::Diagnostic>>(
+                        reparsed
+                    )) // GCOVR_EXCL_BR_LINE
                 {
                     // dead reparse
                     render_diags(std::get<std::vector<diag::Diagnostic>>(reparsed), // GCOVR_EXCL_LINE
@@ -1342,10 +1359,15 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             auto reparsed = parser::parse(toks, defines, imported_constants,
                                           &entry_constants);
             // dead
-            if (std::holds_alternative<std::vector<diag::Diagnostic>>(reparsed)) // GCOVR_EXCL_BR_LINE
+            if (std::holds_alternative<std::vector<diag::Diagnostic>>(
+                    reparsed
+                )) // GCOVR_EXCL_BR_LINE
             {
                 // dead reparse
-                render_diags(std::get<std::vector<diag::Diagnostic>>(reparsed), file); // GCOVR_EXCL_LINE
+                render_diags(
+                    std::get<std::vector<diag::Diagnostic>>(reparsed),
+                    file
+                ); // GCOVR_EXCL_LINE
                 return false; // GCOVR_EXCL_LINE: dead; first parse won
             }
             program = std::move(std::get<parser::Program>(reparsed));
@@ -1546,7 +1568,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                     [&](const parser::ImportDecl& existing)
                     {
                         // 9x
-                        return existing.path == imp.path && existing.alias == imp.alias; // GCOVR_EXCL_BR_LINE
+                        return existing.path == imp.path &&
+                               existing.alias ==
+                                   imp.alias; // GCOVR_EXCL_BR_LINE
                     });
                 if (!already_present)
                 {
@@ -1676,10 +1700,12 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         else
                         {
                             // body runs 2x.
-                            for (const auto& imported : imported_files) // GCOVR_EXCL_BR_LINE
+                            for (const auto& imported :
+                                 imported_files) // GCOVR_EXCL_BR_LINE
                             {
                                 // runs 2x.
-                                if (imported->path == it->second) // GCOVR_EXCL_BR_LINE
+                                if (imported->path ==
+                                    it->second) // GCOVR_EXCL_BR_LINE
                                 {
                                     diag_file = imported.get();
                                     break;
@@ -2075,7 +2101,8 @@ int cmd_collect_dependency_snapshot(const std::string& entry_path_arg,
     if (auto* err = std::get_if<source::LoadError>(&loaded)) // GCOVR_EXCL_LINE
     {
         // defensive; just loaded
-        std::cerr << "error: dependency snapshot failed: " << err->message // GCOVR_EXCL_LINE
+        std::cerr << "error: dependency snapshot failed: "
+                  << err->message // GCOVR_EXCL_LINE
                   << "\n";
         return kExitError; // GCOVR_EXCL_LINE: defensive: file loaded ok above
     }
@@ -2156,32 +2183,6 @@ int cmd_deps_verify(const std::string& entry_path_arg, const std::string& lock_p
     return kExitOk;
 }
 
-std::optional<std::size_t> parse_size(std::string_view s)
-{
-    std::size_t out = 0;
-    const char* begin = s.data();
-    const char* end = s.data() + s.size();
-    const auto res = std::from_chars(begin, end, out);
-    if (res.ec != std::errc{} || res.ptr != end)
-    {
-        return std::nullopt;
-    }
-    return out;
-}
-
-std::optional<std::uint64_t> parse_u64(std::string_view s)
-{
-    std::uint64_t out = 0;
-    const char* begin = s.data();
-    const char* end = s.data() + s.size();
-    const auto res = std::from_chars(begin, end, out);
-    if (res.ec != std::errc{} || res.ptr != end)
-    {
-        return std::nullopt;
-    }
-    return out;
-}
-
 // Parse `--define NAME=VALUE` (issue #296): NAME is `[A-Za-z_][A-Za-z0-9_]*`
 // and VALUE a non-negative integer (decimal, or 0x-hex with optional
 // underscores), folded to a `parser::BuildDefine`. Returns std::nullopt on a
@@ -2195,7 +2196,8 @@ std::optional<curlee::parser::BuildDefine> parse_build_define(std::string_view r
     }
     const std::string_view name = raw.substr(0, eq);
     // dominated; eq==0 above rejects empty names first.
-    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || name[0] == '_')) // GCOVR_EXCL_BR_LINE
+    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) ||
+                          name[0] == '_')) // GCOVR_EXCL_BR_LINE
     {
         return std::nullopt;
     }
@@ -2226,7 +2228,8 @@ std::optional<curlee::parser::BuildDefine> parse_build_define(std::string_view r
     const char* end = cleaned.data() + cleaned.size();
     int base = 10;
     // 31x
-    if (cleaned.size() > 2 && cleaned[0] == '0' && (cleaned[1] == 'x' || cleaned[1] == 'X')) // GCOVR_EXCL_BR_LINE
+    if (cleaned.size() > 2 && cleaned[0] == '0' &&
+        (cleaned[1] == 'x' || cleaned[1] == 'X')) // GCOVR_EXCL_BR_LINE
     {
         base = 16;
         begin += 2;
@@ -2265,32 +2268,6 @@ std::string add_build_define(std::vector<curlee::parser::BuildDefine>& defines,
     }
     defines.push_back(*parsed);
     return "";
-}
-
-std::optional<DiagOutputFormat> parse_diag_output_format(std::string_view raw)
-{
-    if (raw == "text")
-    {
-        return DiagOutputFormat::Text;
-    }
-    if (raw == "json")
-    {
-        return DiagOutputFormat::Json;
-    }
-    return std::nullopt;
-}
-
-std::optional<ProfileOutputFormat> parse_profile_output_format(std::string_view raw)
-{
-    if (raw == "text")
-    {
-        return ProfileOutputFormat::Text;
-    }
-    if (raw == "json")
-    {
-        return ProfileOutputFormat::Json;
-    }
-    return std::nullopt;
 }
 
 int cmd_fmt(const std::string& path, bool check)
@@ -2439,13 +2416,15 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     if (!fs::exists(crt0)) // GCOVR_EXCL_BR_LINE: dead-true; defensive
     {
         // in-repo
-        std::cerr << "error: build --link: boot stub not found: " << crt0.string() << "\n"; // GCOVR_EXCL_LINE
+        std::cerr << "error: build --link: boot stub not found: "
+                  << crt0.string() << "\n"; // GCOVR_EXCL_LINE
         return kExitError; // GCOVR_EXCL_LINE: defensive, see above
     }
     if (!fs::exists(linker_script)) // GCOVR_EXCL_BR_LINE: ships in-repo
     {
         // defensive: compile-time runtime dir ships in-repo
-        std::cerr << "error: build --link: linker script not found: " << linker_script.string() // GCOVR_EXCL_LINE
+        std::cerr << "error: build --link: linker script not found: "
+                  << linker_script.string() // GCOVR_EXCL_LINE
                   << "\n"; // GCOVR_EXCL_LINE: same defensive cerr as above
         return kExitError; // GCOVR_EXCL_LINE: defensive, see above
     }
@@ -3013,12 +2992,7 @@ int run(int argc, char** argv)
             return kExitUsage;
         }
 
-        std::string entry_path = positional[0];
-        // runs 301x.
-        if (root.has_value() && !std::filesystem::path(entry_path).is_absolute()) // GCOVR_EXCL_BR_LINE
-        {
-            entry_path = (*root / entry_path).string();
-        }
+        auto entry_path = cli_detail::rooted_entry_path(root, positional[0]);
 
         return cmd_build(entry_path, output, stdlib_roots, to_stdout, link, arch, diag_format,
                          defines);

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+#include "codegen_control_flow.h"
 #include "codegen_helpers.h"
 #include <curlee/base/float_format.h>
 #include <curlee/codegen/codegen.h>
@@ -70,6 +71,8 @@ using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
+using codegen_detail::body_terminates_in_return;
+using codegen_detail::c_call_prefix;
 using codegen_detail::c_type_for_core;
 using codegen_detail::c_type_for_phys_element;
 using codegen_detail::divmod_guard_message;
@@ -148,7 +151,8 @@ bool stmt_uses_port_io(const Stmt& s)
             else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
             {
                 // verifier
-                return expr_uses_port_io(node.index) || expr_uses_port_io(node.value); // GCOVR_EXCL_BR_LINE
+                return expr_uses_port_io(node.index) ||
+                       expr_uses_port_io(node.value); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, ReturnStmt>)
             {
@@ -161,12 +165,14 @@ bool stmt_uses_port_io(const Stmt& s)
             else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
             {
                 // parser-built
-                return node.block != nullptr && block_uses_port_io(*node.block); // GCOVR_EXCL_BR_LINE
+                return node.block != nullptr &&
+                       block_uses_port_io(*node.block); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
             {
                 // parser-built
-                return node.body != nullptr && block_uses_port_io(*node.body); // GCOVR_EXCL_BR_LINE
+                return node.body != nullptr &&
+                       block_uses_port_io(*node.body); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, IfStmt>)
             {
@@ -175,7 +181,8 @@ bool stmt_uses_port_io(const Stmt& s)
                     return true;
                 }
                 // parser
-                if (node.then_block != nullptr && block_uses_port_io(*node.then_block)) // GCOVR_EXCL_BR_LINE
+                if (node.then_block != nullptr &&
+                    block_uses_port_io(*node.then_block)) // GCOVR_EXCL_BR_LINE
                 {
                     return true;
                 }
@@ -188,7 +195,8 @@ bool stmt_uses_port_io(const Stmt& s)
                     return true;
                 }
                 // parser-built
-                return node.body != nullptr && block_uses_port_io(*node.body); // GCOVR_EXCL_BR_LINE
+                return node.body != nullptr &&
+                       block_uses_port_io(*node.body); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>)
             {
@@ -223,19 +231,23 @@ bool expr_uses_port_io(const Expr& e)
             else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
             {
                 // parser-built
-                return node.rhs != nullptr && expr_uses_port_io(*node.rhs); // GCOVR_EXCL_BR_LINE
+                return node.rhs != nullptr &&
+                       expr_uses_port_io(*node.rhs); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
             {
                 // parser-built
-                return (node.lhs != nullptr && expr_uses_port_io(*node.lhs)) || // GCOVR_EXCL_BR_LINE
+                return (node.lhs != nullptr &&
+                        expr_uses_port_io(*node.lhs)) || // GCOVR_EXCL_BR_LINE
                        // parser-built
-                       (node.rhs != nullptr && expr_uses_port_io(*node.rhs)); // GCOVR_EXCL_BR_LINE
+                       (node.rhs != nullptr &&
+                        expr_uses_port_io(*node.rhs)); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, CallExpr>)
             {
                 // parser-built
-                if (node.callee != nullptr && expr_uses_port_io(*node.callee)) // GCOVR_EXCL_BR_LINE
+                if (node.callee != nullptr &&
+                    expr_uses_port_io(*node.callee)) // GCOVR_EXCL_BR_LINE
                 {
                     return true;
                 }
@@ -251,12 +263,14 @@ bool expr_uses_port_io(const Expr& e)
             else if constexpr (std::is_same_v<Node, MemberExpr>)
             {
                 // verifier-dom
-                return node.base != nullptr && expr_uses_port_io(*node.base); // GCOVR_EXCL_BR_LINE
+                return node.base != nullptr &&
+                       expr_uses_port_io(*node.base); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, IndexExpr>)
             {
                 // verifier-dom
-                return node.index != nullptr && expr_uses_port_io(*node.index); // GCOVR_EXCL_BR_LINE
+                return node.index != nullptr &&
+                       expr_uses_port_io(*node.index); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
             {
@@ -276,19 +290,22 @@ bool expr_uses_port_io(const Expr& e)
                 // I/O (defense in depth — the type checker requires a plain
                 // array binding name).
                 // checker-dom
-                return node.target != nullptr && expr_uses_port_io(*node.target); // GCOVR_EXCL_BR_LINE
+                return node.target != nullptr &&
+                       expr_uses_port_io(*node.target); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
             {
                 // parser-built
-                return node.inner != nullptr && expr_uses_port_io(*node.inner); // GCOVR_EXCL_BR_LINE
+                return node.inner != nullptr &&
+                       expr_uses_port_io(*node.inner); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::StructLiteralExpr>)
             {
                 for (const auto& f : node.fields)
                 {
                     // parser-built
-                    if (f.value != nullptr && expr_uses_port_io(*f.value)) // GCOVR_EXCL_BR_LINE
+                    if (f.value != nullptr &&
+                        expr_uses_port_io(*f.value)) // GCOVR_EXCL_BR_LINE
                     {
                         return true;
                     }
@@ -298,14 +315,17 @@ bool expr_uses_port_io(const Expr& e)
             else if constexpr (std::is_same_v<Node, curlee::parser::PhysReadExpr>)
             {
                 // checker-dom
-                return node.base != nullptr && expr_uses_port_io(*node.base); // GCOVR_EXCL_BR_LINE
+                return node.base != nullptr &&
+                       expr_uses_port_io(*node.base); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PhysWriteExpr>)
             {
                 // parser-dom
-                return (node.base != nullptr && expr_uses_port_io(*node.base)) || // GCOVR_EXCL_BR_LINE
+                return (node.base != nullptr &&
+                        expr_uses_port_io(*node.base)) || // GCOVR_EXCL_BR_LINE
                        // present; 44x
-                       (node.value != nullptr && expr_uses_port_io(*node.value)); // GCOVR_EXCL_BR_LINE
+                       (node.value != nullptr &&
+                        expr_uses_port_io(*node.value)); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
             {
@@ -320,9 +340,11 @@ bool expr_uses_port_io(const Expr& e)
                 // and value expressions are general (issue #285) and could nest
                 // port I/O; scan them so the prologue helpers are still emitted.
                 // present; 52x
-                return (node.addr != nullptr && expr_uses_port_io(*node.addr)) || // GCOVR_EXCL_BR_LINE
+                return (node.addr != nullptr &&
+                        expr_uses_port_io(*node.addr)) || // GCOVR_EXCL_BR_LINE
                        // present; 52x
-                       (node.value != nullptr && expr_uses_port_io(*node.value)); // GCOVR_EXCL_BR_LINE
+                       (node.value != nullptr &&
+                        expr_uses_port_io(*node.value)); // GCOVR_EXCL_BR_LINE
             }
             return false;
         },
@@ -1108,7 +1130,9 @@ class CEmitter
             }
 
             // unwind-only; main+internal both taken.
-            const std::string name = f.name == "main" ? "curlee_main" : mangle_name(f.name); // GCOVR_EXCL_BR_LINE
+            const std::string name =
+                f.name == "main" ? "curlee_main"
+                                 : mangle_name(f.name); // GCOVR_EXCL_BR_LINE
             // Internal functions get static linkage; the declaration must match
             // the definition's linkage (static declaration after a non-static
             // declaration is an error in C).
@@ -1291,7 +1315,8 @@ class CEmitter
             for (const auto& v : e.variants)
             {
                 // dominated
-                if (v.payload.has_value() && type_is_storable(*v.payload)) // GCOVR_EXCL_BR_LINE
+                if (v.payload.has_value() &&
+                    type_is_storable(*v.payload)) // GCOVR_EXCL_BR_LINE
                 {
                     writer_.line("        " + c_type_for_type_name(*v.payload) + " " +
                                  std::string(v.name) + ";");
@@ -1402,7 +1427,8 @@ class CEmitter
                             span = it->second->span;
                         }
                         // dominated
-                        else if (const auto it2 = enums_.find(n); it2 != enums_.end()) // GCOVR_EXCL_BR_LINE
+                        else if (const auto it2 = enums_.find(n);
+                                 it2 != enums_.end()) // GCOVR_EXCL_BR_LINE
                         {
                             span = it2->second->span;
                         }
@@ -1421,7 +1447,8 @@ class CEmitter
                 emit_struct_decl(*it->second);
             }
             // dominated
-            else if (const auto it2 = enums_.find(n); it2 != enums_.end()) // GCOVR_EXCL_BR_LINE
+            else if (const auto it2 = enums_.find(n);
+                     it2 != enums_.end()) // GCOVR_EXCL_BR_LINE
             {
                 emit_enum_decl(*it2->second);
             }
@@ -1599,7 +1626,8 @@ class CEmitter
                         count_ok = false;
                     }
                     // executes 9x; unwind-only.
-                    if (!count_ok || count == 0 || count > 4096) // GCOVR_EXCL_BR_LINE
+                    if (!count_ok || count == 0 ||
+                        count > 4096) // GCOVR_EXCL_BR_LINE
                     {
                         push_error(s.span, "static array '" + std::string(s.name) +
                                                "': invalid length '" + len + "'");
@@ -1667,7 +1695,9 @@ class CEmitter
         current_return_c_type_ = ret;
         current_function_name_ = std::string(fn.name);
         // unwind-only
-        const std::string name = is_main ? "curlee_main" : mangle_name(fn.name); // GCOVR_EXCL_BR_LINE
+        const std::string name =
+            is_main ? "curlee_main"
+                    : mangle_name(fn.name); // GCOVR_EXCL_BR_LINE
         // Internal functions get `static` linkage; `main` becomes the exported
         // `curlee_main` entry point whose return type comes from return_c_type.
         writer_.line((is_main ? "" : "static ") + ret + " " + name + "(" +
@@ -1724,7 +1754,8 @@ class CEmitter
         for (const auto& p : fn.params)
         {
             // parser-dom; bare &T rejected
-            if (!p.type.is_ref || !p.type.array_len.has_value()) // GCOVR_EXCL_BR_LINE
+            if (!p.type.is_ref ||
+                !p.type.array_len.has_value()) // GCOVR_EXCL_BR_LINE
             {
                 continue;
             }
@@ -1762,64 +1793,6 @@ class CEmitter
         writer_.close_brace();
         writer_.newline();
         current_return_c_type_.clear();
-    }
-
-    // True if control cannot reach the end of the block: the final statement
-    // terminates in a return (or an if/else/match where every path returns).
-    // Earlier statements are sequential and fall through to the last one, so
-    // only the final statement matters for deciding whether a trailing fallback
-    // return is dead code. This mirrors the reachability the verifier proves.
-    bool body_terminates_in_return(const curlee::parser::Block& block)
-    {
-        if (block.stmts.empty())
-        {
-            return false;
-        }
-        return stmt_terminates_in_return(block.stmts.back());
-    }
-
-    bool stmt_terminates_in_return(const Stmt& stmt)
-    {
-        if (const auto* ret = std::get_if<ReturnStmt>(&stmt.node))
-        {
-            (void)ret;
-            return true;
-        }
-        if (const auto* ifs = std::get_if<IfStmt>(&stmt.node))
-        {
-            if (ifs->else_block == nullptr)
-            {
-                return false;
-            }
-            // runs 28x.
-            return body_terminates_in_return(*ifs->then_block) && // GCOVR_EXCL_BR_LINE
-                   // runs 28x.
-            body_terminates_in_return(*ifs->else_block); // GCOVR_EXCL_BR_LINE
-        }
-        if (const auto* match = std::get_if<MatchStmt>(&stmt.node))
-        {
-            if (match->arms.empty())
-            {
-                return false;
-            }
-            for (const auto& arm : match->arms)
-            {
-                if (arm.body == nullptr || !body_terminates_in_return(*arm.body))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (const auto* block = std::get_if<BlockStmt>(&stmt.node))
-        {
-            return body_terminates_in_return(*block->block);
-        }
-        if (const auto* uns = std::get_if<UnsafeStmt>(&stmt.node))
-        {
-            return body_terminates_in_return(*uns->body);
-        }
-        return false;
     }
 
     std::string return_c_type(const Function& fn)
@@ -2015,7 +1988,8 @@ class CEmitter
         if (stmt.type.name == "Phys")
         {
             // dom
-            if (const auto* phys = std::get_if<PhysExpr>(&stmt.value.node); phys != nullptr) // GCOVR_EXCL_BR_LINE
+            if (const auto* phys = std::get_if<PhysExpr>(&stmt.value.node);
+                phys != nullptr) // GCOVR_EXCL_BR_LINE
             {
                 phys_vars_.emplace(stmt.name,
                                    PhysVar{.element_kind = stmt.type.type_arg.value_or("U32"),
@@ -2599,7 +2573,8 @@ class CEmitter
         // Only reference .payload for variants that actually carry one.
         bool has_payload = false;
         // checker-dom
-        if (const auto it = enums_.find(expr.lhs); it != enums_.end()) // GCOVR_EXCL_BR_LINE
+        if (const auto it = enums_.find(expr.lhs);
+            it != enums_.end()) // GCOVR_EXCL_BR_LINE
         {
             for (const auto& v : it->second->variants)
             {
@@ -2974,7 +2949,8 @@ class CEmitter
         {
             std::vector<std::string_view> parts;
             // unwind-only
-            if (!collect_member_chain(*expr.callee, parts) || parts.size() < 2) // GCOVR_EXCL_BR_LINE
+            if (!collect_member_chain(*expr.callee, parts) ||
+                parts.size() < 2) // GCOVR_EXCL_BR_LINE
             {
                 push_error(
                     span,
@@ -3043,9 +3019,7 @@ class CEmitter
         // Extern callees resolve at link time to the verbatim symbol (no
         // curlee_ mangle); internal functions use the mangled name.
         // unwind-only
-        std::string out = (callee->is_extern ? std::string(callee_fn_name) // GCOVR_EXCL_BR_LINE
-                                             : mangle_name(callee_fn_name)) +
-                          "(";
+        auto out = c_call_prefix(*callee, callee_fn_name); // GCOVR_EXCL_BR_LINE
         bool first_arg = true;
         for (std::size_t i = 0; i < expr.args.size(); ++i)
         {
@@ -3232,7 +3206,8 @@ class CEmitter
     std::string emit_expr_node(const PhysWriteExpr& expr, Span span)
     {
         // executes 9x; null arms forged-only.
-        if (expr.base == nullptr || expr.value == nullptr) // GCOVR_EXCL_BR_LINE
+        if (expr.base == nullptr ||
+            expr.value == nullptr) // GCOVR_EXCL_BR_LINE
         {
             push_error(span, "missing Phys base or value in write()");
             return "0";
@@ -3266,7 +3241,8 @@ class CEmitter
     std::string emit_expr_node(const IndexExpr& expr, Span span)
     {
         // executes 166x; null arms forged-only.
-        if (expr.base == nullptr || expr.index == nullptr) // GCOVR_EXCL_BR_LINE
+        if (expr.base == nullptr ||
+            expr.index == nullptr) // GCOVR_EXCL_BR_LINE
         {
             push_error(span, "invalid array index expression");
             return "0";
@@ -3389,7 +3365,8 @@ class CEmitter
     std::string emit_expr_node(const RuntimePhysWriteExpr& expr, Span span)
     {
         // executes 11x; null arms forged-only.
-        if (expr.addr == nullptr || expr.value == nullptr) // GCOVR_EXCL_BR_LINE
+        if (expr.addr == nullptr ||
+            expr.value == nullptr) // GCOVR_EXCL_BR_LINE
         {
             push_error(span, "missing runtime phys write address or value");
             return "0";

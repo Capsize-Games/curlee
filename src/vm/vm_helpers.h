@@ -41,6 +41,17 @@ inline const char* div_error(bool is_mod, std::int64_t lhs,
     return nullptr;
 }
 
+// Both values have already passed stack-presence validation.
+inline bool integer_kind_mismatch(const Value& lhs, const Value& rhs)
+{
+    return lhs.kind != ValueKind::Int || rhs.kind != ValueKind::Int;
+}
+
+inline bool invalid_shift_count(std::int64_t count)
+{
+    return count < 0 || count >= 64;
+}
+
 inline void record_success_fuel_profile(VmResult& result,
                                         std::size_t fuel_limit,
                                         std::size_t fuel_remaining)
