@@ -253,6 +253,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Prepare build storage
+        id: prepare
         run: bash scripts/prepare_build_storage.sh
 
       - name: Run quality audit (deterministic JSON)
@@ -289,7 +290,7 @@ jobs:
           PY
 
       - name: Upload quality audit report
-        if: always()
+        if: ${{ always() && steps.prepare.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: quality-audit-report
