@@ -18,6 +18,7 @@ the documentation authority.
 | [`bundle-distribution.md`](bundle-distribution.md) | Distribution status and deferral rationale |
 | [`platform-support.md`](platform-support.md) | Host-platform boundary and build evidence |
 | [`verification-roadmap.md`](verification-roadmap.md) | Use case, scope rules, and tracked verification work |
+| [`Assurance-Registry.md`](Assurance-Registry.md) | Trusted components outside proofs, with owners and re-checks |
 | [`governance-plan.md`](governance-plan.md) | Maintainer decisions that remain open |
 
 ## In-repository guides
