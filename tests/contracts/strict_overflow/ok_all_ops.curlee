@@ -19,6 +19,7 @@ fn bounded(x: Int, y: Int) -> Int
   let r: Int = y % 7;
   let u: Int = 0 - y;
   let v: Int = -y;
+  s + d;
   return s + d + m + q + r + u + v;
 }
 

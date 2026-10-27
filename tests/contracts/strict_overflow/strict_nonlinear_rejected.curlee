@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): nonlinear multiplication cannot be
+// proved in range, so it fails closed instead of passing silently.
+// expect: fail
+// error: non-linear multiplication is not supported
+
+fn mul(x: Int, y: Int) -> Int [ strict_overflow; ] {
+  return x * y;
+}
+
+fn main() -> Int {
+  return mul(2, 3);
+}

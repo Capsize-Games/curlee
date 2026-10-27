@@ -5123,6 +5123,22 @@ class Verifier
             walk_expr_for_obligations(*member->base);
             return;
         }
+        // `strict_overflow` (issue #338): this walk otherwise ignores
+        // arithmetic, which is correct by default (unbounded model) but
+        // must not silently skip a marked function. Lower arithmetic
+        // nodes with `lower_expr` so the range obligations fire; the
+        // subtree is already lowered, so it is not walked again.
+        if (strict_overflow_enabled() &&
+            (std::holds_alternative<curlee::parser::BinaryExpr>(e.node) ||
+             std::holds_alternative<curlee::parser::UnaryExpr>(e.node)))
+        {
+            auto lowered = lower_expr(e);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+            }
+            return;
+        }
         auto visit = [&](const Expr& child) { walk_expr_for_obligations(child); };
         if (for_each_structural_expr_child(e, visit))
         { // GCOVR_EXCL_LINE: non-code line
@@ -7494,7 +7510,17 @@ class Verifier
         check_exit_invariants(span);
     }
 // GCOVR_EXCL_LINE: non-code line
-    void check_stmt_node(const ExprStmt& s, Span, TypeKind) { check_expr_for_calls(s.expr); }
+    void check_stmt_node(const ExprStmt& s, Span, TypeKind)
+    {
+        check_expr_for_calls(s.expr);
+        // `strict_overflow` (issue #338): a discarded value still executes,
+        // so its arithmetic carries the same obligations. The walk ignores
+        // non-arithmetic by default (unbounded model).
+        if (strict_overflow_enabled())
+        {
+            walk_expr_for_obligations(s.expr);
+        }
+    }
 // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
