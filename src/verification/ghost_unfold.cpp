@@ -63,8 +63,8 @@ bool has_scalar_signature(const Function& f)
 bool qualifies(const Function& f)
 {
     return f.is_ghost && !f.is_extern && f.requires_clauses.empty() &&
-           f.ghost_lets.empty() && has_scalar_signature(f) &&
-           single_return_value(f) != nullptr;
+           f.ghost_lets.empty() && !f.strict_overflow &&
+           has_scalar_signature(f) && single_return_value(f) != nullptr;
 }
 
 /// The ghost functions a converted body calls. Only the node kinds

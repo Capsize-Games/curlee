@@ -2743,6 +2743,44 @@ class Verifier
         } // GCOVR_EXCL_LINE: non-code line
         solver_.pop();
     }
+
+    // Proves an arithmetic result cannot overflow the 64-bit `Int` range
+    // under the facts in force (issue #338). Called only for functions
+    // marked `strict_overflow`. A satisfiable overflow case is a hard
+    // error: it never becomes a runtime check.
+    void check_strict_overflow(const curlee::source::Span& span,
+                               const z3::expr& overflow_possible)
+    {
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        solver_.add(overflow_possible);
+        const auto res = solver_.check();
+        if (res != CheckResult::Unsat)
+        {
+            diags_.push_back(error_at(
+                span, "possible integer overflow in "
+                      "'strict_overflow' function"));
+        }
+        solver_.pop();
+    }
+
+    [[nodiscard]] bool strict_overflow_enabled() const
+    {
+        return strict_overflow_active_;
+    }
+
+    z3::expr int64_min_expr()
+    {
+        return lower_ctx_.ctx.int_val("-9223372036854775808");
+    }
+
+    z3::expr int64_max_expr()
+    {
+        return lower_ctx_.ctx.int_val("9223372036854775807");
+    }
 // GCOVR_EXCL_LINE: non-code line
     void report_read_out_of_bounds(const ArrayRead& read,
           const ArrayMeta& meta, CheckResult res) // GCOVR_EXCL_LINE: sig L2747
@@ -3628,7 +3666,16 @@ class Verifier
                         { // GCOVR_EXCL_LINE: non-code line
                             return error_at(e.span, "unary '-' expects Int expression");
                         }
-                        return ExprValue{-rhs.expr, TypeKind::Int, rhs.is_literal};
+                        {
+                            z3::expr neg = -rhs.expr;
+                            if (strict_overflow_enabled())
+                            {
+                                check_strict_overflow(
+                                    e.span, rhs.expr == int64_min_expr());
+                            }
+                            return ExprValue{neg, TypeKind::Int,
+                                             rhs.is_literal};
+                        }
                     } // GCOVR_EXCL_LINE: non-code line
                     if (node.op == TokenKind::Bang)
                     { // GCOVR_EXCL_LINE: non-code line
@@ -3740,9 +3787,19 @@ class Verifier
                         { // GCOVR_EXCL_LINE: non-code line
                             return error_at(e.span, "arithmetic expects Int expressions");
                         } // GCOVR_EXCL_LINE: non-code line
-                        return ExprValue{node.op == TokenKind::Plus ? (lhs.expr + rhs.expr)
-                   : (lhs.expr - rhs.expr), // GCOVR_EXCL_LINE: same stmt L3743
-                                         TypeKind::Int, lhs.is_literal && rhs.is_literal};
+                        {
+                            z3::expr sum = node.op == TokenKind::Plus
+                                               ? (lhs.expr + rhs.expr)
+                                               : (lhs.expr - rhs.expr);
+                            if (strict_overflow_enabled())
+                            {
+                                check_strict_overflow(
+                                    e.span, sum < int64_min_expr() ||
+                                                sum > int64_max_expr());
+                            }
+                            return ExprValue{sum, TypeKind::Int,
+                                             lhs.is_literal && rhs.is_literal};
+                        }
 // GCOVR_EXCL_LINE: non-code line
                     case TokenKind::Star:
                         if (lhs.kind != TypeKind::Int || rhs.kind != TypeKind::Int)
@@ -3753,8 +3810,17 @@ class Verifier
                         { // GCOVR_EXCL_LINE: non-code line
                             return error_at(e.span, "non-linear multiplication is not supported");
                         } // GCOVR_EXCL_LINE: non-code line
-                        return ExprValue{lhs.expr * rhs.expr, TypeKind::Int,
-                                         lhs.is_literal && rhs.is_literal};
+                        {
+                            z3::expr prod = lhs.expr * rhs.expr;
+                            if (strict_overflow_enabled())
+                            {
+                                check_strict_overflow(
+                                    e.span, prod < int64_min_expr() ||
+                                                prod > int64_max_expr());
+                            }
+                            return ExprValue{prod, TypeKind::Int,
+                                             lhs.is_literal && rhs.is_literal};
+                        }
                     // GCOVR_EXCL_START: non-code
 // GCOVR_EXCL_LINE: non-code line
                     // Division: truncating toward zero (C11 6.5.5), matching
@@ -3772,6 +3838,14 @@ class Verifier
                         { // GCOVR_EXCL_LINE: non-code line
                             const z3::expr div = trunc_div(lhs.expr, rhs.expr);
                             const bool lit = lhs.is_literal && rhs.is_literal;
+                            if (strict_overflow_enabled())
+                            {
+                                const z3::expr neg_one =
+                                    lower_ctx_.ctx.int_val(-1);
+                                check_strict_overflow(
+                                    e.span, lhs.expr == int64_min_expr() &&
+                                                rhs.expr == neg_one);
+                            }
                             return ExprValue{div, TypeKind::Int, lit};
                         }
                     // GCOVR_EXCL_START: non-code
@@ -3790,6 +3864,14 @@ class Verifier
                         // GCOVR_EXCL_STOP
                             const z3::expr rem = trunc_rem(lhs.expr, rhs.expr);
                             const bool lit = lhs.is_literal && rhs.is_literal;
+                            if (strict_overflow_enabled())
+                            {
+                                const z3::expr neg_one =
+                                    lower_ctx_.ctx.int_val(-1);
+                                check_strict_overflow(
+                                    e.span, lhs.expr == int64_min_expr() &&
+                                                rhs.expr == neg_one);
+                            }
                             return ExprValue{rem, TypeKind::Int, lit};
                         }
 // GCOVR_EXCL_LINE: non-code line
@@ -9668,6 +9750,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         }
 // GCOVR_EXCL_LINE: non-code line
         current_function_ = sig_it->second;
+        strict_overflow_active_ = f.strict_overflow;
         lower_ctx_.result_int.reset();
         lower_ctx_.result_bool.reset();
         lower_ctx_.int_vars.clear();
@@ -10101,6 +10184,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     }
 
     std::optional<FunctionSig> current_function_;
+
+    // Whether the function currently being checked is marked
+    // `strict_overflow` (issue #338). Set once per function in
+    // `check_function`; read (branch-free) by the arithmetic lowering.
+    bool strict_overflow_active_ = false;
 // GCOVR_EXCL_LINE: non-code line
     // Fresh-name counter for call-result symbols created during post-state
     // inheritance. Kept per-Verifier so names never collide across calls.

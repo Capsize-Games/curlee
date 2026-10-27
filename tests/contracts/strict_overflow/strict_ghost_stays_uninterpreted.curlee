@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): a strict ghost function is not expanded,
+// so it proves nothing about its arguments.
+// expect: fail
+// error: array index out of bounds
+
+ghost fn in_grid(i: Int) -> Bool [ strict_overflow; ] { return i >= 0 && i < 16; }
+
+static g: [Int; 16] = [7; 16];
+
+fn get(i: Int) -> Int
+  [ requires in_grid(i); ]
+{
+  return g[i];
+}
+
+fn main() -> Int { return get(3); }

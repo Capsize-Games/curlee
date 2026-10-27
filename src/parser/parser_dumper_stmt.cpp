@@ -232,7 +232,7 @@ void Dumper::dump_function_contract(const Function& f)
     const bool has_contract = !f.requires_clauses.empty() ||
                               !f.ensures.empty() || !f.ghost_lets.empty() ||
                               f.fuel_bound.has_value() ||
-                              f.modifies.has_value();
+                              f.modifies.has_value() || f.strict_overflow;
     if (!has_contract)
     {
         return;
@@ -279,6 +279,10 @@ void Dumper::dump_function_contract(const Function& f)
             separator = ", ";
         }
         out_ << ";";
+    }
+    if (f.strict_overflow)
+    {
+        out_ << " strict_overflow;";
     }
     out_ << " ]";
 }

@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): negating INT64_MIN overflows, so an
+// unbounded negation is rejected.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn neg_it(x: Int) -> Int [ strict_overflow; ] {
+  return -x;
+}
+
+fn main() -> Int {
+  return neg_it(1);
+}

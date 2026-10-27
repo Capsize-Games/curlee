@@ -2395,6 +2395,7 @@ class Parser
         std::vector<GhostLetStmt> ghost_lets;
         std::optional<Pred> fuel_bound;
         std::optional<std::vector<ModifiesName>> modifies;
+        bool strict_overflow = false;
         if (match(TokenKind::LBracket))
         {
             while (!check(TokenKind::RBracket) && !is_at_end())
@@ -2457,11 +2458,25 @@ class Parser
                         return *err;
                     }
                 }
+                else if (check(TokenKind::Identifier) &&
+                         peek().lexeme == "strict_overflow")
+                {
+                    const Token keyword = advance();
+                    if (strict_overflow)
+                    {
+                        return error_at(
+                            keyword,
+                            "duplicate 'strict_overflow' clause in "
+                            "contract block");
+                    }
+                    strict_overflow = true;
+                }
                 else
                 {
                     return error_at(
                         peek(), "expected 'requires', 'ensures', 'ghost let', "
-                                "'modifies', or 'fuel' in contract block");
+                                "'modifies', 'fuel', or 'strict_overflow' in "
+                                "contract block");
                 }
 
                 if (auto err = consume(TokenKind::Semicolon, "expected ';' after contract clause");
@@ -2505,6 +2520,7 @@ class Parser
                 .ghost_lets = std::move(ghost_lets),
                 .fuel_bound = std::move(fuel_bound),
                 .modifies = std::move(modifies),
+                .strict_overflow = strict_overflow,
                 .return_type = return_type,
             }; // GCOVR_EXCL_BR_LINE
             return fn;
@@ -2529,6 +2545,7 @@ class Parser
             .ghost_lets = std::move(ghost_lets),
             .fuel_bound = std::move(fuel_bound),
             .modifies = std::move(modifies),
+            .strict_overflow = strict_overflow,
             .return_type = return_type,
         }; // GCOVR_EXCL_BR_LINE
         return fn;

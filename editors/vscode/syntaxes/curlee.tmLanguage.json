@@ -143,7 +143,7 @@
       "patterns": [
         {
           "name": "keyword.other.contract.curlee",
-          "match": "\\b(?:requires|ensures|where|invariant|decreases|fuel|modifies|forall)\\b"
+          "match": "\\b(?:requires|ensures|where|invariant|decreases|fuel|modifies|strict_overflow|forall)\\b"
         },
         {
           "name": "support.function.contract.curlee",

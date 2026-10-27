@@ -822,6 +822,13 @@ struct Function
     // annotation of the opaque body's effect.
     std::optional<std::vector<ModifiesName>> modifies;
 
+    // Optional `strict_overflow;` marker (issue #338): every `Int`
+    // `+`, `-`, `*`, `/`, `%` and unary `-` in this function (body and
+    // contracts) carries an overflow obligation proved in Z3 against
+    // the 64-bit range. Absent, arithmetic keeps the default
+    // unbounded-`Int` model and overflow is unchecked.
+    bool strict_overflow = false;
+
     // Optional return type (MVP: identifier only). Present when `->` appears.
     std::optional<TypeName> return_type;
 };

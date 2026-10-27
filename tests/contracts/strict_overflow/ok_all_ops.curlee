@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): every Int `+`, `-`, `*`, `/`, `%` in a
+// marked function carries a 64-bit range obligation. Bounded arithmetic on
+// all five operators checks cleanly, untagged functions keep the unchecked
+// default, and literal-only arithmetic works with no facts in force.
+// expect: pass
+// run: result 258
+
+fn bounded(x: Int, y: Int) -> Int
+  [ strict_overflow;
+    requires x >= 0 && x <= 100;
+    requires y >= 0 && y <= 100; ]
+{
+  let s: Int = x + y;
+  let d: Int = x - y;
+  let m: Int = x * 2;
+  let q: Int = x / 2;
+  let r: Int = y % 7;
+  let u: Int = 0 - y;
+  let v: Int = -y;
+  return s + d + m + q + r + u + v;
+}
+
+fn plain(x: Int, y: Int) -> Int {
+  return x + y;
+}
+
+fn consts() -> Int [ strict_overflow; ] {
+  return 1 + 2;
+}
+
+fn main() -> Int {
+  return bounded(100, 100) + plain(1, 2) + consts();
+}

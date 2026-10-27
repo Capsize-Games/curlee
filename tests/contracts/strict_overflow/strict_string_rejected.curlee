@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): the marker is a contract, so it fails
+// closed on signatures outside the verification model.
+// expect: fail
+// error: verification does not support contracts on this function signature
+
+fn first_char(s: String) -> Int [ strict_overflow; ] {
+  return 0;
+}

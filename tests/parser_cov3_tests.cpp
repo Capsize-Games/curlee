@@ -163,7 +163,8 @@ static void check_modifies_clause_p2()
                            "fn main() -> Unit {\n"
                            "}\n",
                            "expected 'requires', 'ensures', 'ghost let', "
-                           "'modifies', or 'fuel' in contract block"))
+                           "'modifies', 'fuel', or 'strict_overflow' in "
+                           "contract block"))
     {
         fail("expected an unknown contract clause to fail");
     }
@@ -172,9 +173,20 @@ static void check_modifies_clause_p2()
                            "fn main() -> Unit {\n"
                            "}\n",
                            "expected 'requires', 'ensures', 'ghost let', "
-                           "'modifies', or 'fuel' in contract block"))
+                           "'modifies', 'fuel', or 'strict_overflow' in "
+                           "contract block"))
     {
         fail("expected a non-name contract clause to fail");
+    }
+    if (!parse_fails_with("fn f() -> Unit [ strict_overflow; "
+                           "strict_overflow; ] {\n"
+                           "}\n"
+                           "fn main() -> Unit {\n"
+                           "}\n",
+                           "duplicate 'strict_overflow' clause in "
+                           "contract block"))
+    {
+        fail("expected duplicate strict_overflow clauses to fail");
     }
 }
 
@@ -325,11 +337,39 @@ static void check_pred_calls_and_division()
     }
 }
 
+// The `strict_overflow` marker (issue #338): parses, sets the flag, and
+// dumps back; a duplicate marker fails precisely.
+static void check_strict_overflow_clause_p1()
+{
+    const std::string src = "fn f(x: Int) -> Int [ strict_overflow; ] {\n"
+                            "  return x;\n"
+                            "}\n"
+                            "fn g() -> Unit {\n"
+                            "}\n"
+                            "fn main() -> Unit {\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "strict_overflow clauses");
+    if (!prog.functions[0].strict_overflow)
+    {
+        fail("expected the strict_overflow flag to be set");
+    }
+    if (prog.functions[1].strict_overflow)
+    {
+        fail("expected strict_overflow to default to false");
+    }
+    const std::string dumped = curlee::parser::dump(prog);
+    if (dumped.find("strict_overflow;") == std::string::npos)
+    {
+        fail("dump missing the strict_overflow clause");
+    }
+}
+
 int main()
 {
     check_length_edge_cases();
     check_modifies_clause_p1();
     check_modifies_clause_p2();
+    check_strict_overflow_clause_p1();
     check_pred_old_and_forall_p1();
     check_pred_old_and_forall_p2();
     check_pred_old_and_forall_p3();

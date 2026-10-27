@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): an unbounded addition is rejected instead
+// of passing silently under the default unbounded-`Int` model.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn add(x: Int, y: Int) -> Int [ strict_overflow; ] {
+  return x + y;
+}
+
+fn main() -> Int {
+  return add(1, 2);
+}

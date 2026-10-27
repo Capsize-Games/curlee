@@ -47,7 +47,7 @@ implies a guarantee from another column.
 | Static invariants and frame clauses | Functional correctness of shared state | Proved within the model |
 | Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
 | `addr_of` values, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
-| Integer overflow behavior | None | Gap in [issue #338](https://github.com/w4ffl35/curlee/issues/338) |
+| Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)) |
 | Heap use-after-free / double-free | Temporal memory safety | Gap in [issue #339](https://github.com/w4ffl35/curlee/issues/339) |
 | Cross-object pointer arithmetic | Spatial memory safety | Gap in [issue #340](https://github.com/w4ffl35/curlee/issues/340) |
 | Capability confinement across units | Privilege separation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) |
