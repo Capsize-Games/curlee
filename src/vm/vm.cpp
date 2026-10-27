@@ -526,7 +526,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("stack underflow", span);
             }
             // guard fires err
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
+            if (integer_kind_mismatch(*lhs, *rhs)) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("bitand expects Int", span);
             }
@@ -542,7 +542,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("stack underflow", span);
             }
             // guard fires err
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
+            if (integer_kind_mismatch(*lhs, *rhs)) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("bitor expects Int", span);
             }
@@ -558,7 +558,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("stack underflow", span);
             }
             // guard fires err
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
+            if (integer_kind_mismatch(*lhs, *rhs)) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("bitxor expects Int", span);
             }
@@ -588,7 +588,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("stack underflow", span);
             }
             // guard fires err
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
+            if (integer_kind_mismatch(*lhs, *rhs)) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("shl expects Int", span);
             }
@@ -612,12 +612,12 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("stack underflow", span);
             }
             // guard fires err
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
+            if (integer_kind_mismatch(*lhs, *rhs)) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("shr expects Int", span);
             }
             // neg-shift fires err
-            if (rhs->int_value < 0 || rhs->int_value >= 64) // GCOVR_EXCL_BR_LINE
+            if (invalid_shift_count(rhs->int_value)) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("shift amount out of range", span);
             }
@@ -634,7 +634,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("stack underflow", span);
             }
             // guard fires err
-            if (lhs->kind != ValueKind::Int || rhs->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE
+            if (integer_kind_mismatch(*lhs, *rhs)) // GCOVR_EXCL_BR_LINE
             {
                 return err_result("mod expects Int", span);
             }

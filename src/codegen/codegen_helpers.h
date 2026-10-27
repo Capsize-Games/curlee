@@ -53,6 +53,15 @@ inline std::string mangle_name(std::string_view name)
     return "curlee_" + std::string(name);
 }
 
+// Start a C call using the external symbol or the internal mangled name.
+inline std::string c_call_prefix(
+    const curlee::parser::Function& callee,
+    std::string_view name
+)
+{
+    return (callee.is_extern ? std::string(name) : mangle_name(name)) + "(";
+}
+
 inline std::string mangle_type_name(std::string_view name)
 {
     return "curlee_" + std::string(name);
