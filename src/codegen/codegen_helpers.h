@@ -8,9 +8,15 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
+#include <variant>
+
+#include <cstddef>
 
 #include <curlee/diag/diagnostic.h>
+#include <curlee/parser/ast.h>
 #include <curlee/source/span.h>
+#include <curlee/types/type.h>
+#include <curlee/types/type_check.h>
 
 namespace curlee::codegen::codegen_detail
 {
@@ -98,6 +104,111 @@ inline std::optional<std::string_view> c_type_for_core(std::string_view name)
         return it->second;
     }
     return std::nullopt;
+}
+
+// Minimal C string-literal escaping for a guard panic message: the
+// first string literal codegen itself emits into generated C (a Curlee
+// `String` literal is rejected outright). Curlee identifiers cannot
+// contain '"' or '\\', but this stays correct if that ever changes.
+inline std::string escape_c_string(std::string_view text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (const char c : text)
+    {
+        if (c == '"' || c == '\\')
+        {
+            out.push_back('\\');
+        }
+        out.push_back(c);
+    }
+    return out;
+}
+
+// Unwraps GroupExpr to find the plain array-binding name an IndexExpr
+// indexes — the type checker requires exactly this shape — for the
+// bounds-guard panic message.
+inline std::string_view index_base_name(const curlee::parser::Expr& base_expr)
+{
+    const curlee::parser::Expr* cur = &base_expr;
+    while (const auto* g = std::get_if<curlee::parser::GroupExpr>(&cur->node))
+    {
+        cur = g->inner.get();
+    }
+    if (const auto* n = std::get_if<curlee::parser::NameExpr>(&cur->node))
+    {
+        return n->name;
+    }
+    return "?";
+}
+
+// The C literal for curlee_bounds_guard's `len` argument when reused
+// for a narrowing store: one past the element kind's max value (so
+// `0 <= v < len` matches the obligation `0 <= v <= max`). Only called
+// for U8/U16/U32; U64's own max does not fit int64_t.
+inline std::string narrowing_bound_literal(curlee::types::TypeKind kind)
+{
+    switch (kind)
+    {
+    case curlee::types::TypeKind::U8:
+        return "256";
+    case curlee::types::TypeKind::U16:
+        return "65536";
+    default:
+        return "4294967296"; // U32
+    }
+}
+
+// True when a `/`/`%` lowers to a C float/double division (issue #326):
+// `%` is rejected on floats and `/` on F32/F64 is defined IEEE behavior,
+// so neither needs the integer divisor guard. With no type information
+// the integer reading applies (it must not trap).
+inline bool is_float_divmod(const curlee::types::TypeInfo* info,
+                            std::size_t expr_id)
+{
+    if (info == nullptr)
+    {
+        return false;
+    }
+    const auto t = info->type_of(expr_id);
+    return t.has_value() && curlee::types::is_float_kind(t->kind);
+}
+
+// Panic text for the integer divisor guard (issue #326), matching the
+// bounds-guard message shape: what failed, in which function, at which
+// byte offset.
+inline std::string divmod_guard_message(std::string_view function_name,
+                                        Span span, bool is_mod)
+{
+    const std::string what = is_mod ? "integer modulo by zero or overflow"
+                                    : "integer division by zero or overflow";
+    return what + " in '" + std::string(function_name) + "' (byte " +
+           std::to_string(span.start) + ")";
+}
+
+// Wraps an already-emitted `/`/`%` operand pair with the runtime
+// divisor guard: a single call evaluates each side exactly once.
+inline std::string divmod_guard_text(const std::string& lhs,
+                                     const std::string& rhs,
+                                     const std::string& msg, bool is_mod)
+{
+    return "curlee_divmod_guard(" + lhs + ", " + rhs + ", \"" + msg +
+           "\", " + std::string(is_mod ? "1" : "0") + ")";
+}
+
+// The entry point must be a function named `main`; ghost `main` and
+// missing `main` are reported by the caller.
+inline const curlee::parser::Function*
+find_main(const curlee::parser::Program& program)
+{
+    for (const auto& f : program.functions)
+    {
+        if (f.name == "main")
+        {
+            return &f;
+        }
+    }
+    return nullptr;
 }
 
 inline std::string_view c_type_for_phys_element(std::string_view element_kind)

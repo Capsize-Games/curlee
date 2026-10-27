@@ -1,0 +1,44 @@
+{
+  "parser.peek-eof-sentinel": {
+    "file": "src/parser/parser.cpp",
+    "expression": "pos_<tokens_.size()",
+    "justification": "Parser receives lexer output with its EOF sentinel; advance() never increments past EOF. Malformed source follows the same token stream contract and cannot make peek index beyond the token vector.",
+    "sha256": "3a1200b457ebc5872b98efa8809e9c1f60a0f7fb9777b0684589665f64f48615"
+  },
+  "parser.previous-after-consume": {
+    "file": "src/parser/parser.cpp",
+    "expression": "pos_>0",
+    "justification": "previous() is reached after consuming a token. Parser branches check expected token kinds before advance(), and top-level parsing stops at EOF, so malformed source reports diagnostics without consuming an empty token stream.",
+    "sha256": "29e1eae8ba4d8c20f42896a0d2f40e9768829b86a4dd51b98ea4c93890cf1f8b"
+  },
+  "resolver.declare-active-scope": {
+    "file": "src/resolver/resolver.cpp",
+    "expression": "!scopes_.empty()",
+    "justification": "Resolver::run() pushes the root scope before resolving imports, top-level declarations, or function bodies; nested declarations run inside scopes pushed by the resolver. Source text cannot call declare() directly.",
+    "sha256": "fdcd3a3c09abe12e3ed71d0c8f95f5d4367832fc8ff6e737b117b37f536da702"
+  },
+  "resolver.member-chain-has-qualifier": {
+    "file": "src/resolver/resolver.cpp",
+    "expression": "parts.size()>=2",
+    "justification": "This branch appends one member to a chain that collect_member_chain() accepted from a NameExpr or nonempty MemberExpr chain. Parser-produced expressions cannot yield an empty accepted chain.",
+    "sha256": "dde1cf88f36b6439e7ac20cbfd2bd87bda98f70b682449dd6cef48894ed61176"
+  },
+  "resolver.module-key-resolves": {
+    "file": "src/resolver/resolver.cpp",
+    "expression": "it_mod!=modules_by_path_.end()",
+    "justification": "module_key is selected only from module_aliases_ entries created alongside modules_by_path_ entries, or from a path already found in modules_by_path_. No map mutation occurs between selection and lookup.",
+    "sha256": "b0e24f106556f0f85a22e3126c1f750a750732530f94b69f6400a16f7dd3ad0b"
+  },
+  "solver.sat-has-model": {
+    "file": "src/verification/solver.cpp",
+    "expression": "last_model_.has_value()",
+    "justification": "Solver::check() sets last_result_ and last_model_ together: sat stores get_model(), while unsat/unknown reset the model. model_for() returns before this assertion unless the last result is sat.",
+    "sha256": "5528b606fbf2f18cffa92d55fdb1571337bc19969d9e97a7089a37e3f594751e"
+  },
+  "lsp.resolution-symbol-index": {
+    "file": "src/lsp/lsp_handlers.ipp",
+    "expression": "sym_index<analysis.resolution.symbols.size()",
+    "justification": "The resolver creates SymbolId values from the current symbols vector size immediately before appending that symbol, and records uses only from those definitions or imported exports. The LSP analyzes the document and consumes its matching resolution result; request offsets cannot alter symbol IDs.",
+    "sha256": "083721a7d897bcfb705fcbbd838601b060e1e667cf833b01a464b83f20cf7f0a"
+  }
+}

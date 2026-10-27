@@ -3,6 +3,17 @@
 
 #include <stdint.h>
 
+extern _Noreturn void curlee_panic(const char* msg);
+static inline int64_t curlee_divmod_guard(int64_t lhs,
+    int64_t rhs, const char* msg, int is_mod)
+{
+    if (rhs == 0 || (lhs == INT64_MIN && rhs == -1))
+    {
+        curlee_panic(msg);
+    }
+    return is_mod ? lhs % rhs : lhs / rhs;
+}
+
 int64_t curlee_main(void);
 
 int64_t curlee_main(void)
@@ -12,7 +23,7 @@ int64_t curlee_main(void)
     int64_t evens = 0;
     while ((i < n))
     {
-        if (((i % 2) == 1))
+        if ((curlee_divmod_guard(i, 2, "integer modulo by zero or overflow in 'main' (byte 165)", 1) == 1))
         {
             i = (i + 1);
             continue;

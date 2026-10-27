@@ -43,16 +43,6 @@ using vm_detail::response_ok_true;
 namespace
 {
 
-[[nodiscard]] VmResult ok_result(Value value)
-{
-    VmResult result;
-    result.ok = true;
-    result.value = value;
-    result.error.clear();
-    result.error_span = std::nullopt;
-    return result;
-} // GCOVR_EXCL_LINE
-
 [[nodiscard]] VmResult err_result(std::string_view message,
                                   std::optional<curlee::source::Span> span)
 {
@@ -255,6 +245,7 @@ VmResult VM::run(const Chunk& chunk, const Capabilities& capabilities, const VmR
 VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capabilities,
                  const VmRunOptions& options)
 {
+    const std::size_t fuel_limit = fuel;
     stack_.clear();
     std::vector<Value> locals(chunk.max_locals, Value::unit_v());
     std::vector<std::size_t> call_stack;
@@ -409,9 +400,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("div expects Int", span);
             }
-            if (rhs->int_value == 0)
+            if (auto err = div_error(false, lhs->int_value, rhs->int_value))
             {
-                return err_result("divide by zero", span);
+                return err_result(err, span);
             }
             push(Value::int_v(lhs->int_value / rhs->int_value));
             break;
@@ -640,9 +631,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("mod expects Int", span);
             }
-            if (rhs->int_value == 0)
+            if (auto err = div_error(true, lhs->int_value, rhs->int_value))
             {
-                return err_result("modulo by zero", span);
+                return err_result(err, span);
             }
             push(Value::int_v(lhs->int_value % rhs->int_value));
             break;
@@ -674,9 +665,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                     return present_fail;
                 }
             }
-            VmResult ok = ok_result(*result);
-            ok.command_stream = std::move(command_stream);
-            return ok;
+            return profiled_success(*result, std::move(command_stream),
+                                    fuel_limit, fuel);
         }
         case OpCode::Jump:
         {
@@ -2039,7 +2029,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         result.profile.fuel_used = fuel;
         result.profile.fuel_remaining = 0;
     }
-    else
+    else if (!result.ok)
     {
         result.profile.steps = 0;
         result.profile.fuel_used = 0;

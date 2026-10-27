@@ -349,6 +349,14 @@ By default, Curlee uses the system Z3 if available. To force the vendored build:
 cmake --preset linux-debug -DCURLEE_USE_SYSTEM_Z3=OFF
 ```
 
+The vendored fallback pins [Z3 5.1.0](https://github.com/Z3Prover/z3/releases/tag/z3-5.1.0).
+Z3 5.3.0 and 5.3.1 require CMake 3.26, while Curlee supports CMake 3.23;
+Z3 5.1.0's upstream CMake requires 3.16. The pin also retains Z3's `libz3`
+target and C++ API include layout used by the fallback wrapper. Revisit it when
+Curlee raises its minimum CMake version. See the upstream [5.1.0 CMake
+configuration](https://github.com/Z3Prover/z3/blob/z3-5.1.0/CMakeLists.txt)
+and the [5.3.0 CMake configuration](https://github.com/Z3Prover/z3/blob/z3-5.3.0/CMakeLists.txt).
+
 ### Configure
 
 ```bash

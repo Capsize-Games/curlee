@@ -66,7 +66,7 @@ if(NOT Z3_FOUND)
   FetchContent_Declare(
     z3
     GIT_REPOSITORY https://github.com/Z3Prover/z3.git
-    GIT_TAG z3-4.12.5
+    GIT_TAG z3-5.1.0
   )
   FetchContent_MakeAvailable(z3)
 
@@ -78,7 +78,7 @@ if(NOT Z3_FOUND)
     message(FATAL_ERROR "Z3 target not found after FetchContent")
   endif()
 
-  # Z3's CMake (4.12.x) does not propagate the C++ API header directory
+  # Z3's CMake does not propagate the C++ API header directory
   # (src/api/c++), which is required for <z3++.h>. Wrap the real target in an
   # imported interface target so every consumer gets both the link library and
   # the missing include directory. This is what makes the vendored build path
@@ -152,6 +152,15 @@ set(CURLEE_COMPILER_SOURCES
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
 )
+
+# Many CLI regression targets need the full compiler. Compile these translation
+# units once and reuse their objects in each executable.
+add_library(curlee_compiler_objects OBJECT ${CURLEE_COMPILER_SOURCES})
+target_include_directories(curlee_compiler_objects PRIVATE include)
+target_link_libraries(curlee_compiler_objects PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_objects)
+set(CURLEE_COMPILER_SOURCES $<TARGET_OBJECTS:curlee_compiler_objects>)
+
 add_executable(curlee
   src/main.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -886,6 +895,15 @@ target_include_directories(curlee_vm_tests PRIVATE include)
 
 add_test(NAME curlee_vm_tests COMMAND curlee_vm_tests)
 
+add_executable(curlee_vm_control_flow_tests
+  tests/vm_control_flow_tests.cpp
+)
+target_include_directories(curlee_vm_control_flow_tests PRIVATE include)
+target_link_libraries(curlee_vm_control_flow_tests
+  PRIVATE curlee_compiler_objects Z3::Z3
+)
+add_test(NAME curlee_vm_control_flow_tests COMMAND curlee_vm_control_flow_tests)
+
 # Focused F32/F64 opcode coverage (issue #305 phase F2 review): drives the
 # float opcodes through the VM API directly, because a float comparison's Bool
 # result cannot be observed through the language today.
@@ -1021,6 +1039,17 @@ target_include_directories(curlee_verification_tests PRIVATE include)
 target_link_libraries(curlee_verification_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_tests COMMAND curlee_verification_tests)
+
+add_executable(curlee_verification_cost_model_tests
+  tests/verification_cost_model_tests.cpp
+)
+target_include_directories(curlee_verification_cost_model_tests PRIVATE include)
+target_link_libraries(curlee_verification_cost_model_tests
+  PRIVATE curlee_compiler_objects Z3::Z3
+)
+add_test(NAME curlee_verification_cost_model_tests
+  COMMAND curlee_verification_cost_model_tests
+)
 
 add_executable(curlee_verification_predicate_lowering_tests
   tests/verification_predicate_lowering_tests.cpp
@@ -1308,6 +1337,25 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
 endif()
+
+add_test(
+  NAME curlee_verify_contract_safety
+  COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_contract_safety.sh --binary $<TARGET_FILE:curlee>
+)
+set_tests_properties(curlee_verify_contract_safety PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+
+add_test(
+  NAME curlee_verify_irq_snn_guard
+  COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/verify_irq_snn_guard.sh
+          --binary $<TARGET_FILE:curlee>
+          --corpus ${CMAKE_SOURCE_DIR}/tests/downstream/joe_kernel
+)
+set_tests_properties(curlee_verify_irq_snn_guard PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  TIMEOUT 120
+)
 
 # --- Freestanding runtime (runtime/rt.c + runtime/rt.h) ---
 

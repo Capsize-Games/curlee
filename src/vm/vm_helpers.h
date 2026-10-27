@@ -4,17 +4,67 @@
 // Internal VM helpers extracted from vm.cpp to keep that translation unit
 // focused. Not a public interface.
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 #include <sys/types.h>
 #include <system_error>
 #include <unistd.h>
 
 #include <curlee/vm/vm.h>
 
-namespace curlee::vm::vm_detail
+namespace curlee::vm
+{
+
+// Integer-division guards (issue #326): `INT64_MIN / -1` (and `%`) is
+// undefined behavior in C++ and traps as SIGFPE on x86, and a zero
+// divisor traps the freestanding target the same way. Both backends
+// reject them as runtime errors instead. Returns the diagnostic for a
+// bad divisor, or nullptr when `lhs / rhs` (`lhs % rhs`) is safe.
+inline const char* div_error(bool is_mod, std::int64_t lhs,
+                             std::int64_t rhs)
+{
+    if (rhs == 0)
+    {
+        return is_mod ? "modulo by zero" : "divide by zero";
+    }
+    if (lhs == std::numeric_limits<std::int64_t>::min() && rhs == -1)
+    {
+        return is_mod ? "integer modulo overflow"
+                      : "integer division overflow";
+    }
+    return nullptr;
+}
+
+inline void record_success_fuel_profile(VmResult& result,
+                                        std::size_t fuel_limit,
+                                        std::size_t fuel_remaining)
+{
+    result.profile.steps = fuel_limit - fuel_remaining;
+    result.profile.fuel_limit = fuel_limit;
+    result.profile.fuel_used = result.profile.steps;
+    result.profile.fuel_remaining = fuel_remaining;
+}
+
+inline VmResult profiled_success(Value value,
+                                 std::vector<std::string> command_stream,
+                                 std::size_t fuel_limit,
+                                 std::size_t fuel_remaining)
+{
+    VmResult result;
+    result.ok = true;
+    result.value = value;
+    result.command_stream = std::move(command_stream);
+    record_success_fuel_profile(result, fuel_limit, fuel_remaining);
+    return result;
+}
+
+namespace vm_detail
 {
 
 inline const VM::Capabilities kEmptyCaps{};
@@ -143,4 +193,6 @@ inline const VM::Capabilities& empty_caps()
     return kEmptyCaps;
 }
 
-} // namespace curlee::vm::vm_detail
+} // namespace vm_detail
+
+} // namespace curlee::vm
