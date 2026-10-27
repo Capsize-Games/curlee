@@ -34,6 +34,28 @@ production integration has shipped.
 | Static fuel | A declared `fuel` bound is checked against the implemented cost model; constructs without computable bounds fail closed. | [Fuel contracts](fuel-contracts.md) |
 | Trusted boundaries | Physical-memory operations and extern calls have explicit trust assumptions; hardware values remain opaque to ordinary proofs. | [Running programs](Running-Programs.md) |
 
+## Guarantee taxonomy
+
+Each surface carries exactly one kind of guarantee. A proof never
+implies a guarantee from another column.
+
+| Surface | Guarantee | Status |
+| --- | --- | --- |
+| `requires` / `ensures` on scalars and fixed arrays | Functional correctness | Proved within the model |
+| Refinements, bounded `forall`, loop invariants | Functional correctness | Proved within the model |
+| Fixed-array index obligations | Spatial memory safety | Proved within the model |
+| Static invariants and frame clauses | Functional correctness of shared state | Proved within the model |
+| Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
+| `addr_of` values, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
+| Integer overflow behavior | None | Gap in [issue #338](https://github.com/w4ffl35/curlee/issues/338) |
+| Heap use-after-free / double-free | Temporal memory safety | Gap in [issue #339](https://github.com/w4ffl35/curlee/issues/339) |
+| Cross-object pointer arithmetic | Spatial memory safety | Gap in [issue #340](https://github.com/w4ffl35/curlee/issues/340) |
+| Capability confinement across units | Privilege separation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) |
+| Multi-driver address-space sharing | Tenant isolation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) |
+| Executable behavior of verified source | Correspondence, not proof | Gap in [issue #343](https://github.com/w4ffl35/curlee/issues/343) |
+| Hardware, boot, drivers, solver, toolchain | Assurance, not proof | Gap in [issue #344](https://github.com/w4ffl35/curlee/issues/344) |
+| Typestate and linear consumption | State safety | Planned in [issue #263](https://github.com/w4ffl35/curlee/issues/263) |
+
 Floating-point contracts have a separate model and limits documented in the
 [float verification decision and implementation record](../plans/issues/10-float-type-verification.md).
 Constant-array ingestion is also documented as an explicit boundary in the
