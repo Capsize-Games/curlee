@@ -45,3 +45,26 @@ resources and locked up the desktop. Preserve these limits across handoffs.
 Owner decision, 2026-10-22: keep 100% line, function and branch coverage
 blocking for merge and release, and continue closing the gaps. Do not lower
 these thresholds or refresh a baseline to accept additional uncovered code.
+
+# Local-only source hosting
+
+Owner decision, 2026-10-26: CURLEE and JOEOS use the owner's local mirrors.
+Do not push their source, branches, tags, LFS objects, wikis or releases to
+GitHub, including through backup automation. Do not create GitHub PRs or use
+GitHub Actions for new work on these repositories. Keep the existing GitHub
+copies private. Moving the mirror to the cloud is future work.
+
+- CURLEE fetch/push: `file:///media/joe/starscream1/github-active/mirrors/w4ffl35/curlee.git`.
+- JOEOS fetch/push: `file:///media/joe/starscream1/github-active/mirrors/w4ffl35/joe.git`.
+- The scoped backup policy is
+  `/home/joe/Projects/github-contingency-backup/local-only-policy.sh`.
+- Local builds, reviews and release evidence must preserve the existing
+  checks, including 100% line, function and branch coverage. Moving hosting
+  does not qualify the paused compiler candidate or authorize a release.
+- Preserve mirror history when reconciling divergent refs; never discard
+  commits to make the mirrors match.
+
+The JOEOS server feasibility assessment lives in the JOE repository at
+`plans/hetzner-replacement/architecture.md`. A booting prototype is not
+evidence of HTTPS, SSH, film playback, target-driver compatibility or
+production security.
