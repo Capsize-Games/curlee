@@ -207,6 +207,8 @@ static void check_struct_array_elements()
     expect_int_result(struct_array_read(0), 1, "the untouched element");
 }
 
+void check_array_guards();
+
 static void check_struct_field_opcodes()
 {
     check_set_field_replaces_one_field();
@@ -215,109 +217,7 @@ static void check_struct_field_opcodes()
     check_set_field_unknown_field();
     check_set_field_underflow();
     check_set_field_bad_operand();
-    check_struct_array_elements();
-}
-
-static void check_array_guards()
-{
-    // ArrayNew with an empty stack underflows.
-    {
-        vm::Chunk chunk;
-        const auto elem = static_cast<std::uint16_t>(
-            chunk.add_constant(vm::Value::string_v("U8")));
-        chunk.emit(vm::OpCode::ArrayNew);
-        chunk.emit_u16(elem);
-        chunk.emit(vm::OpCode::Return);
-        expect_run_error(chunk, "stack underflow");
-    }
-
-    // ArrayNew with a non-Int count is rejected.
-    {
-        vm::Chunk chunk;
-        const auto elem = static_cast<std::uint16_t>(
-            chunk.add_constant(vm::Value::string_v("U8")));
-        chunk.emit_constant(vm::Value::int_v(0));
-        chunk.emit_constant(vm::Value::string_v("two"));
-        chunk.emit(vm::OpCode::ArrayNew);
-        chunk.emit_u16(elem);
-        chunk.emit(vm::OpCode::Return);
-        expect_run_error(chunk, "array length must be Int");
-    }
-
-    // ArrayFromPacked with truncated operands is rejected.
-    {
-        vm::Chunk truncated;
-        truncated.emit(vm::OpCode::ArrayFromPacked);
-        truncated.emit(vm::OpCode::Return);
-        expect_run_error(truncated, "truncated packed array operands");
-    }
-
-    // ArrayFromPacked with out-of-range type/data indexes is rejected.
-    {
-        vm::Chunk bad_type;
-        bad_type.emit(vm::OpCode::ArrayFromPacked);
-        bad_type.emit_u16(5);
-        bad_type.emit_u16(0);
-        bad_type.emit(vm::OpCode::Return);
-        expect_run_error(bad_type, "packed array element type index out of range");
-    }
-
-    {
-        vm::Chunk bad_data;
-        const auto elem = static_cast<std::uint16_t>(
-            bad_data.add_constant(vm::Value::string_v("U8")));
-        (void)elem;
-        bad_data.emit(vm::OpCode::ArrayFromPacked);
-        bad_data.emit_u16(0);
-        bad_data.emit_u16(7);
-        bad_data.emit(vm::OpCode::Return);
-        expect_run_error(bad_data, "packed array data index out of range");
-    }
-
-    // ArrayFromPacked with a data blob whose length is not a multiple of
-    // eight is rejected.
-    {
-        vm::Chunk bad_len;
-        (void)bad_len.add_constant(vm::Value::string_v("U8"));
-        (void)bad_len.add_constant(vm::Value::string_v("abc"));
-        bad_len.emit(vm::OpCode::ArrayFromPacked);
-        bad_len.emit_u16(0);
-        bad_len.emit_u16(1);
-        bad_len.emit(vm::OpCode::Return);
-        expect_run_error(bad_len, "packed array data has invalid length");
-    }
-
-    // ArraySet with an out-of-range U8 value is rejected.
-    {
-        vm::Chunk store;
-        const auto elem2 = static_cast<std::uint16_t>(
-            store.add_constant(vm::Value::string_v("U8")));
-        store.emit_constant(vm::Value::int_v(0));
-        store.emit_constant(vm::Value::int_v(2));
-        store.emit(vm::OpCode::ArrayNew);
-        store.emit_u16(elem2);
-        store.emit_constant(vm::Value::int_v(0));
-        store.emit_constant(vm::Value::int_v(300));
-        store.emit(vm::OpCode::ArraySet);
-        store.emit(vm::OpCode::Return);
-        expect_run_error(store, "narrowing store out of range");
-    }
-
-    // ArrayGet with an empty stack underflows.
-    {
-        vm::Chunk get;
-        get.emit(vm::OpCode::ArrayGet);
-        get.emit(vm::OpCode::Return);
-        expect_run_error(get, "stack underflow");
-    }
-
-    // ArraySet with an empty stack underflows.
-    {
-        vm::Chunk set;
-        set.emit(vm::OpCode::ArraySet);
-        set.emit(vm::OpCode::Return);
-        expect_run_error(set, "stack underflow");
-    }
+    check_struct_array_elements(); check_array_guards();
 }
 
 int main(int argc, char** argv)
@@ -325,8 +225,6 @@ int main(int argc, char** argv)
     using namespace curlee::vm;
 
     check_struct_field_opcodes();
-    check_array_guards();
-
     struct EnvVarGuard
     {
         std::string key;
@@ -4144,5 +4042,4 @@ int main(int argc, char** argv)
     }
 
     std::cout << "OK\n";
-    return 0;
 }

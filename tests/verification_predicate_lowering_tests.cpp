@@ -56,6 +56,8 @@ static Pred make_group(Pred inner)
     return Pred{.span = Span{}, .node = std::move(group)};
 }
 
+int check_added_predicate_lowering_cases();
+
 int main()
 {
     using namespace curlee::verification;
@@ -748,92 +750,5 @@ int main()
         }
     }
 
-    {
-        // Mixing Int and float operands in one arithmetic operation fails.
-        Solver solver;
-        LoweringContext lower_ctx(solver.context());
-        Pred float_lit{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1.5"}};
-        const auto mixed =
-            lower_predicate(make_binary(TokenKind::Plus, make_int("1"), std::move(float_lit)),
-                            lower_ctx);
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(mixed))
-        {
-            fail("expected Int + Float to be rejected as mixing");
-        }
-    }
-
-    {
-        // Float remainder and bitwise-and are not supported operators.
-        Solver solver;
-        LoweringContext lower_ctx(solver.context());
-        Pred lhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1.5"}};
-        Pred rhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "0.5"}};
-        const auto rem =
-            lower_predicate(make_binary(TokenKind::Percent, std::move(lhs), std::move(rhs)),
-                            lower_ctx);
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(rem))
-        {
-            fail("expected Float % to be rejected");
-        }
-        Pred and_lhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1.5"}};
-        Pred and_rhs{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "0.5"}};
-        const auto band =
-            lower_predicate(make_binary(TokenKind::Amp, std::move(and_lhs), std::move(and_rhs)),
-                            lower_ctx);
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(band))
-        {
-            fail("expected Float & to be rejected");
-        }
-    }
-
-    {
-        // Out-of-range float literals fail closed.
-        Solver solver;
-        LoweringContext lower_ctx(solver.context());
-        Pred huge{.span = Span{}, .node = curlee::parser::PredFloat{.lexeme = "1e999"}};
-        const auto lowered = lower_predicate(std::move(huge), lower_ctx);
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(lowered))
-        {
-            fail("expected 1e999 to be rejected");
-        }
-    }
-
-    {
-        // lower_float_literal rejects every malformed lexeme the lexer
-        // cannot produce: the verifier never trusts the token text.
-        Solver solver;
-        auto& ctx = solver.context();
-        for (const char* bad : {"", "e5", "1e", "1e+", "1eX", "1.2.3",
-                                "1x", ".", "-", "0x1p3"})
-        {
-            std::string error;
-            const auto term = lower_float_literal(
-                ctx, bad, curlee::types::TypeKind::F64, error);
-            if (term.has_value())
-            {
-                fail(std::string("expected lower_float_literal('") + bad +
-                     "') to fail");
-            }
-            if (error.find("invalid floating-point literal '") == std::string::npos)
-            {
-                fail(std::string("wrong error for lower_float_literal('") + bad +
-                     "')");
-            }
-        }
-        // Well-formed lexemes lower, including underscores and exponents.
-        for (const char* good : {"0.0", "1.5", "1__2.5", "1e3", "1E-3", "0.5"})
-        {
-            std::string error;
-            const auto term = lower_float_literal(
-                ctx, good, curlee::types::TypeKind::F64, error);
-            if (!term.has_value())
-            {
-                fail(std::string("expected lower_float_literal('") + good +
-                     "') to lower");
-            }
-        }
-    }
-
-    std::cout << "OK\n";
-    return 0;
+    return check_added_predicate_lowering_cases();
 }

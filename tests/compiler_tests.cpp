@@ -200,6 +200,8 @@ static void check_struct_array_field_assign_emits()
                                "an untouched field");
 }
 
+int run_compiler_emitter_literal_tests();
+
 int main()
 {
     check_struct_array_field_assign_emits();
@@ -3695,58 +3697,5 @@ fn main() -> Int { return transfer(5, 0); }
         }
     }
 
-    // Emitter literal guards: int overflow and non-finite floats fail.
-    // (The F32-only path needs type info; it is covered from
-    // verification_checker_tests, which type-checks first.)
-    {
-        const auto emit_source = [](const std::string& source)
-        {
-            const auto lexed = curlee::lexer::lex(source);
-            if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
-            {
-                fail("expected lexing to succeed");
-            }
-            const auto parsed = curlee::parser::parse(
-                std::get<std::vector<curlee::lexer::Token>>(lexed));
-            if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(parsed))
-            {
-                fail("expected parsing to succeed");
-            }
-            const auto& program = std::get<curlee::parser::Program>(parsed);
-            return curlee::compiler::emit_bytecode(program);
-        };
-        const auto expect_emit_diag = [&](const std::string& source,
-                                           const std::string& needle, const char* what)
-        {
-            const auto emitted = emit_source(source);
-            if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(emitted))
-            {
-                fail(std::string("expected emission to fail for ") + what);
-            }
-            bool found = false;
-            for (const auto& d : std::get<std::vector<curlee::diag::Diagnostic>>(emitted))
-            {
-                if (d.message.find(needle) != std::string::npos)
-                {
-                    found = true;
-                }
-            }
-            if (!found)
-            {
-                fail(std::string("missing '") + needle + "' diagnostic for " + what);
-            }
-        };
-        expect_emit_diag("fn main() -> Int { return 99999999999999999999999; }",
-                         "does not fit a 64-bit signed integer", "int overflow literal");
-        expect_emit_diag("fn main() -> F64 { return 1e999999; }",
-                         "is not a finite F64 value", "non-finite F64 literal");
-        expect_emit_diag("fn main() -> Int { return nosuchvar; }",
-                         "unknown name 'nosuchvar'", "unknown name");
-        expect_emit_diag("fn main() -> Int { [1, 2, 3]; return 0; }",
-                         "array literals are only supported as 'let' initializers",
-                         "bare array statement");
-    }
-
-    std::cout << "OK\n";
-    return 0;
+    return run_compiler_emitter_literal_tests();
 }

@@ -329,7 +329,8 @@ void check_stack_underflows()
         one.emit(OpCode::Return);
         VM machine;
         const auto res = machine.run(one);
-        expect(!res.ok && res.error == "stack underflow", "AddFloat short stack");
+    expect(!res.ok && res.error == "stack underflow",
+           "AddFloat short stack");
     }
     {
         Chunk none;
@@ -337,7 +338,8 @@ void check_stack_underflows()
         none.emit(OpCode::Return);
         VM machine;
         const auto res = machine.run(none);
-        expect(!res.ok && res.error == "stack underflow", "NegFloat empty stack");
+    expect(!res.ok && res.error == "stack underflow",
+           "NegFloat empty stack");
     }
     {
         Chunk one;
@@ -346,7 +348,8 @@ void check_stack_underflows()
         one.emit(OpCode::Return);
         VM machine;
         const auto res = machine.run(one);
-        expect(!res.ok && res.error == "stack underflow", "EqualFloat short stack");
+    expect(!res.ok && res.error == "stack underflow",
+           "EqualFloat short stack");
     }
     {
         Chunk none;

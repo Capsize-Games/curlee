@@ -116,6 +116,93 @@ static CapturedRun run_program(const std::string& name, const std::string& src,
     return run_cli_capture(args);
 }
 
+static void check_bool_and_unsigned_const_scalars()
+{
+    const auto bool_run = run_program("bool_consts",
+                                     "const A: Bool = true;\n"
+                                     "const B: Bool = A;\n"
+                                     "fn main() -> Int {\n"
+                                     "  if (A) { return 1; }\n"
+                                     "  return 0;\n"
+                                     "}\n");
+    if (bool_run.rc != 0)
+    {
+        fail("expected bool consts to check:\n" + bool_run.err);
+    }
+
+    const auto unsigned_run = run_program("unsigned_max",
+                                         "const A: U8 = 255;\n"
+                                         "const B: U16 = 65535;\n"
+                                         "const C: U32 = 4294967295;\n"
+                                         "fn main() -> Int {\n"
+                                         "  return A + B;\n"
+                                         "}\n");
+    if (unsigned_run.rc != 0)
+    {
+        fail("expected unsigned maxima to check:\n" + unsigned_run.err);
+    }
+}
+
+static void check_unsigned_const_overflow()
+{
+    const auto u8_run = run_program(
+        "u8_range",
+        "const N: U8 = 256;\n"
+        "fn main() -> Int { return 0; }\n");
+    if (u8_run.rc == 0)
+    {
+        fail("expected U8 overflow to fail");
+    }
+    expect_contains(u8_run.err,
+                    "const value 256 does not fit U8 (max 255)", "stderr");
+
+    const auto u16_run = run_program(
+        "u16_range",
+        "const W: U16 = 70000;\n"
+        "fn main() -> Int { return 0; }\n");
+    if (u16_run.rc == 0)
+    {
+        fail("expected U16 overflow to fail");
+    }
+    expect_contains(u16_run.err,
+                    "const value 70000 does not fit U16 (max 65535)",
+                    "stderr");
+}
+
+static void check_unsupported_and_duplicate_const_scalars()
+{
+    const auto u64_run = run_program(
+        "u64_kind",
+        "const M: U64 = 1;\n"
+        "fn main() -> Int { return 0; }\n");
+    if (u64_run.rc == 0)
+    {
+        fail("expected U64 const to fail");
+    }
+    expect_contains(
+        u64_run.err, "const scalars support Int, Bool, U8, U16 and U32 only",
+        "stderr");
+
+    const auto duplicate_run = run_program(
+        "dup_const",
+        "const D: Int = 1;\n"
+        "const D: Int = 2;\n"
+        "fn main() -> Int { return 0; }\n");
+    if (duplicate_run.rc == 0)
+    {
+        fail("expected duplicate const to fail");
+    }
+    expect_contains(duplicate_run.err, "duplicate const 'D'", "stderr");
+}
+
+static int check_added_const_scalar_cases()
+{
+    check_bool_and_unsigned_const_scalars();
+    check_unsigned_const_overflow();
+    check_unsupported_and_duplicate_const_scalars();
+    return 0;
+}
+
 int main()
 {
     // Usable in a `[U8; W * H]` array length.
@@ -189,77 +276,5 @@ int main()
         }
     }
 
-    // Bool const scalars and chained references check and fold.
-    {
-        const auto r = run_program("bool_consts",
-                                   "const A: Bool = true;\n"
-                                   "const B: Bool = A;\n"
-                                   "fn main() -> Int {\n"
-                                   "  if (A) { return 1; }\n"
-                                   "  return 0;\n"
-                                   "}\n");
-        if (r.rc != 0)
-        {
-            fail("expected bool consts to check:\n" + r.err);
-        }
-    }
-
-    // Unsigned const scalars check at their exact maxima.
-    {
-        const auto r = run_program("unsigned_max",
-                                   "const A: U8 = 255;\n"
-                                   "const B: U16 = 65535;\n"
-                                   "const C: U32 = 4294967295;\n"
-                                   "fn main() -> Int {\n"
-                                   "  return A + B;\n"
-                                   "}\n");
-        if (r.rc != 0)
-        {
-            fail("expected unsigned maxima to check:\n" + r.err);
-        }
-    }
-
-    // Unsigned const scalars reject out-of-range values.
-    {
-        const auto r = run_program("u8_range", "const N: U8 = 256;\nfn main() -> Int { return 0; }\n");
-        if (r.rc == 0)
-        {
-            fail("expected U8 overflow to fail");
-        }
-        expect_contains(r.err, "const value 256 does not fit U8 (max 255)", "stderr");
-    }
-
-    {
-        const auto r = run_program("u16_range", "const W: U16 = 70000;\nfn main() -> Int { return 0; }\n");
-        if (r.rc == 0)
-        {
-            fail("expected U16 overflow to fail");
-        }
-        expect_contains(r.err, "const value 70000 does not fit U16 (max 65535)", "stderr");
-    }
-
-    // U64 is not a supported const scalar kind.
-    {
-        const auto r = run_program("u64_kind", "const M: U64 = 1;\nfn main() -> Int { return 0; }\n");
-        if (r.rc == 0)
-        {
-            fail("expected U64 const to fail");
-        }
-        expect_contains(r.err, "const scalars support Int, Bool, U8, U16 and U32 only", "stderr");
-    }
-
-    // Duplicate const names are hard errors.
-    {
-        const auto r = run_program("dup_const",
-                                   "const D: Int = 1;\n"
-                                   "const D: Int = 2;\n"
-                                   "fn main() -> Int { return 0; }\n");
-        if (r.rc == 0)
-        {
-            fail("expected duplicate const to fail");
-        }
-        expect_contains(r.err, "duplicate const 'D'", "stderr");
-    }
-
-    return 0;
+    return check_added_const_scalar_cases();
 }
