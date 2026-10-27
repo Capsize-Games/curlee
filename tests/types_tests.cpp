@@ -2184,6 +2184,15 @@ int main()
         {
             fail("expected array display string '[U8; 16]'");
         }
+        const Type slice{.kind = TypeKind::Array,
+                         .element_kind = TypeKind::Int,
+                         .element_name = "Int",
+                         .is_ref = true,
+                         .is_slice = true};
+        if (to_display_string(slice) != "&[Int]")
+        {
+            fail("expected slice display string '&[Int]'");
+        }
         // Equality respects the length: [Int; 8] != [Int; 4].
         const Type arr_short{.kind = TypeKind::Array,
                              .element_kind = TypeKind::Int,

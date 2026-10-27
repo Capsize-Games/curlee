@@ -803,6 +803,18 @@ class Parser
                 return error_at(peek(), "expected element type name after '[' in array type");
             }
             const Token elem = advance();
+            if (match(TokenKind::RBracket))
+            {
+                const Token rbracket = previous();
+                return TypeName{
+                    .span = curlee::source::Span{.start = lbracket.span.start,
+                                                 .end = rbracket.span.end},
+                    .is_capability = false,
+                    .name = elem.lexeme,
+                    .type_arg = std::nullopt,
+                    .array_len = std::nullopt,
+                    .is_slice = true};
+            }
             if (auto err = consume(TokenKind::Semicolon, "expected ';' after array element type");
                 err.has_value())
             {
@@ -1187,7 +1199,7 @@ class Parser
     {
         while (match(TokenKind::KwInvariant))
         {
-            if (!type.is_array())
+            if (!type.array_len.has_value())
             {
                 return error_at(
                     previous(),
@@ -1251,6 +1263,12 @@ class Parser
         }
         TypeName type = std::get<TypeName>(std::move(type_res));
 
+        if (type.is_slice)
+        {
+            return error_at(type.span,
+                            "slices are only supported as read-only function parameters");
+        }
+
         if (auto err = consume(TokenKind::Equal, "expected '=' in static declaration");
             err.has_value())
         {
@@ -1270,7 +1288,7 @@ class Parser
             // `static` ARRAY (issue #311 §4.1): a scalar static, an
             // `extern static`, a local `let` and any expression position are
             // span-precise hard errors.
-            if (is_extern || !type.is_array())
+            if (is_extern || !type.array_len.has_value())
             {
                 return error_at_span(value.span,
                                      "ingest is only allowed as a module-level static array "
@@ -1476,13 +1494,19 @@ class Parser
         }
         TypeName type = std::get<TypeName>(std::move(type_res));
 
+        if (type.is_slice)
+        {
+            return error_at(type.span,
+                            "slices are only supported as read-only function parameters");
+        }
+
         const auto eq_err = consume(TokenKind::Equal, "expected '='");
         if (eq_err.has_value())
         {
             return *eq_err;
         }
 
-        if (type.is_array())
+        if (type.array_len.has_value())
         {
             return parse_const_array_decl(kw, name, std::move(type));
         }

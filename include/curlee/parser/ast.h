@@ -41,8 +41,8 @@ struct TypeName
     // -Wmissing-field-initializers.
     std::optional<std::string> array_len = std::nullopt;
 
-    // `&[T; N]` / `&mut [T; N]` parameter types (this ticket): `is_ref`
-    // marks a reference to a fixed-size array (only meaningful together
+    // `&[T; N]`, `&[T]`, and their mutable forms (this ticket): `is_ref`
+    // marks a borrowed array/slice parameter (only meaningful together
     // with `is_array()`; a reference to a scalar is out of scope), and
     // `is_mut` distinguishes `&mut` (writable) from `&` (read-only).
     // Never set outside a parameter type — a `let`/`static`/`const`
@@ -50,7 +50,12 @@ struct TypeName
     bool is_ref = false;
     bool is_mut = false;
 
-    [[nodiscard]] bool is_array() const { return array_len.has_value(); }
+    // A length-symbolic slice parameter (`&[T]`), distinct from a fixed
+    // array whose array_len is present and from a non-array type. Appended
+    // to preserve the meaning of existing positional aggregate initializers.
+    bool is_slice = false;
+
+    [[nodiscard]] bool is_array() const { return array_len.has_value() || is_slice; }
 };
 
 /** Forward declaration for predicate nodes. */
@@ -247,12 +252,12 @@ struct MemberExpr
 };
 
 /**
- * @brief Indexed array element read: `arr[i]`.
+ * @brief Indexed array or slice element read: `arr[i]`.
  *
- * The base must resolve to a fixed-size array binding (`let q: [T; N] = ...`).
+ * The base must resolve to an array binding or a borrowed slice parameter.
  * The index is a general Int expression; the verifier discharges a bounds
- * obligation (`0 <= i && i < N`) on every access. Multi-dimensional indexing
- * (`q[i][j]`) is out of the MVP scope and rejected by the type checker.
+ * obligation (`0 <= i && i < len(arr)`) on every access. Multi-dimensional
+ * indexing (`q[i][j]`) is out of the MVP scope and rejected by the type checker.
  */
 struct IndexExpr
 {

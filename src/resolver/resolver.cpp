@@ -1082,7 +1082,7 @@ bool is_builtin_call_name(std::string_view name)
         "__vec_set_int",   "__vec_new_bool",  "__vec_len_bool",
         "__vec_push_bool", "__vec_get_bool",  "__vec_set_bool",
         "__set_new_int",   "__set_has_int",   "__set_insert_int",
-        "variant_is",      "variant_unwrap",
+        "variant_is",      "variant_unwrap",  "len",
         "port_inb",        "port_outb",       "port_inw",
         "port_outw",       "port_inl",        "port_outl",
         "phys_read_u8",    "phys_read_u16",   "phys_read_u32",

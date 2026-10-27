@@ -1,0 +1,13 @@
+// A slice does not give the verifier a fixed bound for a symbolic index.
+// expect: fail
+// error: array index out of bounds
+
+static values: [Int; 4] = [0; 4];
+
+fn at(a: &[Int], i: Int) -> Int {
+  return a[i];
+}
+
+fn main() -> Int {
+  return at(&values, 0);
+}

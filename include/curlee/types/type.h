@@ -69,13 +69,17 @@ struct Type
     // For the fixed-size array type `[T; N]`, the compile-time length.
     // Unset for all other kinds.
     std::optional<std::uint64_t> array_len = std::nullopt;
-    // `&[T; N]` / `&mut [T; N]` parameter types (this ticket): `is_ref` marks
+    // `&[T; N]`, `&[T]`, and their mutable forms (this ticket): `is_ref` marks
     // an Array-kind type as a by-reference parameter rather than an
     // ordinary local/static array value, and `is_mut` distinguishes
     // `&mut` (writable) from `&` (read-only). Both are always false
     // outside a parameter type — mirrors `TypeName::is_ref`/`is_mut`.
     bool is_ref = false;
     bool is_mut = false;
+    // True only for a borrowed read-only `&[T]` parameter. A null array_len
+    // alone continues to mean a non-array for every other Type. Appended to
+    // preserve existing positional aggregate initializers.
+    bool is_slice = false;
 };
 
 [[nodiscard]] constexpr bool operator==(Type a, Type b)
@@ -103,7 +107,8 @@ struct Type
     if (a.kind == TypeKind::Array)
     {
         return a.element_kind == b.element_kind && a.element_name == b.element_name &&
-               a.array_len == b.array_len && a.is_ref == b.is_ref &&
+               a.array_len == b.array_len && a.is_slice == b.is_slice &&
+               a.is_ref == b.is_ref &&
                a.is_mut == b.is_mut;
     }
     return true;
@@ -210,6 +215,10 @@ struct CapabilityType
         const std::string elem = t.element_name.empty()
                                      ? std::string(to_string(t.element_kind.value_or(TypeKind::Int)))
                                      : std::string(t.element_name);
+        if (t.is_slice)
+        {
+            return "&[" + elem + "]";
+        }
         const std::string len =
             t.array_len.has_value() ? std::to_string(*t.array_len) : std::string("<unknown>");
         return "[" + elem + "; " + len + "]";

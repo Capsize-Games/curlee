@@ -152,6 +152,9 @@ struct ArrayMeta
 {
     curlee::types::TypeKind elem_kind = curlee::types::TypeKind::Int;
     std::uint64_t len = 0;
+    // Present only for a borrowed slice parameter whose runtime length is a
+    // symbolic verifier input rather than a fixed declaration length.
+    std::optional<z3::expr> symbolic_len;
     // Per-function unique identity of THIS declaration (issue #286 review
     // round 1): every `let q: [T; N]` / `static q: [T; N]` binding gets its
     // own id, so `addr_of`'s opaque address constant is keyed by binding, not

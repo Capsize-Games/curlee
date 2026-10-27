@@ -226,6 +226,101 @@ static void check_codegen_call_errors_case_19()
                             "uintptr_t", "phys literal call arg");
 }
 
+static void check_codegen_slice_abi()
+{
+    const std::string source =
+        "static values: [Int; 4] = [0; 4];\n"
+        "static __curlee_slice_len_0: Int = 3;\n"
+        "static __curlee_slice_len_1: [Int; 1] = [0; 1];\n"
+        "fn fixed(a: &[Int; 4]) -> Int { return len(a); }\n"
+        "fn slice(a: &[Int], __curlee_slice_len_0: Int) -> Int {\n"
+        "  let __curlee_slice_len_0_: Int = 2;\n"
+        "  return len(a) + __curlee_slice_len_0 + __curlee_slice_len_0_;\n"
+        "}\n"
+        "fn forward(a: &[Int]) -> Int { return slice(&a, 1); }\n"
+        "fn global_slice(a: &[Int]) -> Int {\n"
+        "  return len(a) + __curlee_slice_len_0;\n"
+        "}\n"
+        "fn ref_global(prefix: Int, a: &[Int]) -> Int {\n"
+        "  return size(&__curlee_slice_len_1) + prefix;\n"
+        "}\n"
+        "fn local_size_minus_five() -> Int {\n"
+        "  let local: [Int; 4] = [0; 4];\n"
+        "  return len(local) - 5;\n"
+        "}\n"
+        "fn main() -> Int { return fixed(&values) + slice(&values, 1) +\n"
+        "  forward(&values); }\n";
+    expect_codegen_contains(source, "curlee_fixed(int64_t* a)",
+                            "fixed reference keeps pointer ABI");
+    expect_codegen_contains(source,
+                            "curlee_slice(int64_t* a, int64_t __curlee_slice_len_0__, "
+                            "int64_t __curlee_slice_len_0)",
+                            "slice lowers pointer and collision-safe length ABI");
+    expect_codegen_contains(source,
+                            "curlee_slice(a, __curlee_slice_len_0, 1)",
+                            "nested slice forwards runtime length");
+    expect_codegen_contains(source,
+                            "curlee_slice(values, (int64_t)(sizeof(values) / "
+                            "sizeof((values)[0])), 1)",
+                            "fixed array passes its actual length");
+    expect_codegen_contains(source,
+                            "(int64_t)(sizeof(local) / sizeof((local)[0]))",
+                            "fixed-array len has signed Int representation");
+    expect_codegen_contains(source,
+                            "curlee_global_slice(int64_t* a, "
+                            "int64_t __curlee_slice_len_0_)",
+                            "slice length avoids a referenced global name");
+    expect_codegen_contains(source,
+                            "curlee_ref_global(int64_t prefix, int64_t* a, "
+                            "int64_t __curlee_slice_len_1_)",
+                            "slice length avoids a RefArg-only global name");
+    expect_codegen_contains(source,
+                            "if (__curlee_slice_len_0__ < 0) "
+                            "curlee_bounds_guard(0, 0,",
+                            "native slice boundary accepts empty slices only");
+}
+
+static void check_codegen_slice_storage_defenses()
+{
+    auto static_program = parse_for_codegen(
+        "static values: [Int; 1] = [0; 1];\n"
+        "fn main() -> Int { return 0; }\n",
+        "forged static slice defense");
+    static_program.statics[0].type.is_ref = true;
+    static_program.statics[0].type.is_slice = true;
+    static_program.statics[0].type.array_len.reset();
+    const auto static_result =
+        curlee::codegen::codegen_freestanding_c(static_program);
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+            static_result))
+    {
+        fail("codegen accepted a forged slice static");
+    }
+
+    auto local_program = parse_for_codegen(
+        "fn main() -> Int {\n"
+        "  let values: [Int; 1] = [0; 1];\n"
+        "  return values[0];\n"
+        "}\n",
+        "forged local slice defense");
+    auto* local = std::get_if<curlee::parser::LetStmt>(
+        &local_program.functions[0].body.stmts[0].node);
+    if (local == nullptr)
+    {
+        fail("local slice defense fixture did not parse as a let");
+    }
+    local->type.is_ref = true;
+    local->type.is_slice = true;
+    local->type.array_len.reset();
+    const auto local_result =
+        curlee::codegen::codegen_freestanding_c(local_program);
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+            local_result))
+    {
+        fail("codegen accepted a forged local slice");
+    }
+}
+
 static void check_codegen_call_errors()
 {
     check_codegen_call_errors_case_01();
@@ -247,6 +342,8 @@ static void check_codegen_call_errors()
     check_codegen_call_errors_case_17();
     check_codegen_call_errors_case_18();
     check_codegen_call_errors_case_19();
+    check_codegen_slice_abi();
+    check_codegen_slice_storage_defenses();
 }
 
 void run_codegen_case_group_4()

@@ -1,0 +1,16 @@
+// A valid empty slice has length zero; the verifier does not assume it is
+// nonempty unless the caller's contract says so.
+// expect: pass
+// run: result 1
+
+static values: [Int; 2] = [0; 2];
+
+fn size(a: &[Int]) -> Int
+  [ ensures result == len(a); ]
+{
+  return len(a);
+}
+
+fn main() -> Int {
+  return size(&values) - 1;
+}

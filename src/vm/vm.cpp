@@ -1459,6 +1459,25 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                                 std::move(items)));
             break;
         }
+        case OpCode::ArrayLen:
+        {
+            auto array = pop();
+            if (!array.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (array->kind != ValueKind::Array || array->array_value == nullptr)
+            {
+                return err_result("array value must be Array", span);
+            }
+            if (array->array_value->items.size() >
+                static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()))
+            {
+                return err_result("array length exceeds Int range", span);
+            }
+            push(Value::int_v(static_cast<std::int64_t>(array->array_value->items.size())));
+            break;
+        }
         case OpCode::ArrayGet:
         {
             auto index = pop();

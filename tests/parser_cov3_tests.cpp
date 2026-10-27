@@ -337,6 +337,22 @@ static void check_pred_calls_and_division()
     }
 }
 
+static void check_slice_type_dump()
+{
+    auto prog = parse_ok(
+        "fn fixed(a: &[Int; 2]) -> Int { return a[0]; }\n"
+        "fn dynamic(a: &[Int]) -> Int { return 0; }\n"
+        "fn mutable(a: &mut [Int]) -> Int { return 0; }\n",
+        "slice parameter type dump");
+    const std::string dumped = curlee::parser::dump(prog);
+    if (dumped.find("&[Int; 2]") == std::string::npos ||
+        dumped.find("&[Int]") == std::string::npos ||
+        dumped.find("&mut [Int]") == std::string::npos)
+    {
+        fail("dump did not preserve fixed, read-only slice, and mutable slice spellings");
+    }
+}
+
 // The `strict_overflow` marker (issue #338): parses, sets the flag, and
 // dumps back; a duplicate marker fails precisely.
 static void check_strict_overflow_clause_p1()
@@ -374,6 +390,7 @@ int main()
     check_pred_old_and_forall_p2();
     check_pred_old_and_forall_p3();
     check_pred_calls_and_division();
+    check_slice_type_dump();
     std::cout << "parser_cov3_tests: all passed\n";
     return 0;
 }

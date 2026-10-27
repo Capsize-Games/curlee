@@ -1,0 +1,10 @@
+// expect: fail
+// error: only read-only slice parameters
+
+fn size(a: &mut [Int]) -> Int {
+  return 0;
+}
+
+fn main() -> Int {
+  return 0;
+}

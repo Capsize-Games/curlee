@@ -105,9 +105,22 @@ void Dumper::dump_functions(const Program& p)
 
 void Dumper::dump_type(const TypeName& t)
 {
+    if (t.is_ref)
+    {
+        out_ << '&';
+        if (t.is_mut)
+        {
+            out_ << "mut ";
+        }
+    }
     if (t.is_capability)
     {
         out_ << "cap " << t.name;
+        return;
+    }
+    if (t.is_slice)
+    {
+        out_ << "[" << t.name << "]";
         return;
     }
     if (t.is_array())

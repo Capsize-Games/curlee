@@ -124,6 +124,10 @@ enum class OpCode : std::uint8_t
     JumpLong,
     JumpIfFalseLong,
     CallLong,
+    // Appended to preserve the numeric values of existing bytecode opcodes.
+    // Pop an Array and push its runtime element count; slices share the same
+    // backing ArrayValue in the VM.
+    ArrayLen,
 };
 
 /** @brief A compiled chunk of bytecode, constants and span map. */

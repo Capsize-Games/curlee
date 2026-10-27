@@ -80,7 +80,7 @@ static bool is_reserved_builtin_name(std::string_view name)
         "__vec_new_int",   "__vec_len_int",    "__vec_push_int",   "__vec_get_int",
         "__vec_set_int",   "__vec_new_bool",   "__vec_len_bool",   "__vec_push_bool",
         "__vec_get_bool",  "__vec_set_bool",   "__set_new_int",    "__set_has_int",
-        "__set_insert_int",
+        "__set_insert_int", "len",
         "port_inb",        "port_outb",        "port_inw",
         "port_outw",       "port_inl",         "port_outl",
         "phys_read_u8",    "phys_read_u16",    "phys_read_u32",
@@ -656,6 +656,40 @@ class Checker
 
     [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name)
     {
+        if (name.is_slice)
+        {
+            if (!name.is_ref || name.is_mut)
+            {
+                error_at(name.span,
+                         "only read-only slice parameters ('&[T]') are supported");
+                return std::nullopt;
+            }
+            const auto elem = core_type_from_name(name.name);
+            TypeKind elem_kind;
+            if (elem.has_value() && is_array_element_kind(elem->kind))
+            {
+                elem_kind = elem->kind;
+            }
+            else if (!elem.has_value() && structs_.contains(name.name) &&
+                     struct_ok_as_array_element(name.name))
+            {
+                elem_kind = TypeKind::Struct;
+            }
+            else
+            {
+                error_at(name.span, "slice element type '" + std::string(name.name) +
+                                     "' is not supported");
+                return std::nullopt;
+            }
+            return Type{.kind = TypeKind::Array,
+                        .name = {},
+                        .element_kind = elem_kind,
+                        .element_name = name.name,
+                        .array_len = std::nullopt,
+                        .is_ref = true,
+                        .is_mut = false,
+                        .is_slice = true};
+        }
         // Fixed-size array type `[T; N]` (issue #278): T must be a storable
         // core element type and N a compile-time positive literal.
         if (name.is_array())
@@ -707,7 +741,8 @@ class Checker
                         .element_name = name.name,
                         .array_len = *len,
                         .is_ref = name.is_ref,
-                        .is_mut = name.is_mut};
+                        .is_mut = name.is_mut,
+                        .is_slice = false};
         }
 
         // MVP: capability types come from the explicit `cap <name>` syntax.
@@ -763,8 +798,8 @@ class Checker
             return std::nullopt;
         }
 
-        // Arrays are freestanding-local bindings only in the MVP: they cannot
-        // cross function boundaries (no slices/borrows yet; issue #278).
+        // Arrays cannot be returned by value. Fixed arrays can cross function
+        // boundaries only through borrowed array/slice parameters.
         if (f.return_type->is_array())
         {
             error_at(f.return_type->span, "array types are only supported as local 'let' "
@@ -783,16 +818,14 @@ class Checker
 
         for (const auto& p : f.params)
         {
-            // Arrays may cross a function boundary only by reference
-            // (this ticket): `&[T; N]` / `&mut [T; N]`. An array parameter
-            // without `&`/`&mut` is still rejected, matching the pre-existing
-            // by-value restriction (no slices/borrows/copies).
+            // Arrays may cross a function boundary only by reference. A
+            // by-value array parameter remains unsupported.
             if (p.type.is_array() && !p.type.is_ref)
             {
                 error_at(p.type.span,
                         "array types are only supported as local 'let' "
                         "bindings or by-reference parameters "
-                        "('&[T; N]' / '&mut [T; N]') in the MVP");
+                        "('&[T; N]', '&mut [T; N]', or '&[T]') in the MVP");
                 return std::nullopt;
             }
             auto pt = type_from_ast(p.type);
@@ -2804,6 +2837,31 @@ class Checker
             return std::nullopt;
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
+        if (callee_name == "len")
+        {
+            if (e.args.size() != 1)
+            {
+                error_at(span, "len expects exactly one argument");
+                return std::nullopt;
+            }
+            const auto* name = std::get_if<NameExpr>(&e.args[0].node);
+            if (name == nullptr)
+            {
+                error_at(span, "len expects an array or slice binding name");
+                return std::nullopt;
+            }
+            const auto arg_t = check_expr(e.args[0]);
+            if (!arg_t.has_value())
+            {
+                return std::nullopt;
+            }
+            if (arg_t->kind != TypeKind::Array)
+            {
+                error_at(span, "len expects an array or slice");
+                return std::nullopt;
+            }
+            return Type{.kind = TypeKind::Int};
+        }
         if (callee_name == "print")
         {
             if (e.args.size() != 1) // GCOVR_EXCL_BR_LINE: all taken; EH rest
@@ -3340,7 +3398,13 @@ class Checker
             { // GCOVR_EXCL_LINE: non-code line
                 continue;
             } // GCOVR_EXCL_LINE: non-code line
-            if (*arg_t != sig.params[i] &&
+            const bool slice_coercion =
+                sig.params[i].kind == TypeKind::Array &&
+                sig.params[i].is_slice && arg_t->kind == TypeKind::Array &&
+                arg_t->is_ref &&
+                arg_t->element_kind == sig.params[i].element_kind &&
+                arg_t->element_name == sig.params[i].element_name;
+            if (*arg_t != sig.params[i] && !slice_coercion &&
                 !widens_to_int(arg_t->kind, sig.params[i].kind))
             { // GCOVR_EXCL_LINE: non-code line
                 error_at(span,

@@ -1,0 +1,7 @@
+// expect: fail
+// error: len expects an array or slice
+
+fn main() -> Int {
+  let value: Int = 4;
+  return len(value);
+}

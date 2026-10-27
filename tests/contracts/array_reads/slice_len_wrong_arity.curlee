@@ -1,0 +1,12 @@
+// expect: fail
+// error: len expects exactly one argument
+
+static values: [Int; 2] = [0; 2];
+
+fn size(a: &[Int]) -> Int {
+  return len(a, a);
+}
+
+fn main() -> Int {
+  return size(&values);
+}

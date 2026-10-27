@@ -46,6 +46,34 @@ Owner decision, 2026-10-22: keep 100% line, function and branch coverage
 blocking for merge and release, and continue closing the gaps. Do not lower
 these thresholds or refresh a baseline to accept additional uncovered code.
 
+# Verification-language delivery controls
+
+Owner instructions, 2026-10-27: finish issues #338 through #345 on
+`codex/local-only-policy`, using one supervised Luna worker. Do not commit,
+amend, push, merge or tag without an explicit owner request. A local merge
+also requires a named target branch and a green full gate; no target branch
+has been supplied. Name paths explicitly when staging is authorized.
+
+Verify the completed #338 implementation and the committed #342 taxonomy,
+#343 trust-path documentation and #344 registry rather than recreating them.
+Continue #339 slices/heap/temporal implementation, then #340 provenance,
+#341 physical framing and #345 privilege/isolation. The approved phase-one
+slice design is `plans/slices-heap-design.md`; completing that phase alone
+does not complete all of #339.
+
+For each implementation change, preserve focused failing test collateral
+before the fix. Prove every added or changed executable line, function and
+branch covered from the gcovr HTML report. The existing repository-wide
+coverage deficit (#302) does not excuse new uncovered code. Development
+progress requires zero new uncovered coverage; the 100% full-repository
+merge/release gate above remains unchanged. Green test counts alone are not
+coverage evidence. Do not add exclusions or refresh a baseline to hide gaps.
+
+If `curlee_vm_tests` exhibits its known environment-dependent stdin/stdout
+handshake failure, confirm with an isolated rerun and the debug suite before
+changing code. Preserve the #338 return-without-ensures traversal regression
+and the fixes in `0349319` and `895ea05`.
+
 # Local-only source hosting
 
 Owner decision, 2026-10-26: CURLEE and JOEOS use the owner's local mirrors.

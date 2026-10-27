@@ -815,6 +815,7 @@ bool chunk_uses_python_call(const curlee::vm::Chunk& chunk)
         case curlee::vm::OpCode::SetHasInt:
         case curlee::vm::OpCode::SetInsertInt:
         case curlee::vm::OpCode::PythonCall:
+        case curlee::vm::OpCode::ArrayLen:
             operand_bytes = 0;
             break;
 

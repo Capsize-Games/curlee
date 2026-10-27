@@ -1,0 +1,11 @@
+// A zero-length slice cannot prove that index zero is in bounds.
+// expect: fail
+// error: array index out of bounds
+
+fn first(a: &[Int]) -> Int {
+  return a[0];
+}
+
+fn main() -> Int {
+  return 0;
+}

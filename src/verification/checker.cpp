@@ -423,6 +423,7 @@ struct ArrayRefInfo
 {
     TypeKind elem_kind = TypeKind::Int;
     std::uint64_t len = 0;
+    bool is_slice = false;
     bool is_mut = false;
     // The element struct's name, set only when elem_kind == Struct.
     std::string_view struct_name{};
@@ -921,11 +922,9 @@ class Verifier
 // GCOVR_EXCL_LINE: non-code line
     std::optional<TypeKind> supported_type(const curlee::parser::TypeName& name)
     {
-        // Fixed-size arrays are local bindings, or — by reference (this
-        // ticket) — parameters: `&[T; N]` / `&mut [T; N]`. // GCOVR_EXCL_LINE
-        // still cannot appear in a signature (defense in depth: the type
-        // checker already rejects it upstream). // GCOVR_EXCL_LINE
-        // reads `name.array_len`/`element_kind`/`is_mut` itself to fill in
+        // Arrays are local bindings or reference parameters; slices are
+        // read-only reference parameters. This function // GCOVR_EXCL_LINE
+        // reads the length/slice metadata itself to fill in
         // FunctionSig::param_array_info; this function // GCOVR_EXCL_LINE
         // scalar TypeKind used by the pre-existing Int/Bool-only checks.
         if (name.is_array())
@@ -1163,8 +1162,8 @@ class Verifier
 
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    // The array shape of a `&[T; N]` / `&mut [T; N]` parameter (this ticket),
-    // or std::nullopt for a non-ref parameter. Mirrors // GCOVR_EXCL_LINE
+    // The array shape of a `&[T; N]`, `&mut [T; N]`, or read-only `&[T]`
+    // parameter (this ticket), or std::nullopt for a non-ref parameter. // GCOVR_EXCL_LINE
     // own validation of a static array's element // GCOVR_EXCL_LINE
     // depth: the type checker already validated this // GCOVR_EXCL_LINE
     // malformed ref param fails collect_signatures instead // GCOVR_EXCL_LINE
@@ -1184,7 +1183,10 @@ class Verifier
             !elem.has_value() && struct_decls_.contains(type_name.name);
         const bool scalar_elem = // GCOVR_EXCL_LINE: runs L1186 x75
             elem.has_value() && is_array_element_kind(elem->kind);
-        if (!(struct_elem || scalar_elem) || !len.has_value() || *len == 0)
+        const bool valid_shape =
+            (type_name.is_slice && !type_name.is_mut) ||
+            (!type_name.is_slice && len.has_value() && *len > 0);
+        if (!(struct_elem || scalar_elem) || !valid_shape)
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(
                 error_at(type_name.span, "unsupported by-reference array "
@@ -1193,7 +1195,8 @@ class Verifier
         } // GCOVR_EXCL_LINE: non-code line
         return ArrayRefInfo{
             .elem_kind = struct_elem ? TypeKind::Struct : elem->kind,
-            .len = *len,
+            .len = len.value_or(0),
+            .is_slice = type_name.is_slice,
             .is_mut = type_name.is_mut,
             .struct_name = struct_elem ? type_name.name : std::string_view{}};
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1683,6 +1686,22 @@ class Verifier
               .const_values = const_values, // GCOVR_EXCL_LINE: same stmt L1678
                                                .global = global});
     }
+
+    void declare_slice_array_var(std::string_view name, TypeKind elem_kind)
+    {
+        const std::uint64_t binding_id = fresh_counter_++;
+        const z3::expr length = solver_.context().int_const(
+            ("slice_len_" + std::to_string(binding_id)).c_str());
+        lower_ctx_.array_vars.insert_or_assign(name,
+                                                fresh_array_symbol_with_id(name, binding_id));
+        array_meta_.insert_or_assign(name,
+                                     ArrayMeta{.elem_kind = elem_kind,
+                                               .len = 0,
+                                               .symbolic_len = length,
+                                               .binding_id = binding_id});
+        facts_.push_back(length >= 0);
+        facts_.push_back(length <= int64_max_expr());
+    }
 // GCOVR_EXCL_LINE: non-code line
     // Struct-array counterpart of declare_array_var: one // GCOVR_EXCL_LINE
     // term per scalar field (array_field_vars), not a // GCOVR_EXCL_LINE
@@ -1693,12 +1712,14 @@ class Verifier
     // GCOVR_EXCL_STOP
     void declare_struct_array_var(std::string_view name,
                     std::string_view struct_name, // GCOVR_EXCL_LINE: sig L1694
-                                  std::uint64_t len, bool global = false)
+                                  std::uint64_t len, bool global = false,
+                                  std::optional<z3::expr> symbolic_len = std::nullopt)
     { // GCOVR_EXCL_LINE: non-code line
         const std::uint64_t binding_id = fresh_counter_++;
         array_meta_.insert_or_assign(
             name, ArrayMeta{.elem_kind = TypeKind::Struct,
                             .len = len,
+                            .symbolic_len = symbolic_len,
                   .binding_id = binding_id, // GCOVR_EXCL_LINE: same stmt L1699
                             .struct_name = struct_name,
                         .global = global}); // GCOVR_EXCL_LINE: same stmt L1699
@@ -2673,8 +2694,9 @@ class Verifier
 // GCOVR_EXCL_LINE: non-code line
     z3::expr read_in_bounds(const ArrayRead& read, const ArrayMeta& meta)
     {
-        const z3::expr len =
-            solver_.context().int_val(std::to_string(meta.len).c_str());
+        const z3::expr len = meta.symbolic_len.has_value()
+                                 ? *meta.symbolic_len
+                                 : solver_.context().int_val(std::to_string(meta.len).c_str());
         return read.index >= 0 && read.index < len;
     }
 
@@ -2787,7 +2809,9 @@ class Verifier
     { // GCOVR_EXCL_LINE: non-code line
         std::string message =
             "array index out of bounds for '" + std::string(read.array) +
-            "' in a contract (array length " + std::to_string(meta.len) + ")";
+            "' in a contract (" +
+            (meta.symbolic_len.has_value() ? "slice length is not sufficient" :
+             "array length " + std::to_string(meta.len)) + ")";
         // The solver is only queried on decidable fragments
         // (quantifier-free linear integer/real arithmetic with arrays),
         // but resource exhaustion still surfaces as // GCOVR_EXCL_LINE
@@ -2803,9 +2827,12 @@ class Verifier
             add_model_note(d, {read.index});
         } // GCOVR_EXCL_LINE: non-code line
         d.notes.push_back(
-            Related{.message = "guard the read, e.g. `0 <= i && i < " +
-                               std::to_string(meta.len) + " && " +
-                               std::string(read.array) + "[i] ...`",
+            Related{.message = meta.symbolic_len.has_value()
+                ? "guard the read with `0 <= i && i < len(" +
+                      std::string(read.array) + ")`"
+                : "guard the read, e.g. `0 <= i && i < " +
+                      std::to_string(meta.len) + " && " +
+                      std::string(read.array) + "[i] ...`",
                     .span = std::nullopt});
         diags_.push_back(std::move(d));
     }
@@ -3412,7 +3439,7 @@ class Verifier
     // array term. // GCOVR_EXCL_LINE: non-code line
     std::variant<ExprValue, Diagnostic> lower_checked_index(
         Span span, std::string_view array_name, const Expr& index_expr,
-        std::uint64_t len)
+        const ArrayMeta& meta)
     { // GCOVR_EXCL_LINE: non-code line
         auto idx_res = lower_expr(index_expr);
         if (std::holds_alternative<Diagnostic>(idx_res))
@@ -3426,7 +3453,15 @@ class Verifier
         }
         if (bounds_check_enabled_)
         { // GCOVR_EXCL_LINE: non-code line
-            check_array_index_bounds(span, array_name, idx.expr, len);
+            if (meta.symbolic_len.has_value())
+            {
+                check_array_index_bounds(span, array_name, idx.expr,
+                                         *meta.symbolic_len);
+            }
+            else
+            {
+                check_array_index_bounds(span, array_name, idx.expr, meta.len);
+            }
         } // GCOVR_EXCL_LINE: non-code line
         return idx;
     }
@@ -3447,7 +3482,7 @@ class Verifier
         } // GCOVR_EXCL_LINE: non-code line
         const auto ref = std::get<StructArrayFieldRef>(found);
         auto idx_res =
-            lower_checked_index(span, array_name, index_expr, ref.meta->len);
+            lower_checked_index(span, array_name, index_expr, *ref.meta);
         if (std::holds_alternative<Diagnostic>(idx_res))
         { // GCOVR_EXCL_LINE: non-code line
             return std::get<Diagnostic>(std::move(idx_res));
@@ -4324,6 +4359,34 @@ class Verifier
                 } // GCOVR_EXCL_LINE: non-code line
                 else if constexpr (std::is_same_v<Node, CallExpr>)
                 {
+                    if (node.callee != nullptr)
+                    {
+                        const auto* name = std::get_if<NameExpr>(&node.callee->node);
+                        if (name != nullptr && name->name == "len")
+                        {
+                            if (node.args.size() != 1)
+                            {
+                                return error_at(e.span, "len expects exactly one argument");
+                            }
+                            const auto* arg_name =
+                                std::get_if<NameExpr>(&node.args[0].node);
+                            if (arg_name == nullptr)
+                            {
+                                return error_at(e.span,
+                                                "len expects an array or slice binding name");
+                            }
+                            const auto meta = array_meta_.find(arg_name->name);
+                            if (meta == array_meta_.end())
+                            {
+                                return error_at(e.span, "len expects an array or slice");
+                            }
+                            const z3::expr length = meta->second.symbolic_len.has_value()
+                                ? *meta->second.symbolic_len
+                                : solver_.context().int_val(
+                                      std::to_string(meta->second.len).c_str());
+                            return ExprValue{length, TypeKind::Int, false};
+                        }
+                    }
         // `f64(i)` / `f32(i)` are the explicit Int -> float // GCOVR_EXCL_LINE
      // conversions (issue #305 §5.2), and `f64(x)`/`f32(x)` // GCOVR_EXCL_LINE
                     // GCOVR_EXCL_START: non-code
@@ -4421,8 +4484,16 @@ class Verifier
                     } // GCOVR_EXCL_LINE: non-code line
                     if (bounds_check_enabled_)
                     { // GCOVR_EXCL_LINE: non-code line
-                        check_array_index_bounds(e.span, base_name->name, idx.expr,
-                                                 meta_it->second.len);
+                        if (meta_it->second.symbolic_len.has_value())
+                        {
+                            check_array_index_bounds(e.span, base_name->name, idx.expr,
+                                                     *meta_it->second.symbolic_len);
+                        }
+                        else
+                        {
+                            check_array_index_bounds(e.span, base_name->name, idx.expr,
+                                                     meta_it->second.len);
+                        }
                     // GCOVR_EXCL_START: non-code
                     }
                     // Unsigned element arrays lower to Int values (the same
@@ -4603,6 +4674,41 @@ class Verifier
         } // GCOVR_EXCL_LINE: non-code line
 
         record_access_soundness(span, idx, len, res);
+        solver_.pop();
+    }
+
+    void check_array_index_bounds(Span span, std::string_view array_name,
+                                  const z3::expr& idx, const z3::expr& len)
+    {
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        const z3::expr obligation = (idx >= 0) && (idx < len);
+        solver_.add(!obligation);
+        const auto res = solver_.check();
+        if (res == CheckResult::Sat)
+        {
+            Diagnostic d = error_at(span, "array index out of bounds for '" +
+                                              std::string(array_name) +
+                                              "' (slice length is not sufficient)");
+            add_model_note(d, {idx, len});
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        else if (res == CheckResult::Unknown)
+        {
+            Diagnostic d = error_at(span, "array index out of bounds for '" +
+                                              std::string(array_name) +
+                                              "' (solver returned unknown; cannot prove slice index)");
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        if (single_pass_depth_ > 0 || res != CheckResult::Unsat)
+        {
+            unproven_array_accesses_.push_back(span);
+        }
         solver_.pop();
     }
 // GCOVR_EXCL_LINE: non-code line
@@ -5897,13 +6003,14 @@ class Verifier
         { // GCOVR_EXCL_LINE: non-code line
             const auto meta = array_meta_.find(in_caller);
             const auto term = lower_ctx_.array_vars.find(in_caller);
-            if (meta == array_meta_.end() ||
-                term == lower_ctx_.array_vars.end() ||
-                meta->second.elem_kind == TypeKind::Struct)
+            if (meta == array_meta_.end())
             { // GCOVR_EXCL_LINE: non-code line
                 return;
             }
-            ctx.array_vars.insert_or_assign(as, term->second);
+            if (term != lower_ctx_.array_vars.end())
+            {
+                ctx.array_vars.insert_or_assign(as, term->second);
+            }
             metas.insert_or_assign(as, meta->second);
         };
         for (const auto name :
@@ -9888,11 +9995,41 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 const auto& info = sig_it->second.param_array_info[i];
                 if (info->elem_kind == TypeKind::Struct)
                 {
-                    declare_struct_array_var(param.name, info->struct_name,
-                                             info->len);
+                    if (info->is_slice)
+                    {
+                        const std::uint64_t binding_id = fresh_counter_++;
+                        const z3::expr length = solver_.context().int_const(
+                            ("slice_len_" + std::to_string(binding_id)).c_str());
+                        array_meta_.insert_or_assign(
+                            param.name,
+                            ArrayMeta{.elem_kind = TypeKind::Struct,
+                                      .len = 0,
+                                      .symbolic_len = length,
+                                      .binding_id = binding_id,
+                                      .struct_name = info->struct_name});
+                        lower_ctx_.array_field_vars.insert_or_assign(
+                            param.name,
+                            fresh_struct_array_field_symbols(param.name,
+                                                              info->struct_name,
+                                                              binding_id));
+                        facts_.push_back(length >= 0);
+                        facts_.push_back(length <= int64_max_expr());
+                    }
+                    else
+                    {
+                        declare_struct_array_var(param.name, info->struct_name,
+                                                 info->len);
+                    }
                     continue;
                 }
-                declare_array_var(param.name, info->elem_kind, info->len);
+                if (info->is_slice)
+                {
+                    declare_slice_array_var(param.name, info->elem_kind);
+                }
+                else
+                {
+                    declare_array_var(param.name, info->elem_kind, info->len);
+                }
                 continue;
             }
 

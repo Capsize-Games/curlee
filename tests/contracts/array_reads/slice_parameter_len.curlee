@@ -1,0 +1,40 @@
+// A fixed array coerces to a read-only length-symbolic slice. The callee can
+// use len() in both its contract and body, and the verifier binds the call's
+// length to the caller's fixed array size.
+// expect: pass
+// run: result 7
+
+static values: [Int; 4] = [0; 4];
+static other: [Int; 2] = [0; 2];
+
+fn at(a: &[Int], i: Int) -> Int
+  [ requires 0 <= i && i < len(a);
+    ensures result == a[i]; ]
+{
+  return a[i];
+}
+
+fn size(a: &[Int]) -> Int {
+  return len(a);
+}
+
+fn forward(a: &[Int], b: &[Int], i: Int) -> Int
+  [ requires 0 <= i && i < len(a) && i < len(b);
+    ensures result == a[i] + b[i]; ]
+{
+  let first: Int = at(&a, i);
+  let second: Int = at(&b, i);
+  return first + second;
+}
+
+fn combined_size(a: &[Int], b: &[Int]) -> Int {
+  return size(&a) + size(&b);
+}
+
+fn main() -> Int {
+  values[1] = 7;
+  other[1] = 5;
+  let value: Int = forward(&values, &other, 1);
+  let n: Int = combined_size(&values, &other);
+  return value + n - 6;
+}

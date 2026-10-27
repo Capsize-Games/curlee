@@ -1,0 +1,13 @@
+// Slice parameters may be empty unless the caller proves otherwise.
+// expect: fail
+// error: ensures clause not satisfied
+
+fn require_nonempty(a: &[Int]) -> Int
+  [ ensures len(a) > 0; ]
+{
+  return 0;
+}
+
+fn main() -> Int {
+  return 0;
+}

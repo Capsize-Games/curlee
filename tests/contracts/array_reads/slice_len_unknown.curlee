@@ -1,0 +1,8 @@
+// The unknown binding diagnostic should not be followed by a duplicate len
+// type diagnostic.
+// expect: fail
+// error: unknown name 'missing'
+
+fn main() -> Int {
+  return len(missing);
+}

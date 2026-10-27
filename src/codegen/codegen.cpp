@@ -4,6 +4,7 @@
 #include <curlee/base/float_format.h>
 #include <curlee/codegen/codegen.h>
 #include <curlee/lexer/token.h>
+#include <curlee/parser/ast_walk.h>
 #include <curlee/resolver/resolver.h>
 #include <curlee/types/type.h>
 #include <algorithm>
@@ -370,6 +371,142 @@ bool program_uses_port_io(const curlee::parser::Program& program)
     return false;
 }
 
+bool program_uses_slice_params(const curlee::parser::Program& program)
+{
+    for (const auto& function : program.functions)
+    {
+        for (const auto& param : function.params)
+        {
+            if (param.type.is_slice)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void collect_expr_identifiers(const Expr& expr,
+                              std::unordered_set<std::string_view>& names)
+{
+    auto collect = [&](const Expr& nested)
+    {
+        if (const auto* name = std::get_if<NameExpr>(&nested.node))
+        {
+            names.insert(name->name);
+        }
+        else if (const auto* scoped =
+                     std::get_if<ScopedNameExpr>(&nested.node))
+        {
+            names.insert(scoped->lhs);
+            names.insert(scoped->rhs);
+        }
+        else if (const auto* ref = std::get_if<RefArgExpr>(&nested.node))
+        {
+            names.insert(ref->name);
+        }
+    };
+    curlee::parser::for_each_subexpr(expr, collect);
+}
+
+void collect_block_identifiers(const Block& block,
+                               std::unordered_set<std::string_view>& names)
+{
+    for (const auto& stmt : block.stmts)
+    {
+        std::visit(
+            [&](const auto& node)
+            {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, LetStmt> ||
+                              std::is_same_v<Node, GhostLetStmt>)
+                {
+                    names.insert(node.name);
+                    collect_expr_identifiers(node.value, names);
+                }
+                else if constexpr (std::is_same_v<Node, AssignStmt>)
+                {
+                    names.insert(node.name);
+                    collect_expr_identifiers(node.value, names);
+                }
+                else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
+                {
+                    names.insert(node.name);
+                    names.insert(node.field);
+                    collect_expr_identifiers(node.index, names);
+                    collect_expr_identifiers(node.value, names);
+                }
+                else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                {
+                    if (node.value.has_value())
+                    {
+                        collect_expr_identifiers(*node.value, names);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, ExprStmt>)
+                {
+                    collect_expr_identifiers(node.expr, names);
+                }
+                else if constexpr (std::is_same_v<Node, BlockStmt>)
+                {
+                    if (node.block != nullptr)
+                    {
+                        collect_block_identifiers(*node.block, names);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, UnsafeStmt>)
+                {
+                    if (node.body != nullptr)
+                    {
+                        collect_block_identifiers(*node.body, names);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, IfStmt>)
+                {
+                    collect_expr_identifiers(node.cond, names);
+                    if (node.then_block != nullptr)
+                    {
+                        collect_block_identifiers(*node.then_block, names);
+                    }
+                    if (node.else_block != nullptr)
+                    {
+                        collect_block_identifiers(*node.else_block, names);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, WhileStmt>)
+                {
+                    collect_expr_identifiers(node.cond, names);
+                    if (node.body != nullptr)
+                    {
+                        collect_block_identifiers(*node.body, names);
+                    }
+                    if (node.continue_step != nullptr)
+                    {
+                        collect_block_identifiers(*node.continue_step, names);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, MatchStmt>)
+                {
+                    collect_expr_identifiers(node.value, names);
+                    for (const auto& arm : node.arms)
+                    {
+                        names.insert(arm.pattern.enum_name);
+                        names.insert(arm.pattern.variant_name);
+                        if (arm.pattern.payload_name.has_value())
+                        {
+                            names.insert(*arm.pattern.payload_name);
+                        }
+                        if (arm.body != nullptr)
+                        {
+                            collect_block_identifiers(*arm.body, names);
+                        }
+                    }
+                }
+            },
+            stmt.node);
+    }
+}
+
 
 // ---------------------------------------------------------------------------
 // Output buffer with indentation
@@ -522,7 +659,8 @@ class CEmitter
         // guard_divmod, and the prologue must know that before emitting.
         const bool uses_port_io = program_uses_port_io(program);
         const bool uses_bounds_guard =
-            !unproven_spans_.empty() || has_narrowing_bound_guard();
+            !unproven_spans_.empty() || has_narrowing_bound_guard() ||
+            program_uses_slice_params(program);
         const bool uses_nonneg_guard = has_narrowing_nonneg_guard();
 
         // Forward declarations for all nominal types so that struct and enum
@@ -706,13 +844,14 @@ class CEmitter
 
     std::unordered_map<std::string_view, PhysVar> phys_vars_;
 
-    // `&[T; N]` / `&mut [T; N]` (this ticket): the current function's own
-    // ref-array parameters' declared lengths, keyed by parameter name.
+    // Ref-array parameter lengths, keyed by parameter name. A value beginning
+    // with `__curlee_slice_len_` is the hidden runtime length parameter for a
+    // slice; fixed arrays retain their compile-time literal length.
     // guard_index's usual `sizeof(base)/sizeof(base[0])` trick only works
     // for a genuine C array — a ref parameter lowers to a POINTER
     // (params_c_list), so `sizeof` would give the pointer's own size, not
     // the array's length. Consulted there instead for any name in this map.
-    std::unordered_map<std::string_view, std::uint64_t> ref_array_param_lens_;
+    std::unordered_map<std::string_view, std::string> ref_array_param_lens_;
 
     // C return type of the function currently being emitted ("" outside a
     // function). Used to guard against emitting `return <expr>;` from a
@@ -728,8 +867,9 @@ class CEmitter
     // Capabilities, Phys<T>, Unit, String, Vec, Set all lower to `void` and
     // cannot appear in a storage position (struct field / enum payload / let).
     // Fixed-size arrays (`[T; N]`) are storable ONLY as local `let` bindings
-    // (issue #278): struct fields, enum payloads, parameters and return types
-    // reject them (type_is_storable returns false for arrays so those call
+    // (issue #278), while slices are parameter-only. Struct fields, enum
+    // payloads and return types reject both (type_is_storable returns false
+    // for arrays and slices so those call
     // sites emit the standard rejection diagnostic with the array-specific
     // note below).
     bool type_is_storable(const curlee::parser::TypeName& type_name) const
@@ -1553,6 +1693,11 @@ class CEmitter
     {
         for (const auto& s : program_->statics)
         {
+            if (s.type.is_slice)
+            {
+                push_error(s.span, "slice types are only supported as function parameters");
+                return;
+            }
             if (s.type.is_array())
             {
                 const std::string elem_c = c_type_for_type_name(s.type);
@@ -1709,8 +1854,10 @@ class CEmitter
         // are dropped, Unit/String/Vec/Set are rejected. This differs from the
         // storage-position check (struct fields / enum payloads) where Phys and
         // Unit are also rejected.
-        for (const auto& p : fn.params)
+        for (std::size_t parameter_index = 0; parameter_index < fn.params.size();
+             ++parameter_index)
         {
+            const auto& p = fn.params[parameter_index];
             // `&[T; N]` / `&mut [T; N]` (this ticket) lowers to a pointer
             // parameter (params_c_list below), mirroring the existing
             // Phys<T> pointer precedent skipped here — neither has a
@@ -1751,18 +1898,31 @@ class CEmitter
         // sizeof-replacement below. The length was validated by the type
         // checker/verifier (positive integer literal); this is defense in
         // depth against a malformed lexeme, mirroring the array-let sites.
-        for (const auto& p : fn.params)
+        for (std::size_t parameter_index = 0; parameter_index < fn.params.size();
+             ++parameter_index)
         {
+            const auto& p = fn.params[parameter_index];
             // parser-dom; bare &T rejected
-            if (!p.type.is_ref ||
-                !p.type.array_len.has_value()) // GCOVR_EXCL_BR_LINE
+            if (!p.type.is_ref || !p.type.is_array()) // GCOVR_EXCL_BR_LINE
             {
                 continue;
+            }
+            if (p.type.is_slice)
+            {
+                ref_array_param_lens_.emplace(p.name,
+                                               slice_length_param_name(fn,
+                                                                       parameter_index));
+                continue;
+            }
+            if (!p.type.array_len.has_value())
+            {
+                push_error(p.type.span, "array parameter has no length metadata");
+                return;
             }
             const std::string len = strip_underscores(*p.type.array_len);
             try
             {
-                ref_array_param_lens_.emplace(p.name, std::stoull(len));
+                ref_array_param_lens_.emplace(p.name, std::to_string(std::stoull(len)));
             }
             catch (const std::exception&) // GCOVR_EXCL_BR_LINE: both taken
             {
@@ -1771,6 +1931,22 @@ class CEmitter
                               std::string(p.name) + "': invalid length '" +
                               len + "'");
                 return;
+            }
+        }
+
+        for (std::size_t parameter_index = 0; parameter_index < fn.params.size();
+             ++parameter_index)
+        {
+            const auto& param = fn.params[parameter_index];
+            if (param.type.is_slice)
+            {
+                const std::string message = escape_c_string(
+                    "slice parameter '" + std::string(param.name) +
+                    "' length must be nonnegative");
+                writer_.line("if (" +
+                             slice_length_param_name(fn, parameter_index) +
+                             " < 0) curlee_bounds_guard(0, 0, \"" +
+                             message + "\");");
             }
         }
 
@@ -1806,6 +1982,24 @@ class CEmitter
         return c_type_for_type_name(*fn.return_type);
     }
 
+    static std::string slice_length_param_name(const Function& fn,
+                                               std::size_t parameter_index)
+    {
+        std::string name = "__curlee_slice_len_" + std::to_string(parameter_index);
+        std::unordered_set<std::string_view> identifiers;
+        identifiers.insert(fn.name);
+        for (const auto& param : fn.params)
+        {
+            identifiers.insert(param.name);
+        }
+        collect_block_identifiers(fn.body, identifiers);
+        while (identifiers.find(std::string_view{name}) != identifiers.end())
+        {
+            name.push_back('_');
+        }
+        return name;
+    }
+
     // Capability parameters are dropped from the C parameter list (they carry
     // no runtime value on the freestanding target; the host gates authority at
     // the entry boundary). Phys<T> parameters become `uintN_t*` pointer
@@ -1813,8 +2007,10 @@ class CEmitter
     std::string params_c_list(const Function& fn)
     {
         std::vector<std::string> parts;
-        for (const auto& p : fn.params)
+        for (std::size_t parameter_index = 0; parameter_index < fn.params.size();
+             ++parameter_index)
         {
+            const auto& p = fn.params[parameter_index];
             if (p.type.is_capability)
             {
                 continue;
@@ -1836,6 +2032,11 @@ class CEmitter
             {
                 parts.push_back(c_type_for_type_name(p.type) + "* " +
                                std::string(p.name));
+                if (p.type.is_slice)
+                {
+                    parts.push_back("int64_t " +
+                                    slice_length_param_name(fn, parameter_index));
+                }
                 continue;
             }
 
@@ -1890,6 +2091,12 @@ class CEmitter
     void emit_stmt_node(const LetStmt& stmt, Span span)
     {
         (void)span;
+
+        if (stmt.type.is_slice)
+        {
+            push_error(span, "slice types are only supported as function parameters");
+            return;
+        }
 
         // Fixed-size arrays (issue #278): `let q: [T; N] = [v; N];` emits
         // `T q[N] = { ... };`. The initializer must be an ArrayLiteralExpr
@@ -2114,7 +2321,7 @@ class CEmitter
         const std::string sizeof_expr =
             "(sizeof(" + base + ") / sizeof((" + base + ")[0]))";
         const std::string len_expr = ref_len != ref_array_param_lens_.end()
-                                         ? std::to_string(ref_len->second)
+                                         ? ref_len->second
                                          : sizeof_expr;
         return "curlee_bounds_guard(" + index + ", (int64_t)" + len_expr +
               ", \"" + msg + "\")";
@@ -2800,6 +3007,28 @@ class CEmitter
         if (const auto* callee_name = std::get_if<NameExpr>(&expr.callee->node);
             callee_name != nullptr)
         {
+            if (callee_name->name == "len")
+            {
+                if (expr.args.size() != 1)
+                {
+                    push_error(span, "len expects exactly one argument");
+                    return "0";
+                }
+                const auto* name = std::get_if<NameExpr>(&expr.args[0].node);
+                if (name == nullptr)
+                {
+                    push_error(span, "len expects an array or slice binding name");
+                    return "0";
+                }
+                const auto it = ref_array_param_lens_.find(name->name);
+                if (it != ref_array_param_lens_.end())
+                {
+                    return it->second;
+                }
+                const std::string array = std::string(name->name);
+                return "(int64_t)(sizeof(" + array + ") / sizeof((" +
+                       array + ")[0]))";
+            }
             // Explicit float conversions (issue #305 §5.2): `f32(e)`/`f64(e)`
             // lower to a plain C cast. Handled before the builtin rejection
             // because f32/f64 are in the resolver's builtin call surface.
@@ -3050,6 +3279,26 @@ class CEmitter
             if (!diags_.empty())
             {
                 return "0";
+            }
+            if (param.type.is_slice)
+            {
+                const auto* ref = std::get_if<RefArgExpr>(&expr.args[i].node);
+                if (ref == nullptr)
+                {
+                    push_error(span, "slice argument must be a by-reference array binding");
+                    return "0";
+                }
+                const auto forwarded = ref_array_param_lens_.find(ref->name);
+                if (forwarded != ref_array_param_lens_.end())
+                {
+                    out += ", " + forwarded->second;
+                }
+                else
+                {
+                    const std::string array(ref->name);
+                    out += ", (int64_t)(sizeof(" + array + ") / sizeof((" +
+                           array + ")[0]))";
+                }
             }
         }
         out += ")";

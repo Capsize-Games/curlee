@@ -64,7 +64,7 @@ static bool is_reserved_builtin_name(std::string_view name)
         "__vec_new_int",   "__vec_len_int",    "__vec_push_int",   "__vec_get_int",
         "__vec_set_int",   "__vec_new_bool",   "__vec_len_bool",   "__vec_push_bool",
         "__vec_get_bool",  "__vec_set_bool",   "__set_new_int",    "__set_has_int",
-        "__set_insert_int", // GCOVR_EXCL_LINE
+        "__set_insert_int", "len", // GCOVR_EXCL_LINE
     }; // GCOVR_EXCL_LINE
     return reserved.contains(name);
 }
@@ -1938,6 +1938,20 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         if (const auto* callee_name = std::get_if<curlee::parser::NameExpr>(&expr.callee->node);
             callee_name != nullptr) // GCOVR_EXCL_LINE: if-init cond
         { // GCOVR_EXCL_LINE: non-code line
+            if (callee_name->name == "len")
+            {
+                if (expr.args.size() != 1)
+                {
+                    diags_.push_back(error_at(span, "len expects exactly one argument"));
+                    return;
+                }
+                emit_expr(expr.args[0]);
+                if (diags_.empty())
+                {
+                    chunk_.emit(OpCode::ArrayLen, span);
+                }
+                return;
+            }
             const auto emit_intrinsic = [&](OpCode op, std::size_t arity,
                            const char* display_name) -> bool // GCOVR_EXCL_LINE
             { // GCOVR_EXCL_LINE: non-code line

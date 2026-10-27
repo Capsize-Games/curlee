@@ -1280,6 +1280,31 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
                              const curlee::parser::PredCall& node,
                              const LoweringContext& ctx)
 {
+    if (node.callee == "len")
+    {
+        if (node.args.size() != 1)
+        {
+            return error_at(pred.span, "len expects exactly one argument");
+        }
+        const auto* name = std::get_if<curlee::parser::PredName>(&node.args[0].node);
+        if (name == nullptr)
+        {
+            return error_at(pred.span, "len expects an array or slice binding name");
+        }
+        if (ctx.array_meta == nullptr)
+        {
+            return error_at(pred.span, "len is unavailable in this predicate context");
+        }
+        const auto meta = ctx.array_meta->find(name->name);
+        if (meta == ctx.array_meta->end())
+        {
+            return error_at(pred.span, "len expects an array or slice");
+        }
+        const z3::expr length = meta->second.symbolic_len.has_value()
+                                    ? *meta->second.symbolic_len
+                                    : ctx.ctx.int_val(std::to_string(meta->second.len).c_str());
+        return TypedExpr{length, PredType::Int, false};
+    }
     // Calls in predicates are restricted to ghost functions, which lower to
     // uninterpreted function applications (mirroring the phys_read
     // machinery), or are expanded in place when the body allows it.
