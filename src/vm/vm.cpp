@@ -1470,12 +1470,13 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array value must be Array", span);
             }
-            if (array->array_value->items.size() >
-                static_cast<std::size_t>(std::numeric_limits<std::int64_t>::max()))
+            const auto length =
+                checked_array_length(array->array_value->items.size());
+            if (!length.has_value())
             {
                 return err_result("array length exceeds Int range", span);
             }
-            push(Value::int_v(static_cast<std::int64_t>(array->array_value->items.size())));
+            push(Value::int_v(*length));
             break;
         }
         case OpCode::ArrayGet:

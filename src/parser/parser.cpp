@@ -1265,7 +1265,7 @@ class Parser
 
         if (type.is_slice)
         {
-            return error_at(type.span,
+            return error_at_span(type.span,
                             "slices are only supported as read-only function parameters");
         }
 
@@ -1496,7 +1496,7 @@ class Parser
 
         if (type.is_slice)
         {
-            return error_at(type.span,
+            return error_at_span(type.span,
                             "slices are only supported as read-only function parameters");
         }
 

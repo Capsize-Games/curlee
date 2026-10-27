@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <curlee/base/float_format.h>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <string>
@@ -17,6 +19,18 @@
 
 namespace curlee::vm
 {
+
+/** Convert a container length to the language's signed Int range. */
+[[nodiscard]] inline std::optional<std::int64_t>
+checked_array_length(std::size_t length)
+{
+    if (length > static_cast<std::size_t>(
+                     std::numeric_limits<std::int64_t>::max()))
+    {
+        return std::nullopt;
+    }
+    return static_cast<std::int64_t>(length);
+}
 
 struct Value;
 struct VecValue;

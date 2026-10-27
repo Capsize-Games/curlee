@@ -3,6 +3,7 @@
 #include <curlee/vm/bytecode.h>
 #include <curlee/vm/vm.h>
 #include <iostream>
+#include <limits>
 
 namespace vm = curlee::vm;
 
@@ -20,6 +21,27 @@ static void expect_run_error(const vm::Chunk& chunk, const char* want)
     {
         fail(std::string("expected VM error '") + want + "', got '" +
              result.error + "'");
+    }
+}
+
+static void check_checked_array_length()
+{
+    const auto maximum = static_cast<std::size_t>(
+        std::numeric_limits<std::int64_t>::max());
+    const auto accepted = vm::checked_array_length(maximum);
+    if (!accepted.has_value() ||
+        *accepted != std::numeric_limits<std::int64_t>::max())
+    {
+        fail("checked_array_length rejected INT64_MAX");
+    }
+
+    if (std::numeric_limits<std::size_t>::max() > maximum)
+    {
+        const auto rejected = vm::checked_array_length(maximum + 1);
+        if (rejected.has_value())
+        {
+            fail("checked_array_length accepted a value above INT64_MAX");
+        }
     }
 }
 
@@ -127,6 +149,7 @@ static void check_array_access_guards()
 
 void check_array_guards()
 {
+    check_checked_array_length();
     check_array_new_guards();
     check_packed_array_guards();
     check_array_access_guards();
