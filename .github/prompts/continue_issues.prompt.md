@@ -15,8 +15,8 @@ Task (optional): <$TASK>
   2) Sort by priority: `priority:p0` → `priority:p1` → `priority:p2` → `priority:p3`.
   3) Break ties by the lowest issue number.
 - Once selected, work ONLY that issue until it is complete or genuinely blocked.
-- Treat the wiki as the spec: identify the relevant page(s) under `wiki/` before implementing.
-- If code changes alter behavior, syntax, CLI flags, verification scope, or bundle format, update the relevant wiki page(s) in the `wiki/` repo in the same work item.
+- Treat tracked `docs/` pages as the spec: identify the relevant page(s) before implementing.
+- If code changes alter behavior, syntax, CLI flags, verification scope, or bundle format, update the relevant tracked documentation in the same work item.
 
 ## Hard constraints
 

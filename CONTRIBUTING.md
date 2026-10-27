@@ -100,6 +100,6 @@ Capsize LLC and a separate written agreement covering their use. See
 ## Repository administration
 
 - If this repository is transferred to a different owner/organization, update:
-  - the wiki links in `README.md` and `docs/README.md`;
+  - the in-repository documentation links in `README.md` and `docs/README.md`;
   - the anchors in `tests/readme_claims_tests.cpp`;
   - the `SECURITY.md` reporting URL.
