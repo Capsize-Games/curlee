@@ -455,9 +455,6 @@ add_executable(curlee_parser_tests
   tests/parser_added_cases_1.cpp
   tests/parser_added_cases_2.cpp
   tests/parser_added_cases_3.cpp
-  tests/parser_added_cases_1.cpp
-  tests/parser_added_cases_2.cpp
-  tests/parser_added_cases_3.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
 )
