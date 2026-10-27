@@ -325,8 +325,9 @@ Like other contract clauses, `modifies` is erased from the compiled program.
 
 ## `strict_overflow`
 
-A `strict_overflow;` marker makes every `Int` `+`, `-`, `*`, `/`, `%`
-and unary `-` in the function (body and contracts) prove it stays in
+A `strict_overflow;` marker makes every executed `Int` expression in
+the function body — `+`, `-`, `*`, `/`, `%`, unary `-`, including
+conditions, indices, arguments, and return values — prove it stays in
 the 64-bit range. An unprovable operation is an error:
 
 ```

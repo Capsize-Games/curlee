@@ -17,10 +17,12 @@ Target: close the gaps in `docs/Verification-Scope.md` without breaking
 
 Gap: contracts use unbounded `Int`; runtime wraps at 64 bit.
 `docs/Verification-Scope.md` warns not to rely on overflow proofs.
-Fix: add wrapping-strict mode. Every `Int` arithmetic op in a verified
-function emits an overflow obligation (`min <= r <= max` for the
-declared width) unless the operands are proven in range. Opt-in per
-function (`[ strict_overflow ]`) so existing code is unaffected.
+Fix: add wrapping-strict mode. Every executed `Int` op in a marked
+function body emits an overflow obligation (`min <= r <= max` for the
+declared width) unless the operands are proven in range. Contracts are
+specifications, not executed code, and keep the unbounded model.
+Opt-in per function (`[ strict_overflow ]`) so existing code is
+unaffected.
 Solver: stay in `QF_LIA` with range facts; no bit-vectors by default.
 Fail closed: unprovable range is an error, never a runtime check.
 
