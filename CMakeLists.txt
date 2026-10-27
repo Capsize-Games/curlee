@@ -66,7 +66,7 @@ if(NOT Z3_FOUND)
   FetchContent_Declare(
     z3
     GIT_REPOSITORY https://github.com/Z3Prover/z3.git
-    GIT_TAG z3-4.12.5
+    GIT_TAG z3-5.1.0
   )
   FetchContent_MakeAvailable(z3)
 
@@ -78,7 +78,7 @@ if(NOT Z3_FOUND)
     message(FATAL_ERROR "Z3 target not found after FetchContent")
   endif()
 
-  # Z3's CMake (4.12.x) does not propagate the C++ API header directory
+  # Z3's CMake does not propagate the C++ API header directory
   # (src/api/c++), which is required for <z3++.h>. Wrap the real target in an
   # imported interface target so every consumer gets both the link library and
   # the missing include directory. This is what makes the vendored build path
