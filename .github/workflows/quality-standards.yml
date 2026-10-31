@@ -8,6 +8,9 @@ permissions:
   contents: read
 
 env:
+  # Overridden per-run by the "Use all CPUs" step below; these are
+  # fallback defaults. run_limited.py aborts (exit 75) on swap growth,
+  # so full parallelism cannot freeze the runner.
   CMAKE_BUILD_PARALLEL_LEVEL: "1"
   CTEST_PARALLEL_LEVEL: "1"
 
@@ -27,6 +30,11 @@ jobs:
 
       - name: Prepare build storage
         run: bash scripts/prepare_build_storage.sh
+
+      - name: Use all CPUs for build and test
+        run: |
+          printf 'CMAKE_BUILD_PARALLEL_LEVEL=%s\n' "$(nproc)" >> "$GITHUB_ENV"
+          printf 'CTEST_PARALLEL_LEVEL=%s\n' "$(nproc)" >> "$GITHUB_ENV"
 
       - name: Compute base revision
         id: base
