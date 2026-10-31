@@ -1,0 +1,5 @@
+// Contract-block diagnostics list the supported clause kinds.
+// expect: fail
+// error: expected 'requires', 'ensures', 'ghost let', 'modifies', 'fuel', or 'strict_overflow' in contract block
+
+fn main() -> Int [unsupported;] { return 0; }

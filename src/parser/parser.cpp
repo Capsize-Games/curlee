@@ -809,9 +809,7 @@ class Parser
                 return TypeName{
                     .span = curlee::source::Span{.start = lbracket.span.start,
                                                  .end = rbracket.span.end},
-                    .is_capability = false,
                     .name = elem.lexeme,
-                    .type_arg = std::nullopt,
                     .array_len = std::nullopt,
                     .is_slice = true};
             }

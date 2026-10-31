@@ -1,0 +1,15 @@
+// A read-only slice exposes elements for reads, not writes.
+// expect: fail
+// error: '&' is read-only (use '&mut' to write)
+
+fn set_first(values: &[Int]) -> Unit
+  [ requires len(values) > 0; ]
+{
+  values[0] = 7;
+}
+
+fn main() -> Int {
+  let values: [Int; 1] = [0; 1];
+  set_first(&values);
+  return 0;
+}

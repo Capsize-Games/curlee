@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// Read-only slice ABI freestanding compile smoke. The call chain exercises a
+// fixed local array passed as a slice, then a slice forwarded to another
+// function, with both length and indexed reads in generated C.
+
+fn read_at(values: &[Int], index: Int) -> Int
+  [ requires 0 <= index && index < len(values); ]
+{
+  return values[index];
+}
+
+fn forwarded(values: &[Int]) -> Int
+  [ requires len(values) >= 2; ]
+{
+  return read_at(&values, 1) + len(values);
+}
+
+fn from_fixed() -> Int {
+  let values: [Int; 2] = [7; 2];
+  return forwarded(&values);
+}
+
+fn main() -> Int {
+  return from_fixed();
+}

@@ -174,6 +174,10 @@ class Checker
     // Populated before function bodies are checked; reads/assignments
     // resolve because the resolver reports duplicate names in root scope.
     std::unordered_map<std::string_view, Type> globals_;
+    // Fixed local arrays are declared before their initializer is checked so
+    // `len(name)` can use the declared shape. Element reads and address/slice
+    // borrows remain invalid until the initializer has produced storage.
+    std::unordered_set<std::string_view> initializing_arrays_;
     // Names of `globals_` array entries that are immutable: declared
     // `ingest("…")` (issue #306 track 1 / #311, the resolver's ingestion
     // pass is the array's only writer, running once before verification)
@@ -889,8 +893,18 @@ class Checker
         // Mirror resolver semantics: declare before checking initializer.
         declare_var(s.name, *declared);
 
+        const bool tracks_array_initialization = declared->kind == TypeKind::Array;
+        if (tracks_array_initialization)
+        {
+            initializing_arrays_.insert(s.name);
+        }
+
         // The annotation contextually types a float literal initializer.
         auto init = check_expr(s.value, *declared);
+        if (tracks_array_initialization)
+        {
+            initializing_arrays_.erase(s.name);
+        }
         if (!init.has_value())
         {
             return;
@@ -1199,7 +1213,7 @@ class Checker
                                       target->first.is_mut;
         if (!target->second && !is_mut_ref_array)
         { // GCOVR_EXCL_LINE: non-code line
-            if (target->first.kind == TypeKind::Array && target->first.is_ref) // GCOVR_EXCL_BR_LINE: dead; & sets ref
+            if (target->first.kind == TypeKind::Array && target->first.is_ref)
             {
                 error_at(stmt_span,
                          "cannot assign to '" + std::string(s.name) +
@@ -1805,6 +1819,12 @@ class Checker
             error_at(span, "cannot index non-array value '" + std::string(base_name->name) + "'");
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
         } // GCOVR_EXCL_LINE: non-code line
+        if (initializing_arrays_.contains(base_name->name))
+        {
+            error_at(span, "array '" + std::string(base_name->name) +
+                               "' is not available until its initializer completes");
+            return std::nullopt;
+        }
 // GCOVR_EXCL_LINE: non-code line
         const auto index_t = check_expr(*e.index);
         if (index_t.has_value() && index_t->kind != TypeKind::Int &&
@@ -2850,9 +2870,14 @@ class Checker
                 error_at(span, "len expects an array or slice binding name");
                 return std::nullopt;
             }
-            const auto arg_t = check_expr(e.args[0]);
+            // Arrays are not first-class values, so resolve the binding
+            // directly (mirrors addr_of/& arg handling) instead of
+            // check_expr, which rejects bare array names.
+            const auto arg_t = lookup_var(name->name);
             if (!arg_t.has_value())
             {
+                error_at(e.args[0].span,
+                         "unknown name '" + std::string(name->name) + "'");
                 return std::nullopt;
             }
             if (arg_t->kind != TypeKind::Array)
@@ -3839,12 +3864,16 @@ class Checker
                                std::string(target_name->name) + "' of type " +
                                std::string(to_string(*target_t)));
             return std::nullopt;
-        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        }
+        if (initializing_arrays_.contains(target_name->name))
+        {
+            error_at(span, "array '" + std::string(target_name->name) +
+                               "' is not available until its initializer completes");
+            return std::nullopt;
         }
 // GCOVR_EXCL_LINE: non-code line
         // The address is an Int: the natural address type for the runtime
         // phys builtins (Int/U64) and virtio PFN // GCOVR_EXCL_LINE: non-code
-        // GCOVR_EXCL_STOP
         // arithmetic (`base >> 12`; U64 has no arithmetic model in the MVP).
         // descriptor U64 `addr` reachable via Int->U64 // GCOVR_EXCL_LINE
         // widening (issue #277).
@@ -3873,6 +3902,12 @@ class Checker
                                std::string(to_string(*target_t)));
             return std::nullopt;
         } // GCOVR_EXCL_LINE: non-code line
+        if (initializing_arrays_.contains(e.name))
+        {
+            error_at(span, "array '" + std::string(e.name) +
+                               "' is not available until its initializer completes");
+            return std::nullopt;
+        }
         if (e.is_mut && immutable_globals_.contains(e.name))
         {
             error_at(span, "cannot pass '" + std::string(e.name) +

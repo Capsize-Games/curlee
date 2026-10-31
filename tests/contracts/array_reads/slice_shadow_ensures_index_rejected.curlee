@@ -1,0 +1,18 @@
+// A postcondition index read still refers to the parameter environment when
+// checking whether a body binding would hide that parameter.
+// expect: fail
+// error: shadows parameter 'values' referenced by this function's ensures clause
+
+fn indexed(values: &[Int]) -> Int
+  [ requires len(values) > 0;
+    ensures result == values[0]; ]
+{
+  {
+    let values: [Int; 1] = [0; 1];
+    return 0;
+  }
+}
+
+fn main() -> Int {
+  return 0;
+}

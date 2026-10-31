@@ -1,0 +1,17 @@
+// A local's declared shape is visible to len in its initializer, before any
+// element storage is read.
+// expect: pass
+// run: result 7
+
+fn initialize(q: &[Int]) -> Int {
+  {
+    let q: [Int; 1] = [len(q); 1];
+    return q[0] + 6;
+  }
+  return 0;
+}
+
+static input: [Int; 3] = [7; 3];
+fn main() -> Int {
+  return initialize(&input);
+}

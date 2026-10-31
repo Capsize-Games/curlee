@@ -64,7 +64,7 @@ static bool is_reserved_builtin_name(std::string_view name)
         "__vec_new_int",   "__vec_len_int",    "__vec_push_int",   "__vec_get_int",
         "__vec_set_int",   "__vec_new_bool",   "__vec_len_bool",   "__vec_push_bool",
         "__vec_get_bool",  "__vec_set_bool",   "__set_new_int",    "__set_has_int",
-        "__set_insert_int", "len", // GCOVR_EXCL_LINE
+        "__set_insert_int", "len",
     }; // GCOVR_EXCL_LINE
     return reserved.contains(name);
 }
@@ -309,6 +309,10 @@ class Emitter
     // id themselves, but TypeInfo is keyed by it.
     std::size_t current_expr_id_ = 0;
     std::unordered_map<std::string_view, std::uint16_t> locals_;
+    // Fixed-array shapes are visible from declaration through the lexical
+    // scope, including the initializer where resolver/type checking already
+    // bind the new name. They are compile-time metadata, not VM values.
+    std::unordered_map<std::string_view, std::string> local_array_lengths_;
     // Slots handed out so far in the current function (parameters first).
     // A slot is never reused: a name leaving its scope drops only its
     // mapping in locals_, so a later `let` of the same name in a sibling or
@@ -430,8 +434,10 @@ class Emitter
     template <class F> void in_scope(F&& emit)
     { // GCOVR_EXCL_LINE: non-code line
         const auto outer = locals_;
+        const auto outer_array_lengths = local_array_lengths_;
         emit();
         locals_ = outer;
+        local_array_lengths_ = outer_array_lengths;
     }
 // GCOVR_EXCL_LINE: non-code line
     void emit_function(const Function& fn, bool is_main)
@@ -444,6 +450,7 @@ class Emitter
         // Allocate disjoint local slot ranges to avoid clobbering
         // across calls without requiring VM local snapshots // GCOVR_EXCL_LINE
         locals_.clear();
+        local_array_lengths_.clear();
         local_base_ = next_local_base_;
         slot_count_ = static_cast<std::uint16_t>(fn.params.size());
 // GCOVR_EXCL_LINE: non-code line
@@ -577,6 +584,15 @@ class Emitter
 // GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const LetStmt& stmt, Span span)
     {
+        // New declarations shadow before their initializer is lowered, as in
+        // the resolver and type checker. len(name) reads this static shape
+        // without exposing uninitialized array elements.
+        local_array_lengths_.erase(stmt.name);
+        if (stmt.type.is_array() && stmt.type.array_len.has_value())
+        {
+            local_array_lengths_.insert_or_assign(stmt.name,
+                                                  *stmt.type.array_len);
+        }
         // Fixed arrays (#300, VM half of #278): `let q: [T; N] =
         // [v; N];` lowers to a repeat-value + count + element-name ArrayNew
         // pushed into a normal local slot. The interpreted buffer mutates in
@@ -964,11 +980,13 @@ class Emitter
         chunk_.emit_local(OpCode::StoreLocal, match_slot, stmt.value.span);
 
         const auto locals_before_match = locals_;
+        const auto array_lengths_before_match = local_array_lengths_;
         std::vector<std::size_t> end_patches; // GCOVR_EXCL_BR_LINE
 // GCOVR_EXCL_LINE: non-code line
         for (const auto& arm : stmt.arms) // GCOVR_EXCL_BR_LINE
         { // GCOVR_EXCL_LINE: non-code line
             locals_ = locals_before_match;
+            local_array_lengths_ = array_lengths_before_match;
 // GCOVR_EXCL_LINE: non-code line
             const auto enum_idx = // GCOVR_EXCL_LINE: decl head
                 emit_string_constant(arm.pattern.enum_name, arm.pattern.span, "match enum");
@@ -1038,6 +1056,7 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
 
         locals_ = locals_before_match; // GCOVR_EXCL_BR_LINE: unwind-only
+        local_array_lengths_ = array_lengths_before_match;
         for (const auto patch : end_patches)
         { // GCOVR_EXCL_LINE: non-code line
             patch_u32(patch, static_cast<std::uint32_t>(ip()));
@@ -1944,6 +1963,28 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 {
                     diags_.push_back(error_at(span, "len expects exactly one argument"));
                     return;
+                }
+                if (const auto* argument =
+                        std::get_if<curlee::parser::NameExpr>(
+                            &expr.args[0].node);
+                    argument != nullptr)
+                {
+                    const auto fixed_length =
+                        local_array_lengths_.find(argument->name);
+                    if (fixed_length != local_array_lengths_.end())
+                    {
+                        const auto length =
+                            int_literal_value(fixed_length->second);
+                        if (!length.has_value() || *length < 0)
+                        {
+                            diags_.push_back(error_at(
+                                span, "fixed array has an invalid length"));
+                            return;
+                        }
+                        chunk_.emit_constant(
+                            Value::int_v(static_cast<std::int64_t>(*length)), span);
+                        return;
+                    }
                 }
                 emit_expr(expr.args[0]);
                 if (diags_.empty())

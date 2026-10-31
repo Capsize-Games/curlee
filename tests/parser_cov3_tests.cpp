@@ -339,11 +339,13 @@ static void check_pred_calls_and_division()
 
 static void check_slice_type_dump()
 {
-    auto prog = parse_ok(
+    // The tokens and AST view into the source buffer, so it must outlive
+    // the dump (a temporary would dangle past the parse_ok call).
+    const std::string src =
         "fn fixed(a: &[Int; 2]) -> Int { return a[0]; }\n"
         "fn dynamic(a: &[Int]) -> Int { return 0; }\n"
-        "fn mutable(a: &mut [Int]) -> Int { return 0; }\n",
-        "slice parameter type dump");
+        "fn mutable(a: &mut [Int]) -> Int { return 0; }\n";
+    auto prog = parse_ok(src, "slice parameter type dump");
     const std::string dumped = curlee::parser::dump(prog);
     if (dumped.find("&[Int; 2]") == std::string::npos ||
         dumped.find("&[Int]") == std::string::npos ||

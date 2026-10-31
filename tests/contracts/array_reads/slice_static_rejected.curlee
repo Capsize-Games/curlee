@@ -1,0 +1,9 @@
+// A length-symbolic slice is only a parameter form, not global storage.
+// expect: fail
+// error: slices are only supported as read-only function parameters
+
+static values: [Int] = [0; 1];
+
+fn main() -> Int {
+  return 0;
+}

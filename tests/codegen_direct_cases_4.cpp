@@ -233,6 +233,7 @@ static void check_codegen_slice_abi()
         "static __curlee_slice_len_0: Int = 3;\n"
         "static __curlee_slice_len_1: [Int; 1] = [0; 1];\n"
         "fn fixed(a: &[Int; 4]) -> Int { return len(a); }\n"
+        "fn size(a: &[Int]) -> Int { return len(a); }\n"
         "fn slice(a: &[Int], __curlee_slice_len_0: Int) -> Int {\n"
         "  let __curlee_slice_len_0_: Int = 2;\n"
         "  return len(a) + __curlee_slice_len_0 + __curlee_slice_len_0_;\n"
@@ -263,9 +264,8 @@ static void check_codegen_slice_abi()
                             "curlee_slice(values, (int64_t)(sizeof(values) / "
                             "sizeof((values)[0])), 1)",
                             "fixed array passes its actual length");
-    expect_codegen_contains(source,
-                            "(int64_t)(sizeof(local) / sizeof((local)[0]))",
-                            "fixed-array len has signed Int representation");
+    expect_codegen_contains(source, "return ((int64_t)(4) - 5);",
+                            "fixed-array len is signed 64-bit Int before arithmetic");
     expect_codegen_contains(source,
                             "curlee_global_slice(int64_t* a, "
                             "int64_t __curlee_slice_len_0_)",
@@ -282,10 +282,45 @@ static void check_codegen_slice_abi()
 
 static void check_codegen_slice_storage_defenses()
 {
-    auto static_program = parse_for_codegen(
+    const std::string parameter_source =
+        "fn size(values: &[Int; 2]) -> Int { return 0; }\n"
+        "fn main() -> Int { return 0; }\n";
+    auto parameter_program = parse_for_codegen(
+        parameter_source, "forged reference array parameter length");
+    parameter_program.functions[0].params[0].type.array_len =
+        "18446744073709551616";
+    const auto parameter_result =
+        curlee::codegen::codegen_freestanding_c(parameter_program);
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+            parameter_result))
+    {
+        fail("codegen accepted an overflowing reference array length");
+    }
+    bool found_parameter_length = false;
+    for (const auto& diagnostic :
+         std::get<std::vector<curlee::diag::Diagnostic>>(parameter_result))
+    {
+        found_parameter_length |= diagnostic.message ==
+                                  "by-reference array parameter 'values': "
+                                  "invalid length '18446744073709551616'";
+    }
+    if (!found_parameter_length)
+    {
+        std::string details;
+        for (const auto& diagnostic :
+             std::get<std::vector<curlee::diag::Diagnostic>>(parameter_result))
+        {
+            details += " [" + diagnostic.message + "]";
+        }
+        fail("codegen omitted the overflowing reference array length diagnostic:" +
+             details);
+    }
+
+    const std::string static_source =
         "static values: [Int; 1] = [0; 1];\n"
-        "fn main() -> Int { return 0; }\n",
-        "forged static slice defense");
+        "fn main() -> Int { return 0; }\n";
+    auto static_program =
+        parse_for_codegen(static_source, "forged static slice defense");
     static_program.statics[0].type.is_ref = true;
     static_program.statics[0].type.is_slice = true;
     static_program.statics[0].type.array_len.reset();
@@ -297,12 +332,13 @@ static void check_codegen_slice_storage_defenses()
         fail("codegen accepted a forged slice static");
     }
 
-    auto local_program = parse_for_codegen(
+    const std::string local_source =
         "fn main() -> Int {\n"
         "  let values: [Int; 1] = [0; 1];\n"
         "  return values[0];\n"
-        "}\n",
-        "forged local slice defense");
+        "}\n";
+    auto local_program = parse_for_codegen(local_source,
+                                           "forged local slice defense");
     auto* local = std::get_if<curlee::parser::LetStmt>(
         &local_program.functions[0].body.stmts[0].node);
     if (local == nullptr)
@@ -318,6 +354,135 @@ static void check_codegen_slice_storage_defenses()
             local_result))
     {
         fail("codegen accepted a forged local slice");
+    }
+
+    const std::string bad_shape_source =
+        "fn main() -> Int {\n"
+        "  let values: [Int; 1] = [0; 1];\n"
+        "  return len(values);\n"
+        "}\n";
+    for (const std::string bad_length :
+         {"not-a-number", "2tail", "-1", "0", "18446744073709551616"})
+    {
+        auto bad_shape_program = parse_for_codegen(
+            bad_shape_source, "forged fixed array length");
+        auto* bad_shape = std::get_if<curlee::parser::LetStmt>(
+            &bad_shape_program.functions[0].body.stmts[0].node);
+        if (bad_shape == nullptr)
+        {
+            fail("forged fixed array length fixture did not parse as a let");
+        }
+        bad_shape->type.array_len = bad_length;
+        const auto bad_shape_result =
+            curlee::codegen::codegen_freestanding_c(bad_shape_program);
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+                bad_shape_result))
+        {
+            fail("codegen accepted a forged fixed array length");
+        }
+        bool found_bad_length = false;
+        for (const auto& diagnostic :
+             std::get<std::vector<curlee::diag::Diagnostic>>(bad_shape_result))
+        {
+            const std::string expected_message =
+                bad_length == "0" ? "invalid length '0'"
+                                   : "fixed array has an invalid length";
+            if (diagnostic.message == expected_message)
+            {
+                found_bad_length = true;
+            }
+        }
+        if (!found_bad_length)
+        {
+            fail("codegen omitted malformed length '" + bad_length +
+                 "' diagnostic; got '" +
+                 std::get<std::vector<curlee::diag::Diagnostic>>(
+                     bad_shape_result)
+                     .front()
+                     .message +
+                 "'");
+        }
+    }
+}
+
+static void check_codegen_slice_error_paths()
+{
+    expect_codegen_diag(
+        "fn main() -> Int { return len(); }\n",
+        "len expects exactly one argument", "slice len wrong arity");
+    expect_codegen_diag(
+        "fn main() -> Int { return len(1); }\n",
+        "len expects an array or slice binding name",
+        "slice len non-binding argument");
+    expect_codegen_diag(
+        "fn size(values: &[Int]) -> Int { return len(values); }\n"
+        "fn main() -> Int { return size(1); }\n",
+        "slice argument must be a by-reference array binding",
+        "slice call non-reference argument");
+}
+
+static void check_codegen_slice_identifier_walk()
+{
+    const std::string source =
+        "enum Choice { A; B(Int); }\n"
+        "struct Data { field: Int; }\n"
+        "static values: [Int; 1] = [0; 1];\n"
+        "fn size(values: &[Int]) -> Int { return len(values); }\n"
+        "fn walk(a: &[Int], pm: cap phys.mem) -> Int {\n"
+        "  ghost let g0: Int = true;\n"
+        "  ghost let g1: Int = 1.25;\n"
+        "  ghost let g2: Int = \"text\";\n"
+        "  ghost let g3: Int = Choice::A;\n"
+        "  ghost let g4: Int = (__curlee_slice_len_0 + 1);\n"
+        "  ghost let g5: Int = Data { field: __curlee_slice_len_0 }.field;\n"
+        "  ghost let g6: Int = -__curlee_slice_len_0;\n"
+        "  ghost let g7: Int = phys<U32>(4096);\n"
+        "  ghost let g8: Int = phys<U32>(4096).read();\n"
+        "  ghost let g9: Int = phys<U32>(4096).write(__curlee_slice_len_0);\n"
+        "  ghost let g10: Int = port_inb(__curlee_slice_len_0);\n"
+        "  ghost let g11: Int = port_outb(__curlee_slice_len_0, 0);\n"
+        "  ghost let g12: Int = phys_read_u32(__curlee_slice_len_0);\n"
+        "  ghost let g13: Int = phys_write_u32(__curlee_slice_len_0, 0);\n"
+        "  ghost let g14: Int = addr_of(values);\n"
+        "  ghost let g15: Int = values[__curlee_slice_len_0];\n"
+        "  ghost let g16: Int = [__curlee_slice_len_0; 1];\n"
+        "  ghost let g17: Int = size(&__curlee_slice_len_0);\n"
+        "  ghost let g18: Int = [1, __curlee_slice_len_0];\n"
+        "  let local: [Int; 1] = [0; 1];\n"
+        "  local[0] = 1;\n"
+        "  let assigned: Int = 0;\n"
+        "  assigned = 1;\n"
+        "  len(a);\n"
+        "  { let nested: Int = 0; }\n"
+        "  if (true) { let then_value: Int = 0; } else { }\n"
+        "  if (false) { let no_else_value: Int = 0; }\n"
+        "  while (false) { break; continue; }\n"
+        "  for (i in 0..1) { let loop_value: Int = i; }\n"
+        "  unsafe { }\n"
+        "  let choice: Choice = Choice::A;\n"
+        "  match (choice) {\n"
+        "    Choice::A => { let arm_value: Int = 0; }\n"
+        "    Choice::B(payload) => { let arm_payload: Int = payload; }\n"
+        "  }\n"
+        "  return 0;\n"
+        "}\n"
+        "fn main() -> Int { return 0; }\n";
+    const std::string generated = codegen_ok_text(
+        source, "slice identifier collector covers expression and statement nodes");
+    if (generated.find("curlee_walk(int64_t* a, int64_t __curlee_slice_len_0_)") ==
+        std::string::npos)
+    {
+        fail("slice identifier collection missed a nested identifier or AST node");
+    }
+    const std::string unit_source =
+        "fn sink(a: &[Int]) { return; }\n"
+        "fn main() -> Int { return 0; }\n";
+    const std::string unit_generated =
+        codegen_ok_text(unit_source, "slice collector sees unit return");
+    if (unit_generated.find("curlee_sink(int64_t* a, int64_t ") ==
+        std::string::npos)
+    {
+        fail("slice identifier collection failed on a valueless return");
     }
 }
 
@@ -344,6 +509,8 @@ static void check_codegen_call_errors()
     check_codegen_call_errors_case_19();
     check_codegen_slice_abi();
     check_codegen_slice_storage_defenses();
+    check_codegen_slice_error_paths();
+    check_codegen_slice_identifier_walk();
 }
 
 void run_codegen_case_group_4()

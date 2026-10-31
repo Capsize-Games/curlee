@@ -208,6 +208,55 @@ static void check_emitter_error_propagation_p3()
     }
 }
 
+static void check_emitter_len_paths()
+{
+    expect_emit_fail("fn main() -> Int { return len(); }\n",
+                     "len expects exactly one argument",
+                     "len wrong arity");
+    expect_emit_fail("fn main() -> Int { return len(missing()); }\n",
+                     "unknown function 'missing'",
+                     "len argument emission failure");
+
+    const auto expect_bad_shape = [](std::string length,
+                                     const char* what)
+    {
+        auto parsed = parse_program(
+            "fn main() -> Int {\n"
+            "  let values: [Int; 2] = [0; 2];\n"
+            "  return len(values);\n"
+            "}\n",
+            what);
+        auto* declaration = std::get_if<curlee::parser::LetStmt>(
+            &parsed.program.functions[0].body.stmts[0].node);
+        if (declaration == nullptr)
+        {
+            fail(std::string("could not locate fixed array declaration for ") +
+                 what);
+        }
+        declaration->type.array_len = std::move(length);
+        const auto emitted =
+            curlee::compiler::emit_bytecode(parsed.program);
+        if (!std::holds_alternative<
+                std::vector<curlee::diag::Diagnostic>>(emitted))
+        {
+            fail(std::string("expected malformed fixed shape to fail for ") +
+                 what);
+        }
+        const auto& diagnostics = std::get<
+            std::vector<curlee::diag::Diagnostic>>(emitted);
+        for (const auto& diagnostic : diagnostics)
+        {
+            if (diagnostic.message == "fixed array has an invalid length")
+            {
+                return;
+            }
+        }
+        fail(std::string("missing fixed shape length diagnostic for ") + what);
+    };
+    expect_bad_shape("not-a-number", "non-numeric fixed shape");
+    expect_bad_shape("-1", "negative fixed shape");
+}
+
 // Late-function store guards: emission continues past the first
 // function-level diagnostic, so the constant-store guards in later
 // functions run with diagnostics already present and take their
@@ -340,6 +389,7 @@ static void check_emitter_float_emit_p1()
 int main()
 {
     check_emitter_error_propagation_p3();
+    check_emitter_len_paths();
     check_emitter_late_function_guards();
     check_emitter_variant_emit();
     check_emitter_float_emit_p1();

@@ -1,0 +1,8 @@
+// strict_overflow must reject the lower-bound case for subtraction.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn subtract_one(value: Int) -> Int [strict_overflow;] {
+  return value - 1;
+}
+fn main() -> Int { return subtract_one(0); }

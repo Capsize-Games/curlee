@@ -48,16 +48,34 @@ these thresholds or refresh a baseline to accept additional uncovered code.
 
 # Verification-language delivery controls
 
-Owner instructions, 2026-10-27: finish issues #338 through #345 on
-`codex/local-only-policy`, using one supervised Luna worker. Do not commit,
+Owner priority revision, 2026-10-28: implementation remains paused. The
+current authorization is to revise planning documents only; do not restart
+workers, builds, tests, coverage or deployment until the owner asks to resume.
+The WXRQ critical path is the minimal correct known-source compiler plus a
+bounded serving image, not completion of the entire verification roadmap.
+See `/home/joe/Projects/joe/plans/hetzner-replacement/deployment-plan.md` and
+`/home/joe/Projects/joe/plans/hetzner-replacement/release-gate.md`.
+
+Retain required #338 arithmetic fixes and source/artifact qualification.
+Readonly slices are optional for first-image delivery; heap/Box/temporal,
+#340 provenance, #341 range framing and #345 confinement are deferred unless
+a concrete required server behavior proves dependent on them. Preserve their
+WIP and evidence. Do not reset history, discard WIP or construct a different
+implementation candidate during the pause. Deferring code does not exempt
+any retained production code from the full 100% coverage gate above.
+
+The earlier owner assignment to finish #338 through #345 on
+`codex/local-only-policy` remains a separate backlog, using one supervised
+Luna worker when that work is explicitly resumed. Do not commit,
 amend, push, merge or tag without an explicit owner request. A local merge
 also requires a named target branch and a green full gate; no target branch
 has been supplied. Name paths explicitly when staging is authorized.
 
 Verify the completed #338 implementation and the committed #342 taxonomy,
 #343 trust-path documentation and #344 registry rather than recreating them.
-Continue #339 slices/heap/temporal implementation, then #340 provenance,
-#341 physical framing and #345 privilege/isolation. The approved phase-one
+For that deferred language backlog, the sequence is #339 slices/heap/temporal,
+then #340 provenance, #341 physical framing and #345 privilege/isolation. It
+must not automatically resume ahead of WXRQ delivery. The approved phase-one
 slice design is `plans/slices-heap-design.md`; completing that phase alone
 does not complete all of #339.
 

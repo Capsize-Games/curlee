@@ -1,0 +1,18 @@
+// A verification-only binding must not replace a parameter referenced by the
+// function's postcondition at an in-scope return.
+// expect: fail
+// error: shadows parameter 'n' referenced by this function's ensures clause
+
+fn wrong_ghost_shadow(n: Int) -> Int
+  [ requires n == 3;
+    ensures result == n; ]
+{
+  {
+    ghost let n: Int = 2;
+    return 2;
+  }
+}
+
+fn main() -> Int {
+  return 0;
+}

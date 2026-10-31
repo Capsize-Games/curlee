@@ -1,0 +1,24 @@
+// Resolver and type checker expose the newly declared fixed-array length in
+// its initializer; the repeated value should therefore be 2, not the outer
+// slice's length 3.
+// expect: pass
+// run: result 9
+
+static outer_values: [Int; 3] = [0; 3];
+
+fn size(values: &[Int]) -> Int {
+  return len(values);
+}
+
+fn initialize(values: &[Int]) -> Int {
+  let result: Int = 0;
+  {
+    let values: [Int; 2] = [len(values); 2];
+    result = values[0] + len(values) + size(&values);
+  }
+  return result + len(values);
+}
+
+fn main() -> Int {
+  return initialize(&outer_values);
+}

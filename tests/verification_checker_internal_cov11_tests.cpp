@@ -89,6 +89,37 @@ static void check_checker_internal_cov_45()
         expect_diag(vx, "unknown contract read suffix",
                     "(solver returned unknown)");
     }
+    // The symbolic-length diagnostic names the required len() guard and
+    // retains the solver-unknown suffix through the same production mapper.
+    {
+        curlee::types::TypeInfo ti_gap;
+        V vx(ti_gap);
+        z3::expr idx = vx.solver_.context().int_const("slice_gap_i");
+        z3::expr elt = vx.solver_.context().int_const("slice_gap_e");
+        curlee::verification::ArrayRead read{
+            "slice_gap", s, idx, elt,
+            vx.solver_.context().bool_val(true),
+            std::vector<z3::expr>{}};
+        curlee::verification::ArrayMeta meta;
+        meta.elem_kind = curlee::types::TypeKind::Int;
+        meta.symbolic_len =
+            vx.solver_.context().int_const("slice_gap_len");
+        vx.report_read_out_of_bounds(read, meta,
+                                     curlee::verification::CheckResult::Unknown);
+        expect_diag(vx, "unknown symbolic contract read",
+                    "slice length is not sufficient");
+        if (vx.diags_.back().message.find("(solver returned unknown)") ==
+            std::string::npos)
+        {
+            fail("symbolic contract read omitted the solver-unknown suffix");
+        }
+        if (vx.diags_.back().notes.empty() ||
+            vx.diags_.back().notes.back().message.find(
+                "len(slice_gap)") == std::string::npos)
+        {
+            fail("symbolic contract read did not suggest a len() guard");
+        }
+    }
 }
 
 static void check_checker_internal_cov_46()
@@ -192,6 +223,20 @@ static void check_checker_internal_cov_47()
         expect_diag(vx, "unknown index bounds",
                     "solver returned unknown; cannot prove "
                     "index in 0..3");
+    }
+    // The slice-length overload takes the same fail-closed Unknown path.
+    {
+        curlee::types::TypeInfo ti_gap;
+        V vx(ti_gap);
+        force_unknown(vx);
+        vx.facts_.push_back(heavy_goal(vx));
+        z3::expr idx =
+            vx.solver_.context().int_const("slice_index_gap_i");
+        z3::expr len =
+            vx.solver_.context().int_const("slice_index_gap_len");
+        vx.check_array_index_bounds(s, "slice_index_gap", idx, len);
+        expect_diag(vx, "unknown symbolic slice index bounds",
+                    "solver returned unknown; cannot prove slice index");
     }
 }
 

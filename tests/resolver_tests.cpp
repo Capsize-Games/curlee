@@ -206,6 +206,49 @@ fn main() -> Unit {
     }
 
     {
+        // `len` is the pure builtin needed by slice contracts, while an
+        // effectful builtin such as `print` remains unresolved in a predicate.
+        const std::string len_src = R"(fn sized(a: &[Int]) -> Int
+  [ requires len(a) >= 0; ]
+{
+  return 0;
+})";
+        const auto len_result =
+            resolve_with_source(len_src, "tests/fixtures/resolve_len_predicate.curlee");
+        if (!std::holds_alternative<resolver::Resolution>(len_result))
+        {
+            fail("expected len builtin to resolve in slice predicate");
+        }
+
+        const std::string effectful_src = R"(fn guarded() -> Int
+  [ requires print(1) == 0; ]
+{
+  return 0;
+})";
+        const auto effectful_result = resolve_with_source(
+            effectful_src, "tests/fixtures/resolve_effectful_predicate.curlee");
+        if (!std::holds_alternative<std::vector<diag::Diagnostic>>(
+                effectful_result))
+        {
+            fail("expected effectful builtin predicate to remain unresolved");
+        }
+        const auto& diagnostics =
+            std::get<std::vector<diag::Diagnostic>>(effectful_result);
+        bool found_unknown_print = false;
+        for (const auto& diagnostic : diagnostics)
+        {
+            if (diagnostic.message == "unknown name 'print'")
+            {
+                found_unknown_print = true;
+            }
+        }
+        if (!found_unknown_print)
+        {
+            fail("expected unknown-name diagnostic for print predicate");
+        }
+    }
+
+    {
         const std::string src = R"(fn main() -> Unit {
   foo(1);
   return 0;

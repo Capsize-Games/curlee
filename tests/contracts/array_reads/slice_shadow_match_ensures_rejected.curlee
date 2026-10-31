@@ -1,0 +1,22 @@
+// A match payload must not replace a parameter referenced by the function's
+// postcondition in the arm's return scope.
+// expect: fail
+// error: ensures clause not satisfied
+
+enum Choice {
+  Value(Int);
+}
+
+fn wrong_match_shadow(n: Int, choice: Choice) -> Int
+  [ requires n == 3;
+    ensures result == n; ]
+{
+  match (choice) {
+    Choice::Value(n) => { return n; }
+  }
+  return 0;
+}
+
+fn main() -> Int {
+  return 0;
+}

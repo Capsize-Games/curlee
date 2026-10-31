@@ -1,0 +1,23 @@
+// A same-named local array has its own length inside the block, and the
+// borrowed parameter's length is restored when that lexical block ends.
+// expect: pass
+// run: result 7
+
+static outer_values: [Int; 3] = [0; 3];
+
+fn size(values: &[Int]) -> Int {
+  return len(values);
+}
+
+fn shadow(values: &[Int]) -> Int {
+  let inner_result: Int = 0;
+  {
+    let values: [Int; 2] = [0; 2];
+    inner_result = len(values) + size(&values);
+  }
+  return inner_result + len(values);
+}
+
+fn main() -> Int {
+  return shadow(&outer_values);
+}

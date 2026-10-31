@@ -1,0 +1,20 @@
+// The parameter length is visible again after the local shadow block ends.
+// expect: pass
+// run: result 3
+
+static outer_values: [Int; 3] = [0; 3];
+
+fn return_outer(values: &[Int]) -> Int
+  [ requires len(values) == 3;
+    ensures result == 3; ]
+{
+  {
+    let values: [Int; 2] = [0; 2];
+    let local_size: Int = len(values);
+  }
+  return len(values);
+}
+
+fn main() -> Int {
+  return return_outer(&outer_values);
+}

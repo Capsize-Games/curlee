@@ -1,0 +1,9 @@
+// A module-level fixed array has no local length-map entry in the C emitter.
+// expect: pass
+// run: result 3
+
+static values: [Int; 3] = [9; 3];
+
+fn main() -> Int {
+  return len(values);
+}

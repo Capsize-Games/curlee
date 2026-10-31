@@ -1,0 +1,8 @@
+// Predicate lowering applies the same binding-name rule as executable len.
+// expect: fail
+// error: len expects an array or slice binding name
+
+fn size(values: &[Int]) -> Int [requires len((values)) >= 0;] {
+  return len(values);
+}
+fn main() -> Int { return 0; }

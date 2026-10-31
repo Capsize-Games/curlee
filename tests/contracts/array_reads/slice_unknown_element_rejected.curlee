@@ -1,0 +1,6 @@
+// Slice elements must resolve to a supported scalar or scalar-field struct.
+// expect: fail
+// error: slice element type 'Missing' is not supported
+
+fn size(values: &[Missing]) -> Int { return len(values); }
+fn main() -> Int { return 0; }

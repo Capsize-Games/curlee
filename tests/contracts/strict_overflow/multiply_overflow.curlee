@@ -1,0 +1,8 @@
+// strict_overflow must reject a product that can exceed Int64.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn multiply(value: Int) -> Int [strict_overflow;] {
+  return value * 2;
+}
+fn main() -> Int { return multiply(1); }

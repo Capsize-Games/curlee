@@ -1265,9 +1265,38 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
       "found. Install one or set CURLEE_ENABLE_FREESTANDING_SMOKE=OFF.")
   endif()
 
+  if(UNIX)
+    # Read-only slice length cross-check: verifier/VM results must agree with
+    # emitted native C at both optimization levels, while fixed-array
+    # reference parameters retain their existing ABI.
+    add_test(
+      NAME curlee_slice_len_native_parity
+      COMMAND ${CMAKE_COMMAND} -E env "CC=${CURLEE_FREESTANDING_CC}"
+        bash ${CMAKE_SOURCE_DIR}/scripts/verify_slice_len.sh
+        --binary $<TARGET_FILE:curlee>
+    )
+    set_tests_properties(curlee_slice_len_native_parity PROPERTIES
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+      TIMEOUT 120
+    )
+
+    # Shadowed fixed-array bindings must use their lexical shape in both the
+    # VM and generated C, including declaration-before-initializer len().
+    add_test(
+      NAME curlee_slice_shadow_len_native_parity
+      COMMAND ${CMAKE_COMMAND} -E env "CC=${CURLEE_FREESTANDING_CC}"
+        bash ${CMAKE_SOURCE_DIR}/scripts/verify_slice_shadow_len.sh
+        --binary $<TARGET_FILE:curlee>
+    )
+    set_tests_properties(curlee_slice_shadow_len_native_parity PROPERTIES
+      WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+      TIMEOUT 120
+    )
+  endif()
+
   # Each smoke test writes its emitted .c into its own subdirectory to avoid
   # races when ctest runs tests in parallel.
-  foreach(_fixture arith control_flow while_loop struct_fixture enum_match match_stmt phys_mem phys_param empty_union_enum forward_ref unit_empty match_unit_arms mixed_payload_enum phys_param_forward while_loop_unit multi_function extern_fn io_port unsigned_widen u64_widen array phys_read_runtime phys_write_runtime addr_of shadow_arrays extern_static ingest_u8_16 kernel_libgcc32 kernel_libgcc32_extern kernel_libgcc32_u64_only kernel_nolibgcc32
+  foreach(_fixture arith control_flow while_loop struct_fixture enum_match match_stmt phys_mem phys_param empty_union_enum forward_ref unit_empty match_unit_arms mixed_payload_enum phys_param_forward while_loop_unit multi_function extern_fn io_port unsigned_widen u64_widen array phys_read_runtime phys_write_runtime addr_of shadow_arrays extern_static ingest_u8_16 kernel_libgcc32 kernel_libgcc32_extern kernel_libgcc32_u64_only kernel_nolibgcc32 slice_readonly
       struct_signatures struct_array_64 struct_bool_fields enum_signatures)
     set(_fixture_workdir "${CMAKE_BINARY_DIR}/codegen_smoke_${_fixture}")
     file(MAKE_DIRECTORY "${_fixture_workdir}")

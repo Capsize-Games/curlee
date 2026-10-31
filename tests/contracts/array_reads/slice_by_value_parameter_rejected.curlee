@@ -1,0 +1,11 @@
+// A slice cannot cross a function boundary by value.
+// expect: fail
+// error: array types are only supported as local 'let' bindings or by-reference parameters
+
+fn size(values: [Int]) -> Int {
+  return len(values);
+}
+
+fn main() -> Int {
+  return 0;
+}

@@ -200,6 +200,20 @@ replace_struct_field(Value& base, const std::string& field, Value&& value)
 
 } // namespace
 
+VmResult array_length_result_for_size(
+    std::size_t length, std::optional<curlee::source::Span> span)
+{
+    const auto checked = checked_array_length(length);
+    if (!checked.has_value())
+    {
+        return err_result("array length exceeds Int range", span);
+    }
+
+    VmResult result;
+    result.value = Value::int_v(*checked);
+    return result;
+}
+
 bool VM::push(Value value)
 {
     stack_.push_back(value);
@@ -1462,21 +1476,26 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         case OpCode::ArrayLen:
         {
             auto array = pop();
+            VmResult result;
             if (!array.has_value())
             {
-                return err_result("stack underflow", span);
+                result = err_result("stack underflow", span);
             }
-            if (array->kind != ValueKind::Array || array->array_value == nullptr)
+            else if (array->kind != ValueKind::Array ||
+                     array->array_value == nullptr)
             {
-                return err_result("array value must be Array", span);
+                result = err_result("array value must be Array", span);
             }
-            const auto length =
-                checked_array_length(array->array_value->items.size());
-            if (!length.has_value())
+            else
             {
-                return err_result("array length exceeds Int range", span);
+                result = array_length_result_for_size(
+                    array->array_value->items.size(), span);
             }
-            push(Value::int_v(*length));
+            if (!result.ok)
+            {
+                return result;
+            }
+            push(std::move(result.value));
             break;
         }
         case OpCode::ArrayGet:

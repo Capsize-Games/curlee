@@ -2352,6 +2352,14 @@ class Verifier
         { // GCOVR_EXCL_LINE: non-code line
             return hit(name->name);
         }
+        if (const auto* index =
+                std::get_if<curlee::parser::PredIndex>(&pred.node))
+        {
+            if (hit(index->array))
+            {
+                return true;
+            }
+        }
         bool found = false;
         for_each_pred_child(pred, [&](const curlee::parser::Pred& child)
                             { found = found || pred_walk_find(child, hit); });
@@ -7090,8 +7098,9 @@ class Verifier
         return std::nullopt;
     }
 // GCOVR_EXCL_LINE: non-code line
-    void check_stmt_node(const GhostLetStmt& s, Span, TypeKind)
+    void check_stmt_node(const GhostLetStmt& s, Span at, TypeKind)
     { // GCOVR_EXCL_LINE: non-code line
+        reject_hiding_ensured_parameter(s.name, at);
         // Ghost code is verification-only: this statement never appears in
         // emitted bodies (the emitter/codegen reject it as // GCOVR_EXCL_LINE
         // so no runtime semantics are needed here. // GCOVR_EXCL_LINE
@@ -7255,8 +7264,53 @@ class Verifier
         }
     } // GCOVR_EXCL_LINE: non-code line
 
+    // Postconditions are written in the function's parameter environment.
+    // A local shadow could make a return-site check resolve that parameter
+    // name to the local's value or array shape. Reject only shadows whose
+    // parameter name is actually referenced by an ensures clause.
+    bool reject_hiding_ensured_parameter(std::string_view binding_name,
+                                         Span at)
+    {
+        // Local let and ghost-let statements are checked only from
+        // check_function's active body. Internal callers can also invoke the
+        // statement checker directly, outside any function context.
+        if (!current_function_.has_value() ||
+            current_function_->decl == nullptr)
+        {
+            return false;
+        }
+        const auto& func = *current_function_->decl;
+        for (const auto& param : func.params)
+        {
+            if (param.name != binding_name)
+            {
+                continue;
+            }
+            const bool used_by_ensures = std::any_of(
+                func.ensures.begin(), func.ensures.end(),
+                [&](const curlee::parser::Pred& ensures)
+                {
+                    return pred_walk_find(
+                        ensures, [&](std::string_view name)
+                        { return name == binding_name; });
+                });
+            if (used_by_ensures)
+            {
+                const std::string name(binding_name);
+                diags_.push_back(error_at(
+                    at, "binding '" + name + "' shadows parameter '" + name +
+                            "' referenced by this function's ensures clause; "
+                            "rename the binding"));
+                return true;
+            }
+            return false;
+        }
+        return false;
+    }
+
     void check_stmt_node(const LetStmt& s, Span at, TypeKind)
     { // GCOVR_EXCL_LINE: non-code line
+        reject_hiding_ensured_parameter(s.name, at);
         if (s.type.is_array())
         { // GCOVR_EXCL_LINE: non-code line
             reject_hiding_contract_static(s, at);

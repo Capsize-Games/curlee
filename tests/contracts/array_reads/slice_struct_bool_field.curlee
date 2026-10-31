@@ -1,0 +1,15 @@
+// Bool is a supported scalar field in borrowed struct-array slices.
+// expect: pass
+// run: result 1
+
+struct Flag {
+  enabled: Bool;
+}
+
+static flags: [Flag; 1] = [Flag { enabled: true }; 1];
+
+fn count(flags: &[Flag]) -> Int {
+  return len(flags);
+}
+
+fn main() -> Int { return count(&flags); }

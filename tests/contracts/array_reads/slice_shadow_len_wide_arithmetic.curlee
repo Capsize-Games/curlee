@@ -1,0 +1,12 @@
+// len() is a signed64 Curlee Int even when the fixed local length fits int32.
+// expect: pass
+// run: result 2147483648
+
+fn scaled_length() -> Int {
+  let values: [Int; 2] = [0; 2];
+  return len(values) * 1073741824;
+}
+
+fn main() -> Int {
+  return scaled_length();
+}

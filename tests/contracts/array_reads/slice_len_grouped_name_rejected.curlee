@@ -1,0 +1,6 @@
+// The len builtin accepts a binding name, not a grouped expression.
+// expect: fail
+// error: len expects an array or slice binding name
+
+static values: [Int; 1] = [0; 1];
+fn main() -> Int { return len((values)); }

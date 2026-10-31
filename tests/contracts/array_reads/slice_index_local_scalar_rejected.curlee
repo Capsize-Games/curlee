@@ -1,0 +1,9 @@
+// Index assignment requires an array binding, even when the local is mutable.
+// expect: fail
+// error: cannot index non-array binding 'value'
+
+fn main() -> Int {
+  let value: Int = 0;
+  value[0] = 1;
+  return value;
+}

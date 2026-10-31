@@ -1,0 +1,13 @@
+// Slice coercion requires the same element type at the call boundary.
+// expect: fail
+// error: argument type mismatch for call to 'size'
+
+static flags: [U8; 1] = [0; 1];
+
+fn size(values: &[Int]) -> Int {
+  return len(values);
+}
+
+fn main() -> Int {
+  return size(&flags);
+}

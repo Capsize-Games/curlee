@@ -65,15 +65,18 @@ check_checker_internal_case_009_part_04(curlee::verification::Verifier& v,
                                         const curlee::source::Span& s)
 {
     {
+        curlee::verification::ArrayMeta meta;
+        meta.elem_kind = curlee::types::TypeKind::Int;
+        meta.len = 2;
         auto bad =
             make_expr(s, curlee::parser::NameExpr{.name = "no_such_index"});
-        auto r_bad = v.lower_checked_index(s, "plain_arr", bad, 2);
+        auto r_bad = v.lower_checked_index(s, "plain_arr", bad, meta);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_bad))
         {
             fail("expected lower_checked_index(bad index) to error");
         }
         auto truthy = make_expr(s, curlee::parser::BoolExpr{.value = true});
-        auto r_bool = v.lower_checked_index(s, "plain_arr", truthy, 2);
+        auto r_bool = v.lower_checked_index(s, "plain_arr", truthy, meta);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_bool))
         {
             fail("expected lower_checked_index(Bool index) to error");

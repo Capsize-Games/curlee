@@ -17,6 +17,8 @@ while [[ $# -gt 0 ]]; do
     *) echo "Unknown arg: $1"; exit 2 ;;
   esac
 done
+
+
 if [[ -z "$bin" || ! -x "$bin" ]]; then
   echo "usage: verify_slice_len.sh --binary <path-to-curlee>" >&2
   exit 1
@@ -78,3 +80,43 @@ for optimization in 0 2; do
 done
 
 echo "PASS: VM/-O0/-O2=11; empty slice=0; fixed reference length=4"
+
+# A module-level fixed array is not present in either function-local length
+# map, so the C emitter must use the fixed-array sizeof fallback for len().
+global_src="$(cd "$(dirname "$0")/.." && pwd)/tests/contracts/array_reads/slice_len_global_array.curlee"
+"$bin" check --strict-loops "$global_src" >"$outdir/global-check.out" \
+  2>"$outdir/global-check.err" ||
+  fail "global-array strict check failed: $(cat "$outdir/global-check.err")"
+global_run="$("$bin" run --fuel 2000000 "$global_src" \
+  2>"$outdir/global-run.err")" ||
+  fail "global-array VM run failed: $(cat "$outdir/global-run.err")"
+[[ "${global_run##* }" == "3" ]] ||
+  fail "global-array VM result mismatch: wanted 3, got ${global_run##* }"
+"$bin" build "$global_src" -o "$outdir/global.c" \
+  >"$outdir/global-build.out" 2>"$outdir/global-build.err" ||
+  fail "global-array C generation failed: $(cat "$outdir/global-build.err")"
+cat >"$outdir/global-harness.c" <<'HARNESS'
+#include <stdint.h>
+#include <stdlib.h>
+#include "global.c"
+
+_Noreturn void curlee_panic(const char *message)
+{
+    (void)message;
+    abort();
+}
+
+int main(void)
+{
+    return curlee_main() == 3 ? 0 : 25;
+}
+HARNESS
+for optimization in 0 2; do
+  "$cc" -std=c11 "-O$optimization" "$outdir/global-harness.c" \
+    -o "$outdir/global-native-O$optimization" \
+    2>"$outdir/global-cc-O$optimization.err" ||
+    fail "global-array native C -O$optimization compile failed: $(cat "$outdir/global-cc-O$optimization.err")"
+  "$outdir/global-native-O$optimization" ||
+    fail "global-array native C -O$optimization disagrees with VM result 3"
+done
+echo "PASS: global fixed-array len VM/-O0/-O2 parity"

@@ -4,6 +4,7 @@
 #include <curlee/types/type_check.h>
 #include <iostream>
 #include <memory>
+#include <optional>
 #include <string>
 
 static void fail(const std::string& msg)
@@ -71,6 +72,57 @@ int main()
         {
             fail("expected different cap names to compare unequal");
         }
+
+        const Type slice{.kind = TypeKind::Array,
+                         .element_kind = TypeKind::Int,
+                         .array_len = std::nullopt,
+                         .is_ref = true,
+                         .is_mut = false,
+                         .is_slice = true};
+        if (!(slice == slice))
+        {
+            fail("expected identical read-only slice types to compare equal");
+        }
+        const auto expect_slice_different = [&](Type other,
+                                                const char* what)
+        {
+            if (slice == other)
+            {
+                fail(std::string("expected slice type to differ by ") + what);
+            }
+        };
+        expect_slice_different(
+            Type{.kind = TypeKind::Array,
+                 .element_kind = TypeKind::Int,
+                 .array_len = 3,
+                 .is_ref = true,
+                 .is_mut = false,
+                 .is_slice = true},
+            "array length");
+        expect_slice_different(
+            Type{.kind = TypeKind::Array,
+                 .element_kind = TypeKind::Int,
+                 .array_len = std::nullopt,
+                 .is_ref = true,
+                 .is_mut = false,
+                 .is_slice = false},
+            "slice marker");
+        expect_slice_different(
+            Type{.kind = TypeKind::Array,
+                 .element_kind = TypeKind::Int,
+                 .array_len = std::nullopt,
+                 .is_ref = false,
+                 .is_mut = false,
+                 .is_slice = true},
+            "reference marker");
+        expect_slice_different(
+            Type{.kind = TypeKind::Array,
+                 .element_kind = TypeKind::Int,
+                 .array_len = std::nullopt,
+                 .is_ref = true,
+                 .is_mut = true,
+                 .is_slice = true},
+            "mutability marker");
 
         if (curlee::types::to_string(static_cast<TypeKind>(999)) != "<unknown>")
         {

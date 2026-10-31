@@ -270,6 +270,60 @@ static void check_types_cov_b2()
     // arrays, return, ghost inference, and control-flow branches.
 }
 
+// len() resolves its argument with lookup_var: bare arrays are not
+// first-class values, so check_expr cannot be used (it rejects them).
+// The driver below bypasses the resolver, reaching the lookup.
+static void check_types_len_binding_lookup()
+{
+        // An unknown len() argument names the binding.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  return len(nosuch);\n"
+                           "}\n"),
+                    "unknown name 'nosuch'");
+        // A non-binding len() argument is rejected.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  return len(1);\n"
+                           "}\n"),
+                    "len expects an array or slice binding name");
+        // A non-array binding is rejected.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  let x: Int = 1;\n"
+                           "  return len(x);\n"
+                           "}\n"),
+                    "len expects an array or slice");
+        // A grouped expression is not a binding name either.
+        expect_diag(run_tc("fn main() -> Int {\n"
+                           "  return len((1));\n"
+                           "}\n"),
+                    "len expects an array or slice binding name");
+}
+
+static void check_types_slice_unreferenced_ast()
+{
+    const std::string src =
+        "static values: [Int; 1] = [0; 1];\n"
+        "fn main() -> Int { return 0; }\n";
+    const auto lexed = lexer::lex(src);
+    if (std::holds_alternative<diag::Diagnostic>(lexed))
+    {
+        fail("lex failed for forged non-reference slice type");
+    }
+    auto parsed = parser::parse(
+        std::get<std::vector<lexer::Token>>(lexed));
+    if (!std::holds_alternative<parser::Program>(parsed))
+    {
+        fail("parse failed for forged non-reference slice type");
+    }
+    auto program = std::get<parser::Program>(std::move(parsed));
+    auto& type = program.statics[0].type;
+    type.is_slice = true;
+    type.is_ref = false;
+    type.is_mut = false;
+    type.array_len.reset();
+    expect_diag(types::type_check(program),
+                "only read-only slice parameters ('&[T]') are supported");
+}
+
 // Relocated wave coverage.
 static void check_types_cov_b3_p1()
 {
@@ -345,6 +399,8 @@ int main()
     check_types_cov_b1_p1();
     check_types_cov_b1_p2();
     check_types_cov_b1_p3();
+    check_types_len_binding_lookup();
+    check_types_slice_unreferenced_ast();
     check_types_cov_b2();
     check_types_cov_b3_p1();
     std::cout << "types_extra_cov2_tests: all passed\n";

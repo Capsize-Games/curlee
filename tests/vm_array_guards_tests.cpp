@@ -42,6 +42,21 @@ static void check_checked_array_length()
         {
             fail("checked_array_length accepted a value above INT64_MAX");
         }
+
+        const auto result = vm::array_length_result_for_size(maximum + 1,
+                                                              std::nullopt);
+        if (result.ok || result.error != "array length exceeds Int range")
+        {
+            fail("array length result did not preserve overflow diagnostic");
+        }
+    }
+
+    const auto valid_result =
+        vm::array_length_result_for_size(maximum, std::nullopt);
+    if (!valid_result.ok || valid_result.value.kind != vm::ValueKind::Int ||
+        valid_result.value.int_value != std::numeric_limits<std::int64_t>::max())
+    {
+        fail("array length result rejected the maximum language Int");
     }
 }
 
@@ -68,6 +83,45 @@ static void check_array_new_guards()
         chunk.emit_u16(elem);
         chunk.emit(vm::OpCode::Return);
         expect_run_error(chunk, "array length must be Int");
+    }
+}
+
+static void check_array_len_opcode_results()
+{
+    {
+        vm::Chunk underflow;
+        underflow.emit(vm::OpCode::ArrayLen);
+        underflow.emit(vm::OpCode::Return);
+        expect_run_error(underflow, "stack underflow");
+    }
+    {
+        vm::Chunk wrong_kind;
+        wrong_kind.emit_constant(vm::Value::int_v(4));
+        wrong_kind.emit(vm::OpCode::ArrayLen);
+        wrong_kind.emit(vm::OpCode::Return);
+        expect_run_error(wrong_kind, "array value must be Array");
+    }
+    {
+        vm::Value missing_storage;
+        missing_storage.kind = vm::ValueKind::Array;
+        vm::Chunk missing_payload;
+        missing_payload.emit_constant(std::move(missing_storage));
+        missing_payload.emit(vm::OpCode::ArrayLen);
+        missing_payload.emit(vm::OpCode::Return);
+        expect_run_error(missing_payload, "array value must be Array");
+    }
+    {
+        vm::Chunk valid;
+        valid.emit_constant(vm::Value::array_v("Int", {}));
+        valid.emit(vm::OpCode::ArrayLen);
+        valid.emit(vm::OpCode::Return);
+        vm::VM machine;
+        const auto result = machine.run(valid);
+        if (!result.ok || result.value.kind != vm::ValueKind::Int ||
+            result.value.int_value != 0)
+        {
+            fail("ArrayLen did not return zero for an empty array");
+        }
     }
 }
 
@@ -150,6 +204,7 @@ static void check_array_access_guards()
 void check_array_guards()
 {
     check_checked_array_length();
+    check_array_len_opcode_results();
     check_array_new_guards();
     check_packed_array_guards();
     check_array_access_guards();

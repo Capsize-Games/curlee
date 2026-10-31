@@ -1,0 +1,11 @@
+// The slice profile only accepts element kinds with the array model.
+// expect: fail
+// error: slice element type 'Bool' is not supported
+
+fn size(values: &[Bool]) -> Int {
+  return len(values);
+}
+
+fn main() -> Int {
+  return 0;
+}

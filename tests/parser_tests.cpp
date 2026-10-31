@@ -417,6 +417,30 @@ fn main() -> Unit {
         }
     }
 
+    // The dumper preserves the mutability marker on a mutable slice type,
+    // even though the type checker rejects mutable slices in this profile.
+    {
+        const std::string src =
+            "fn inspect(values: &mut [Int]) -> Int { return 0; }\n";
+        const auto lexed = lexer::lex(src);
+        if (!std::holds_alternative<std::vector<lexer::Token>>(lexed))
+        {
+            fail("lex failed on mutable-slice dumper program");
+        }
+        const auto parsed = parser::parse(
+            std::get<std::vector<lexer::Token>>(lexed));
+        if (!std::holds_alternative<parser::Program>(parsed))
+        {
+            fail("parse failed on mutable-slice dumper program");
+        }
+        const std::string dumped =
+            parser::dump(std::get<parser::Program>(parsed));
+        if (dumped.find("values: &mut [Int]") == std::string::npos)
+        {
+            fail("dumper did not preserve mutable slice syntax");
+        }
+    }
+
     // Capability types: missing capability name after 'cap'.
     {
         const std::string src = R"(fn main(p: cap) -> Unit { return; })";

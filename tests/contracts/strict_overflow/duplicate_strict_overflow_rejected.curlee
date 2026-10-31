@@ -1,0 +1,5 @@
+// A function may enable strict overflow checking only once.
+// expect: fail
+// error: duplicate 'strict_overflow' clause in contract block
+
+fn main() -> Int [strict_overflow; strict_overflow;] { return 0; }

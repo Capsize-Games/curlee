@@ -1,0 +1,11 @@
+// Parameters cannot be rebound, regardless of their value type.
+// expect: fail
+// error: parameters and ghost snapshots are read-only
+
+fn rebind(values: &[Int], other: &[Int]) -> Unit {
+  values = other;
+}
+
+fn main() -> Int {
+  return 0;
+}

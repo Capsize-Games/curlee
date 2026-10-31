@@ -1510,6 +1510,31 @@ int main()
         // check_stmt_node: LetStmt branches (unknown type w/ refinement, unsupported type, scalar).
         const curlee::source::Span s{.start = 0, .end = 1};
 
+        // Internal statement checking may run without an active function; the
+        // function-postcondition shadow check must be a no-op in that context.
+        v.current_function_ = std::nullopt;
+        curlee::parser::LetStmt detached;
+        detached.name = "detached_local";
+        detached.type = curlee::parser::TypeName{.span = s, .name = "Int"};
+        detached.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"});
+        const std::size_t before_detached = v.diags_.size();
+        v.check_stmt_node(detached, s, curlee::types::TypeKind::Int);
+        if (v.diags_.size() != before_detached)
+        {
+            fail("detached LetStmt unexpectedly used function postconditions");
+        }
+
+        curlee::verification::FunctionSig detached_signature;
+        detached_signature.decl = nullptr;
+        v.current_function_ = detached_signature;
+        const std::size_t before_null_decl = v.diags_.size();
+        v.check_stmt_node(detached, s, curlee::types::TypeKind::Int);
+        if (v.diags_.size() != before_null_decl)
+        {
+            fail("LetStmt with a null function declaration was not ignored");
+        }
+        v.current_function_ = std::nullopt;
+
         // Unknown type name + refinement -> diagnostic.
         curlee::parser::LetStmt ls0;
         ls0.name = "x";

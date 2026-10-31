@@ -1,0 +1,16 @@
+// A fixed-array local is not initialized while its repeat value is checked.
+// expect: fail
+// error: not available until its initializer completes
+
+fn initialize(q: &[Int]) -> Int {
+  {
+    let q: [Int; 1] = [q[0]; 1];
+    return q[0];
+  }
+  return 0;
+}
+
+static input: [Int; 3] = [7; 3];
+fn main() -> Int {
+  return initialize(&input);
+}

@@ -1,0 +1,23 @@
+// A local fixed array cannot be passed by reference before its elements are
+// initialized; the callee reads the first element.
+// expect: fail
+// error: not available until its initializer completes
+
+fn first(values: &[Int]) -> Int
+  [ requires len(values) == 1; ]
+{
+  return values[0];
+}
+
+fn initialize(q: &[Int]) -> Int {
+  {
+    let q: [Int; 1] = [first(&q); 1];
+    return q[0];
+  }
+  return 0;
+}
+
+static input: [Int; 3] = [7; 3];
+fn main() -> Int {
+  return initialize(&input);
+}

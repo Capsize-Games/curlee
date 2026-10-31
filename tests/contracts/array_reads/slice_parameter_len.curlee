@@ -2,7 +2,7 @@
 // use len() in both its contract and body, and the verifier binds the call's
 // length to the caller's fixed array size.
 // expect: pass
-// run: result 12
+// run: result 11
 
 static values: [Int; 4] = [0; 4];
 static other: [Int; 2] = [0; 2];
@@ -29,6 +29,10 @@ fn forward(a: &[Int], b: &[Int], i: Int) -> Int
 
 fn combined_size(a: &[Int], b: &[Int]) -> Int {
   return size(&a) + size(&b);
+}
+
+fn fixed(a: &[Int; 4]) -> Int {
+  return len(a);
 }
 
 fn fixed_size_minus_five() -> Int {

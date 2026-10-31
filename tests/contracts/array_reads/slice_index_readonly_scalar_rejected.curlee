@@ -1,0 +1,11 @@
+// Assignment through a scalar parameter is rejected before array-shape checks.
+// expect: fail
+// error: parameters and ghost snapshots are read-only
+
+fn bad(value: Int) -> Unit {
+  value[0] = 1;
+}
+
+fn main() -> Int {
+  return 0;
+}

@@ -1,0 +1,9 @@
+// A slice is a function-parameter view, not a constant value.
+// expect: fail
+// error: slices are only supported as read-only function parameters
+
+const values: [Int] = [0; 1];
+
+fn main() -> Int {
+  return 0;
+}

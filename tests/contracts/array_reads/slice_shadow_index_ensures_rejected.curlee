@@ -1,0 +1,20 @@
+// Predicate name walking must search an index expression when the indexed
+// array name itself is not the shadowed scalar parameter.
+// expect: fail
+// error: shadows parameter 'index' referenced by this function's ensures clause
+
+static values: [Int; 1] = [0; 1];
+
+fn wrong_index(values: &[Int], index: Int) -> Int
+  [ requires len(values) > 0;
+    ensures result == values[index]; ]
+{
+  {
+    let index: Int = 0;
+    return index;
+  }
+}
+
+fn main() -> Int {
+  return wrong_index(&values, 0);
+}

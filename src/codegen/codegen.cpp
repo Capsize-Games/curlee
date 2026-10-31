@@ -11,6 +11,8 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <exception>
+#include <limits>
 #include <map>
 #include <optional>
 #include <set>
@@ -449,25 +451,16 @@ void collect_block_identifiers(const Block& block,
                 }
                 else if constexpr (std::is_same_v<Node, BlockStmt>)
                 {
-                    if (node.block != nullptr)
-                    {
-                        collect_block_identifiers(*node.block, names);
-                    }
+                    collect_block_identifiers(*node.block, names);
                 }
                 else if constexpr (std::is_same_v<Node, UnsafeStmt>)
                 {
-                    if (node.body != nullptr)
-                    {
-                        collect_block_identifiers(*node.body, names);
-                    }
+                    collect_block_identifiers(*node.body, names);
                 }
                 else if constexpr (std::is_same_v<Node, IfStmt>)
                 {
                     collect_expr_identifiers(node.cond, names);
-                    if (node.then_block != nullptr)
-                    {
-                        collect_block_identifiers(*node.then_block, names);
-                    }
+                    collect_block_identifiers(*node.then_block, names);
                     if (node.else_block != nullptr)
                     {
                         collect_block_identifiers(*node.else_block, names);
@@ -476,10 +469,7 @@ void collect_block_identifiers(const Block& block,
                 else if constexpr (std::is_same_v<Node, WhileStmt>)
                 {
                     collect_expr_identifiers(node.cond, names);
-                    if (node.body != nullptr)
-                    {
-                        collect_block_identifiers(*node.body, names);
-                    }
+                    collect_block_identifiers(*node.body, names);
                     if (node.continue_step != nullptr)
                     {
                         collect_block_identifiers(*node.continue_step, names);
@@ -496,10 +486,7 @@ void collect_block_identifiers(const Block& block,
                         {
                             names.insert(*arm.pattern.payload_name);
                         }
-                        if (arm.body != nullptr)
-                        {
-                            collect_block_identifiers(*arm.body, names);
-                        }
+                        collect_block_identifiers(*arm.body, names);
                     }
                 }
             },
@@ -1903,7 +1890,7 @@ class CEmitter
         {
             const auto& p = fn.params[parameter_index];
             // parser-dom; bare &T rejected
-            if (!p.type.is_ref || !p.type.is_array()) // GCOVR_EXCL_BR_LINE
+            if (!p.type.is_ref || !p.type.is_array())
             {
                 continue;
             }
@@ -1914,17 +1901,15 @@ class CEmitter
                                                                        parameter_index));
                 continue;
             }
-            if (!p.type.array_len.has_value())
-            {
-                push_error(p.type.span, "array parameter has no length metadata");
-                return;
-            }
+            // TypeName::is_array() is defined by array_len.has_value() ||
+            // is_slice. The slice case returned above, so this fixed-array
+            // case necessarily has length metadata.
             const std::string len = strip_underscores(*p.type.array_len);
             try
             {
                 ref_array_param_lens_.emplace(p.name, std::to_string(std::stoull(len)));
             }
-            catch (const std::exception&) // GCOVR_EXCL_BR_LINE: both taken
+            catch (const std::exception&)
             {
                 push_error(p.type.span,
                           "by-reference array parameter '" +
@@ -2066,14 +2051,17 @@ class CEmitter
 
     void emit_block_stmts(const curlee::parser::Block& block)
     {
+        const auto outer_ref_array_param_lens = ref_array_param_lens_;
         for (const auto& stmt : block.stmts)
         {
             emit_stmt(stmt);
             if (!diags_.empty())
             {
+                ref_array_param_lens_ = outer_ref_array_param_lens;
                 return;
             }
         }
+        ref_array_param_lens_ = outer_ref_array_param_lens;
     }
 
     void emit_stmt(const Stmt& stmt)
@@ -2091,6 +2079,44 @@ class CEmitter
     void emit_stmt_node(const LetStmt& stmt, Span span)
     {
         (void)span;
+
+        // A local declaration shadows a same-named by-reference parameter
+        // before its initializer is emitted. Track the local fixed shape so
+        // len(name) and nested slice calls use this binding's length.
+        ref_array_param_lens_.erase(stmt.name);
+        if (stmt.type.is_array() && stmt.type.array_len.has_value())
+        {
+            const std::string length_text =
+                strip_underscores(*stmt.type.array_len);
+            try
+            {
+                std::size_t consumed = 0;
+                const auto length = std::stoull(length_text, &consumed);
+                if (consumed != length_text.size())
+                {
+                    push_error(span, "fixed array has an invalid length");
+                    return;
+                }
+                if (length == 0)
+                {
+                    push_error(span, "invalid length '0'");
+                    return;
+                }
+                if (length > static_cast<unsigned long long>(
+                                 std::numeric_limits<std::int64_t>::max()))
+                {
+                    push_error(span, "fixed array has an invalid length");
+                    return;
+                }
+                ref_array_param_lens_.insert_or_assign(
+                    stmt.name, std::to_string(length));
+            }
+            catch (const std::exception&)
+            {
+                push_error(span, "fixed array has an invalid length");
+                return;
+            }
+        }
 
         if (stmt.type.is_slice)
         {
@@ -3023,7 +3049,10 @@ class CEmitter
                 const auto it = ref_array_param_lens_.find(name->name);
                 if (it != ref_array_param_lens_.end())
                 {
-                    return it->second;
+                    // Curlee Int is signed 64-bit. Keep fixed local lengths
+                    // in that type before they participate in surrounding
+                    // arithmetic; a bare decimal literal is a C int.
+                    return "(int64_t)(" + it->second + ")";
                 }
                 const std::string array = std::string(name->name);
                 return "(int64_t)(sizeof(" + array + ") / sizeof((" +

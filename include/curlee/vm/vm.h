@@ -38,6 +38,15 @@ struct VmResult
     std::vector<std::string> command_stream;
 };
 
+/**
+ * Build the VM result for an array length observed by the runtime.
+ * Keeping the size conversion and its diagnostic together lets the VM and
+ * boundary tests exercise the same error path without allocating an
+ * impossibly large array.
+ */
+[[nodiscard]] VmResult array_length_result_for_size(
+    std::size_t length, std::optional<curlee::source::Span> span);
+
 struct VmRunOptions
 {
     bool use_window_graphics_backend = false;

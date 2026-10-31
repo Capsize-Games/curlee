@@ -1,0 +1,11 @@
+// Raw address exposure is unavailable until a local array is initialized.
+// expect: fail
+// error: not available until its initializer completes
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [Int; 1] = [addr_of(q); 1];
+    return q[0];
+  }
+  return 0;
+}

@@ -1,0 +1,15 @@
+// Struct slices require fields supported by the verifier's scalar field model.
+// expect: fail
+// error: slice element type 'Wide' is not supported
+
+struct Wide {
+  value: F32;
+}
+
+fn size(values: &[Wide]) -> Int {
+  return len(values);
+}
+
+fn main() -> Int {
+  return 0;
+}

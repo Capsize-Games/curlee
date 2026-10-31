@@ -962,9 +962,12 @@ class Resolver
 
     void resolve_pred_node(const curlee::parser::PredCall& p, Span span)
     {
-        // The callee is a function name (ghost fn); resolve it like any other
-        // name. Argument predicates resolve as usual.
-        use_name(p.callee, span);
+        // `len` is a pure contract builtin and does not need a declaration.
+        // Other names, including effectful builtins, must resolve as ghost fns.
+        if (p.callee != "len")
+        {
+            use_name(p.callee, span);
+        }
         for (const auto& arg : p.args)
         {
             resolve_pred(arg);

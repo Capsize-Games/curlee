@@ -1,0 +1,19 @@
+// A read-only slice of a scalar-field struct array carries a symbolic length.
+// expect: pass
+// run: result 29
+
+struct Pair {
+  value: Int;
+}
+
+static pairs: [Pair; 2] = [Pair { value: 13 }; 2];
+
+fn at(pairs: &[Pair], index: Int) -> Int
+  [ requires 0 <= index && index < len(pairs); ]
+{
+  return pairs[index].value;
+}
+
+fn main() -> Int {
+  return at(&pairs, 0) + at(&pairs, 1) + 3;
+}
