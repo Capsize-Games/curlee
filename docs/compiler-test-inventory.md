@@ -8,24 +8,27 @@ Supersedes the stale baseline behind GitHub #333. Related: #302, #218, #249.
 All commands run via the resource guard (single slot, 1 thread):
 
 ```text
+python3 scripts/run_limited.py bash scripts/coverage.sh --no-fail
+python3 scripts/run_limited.py ctest --test-dir build/linux-debug-coverage -N
 python3 scripts/run_limited.py ctest --test-dir build/linux-debug -N
-python3 scripts/run_limited.py build/linux-debug/curlee_contract_fixtures_tests
-python3 scripts/run_limited.py ctest --test-dir build/linux-debug -R "curlee_contract_fixtures_tests|curlee_lexer_tests|curlee_parser_tests" --output-on-failure
+python3 scripts/run_limited.py build/linux-debug-coverage/curlee_contract_fixtures_tests
 ```
 
 `build` is a symlink to
 `/media/joe/Megatron/curlee-agent-builds/20261022/integration/build`;
-`build/linux-debug` is the `linux-debug` CMake preset (Ninja, Debug).
-No source or `KANBAN.md` files were edited for this inventory.
+`build/linux-debug-coverage` is the `linux-debug-coverage` CMake
+preset (Ninja, Debug, `--coverage`); `build/linux-debug` is the
+`linux-debug` preset. No source or `KANBAN.md` files were edited
+for this inventory.
 
-## CTest suites (build/linux-debug)
+## CTest suites (build/linux-debug-coverage)
 
 | Suite group | Count | Source |
 |---|---:|---|
-| Total registered CTest tests | 262 | `ctest -N` (see transcript) |
-| `*cov*` coverage-backlog binaries | 118 | name contains `cov` |
+| Total registered CTest tests | 266 | `ctest -N` (see transcript) |
+| `*cov*` coverage-backlog binaries | 122 | name contains `cov` |
 | `curlee_codegen_compile_*` smoke | 37 | `tests/codegen/*.curlee` via `cmake/codegen_compile_smoke.cmake` |
-| `curlee_cli_*` | 32 | `tests/cli_*_tests.cpp` |
+| `curlee_cli_*` (non-cov) | 32 | `tests/cli_*_tests.cpp` |
 | `curlee_verification_*` (non-cov) | 6 | `tests/verification_*_tests.cpp` |
 | `curlee_compiler_*` (non-cov) | 1 | `tests/compiler_tests.cpp` |
 | Other / core (lexer, parser, types, VM, LSP, bundle, etc.) | 68 | remainder |
@@ -34,14 +37,21 @@ Source files behind the suites:
 
 | Source area | Count |
 |---|---:|
-| `tests/*.cpp` test binaries sources | 237 |
+| `tests/*.cpp` test binaries sources | 241 |
 | `tests/assert_inventory_tests.py` (Python, not in CTest) | 1 |
-| `CMakeLists.txt` `add_test` lines | 230 (all with `NAME`; multi-line forms) |
+| `CMakeLists.txt` `add_test` lines | 234 (all with `NAME`; multi-line forms) |
 
-The 262 CTest count is the authoritative registered count; the 237
-`.cpp` files do not map 1:1 because codegen smokes and CLI golden
-tests are generated from fixtures, and several binaries are split
-(`*_added`, `*_extra`, `cov2..cov11`, `covm*`) for the coverage backlog.
+The 266 CTest count is the authoritative registered count for the
+coverage preset; the 241 `.cpp` files do not map 1:1 because
+codegen smokes and CLI golden tests are generated from fixtures,
+and several binaries are split (`*_added`, `*_extra`,
+`cov2..cov13`, `covm*`) for the coverage backlog. The four new
+binaries in this refresh are `curlee_parser_cov8_tests` (#192),
+`curlee_types_extra_cov13_tests` (#204),
+`curlee_verification_checker_cov8_tests` (#211) and
+`curlee_vm_cov5_tests` (#258). `build/linux-debug` still registers
+262 tests: it was counted (`-N`) but not reconfigured or rebuilt
+in this refresh, so it does not yet see the four new binaries.
 
 ## Fixture harness
 
@@ -52,34 +62,35 @@ tests are generated from fixtures, and several binaries are split
 | Legacy fixtures | `tests/fixtures/*.curlee` (top level) | 172 | exercised via CLI/CTest |
 | All `.curlee` under `tests/` | — | 1174 | includes codegen, correct_samples, fuzz_regressions |
 
-Fixture harness transcript (exact):
+Fixture harness transcript (exact, coverage-preset binary):
 
 ```text
-$ python3 scripts/run_limited.py build/linux-debug/curlee_contract_fixtures_tests
+$ python3 scripts/run_limited.py build/linux-debug-coverage/curlee_contract_fixtures_tests
 264 fixtures, 0 failed
 EXIT:0
 ```
 
-## CTest subset run (exact output)
+## CTest subset (from the fresh full run, exact lines)
+
+The three suites below also ran inside the full coverage-preset
+ctest (266/266, next section); their lines from that run:
 
 ```text
-$ python3 scripts/run_limited.py ctest --test-dir build/linux-debug -R "curlee_contract_fixtures_tests|curlee_lexer_tests|curlee_parser_tests" --output-on-failure
-Internal ctest changing into directory: /home/joe/Projects/curlee/build/linux-debug
-Test project /media/joe/Megatron/curlee-agent-builds/20261022/integration/build/linux-debug
-    Start 22: curlee_lexer_tests
-1/3 Test #22: curlee_lexer_tests ...............   Passed    0.00 sec
-    Start 23: curlee_parser_tests
-2/3 Test #23: curlee_parser_tests ..............   Passed    0.04 sec
-    Start 62: curlee_contract_fixtures_tests
-3/3 Test #62: curlee_contract_fixtures_tests ...   Passed    0.49 sec
+ 22/266 Test  #22: curlee_lexer_tests ....................................   Passed    0.02 sec
+ 23/266 Test  #23: curlee_parser_tests ...................................   Passed    0.02 sec
+ 63/266 Test  #63: curlee_contract_fixtures_tests ........................   Passed    0.51 sec
+```
 
-100% tests passed, 0 tests failed out of 3
+`ctest -N` tail, coverage preset (exact):
 
-Total Test time (real) =   0.54 sec
+```text
+  Test #266: curlee_ingest_robustness_cov2_tests
+
+Total Tests: 266
 EXIT:0
 ```
 
-`ctest -N` tail (exact):
+`ctest -N` tail, `linux-debug` (counted only, not rebuilt):
 
 ```text
   Test #262: curlee_ingest_robustness_cov2_tests
@@ -99,36 +110,51 @@ python3 scripts/run_limited.py ctest --test-dir build/linux-debug-coverage -N
 python3 scripts/run_limited.py ctest --test-dir build/linux-debug -N
 ```
 
-Registered tests are now 262 in both presets (`ctest -N`,
-`Test #262: curlee_ingest_robustness_cov2_tests`), up from
-256 at the previous refresh and 239 before that (+23 `*cov*`
-binaries: 118 now, was 95). The coverage preset was rebuilt
-fresh for this run (98 build steps); `build/linux-debug`
-was only counted (`-N`), not rebuilt or fully run here.
+Registered tests are now 266 in the coverage preset
+(`ctest -N`, `Test #266: curlee_ingest_robustness_cov2_tests`),
+up from 262 at the previous refresh (+4 `*cov*` binaries:
+122 now, was 118; `tests/*.cpp` 237 → 241, `add_test` lines
+230 → 234). The four additions are the working tree's
+`curlee_parser_cov8_tests`, `curlee_types_extra_cov13_tests`,
+`curlee_verification_checker_cov8_tests` and
+`curlee_vm_cov5_tests` (registrations in `CMakeLists.txt`).
+`build/linux-debug` still registers 262: it was only counted
+(`-N`), not reconfigured, rebuilt or fully run here.
+
+The coverage preset was rebuilt for this run (186 ninja steps
+in total). Two initial
+`run_limited.py bash scripts/coverage.sh --no-fail` attempts
+were stopped by the resource guard during linking
+(`EXIT:75`, “Resource guard: budget reached” — system swap
+growth from unrelated workloads; no test or compiler failure).
+The remaining link targets were then finished in small
+guarded batches (`cmake --build --preset linux-debug-coverage
+--target …`, each `EXIT:0`), after which the final
+`coverage.sh --no-fail` invocation below found
+`ninja: no work to do`, deleted stale `.gcda` files, ran the
+full ctest suite and completed through gcovr (`EXIT:0`).
 
 `linux-debug-coverage` ctest (fresh build, inside coverage.sh):
 
 ```text
-100% tests passed, 0 tests failed out of 262
-Total Test time (real) =  76.26 sec
+100% tests passed, 0 tests failed out of 266
+Total Test time (real) =  44.78 sec
 EXIT:0
 ```
 
-The previous refresh's two fresh-build failures (#65
+All four new binaries passed in that run
+(`curlee_parser_cov8_tests` 0.01 sec,
+`curlee_types_extra_cov13_tests` 0.01 sec,
+`curlee_verification_checker_cov8_tests` 0.08 sec,
+`curlee_vm_cov5_tests` 0.54 sec), as did the previous
+refresh's two former failures (#65
 `curlee_cli_check_import_path_tests`, #156
-`curlee_cli_bad_args_cov4_tests`) now pass. Both had shared
-one cause — the reproducibility change
-(`curlee_add_build_info`: relative
-`CURLEE_RUNTIME_DIR="runtime"` plus
-`-ffile-prefix-map=${CMAKE_SOURCE_DIR}=.`) — and the working
-tree already contained the cwd-independent fixes before
-this run (exe-ancestor `runtime/` lookup in
-`src/cli/cli_impl.ipp` `runtime_file()`, exe-ancestor repo
-root in `tests/cli_check_import_path_tests.cpp`, and the
-new `*cov*` registrations in `CMakeLists.txt`). This
-inventory run edited no `src/` or `tests/` files itself;
-those working-tree changes remain uncommitted (no commit
-made for this inventory).
+`curlee_cli_bad_args_cov4_tests`). This inventory run edited
+no `src/` or `tests/` files itself; the working tree's
+`CMakeLists.txt` modification and four untracked
+`tests/*cov*_tests.cpp` files were already present before
+the run, remain uncommitted, and no commit was made for
+this inventory.
 
 ## Coverage gate — honest status
 
@@ -143,9 +169,10 @@ Gate definition (`scripts/coverage.sh`, `.github/workflows/ci.yml`,
 
 Fresh rerun 2026-11-10 (this refresh):
 `python3 scripts/run_limited.py bash scripts/coverage.sh --no-fail`
-rebuilt the `linux-debug-coverage` preset (98 steps), ran
-the full ctest suite (262/262, see above) and completed
-through gcovr (`EXIT:0`), regenerating
+rebuilt the `linux-debug-coverage` preset (186 steps; see
+the guard-stop note in the previous section), ran the full
+ctest suite (266/266, see above) and completed through
+gcovr (`EXIT:0`), regenerating
 `build/coverage/coverage-summary.json`,
 `build/coverage/coverage.txt` and
 `build/coverage/coverage.html`. Because `coverage.sh`
@@ -153,35 +180,40 @@ reached gcovr itself, no separate direct-gcovr fallback
 run was needed; the numbers below are the `coverage.sh`
 gcovr 7.2 artifact (filters `^src/` + `^include/`,
 throw/unreachable branches excluded), read back from the
-regenerated summary JSON.
+regenerated summary JSON (`lines: 87.2% (20985 out of
+24062)`, `functions: 96.7% (2023 out of 2091)`,
+`branches: 80.5% (21716 out of 26976)`).
 
 | Metric | Fresh (this run) | Previous fresh | Baseline (`scripts/quality/coverage_baseline.json`) |
 |---|---:|---:|---:|
-| Line | 20985 / 24062 = **87.2%** | 20964 / 24037 = 87.2% | 18418 / 20053 = 91.8% |
-| Branch | 21715 / 26976 = **80.5%** | 21670 / 26922 = 80.5% | 19352 / 22913 = 84.5% |
+| Line | 20985 / 24062 = **87.2%** | 20985 / 24062 = 87.2% | 18418 / 20053 = 91.8% |
+| Branch | 21716 / 26976 = **80.5%** | 21715 / 26976 = 80.5% | 19352 / 22913 = 84.5% |
 | Function | 2023 / 2091 = **96.7%** | 2023 / 2091 = 96.7% | 1944 / 2182 = 89.1% |
 
 Comparison to the previous fresh measurement
 (87.2/80.5/96.7): all three percentages are unchanged to
-one decimal. Count deltas are line +21 covered / +25
-total, branch +45 / +54, function +0 / +0; uncovered
-counts therefore grew slightly (lines 3073 → 3077,
-branches 5252 → 5261, functions 68 → 68) because the tree
-grew (new `*cov*` tests plus the `runtime_file()` fix)
-faster than the added tests covered. Delta fresh vs
-baseline: line −4.6 pp, branch −4.0 pp, function +7.6 pp;
-totals disagree because the tree grew since the baseline
-was committed — that drift is the #333 “stale coverage
-baseline” failure. The ratchet
+one decimal — the comparison target is met exactly, with
+no improvement. Count deltas are line +0 covered / +0
+total, branch +1 / +0, function +0 / +0; uncovered counts
+are therefore lines 3077 → 3077, branches 5261 → 5260,
+functions 68 → 68. In other words the four new `*cov*`
+binaries (2320 lines of test code) covered no previously
+uncovered production line or function and exactly one
+previously uncovered branch: they are regression tests
+over already-covered code, not gap closures. Delta fresh
+vs baseline: line −4.6 pp, branch −4.0 pp, function
++7.6 pp; totals disagree because the tree grew since the
+baseline was committed — that drift is the #333 “stale
+coverage baseline” failure. The ratchet
 (`scripts/coverage_gate.py --require-baseline`,
-`.github/workflows/coverage-ratchet.yml`) compares uncovered
-counts, not percentages, so on uncovered counts this run
-is marginally worse than the previous fresh run despite
-identical percentages.
+`.github/workflows/coverage-ratchet.yml`) compares
+uncovered counts, not percentages, so on uncovered counts
+this run is level with the previous fresh run on lines
+and functions and one branch better.
 
 **gcovr gate verdict (100% required): FAIL on all three.**
 Fresh uncovered: 3077 lines (87.2% < 100%),
-5261 branches (80.5% < 100%), 68 functions (96.7% < 100%).
+5260 branches (80.5% < 100%), 68 functions (96.7% < 100%).
 `coverage.sh` without `--no-fail` would fail at the gcovr
 `--fail-under-line/branch/function 100` step. The 100%
 gate has still never passed; #302 stands.
@@ -222,11 +254,17 @@ JoeOS board.
 ## Gaps / not verified
 
 - `build/linux-debug` was counted (`ctest -N`, 262) but not
-  rebuilt or fully run in this refresh; the only fresh
-  full-suite result is the coverage-preset run (262/262).
+  reconfigured, rebuilt or fully run in this refresh; the
+  only fresh full-suite result is the coverage-preset run
+  (266/266). Its count is stale by the four new binaries
+  until its next configure.
 - The 100% coverage gate still fails on all three metrics
   (see “Coverage gate”); this refresh does not change #302.
+- The four new `*cov*` binaries added no new line or
+  function coverage (+1 branch only; see “Coverage gate”),
+  so the top-uncovered targets above are unchanged.
 - No `src/`, `tests/` or `KANBAN.md` files were edited for
   this inventory; the only edit is this document. The
-  working tree's pre-existing `src/`/`tests/` changes were
-  left untouched and uncommitted. No commit made.
+  working tree's pre-existing `CMakeLists.txt` modification
+  and four untracked `tests/*cov*_tests.cpp` files were left
+  untouched and uncommitted. No commit made.
