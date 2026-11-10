@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): a modulo that can reach INT64_MIN % -1
+// is rejected, like the corresponding division case.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn mod_down(x: Int, y: Int) -> Int
+  [ strict_overflow;
+    requires y == -1; ]
+{
+  return x % y;
+}
+
+fn main() -> Int {
+  return mod_down(1, -1);
+}

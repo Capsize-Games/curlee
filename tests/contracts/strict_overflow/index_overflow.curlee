@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): arithmetic in an array index is
+// executed, so an unbounded index expression is rejected.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+static g: [Int; 16] = [7; 16];
+
+fn get(x: Int) -> Int [ strict_overflow; ] {
+  return g[x + 1];
+}
+
+fn main() -> Int {
+  return get(1);
+}

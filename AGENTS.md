@@ -40,6 +40,13 @@ resources and locked up the desktop. Preserve these limits across handoffs.
 - Review changes adversarially before committing. Passing review does not
   replace the repository's test and release gates.
 
+November 1 JOEOS resumption margin: background workloads already use
+substantial swap. Admit this workstream's C++ builds and compiler coverage only
+with at least 8 GiB available RAM and memory PSI avg10 at or below 1, then
+retain the guard and all limits above. Preserve partial objects and continue
+lightweight independent work when held; no speculative retries or stopping
+unrelated workloads to create headroom.
+
 # Release coverage decision
 
 Owner decision, 2026-10-22: keep 100% line, function and branch coverage
@@ -48,9 +55,14 @@ these thresholds or refresh a baseline to accept additional uncovered code.
 
 # Verification-language delivery controls
 
-Owner priority revision, 2026-10-28: implementation remains paused. The
-current authorization is to revise planning documents only; do not restart
-workers, builds, tests, coverage or deployment until the owner asks to resume.
+Owner resumption, 2026-11-01: architect the remaining JOEOS appliance work,
+record phases and dependency-linked issues on the shared kanban board, and
+work through ready issues with one supervised Luna worker. This resumes local
+planning, implementation and required checks under the resource limits above.
+No production cutover, commit, amend, push, merge or tag is authorized.
+Preserve existing source history, WIP and evidence.
+
+Owner priority revision, 2026-10-28:
 The WXRQ critical path is the minimal correct known-source compiler plus a
 bounded serving image, not completion of the entire verification roadmap.
 See `/home/joe/Projects/joe/plans/hetzner-replacement/deployment-plan.md` and
@@ -60,8 +72,8 @@ Retain required #338 arithmetic fixes and source/artifact qualification.
 Readonly slices are optional for first-image delivery; heap/Box/temporal,
 #340 provenance, #341 range framing and #345 confinement are deferred unless
 a concrete required server behavior proves dependent on them. Preserve their
-WIP and evidence. Do not reset history, discard WIP or construct a different
-implementation candidate during the pause. Deferring code does not exempt
+WIP and evidence. Compare and freeze a known-source development candidate
+without discarding history or unfinished work. Deferring code does not exempt
 any retained production code from the full 100% coverage gate above.
 
 The earlier owner assignment to finish #338 through #345 on

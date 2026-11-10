@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): arithmetic on the right-hand side of
+// an assignment is executed, so an unbounded assignment is rejected.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn bump(x: Int) -> Int [ strict_overflow; ] {
+  let a: Int = 0;
+  a = x + 1;
+  return a;
+}
+
+fn main() -> Int {
+  return bump(1);
+}

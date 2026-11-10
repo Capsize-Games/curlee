@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): arithmetic in an `if` condition is
+// executed, so an unbounded condition expression is rejected.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn choose(x: Int) -> Int [ strict_overflow; ] {
+  if (x + 1 > 0) { return 1; }
+  return 0;
+}
+
+fn main() -> Int {
+  return choose(1);
+}

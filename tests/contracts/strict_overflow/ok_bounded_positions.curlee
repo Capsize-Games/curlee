@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// `strict_overflow` (issue #338): bounded arithmetic in a condition, a
+// call argument, an assignment, a loop body, and an array index checks
+// cleanly when the facts in force keep every result in the 64-bit range.
+// expect: pass
+// run: result 6
+
+fn ident(x: Int) -> Int {
+  return x;
+}
+
+static g: [Int; 16] = [7; 16];
+
+fn bounded_positions(x: Int) -> Int
+  [ strict_overflow;
+    requires x >= 0 && x <= 10; ]
+{
+  let a: Int = x + 1;
+  let b: Int = ident(a);
+  if (b > 0) { a = a + 1; }
+  let i: Int = 0;
+  while (i < x)
+    [ invariant 0 <= i && i <= x;
+      decreases x - i; ]
+  {
+    i = i + 1;
+  }
+  g[x + 1];
+  return a + i;
+}
+
+fn main() -> Int {
+  return bounded_positions(2);
+}

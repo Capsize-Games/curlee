@@ -28,12 +28,36 @@ else()
 endif()
 
 function(curlee_add_build_info target)
+  # CURLEE_RUNTIME_DIR is deliberately relative. cli_impl.ipp's
+  # runtime_file() probes CURLEE_RUNTIME_DIR/<name> first and then
+  # falls back to the same relative runtime/<name>, so an absolute
+  # source path only served build-tree runs from an arbitrary CWD
+  # while embedding the build machine's checkout path in every
+  # binary (breaking bit-reproducibility). It was also already
+  # wrong once installed, since runtime/ is not installed.
+  # Build-tree runs keep working from the source root, which is
+  # how ctest invokes them (WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}).
   target_compile_definitions(${target} PRIVATE
     CURLEE_VERSION=\"${CURLEE_SEMVER}\"
     CURLEE_GIT_SHA=\"${CURLEE_GIT_SHA}\"
     CURLEE_BUILD_TYPE=\"${CURLEE_BUILD_TYPE_DEF}\"
-    CURLEE_RUNTIME_DIR=\"${CMAKE_SOURCE_DIR}/runtime\"
+    CURLEE_RUNTIME_DIR=\"runtime\"
   )
+  # Reproducible builds: rewrite absolute source/build paths in
+  # __FILE__ (asserts), DWARF and coverage data to "." so binaries
+  # built from different checkout locations are bit-identical.
+  # -ffile-prefix-map already implies the debug/macro maps; they
+  # are spelled out so the intent survives flag refactors.
+  if(NOT MSVC)
+    target_compile_options(${target} PRIVATE
+      -ffile-prefix-map=${CMAKE_SOURCE_DIR}=.
+      -fdebug-prefix-map=${CMAKE_SOURCE_DIR}=.
+      -fmacro-prefix-map=${CMAKE_SOURCE_DIR}=.
+      -ffile-prefix-map=${CMAKE_BINARY_DIR}=.
+      -fdebug-prefix-map=${CMAKE_BINARY_DIR}=.
+      -fmacro-prefix-map=${CMAKE_BINARY_DIR}=.
+    )
+  endif()
 endfunction()
 
 # Curlee is Linux-first for now.
