@@ -2392,15 +2392,64 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 
     auto run_shell = [](const std::string& cmd) { return std::system(cmd.c_str()) == 0; };
 
-    // Locate a runtime file (crt0.S / linker.ld / rt.c). Prefers the
-    // compile-time CURLEE_RUNTIME_DIR; falls back to a relative `runtime/`
-    // next to the binary.
+    // Locate a runtime file (crt0.S / linker.ld / rt.c) without
+    // depending on the cwd: explicit CURLEE_RUNTIME_DIR env override,
+    // then runtime/ next to the executable or in an ancestor of it
+    // (build tree: <src>/build/<preset>/<exe> -> <src>/runtime),
+    // then the compile-time CURLEE_RUNTIME_DIR as a cwd-relative
+    // fallback. No absolute source path is compiled in, so binaries
+    // stay bit-reproducible across checkout locations.
     auto runtime_file = [&](std::string_view name) -> fs::path
     {
         std::error_code ec;
+        if (const char* env_dir = std::getenv("CURLEE_RUNTIME_DIR"))
+        {
+            if (*env_dir != '\0')
+            {
+                const fs::path from_env = fs::path(env_dir) / name;
+                if (fs::exists(from_env, ec))
+                {
+                    return from_env;
+                }
+            }
+        }
+        // /proc/self/exe canonicalizes symlinks, and this repo's
+        // build/ is a symlink outside the tree, so also walk the
+        // lexical invocation path from /proc/self/cmdline, whose
+        // ancestors still pass through the source root.
+        std::vector<fs::path> exe_dirs;
+        if (const fs::path exe = fs::read_symlink("/proc/self/exe", ec); !ec)
+        {
+            exe_dirs.push_back(exe.parent_path());
+        }
+        if (std::ifstream cmdline{"/proc/self/cmdline", std::ios::binary})
+        {
+            std::string argv0;
+            std::getline(cmdline, argv0, '\0');
+            const fs::path invoked(argv0);
+            if (invoked.is_absolute() && invoked.has_parent_path())
+            {
+                exe_dirs.push_back(invoked.parent_path());
+            }
+        }
+        for (const fs::path& exe_dir : exe_dirs)
+        {
+            for (fs::path dir = exe_dir;; dir = dir.parent_path())
+            {
+                const fs::path candidate = dir / "runtime" / name;
+                if (fs::exists(candidate, ec))
+                {
+                    return candidate;
+                }
+                if (dir.parent_path() == dir || dir.empty())
+                {
+                    break;
+                }
+            }
+        }
 #ifdef CURLEE_RUNTIME_DIR
-        fs::path from_build = fs::path(CURLEE_RUNTIME_DIR) / name;
-        if (fs::exists(from_build, ec)) // GCOVR_EXCL_BR_LINE: untestable
+        const fs::path from_build = fs::path(CURLEE_RUNTIME_DIR) / name;
+        if (fs::exists(from_build, ec))
         {
             return from_build;
         }

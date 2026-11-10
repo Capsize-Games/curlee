@@ -22,7 +22,46 @@ namespace fs = std::filesystem;
 int main()
 {
     const auto pid = static_cast<unsigned long>(::getpid());
-    const fs::path repo_root = fs::path(__FILE__).parent_path().parent_path();
+    // __FILE__ is prefix-mapped to ./tests/... for reproducibility, so
+    // it only resolves from the source root. Find the repo root from
+    // the executable instead: walk its ancestors for stdlib/v1.
+    const auto find_repo_root = []() -> fs::path
+    {
+        std::error_code ec;
+        // /proc/self/exe canonicalizes the build/ symlink, so also
+        // walk the lexical invocation path from /proc/self/cmdline.
+        std::vector<fs::path> exe_dirs;
+        if (const fs::path exe = fs::read_symlink("/proc/self/exe", ec); !ec)
+        {
+            exe_dirs.push_back(exe.parent_path());
+        }
+        if (std::ifstream cmdline{"/proc/self/cmdline", std::ios::binary})
+        {
+            std::string argv0;
+            std::getline(cmdline, argv0, '\0');
+            const fs::path invoked(argv0);
+            if (invoked.is_absolute() && invoked.has_parent_path())
+            {
+                exe_dirs.push_back(invoked.parent_path());
+            }
+        }
+        for (const fs::path& exe_dir : exe_dirs)
+        {
+            for (fs::path dir = exe_dir;; dir = dir.parent_path())
+            {
+                if (fs::exists(dir / "stdlib" / "v1" / "std" / "math.curlee"))
+                {
+                    return dir;
+                }
+                if (dir.parent_path() == dir || dir.empty())
+                {
+                    break;
+                }
+            }
+        }
+        return fs::path(__FILE__).parent_path().parent_path();
+    };
+    const fs::path repo_root = find_repo_root();
     const fs::path stdlib_v1_root = repo_root / "stdlib" / "v1";
 
     const auto write_text = [](const fs::path& path, std::string_view text)
