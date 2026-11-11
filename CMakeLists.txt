@@ -1262,6 +1262,39 @@ target_link_libraries(curlee_coverage_r2_rest_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r2_rest_tests
   COMMAND curlee_coverage_r2_rest_tests)
 
+# Round-6 uncovered functions (includes checker.cpp, do not list it).
+add_executable(curlee_coverage_r6_functions_tests
+  tests/coverage_r6_functions_tests.cpp
+  src/compiler/emitter.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+)
+target_include_directories(curlee_coverage_r6_functions_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r6_functions_tests PRIVATE Z3::Z3)
+add_test(NAME curlee_coverage_r6_functions_tests
+  COMMAND curlee_coverage_r6_functions_tests)
+
+add_executable(curlee_coverage_r6_branches_a_tests
+  tests/coverage_r6_branches_a_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_coverage_r6_branches_a_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r6_branches_a_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r6_branches_a_tests)
+add_test(NAME curlee_coverage_r6_branches_a_tests
+  COMMAND curlee_coverage_r6_branches_a_tests)
+
 # Worker C coverage (ranks 11-15): distinct test files, do not rename.
 add_executable(curlee_coverage_c_vm_helpers_tests
   tests/coverage_c_vm_helpers_tests.cpp
@@ -2149,6 +2182,15 @@ add_executable(curlee_parser_cov10_tests
 )
 target_include_directories(curlee_parser_cov10_tests PRIVATE include)
 
+add_executable(curlee_parser_cov11_tests
+  tests/parser_cov11_tests.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+)
+target_include_directories(curlee_parser_cov11_tests PRIVATE include)
+
+add_test(NAME curlee_parser_cov11_tests COMMAND curlee_parser_cov11_tests)
+
 add_test(NAME curlee_parser_cov10_tests COMMAND curlee_parser_cov10_tests)
 
 add_executable(curlee_types_extra_cov2_tests
@@ -2485,6 +2527,52 @@ target_include_directories(curlee_verification_checker_cov10_tests PRIVATE inclu
 target_link_libraries(curlee_verification_checker_cov10_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov10_tests COMMAND curlee_verification_checker_cov10_tests)
+
+add_executable(curlee_verification_checker_cov11_tests
+  tests/verification_checker_cov11_tests.cpp
+  src/compiler/emitter.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+)
+target_include_directories(curlee_verification_checker_cov11_tests PRIVATE include)
+target_link_libraries(curlee_verification_checker_cov11_tests PRIVATE Z3::Z3)
+
+add_test(NAME curlee_verification_checker_cov11_tests COMMAND curlee_verification_checker_cov11_tests)
+
+add_executable(curlee_coverage_r6_branches_b_tests
+  tests/coverage_r6_branches_b_tests.cpp
+  src/compiler/emitter.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+)
+target_include_directories(curlee_coverage_r6_branches_b_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r6_branches_b_tests PRIVATE Z3::Z3)
+add_test(NAME curlee_coverage_r6_branches_b_tests
+  COMMAND curlee_coverage_r6_branches_b_tests)
 
 add_executable(curlee_verification_checker_internal_cov2_tests
   tests/verification_checker_internal_cov2_tests.cpp

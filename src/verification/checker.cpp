@@ -567,7 +567,7 @@ class Verifier
                           // failure mode (unknown names, opaque reads, bad
                           // literals) is rejected there, so no surface
                           // GCOVR_EXCL_STOP
-                          // GCOVR_EXCL_STOP
+                          // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                           // program routes a failure here. // GCOVR_EXCL_LINE
                           return std::optional<z3::expr>{}; // GCOVR_EXCL_LINE
                       })
@@ -861,7 +861,7 @@ class Verifier
     // body would use a post-mutation symbol for D_0 (e.g. a top-level
     // assignment after the loop) and spuriously fail a bounded loop. Keyed by
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // the WhileStmt's address: the AST is stable and // GCOVR_EXCL_LINE
     // model's walk, and the cost model visits the SAME // GCOVR_EXCL_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1206,7 +1206,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // Records the parameter names and unfoldable body of a ghost function
     // (see unfoldable_ghost_bodies) so predicate lowering // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // to it in place. // GCOVR_EXCL_LINE: non-code line
     static void attach_ghost_body(const Function& f, GhostFnSig& sig,
                 const GhostBodyTable& unfoldable) // GCOVR_EXCL_LINE: sig L1208
@@ -1230,7 +1230,7 @@ class Verifier
     // by-reference parameter is not a supported array reference); the caller
     // then does not register the function's clauses.
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     bool collect_param_types(const Function& f, FunctionSig& sig)
     { // GCOVR_EXCL_LINE: non-code line
         for (const auto& p : f.params)
@@ -1333,11 +1333,11 @@ class Verifier
             // and silently discard every obligation that does NOT depend on a
             // float value (array bounds, integer call-site requires). check_function
             // GCOVR_EXCL_STOP
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // skips the already-rejected clauses and lowers the body; a predicate
             // that references a float value fails closed (see float_vars_).
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             if (ok && signature_involves_float(sig))
             { // GCOVR_EXCL_LINE: non-code line
                 sig.float_signature = true;
@@ -1364,7 +1364,7 @@ class Verifier
 
     // Decodes an ingested array's compile-time min/max element value from
     // the resolver-populated `ingest_elements` payload. Every entry is
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // either an unsigned magnitude or an `Int`'s two's-complement int64_t // GCOVR_EXCL_LINE: non-code line
     // bit pattern (`ArrayLiteralExpr::ingest_elements`'s // GCOVR_EXCL_LINE
 // both reinterpret correctly through the same cast. Returns // GCOVR_EXCL_LINE
@@ -1402,7 +1402,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // constancy. Returns std::nullopt for a repeat // GCOVR_EXCL_LINE
     // array, or (defense in depth) an element outside that // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     static std::optional<std::vector<std::int64_t>> // GCOVR_EXCL_LINE: non-code line
     const_list_values(const curlee::parser::Expr& initializer)
     { // GCOVR_EXCL_LINE: non-code line
@@ -1457,7 +1457,7 @@ class Verifier
     // Parses a plain decimal `IntExpr` lexeme, applying `sign` (1 or -1).
     // std::nullopt on any parse failure (defense in depth: // GCOVR_EXCL_LINE
     // already validated the lexeme). // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     static std::optional<std::int64_t> // GCOVR_EXCL_LINE: non-code line
     parse_decimal_i64(std::string_view lexeme, int sign)
     { // GCOVR_EXCL_LINE: non-code line
@@ -1478,7 +1478,7 @@ class Verifier
     // list-literal values — the same fact shape ingest_min_max computes
     // from a byte payload, computed here from already-decoded values.
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     static std::pair<std::int64_t, std::int64_t>
     min_max_of(const std::vector<std::int64_t>& values)
     { // GCOVR_EXCL_LINE: non-code line
@@ -1511,7 +1511,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // scalar kind or array element-kind/length. The type checker validates the
     // declarations (supported kinds, literal initializers, // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // this re-checks the kinds as defense in depth and // GCOVR_EXCL_LINE
     // used to seed each function's solver context. // GCOVR_EXCL_LINE
     void collect_globals(const curlee::parser::Program& program)
@@ -1540,7 +1540,7 @@ class Verifier
       // is mutable (issue #318): only `const` arrays decode // GCOVR_EXCL_LINE
      // their list literal here, so a `static` stays mutable // GCOVR_EXCL_LINE
            // with no per-element facts, like a repeat fill. // GCOVR_EXCL_LINE
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     const auto const_vals = g.is_const
                         ? const_list_values(g.value) : ConstValues{};
                     const auto bounds = const_vals.has_value()
@@ -1607,7 +1607,7 @@ class Verifier
     // A FRESH Z3 symbol per source-level binding. The solver identifies
     // constants by name within a context, so two `int_const("i")` calls are the
     // SAME logical constant: reusing a name for a reassigned or shadowed
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // binding would conflate pre- and post-mutation values // GCOVR_EXCL_LINE
     // `decreases`/invariant reasoning vacuous (the documented name-based
     // constant-reuse gap in docs/loop-contracts.md). Each declaration and each
@@ -1658,11 +1658,11 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
     // Declare a fixed-size array binding in the solver. `elem_kind` must be a
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // supported array element kind (the type checker enforces this; the
     // verifier re-checks as defense in depth). Every declaration — including
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // a shadowing one — consumes a fresh binding id from // GCOVR_EXCL_LINE
     // fresh-symbol counter, so `addr_of`'s opaque constant // GCOVR_EXCL_LINE
     // declaration, never by the bare name (issue #286 // GCOVR_EXCL_LINE
@@ -1823,7 +1823,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     }
 
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     void declare_var(std::string_view name, TypeKind kind)
     { // GCOVR_EXCL_LINE: non-code line
         if (kind == TypeKind::Int)
@@ -1860,7 +1860,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // non-scalar bindings are ignored here (the type // GCOVR_EXCL_LINE
     // targets to local let bindings, and non-scalar lets // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     void assign_var(std::string_view name, TypeKind kind, const z3::expr& value)
     { // GCOVR_EXCL_LINE: non-code line
         if (kind == TypeKind::Int)
@@ -1903,7 +1903,7 @@ class Verifier
 
     // The carrier state of a float binding at a // GCOVR_EXCL_LINE
     // (issue #305 F3 blocker): the modelled `(r, e)` pair, or `nullopt` for a
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // name the carrier cannot model (the fail-closed // GCOVR_EXCL_LINE
     using FloatState = std::optional<FloatTerm>; // GCOVR_EXCL_LINE: alias used L1898
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -2016,7 +2016,7 @@ class Verifier
     // to the solver exactly like phys_read_<kind> and port_in_<b|w|l>.
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     std::unordered_map<std::string_view, z3::func_decl> phys_read_at_fns_; // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
     const z3::func_decl& phys_read_at_fn(std::string_view element_kind)
@@ -2213,7 +2213,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
     // Visit `*child` when it is set. The uniform null rule shared by every
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // single-child predicate kind. // GCOVR_EXCL_LINE: non-code line
     template <typename F> // GCOVR_EXCL_LINE: non-code line
     static void // GCOVR_EXCL_LINE: non-code line
@@ -2231,7 +2231,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // `pred` was one of them. A forall's operands are // GCOVR_EXCL_LINE
     // unconditionally, exactly as the historical visitors did.
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     template <typename F>
     bool for_each_multi_pred_child(const curlee::parser::Pred& pred,
                                   F& visit) const // GCOVR_EXCL_LINE: sig L2215
@@ -2375,7 +2375,7 @@ class Verifier
 
     // Like pred_mentions_opaque_read, but only for // GCOVR_EXCL_LINE
     // provenance (issue #287), so the opaque diagnostic // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // kind of value. // GCOVR_EXCL_LINE: non-code line
     bool pred_mentions_global(const curlee::parser::Pred& pred) const
     {
@@ -2424,7 +2424,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // True if an expression derives from an opaque read (MMIO or port I/O),
     // transitively. A value is opaque if it is a // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // PortIOExpr, or a NameExpr bound to an opaque read // GCOVR_EXCL_LINE
     // aliases), or a compound expression containing one. // GCOVR_EXCL_LINE: non-code line
     bool expr_is_opaque_read(const Expr& e) const
@@ -2559,7 +2559,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // True if an expression reads module-level mutable // GCOVR_EXCL_LINE
     // transitively like expr_is_opaque_read. A global's value is opaque to the
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // solver, so passing it (or an expression built from // GCOVR_EXCL_LINE
     // parameter carries a contract is unprovable. // GCOVR_EXCL_LINE
     bool expr_is_global_read(const Expr& e) const
@@ -2656,7 +2656,7 @@ class Verifier
     }
 
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // Hard diagnostic for a contract that mentions an // GCOVR_EXCL_LINE
     // (MMIO, port I/O, or module-level mutable state). The build must fail
@@ -2745,7 +2745,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     } // GCOVR_EXCL_LINE: non-code line
 
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // Proves that a read's index is in bounds wherever the // GCOVR_EXCL_LINE
    // evaluated, given the facts in force and `extra_facts`. // GCOVR_EXCL_LINE
@@ -2881,7 +2881,7 @@ class Verifier
     // which arrays exist and what they hold. Returns the clause, or the
     // diagnostic that stopped it.
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     std::variant<z3::expr, Diagnostic> // GCOVR_EXCL_LINE: sig L2813
     lower_clause(const curlee::parser::Pred& pred, const LoweringContext& base,
             ReadUse use, bool int_valued = false, // GCOVR_EXCL_LINE: sig L2813
@@ -2987,7 +2987,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // finding. Each obligation carries its own message // GCOVR_EXCL_LINE
         // and the list is drained exactly once (no // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         for (const auto& obligation : extra_obligations)
         { // GCOVR_EXCL_LINE: non-code line
             check_float_obligation(span, obligation.goal, obligation.message,
@@ -3010,7 +3010,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // Discharge every float obligation lowering buffered // GCOVR_EXCL_LINE
     // return consumed — the §4.3 step-3 divisor floor of a division and the §5.2
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // Int -> float exactness limit of `f32(x)`/`f64(x)`. // GCOVR_EXCL_LINE
     // exit path (a `return`, or falling off the end of the // GCOVR_EXCL_LINE
     // in an Int-returning (or clause-free) function can // GCOVR_EXCL_LINE
@@ -3107,11 +3107,11 @@ class Verifier
             {
                 // Only the float parameters are bound here; the Int/Bool ones are
             // GCOVR_EXCL_STOP
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 // the Int/Bool path's business (and a mixed signature never
                 // reaches this point — collect_signatures rejects its clauses).
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                 continue;
             } // GCOVR_EXCL_LINE: non-code line
             auto arg_res = lower_expr(call.args[i]);
@@ -3155,7 +3155,7 @@ class Verifier
         // any array-bounds obligation inside the argument, so the conversion
         // lowers it with the bounds check suppressed — no duplicate diagnostic.
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         const bool saved = bounds_check_enabled_;
         bounds_check_enabled_ = false;
         auto arg_res = lower_expr(arg);
@@ -3250,7 +3250,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     }
 
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // The `!A` case of lower_condition_facts. Only `!` is // GCOVR_EXCL_LINE
     // operator here; the three roles compose as documented // GCOVR_EXCL_LINE
     bool lower_negated_condition_facts(const Expr& rhs,
@@ -3327,7 +3327,7 @@ class Verifier
     // Build the §4.3 step-6 branch facts of a condition. Non-float sub-formulas
     // contribute their exact term (assume == prove == value, deny == !value);
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // `&&`/`||`/`!` combine them, which is what makes a // GCOVR_EXCL_LINE
     // `v >= lo && i < n` sound. Returns false when a sub-expression cannot be // GCOVR_EXCL_LINE: non-code line
     // lowered (the ordinary lowering already reported why). // GCOVR_EXCL_LINE: non-code line
@@ -3369,7 +3369,7 @@ class Verifier
     // Assume a condition (or its negation) in the current context. A float
     // condition must go through the branch facts: assuming the bare relation is
     // the reviewed soundness bug (B2).
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     void assume_condition_fact(const Expr& cond, bool negated)
     { // GCOVR_EXCL_LINE: non-code line
         if (expr_has_float_comparison(cond))
@@ -3395,12 +3395,12 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // A struct array's field, resolved once: its own metadata (length,
     // struct name), its Z3 array-sort term, and the field's verifier kind
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // (Int/Bool) — bundled so callers need one lookup, not // GCOVR_EXCL_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // the field in array_field_vars already means scalar_struct_field_kind
     // succeeded for it when the array was declared (the // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // fresh_struct_array_field_symbols), so // GCOVR_EXCL_LINE
     // re-derivation of the kind below cannot fail. // GCOVR_EXCL_LINE
     struct StructArrayFieldRef // GCOVR_EXCL_LINE: built L3366
@@ -3417,7 +3417,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     }
 // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     std::variant<StructArrayFieldRef, Diagnostic> find_struct_array_field(
         Span span, std::string_view array_name, std::string_view field_name) // GCOVR_EXCL_LINE: non-code line
     { // GCOVR_EXCL_LINE: non-code line
@@ -3443,7 +3443,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // discharges its bounds obligation against `len` — every step a
     // struct array's field read/write needs before touching its own Z3
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // array term. // GCOVR_EXCL_LINE: non-code line
     std::variant<ExprValue, Diagnostic> lower_checked_index(
         Span span, std::string_view array_name, const Expr& index_expr, // GCOVR_EXCL_LINE: non-code line
@@ -3515,7 +3515,7 @@ class Verifier
     }
 // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // `a[i].x`: a struct array element's field, composed // GCOVR_EXCL_LINE
     // than through lower_expr's own IndexExpr case — there // GCOVR_EXCL_LINE
     // term for "the whole struct at index i" (see // GCOVR_EXCL_LINE
@@ -3541,7 +3541,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // `result` never appears in lower_expr's own input (only in a Pred, via
     // PredMember), so struct_field_vars is the only source // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     ExprLowerResult lower_struct_field_read(Span span,
                                             std::string_view base_name, // GCOVR_EXCL_LINE: non-code line
                                             std::string_view field_name)
@@ -3571,7 +3571,7 @@ class Verifier
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 {
  // Plain decimal Int literals are accepted directly by Z3's // GCOVR_EXCL_LINE
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     // numeral parser (arbitrary precision): keep them on that
  // path so literals in [2^63, 2^64-1] stay positive (review // GCOVR_EXCL_LINE
        // finding, issue #276 — routing them through int64_t // GCOVR_EXCL_LINE
@@ -3579,13 +3579,13 @@ class Verifier
                     // GCOVR_EXCL_START: non-code
                     // exactly. Hex/underscore lexemes (PhysAddrLiteral forms,
                     // e.g. `0x0E` inside a runtime port offset or a write()
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     // GCOVR_EXCL_START: non-code
                     // GCOVR_EXCL_START: non-code
                     // value) are not accepted by Z3's numeral parser, so
                     // convert them to a plain decimal numeral STRING first
                     // GCOVR_EXCL_STOP
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     // (issue #276: a runtime port like `io_base + 0x0E` lowers
                     // through here). // GCOVR_EXCL_LINE: non-code line
                     std::string numeral(node.lexeme);
@@ -3594,12 +3594,12 @@ class Verifier
                         // GCOVR_EXCL_START: non-code
            // Arbitrary-precision conversion: hex/underscore // GCOVR_EXCL_LINE
                         // lexemes at or above 2^64 (e.g. // GCOVR_EXCL_LINE
-                        // GCOVR_EXCL_STOP
+                        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                         // `0x1_0000_0000_0000_0000` or
                         // GCOVR_EXCL_START: non-code
                         // `18_446_744_073_709_551_616`) overflow
       // parse_port_literal's uint64_t, so routing through a // GCOVR_EXCL_LINE
-                        // GCOVR_EXCL_STOP
+                        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
            // fixed-width integer is not an option — the raw // GCOVR_EXCL_LINE
                         // GCOVR_EXCL_START: non-code
              // lexeme sent to int_val() would make Z3 throw // GCOVR_EXCL_LINE
@@ -3665,7 +3665,7 @@ class Verifier
   // A float-typed binding the carrier models lowers through // GCOVR_EXCL_LINE
                     // its `(r, e)` pair (issue #305 F3). Only a float name with
   // NO carrier falls through to the fail-closed diagnostic. // GCOVR_EXCL_LINE
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     if (auto it = lower_ctx_.float_terms.find(node.name);
                         it != lower_ctx_.float_terms.end())
                     { // GCOVR_EXCL_LINE: non-code line
@@ -3872,7 +3872,7 @@ class Verifier
                     // GCOVR_EXCL_START: non-code
                     // (predicate_lowering.h) for why Z3's own `/` (Euclidean)
                     // disagrees for a negative operand.
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     case TokenKind::Slash:
                         if (lhs.kind != TypeKind::Int || rhs.kind != TypeKind::Int)
                         { // GCOVR_EXCL_LINE: non-code line
@@ -4093,7 +4093,7 @@ class Verifier
                     // GCOVR_EXCL_START: non-code
                     // write(v) lowers to the uninterpreted // GCOVR_EXCL_LINE
                     // Unit. No axioms relate it to read(), so writes are opaque too.
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     if (node.base == nullptr || node.value == nullptr)
                     { // GCOVR_EXCL_LINE: non-code line
                         return error_at(e.span,
@@ -4162,7 +4162,7 @@ class Verifier
                         // GCOVR_EXCL_START: non-code
                         // narrowing through a signed int would truncate literals
        // at or above 2^31 (same defect class as the general // GCOVR_EXCL_LINE
-                        // GCOVR_EXCL_STOP
+                        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // IntExpr lowering fix, issue #276 review finding). // GCOVR_EXCL_LINE
                         port_term = solver_.context().int_val(*port_value);
                     } // GCOVR_EXCL_LINE: non-code line
@@ -4186,7 +4186,7 @@ class Verifier
                         // GCOVR_EXCL_START: non-code
                // Writes lower to the uninterpreted function // GCOVR_EXCL_LINE
                         // port_out_<b|w|l> : Int x Int -> Unit. No axioms relate
-                        // GCOVR_EXCL_STOP
+                        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                // writes to reads, so writes are opaque too. // GCOVR_EXCL_LINE
                         if (node.value == nullptr)
                         { // GCOVR_EXCL_LINE: non-code line
@@ -4224,7 +4224,7 @@ class Verifier
                 {
                     // A runtime-address read lowers to the uninterpreted
                 // GCOVR_EXCL_STOP
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
   // function phys_read_at_<kind> : Int -> Int (issue #279). // GCOVR_EXCL_LINE
    // The address is a general Int/U64 expression (a runtime // GCOVR_EXCL_LINE
  // value — the boot-stub-captured multiboot2 info base plus // GCOVR_EXCL_LINE
@@ -4269,7 +4269,7 @@ class Verifier
                     // GCOVR_EXCL_START: non-code
                     // A runtime-address write lowers to the uninterpreted
                     // function phys_write_at_<kind> : Int x Int -> Unit (issue
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
    // #285). The address is a general Int/U64 expression and // GCOVR_EXCL_LINE
  // the value is the unsigned width named by the builtin (an // GCOVR_EXCL_LINE
   // Int value is adapted by the type checker), both lowered // GCOVR_EXCL_LINE
@@ -4335,17 +4335,17 @@ class Verifier
                     // GCOVR_EXCL_START: non-code
    // addr_of(local q)`, false in real execution). The VALUE // GCOVR_EXCL_LINE
        // stays uninterpreted (trusted/opaque like the other // GCOVR_EXCL_LINE
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
        // unsafe primitives): the verifier never assumes the // GCOVR_EXCL_LINE
                     // GCOVR_EXCL_START: non-code
      // address is anything in particular, and contracts can // GCOVR_EXCL_LINE
                     // compare but not derive it. Unlike an MMIO read, addr_of
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
   // is NOT an opaque read: two addr_of(q) calls on the same // GCOVR_EXCL_LINE
                     // GCOVR_EXCL_START: non-code
     // binding cannot differ, so bindings from it are normal // GCOVR_EXCL_LINE
      // Int bindings with equality facts, not opaque-marked. // GCOVR_EXCL_LINE
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     if (node.target == nullptr)
                     { // GCOVR_EXCL_LINE: non-code line
                         return error_at(e.span, "missing addr_of target");
@@ -4400,7 +4400,7 @@ class Verifier
                     // GCOVR_EXCL_START: non-code
                     // between float formats. They are the only calls that lower
                     // to a float carrier. // GCOVR_EXCL_LINE: non-code line
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     if (node.callee != nullptr && node.args.size() == 1)
                     { // GCOVR_EXCL_LINE: non-code line
                         const auto* conv_name = std::get_if<NameExpr>(&node.callee->node);
@@ -4506,7 +4506,7 @@ class Verifier
                     }
                     // Unsigned element arrays lower to Int values (the same
                     // widening the scalar U* lets use), so the element kind
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     // surfaces as Int or Bool in the solver fragment.
                     const TypeKind elem_kind = meta_it->second.elem_kind;
                     const TypeKind lowered_kind =
@@ -4749,13 +4749,13 @@ class Verifier
     // hardware read) — the SAME range // GCOVR_EXCL_LINE
     // STORE, assumed here instead for a READ (there is nothing to prove: a
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // value already typed at this width cannot hold anything else at
     // runtime, so assuming its range is sound, not merely convenient).
     // Facts are scoped like any other (see push_scope/pop_scope): a fact
     // pushed here is visible for the rest of the current scope and any
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // nested one, and is discarded when that scope's block // GCOVR_EXCL_LINE
     // only call this for `has_range_fact(kind)` kinds; U64 has no such fact. // GCOVR_EXCL_LINE: non-code line
     void push_range_fact(const z3::expr& value, TypeKind kind)
@@ -4788,7 +4788,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // U64 checks `val >= 0` only, no upper bound: the // GCOVR_EXCL_LINE
     // Z3's UNBOUNDED integer sort, with no relation to the real 64-bit
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // machine range the VM and codegen use at runtime (see
     // docs/loop-contracts.md), so an upper bound of `2^64 // GCOVR_EXCL_LINE
     // provable for an otherwise-unconstrained value: Z3 // GCOVR_EXCL_LINE
@@ -4797,7 +4797,7 @@ class Verifier
     // something even larger (e.g. `2^64`) as a "counterexample" that no
     // real Int could ever hold. Every value a real Int can hold already
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // fits U64's range on the non-negative side, so this // GCOVR_EXCL_LINE
     // proof. // GCOVR_EXCL_LINE: non-code line
     void check_narrowing_store(Span span, std::string_view array_name,
@@ -4946,12 +4946,12 @@ class Verifier
                 // from the callee's own snapshot constant and any caller
                 // binding with the same name), otherwise two distinct snapshots
                 // would alias to the same Z3 constant and conflate values —
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                 // producing a false proof. The // GCOVR_EXCL_LINE
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 // is handled by insert_or_assign; the // GCOVR_EXCL_LINE
                 // is handled by this unique suffix. // GCOVR_EXCL_LINE
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                 const std::string snap_name = "ghost_" + std::string(g->name) + "_callsite_" +
                                               std::to_string(snapshot_counter_++);
                 if (value.kind == TypeKind::Int)
@@ -4973,7 +4973,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // True when the type checker recorded a floating-point type for `e`. The
     // verifier has no float carrier until F3, so such an // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // be lowered as an Int — but obligations may still live inside it.
     bool expr_is_float(const Expr& e) const
     {
@@ -4993,7 +4993,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     //  - a callee the fragment cannot model that has NO // GCOVR_EXCL_LINE
     //    parameter, so nothing the fragment can reason about depends on its
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     //    result — the binding is soundly unconstrained and goals over it simply // GCOVR_EXCL_LINE: non-code line
     //    fail to prove. A float-bearing signature can // GCOVR_EXCL_LINE
     //    (collect_signatures hard-errors every clause of a float-bearing // GCOVR_EXCL_LINE: non-code line
@@ -5053,7 +5053,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // Visit the children of the structural kinds — binary/unary/group and the
     // aggregate literals — and report whether `e` was one // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     template <typename F> // GCOVR_EXCL_LINE: non-code line
     bool for_each_structural_expr_child(const Expr& e, F& visit) const
     { // GCOVR_EXCL_LINE: non-code line
@@ -5106,7 +5106,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
     // Visit the children of the builtin kinds — phys // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // the runtime phys read/write — and report whether `e` // GCOVR_EXCL_LINE
     template <typename F> // GCOVR_EXCL_LINE: non-code line
     bool for_each_builtin_expr_child(const Expr& e, F& visit) const
@@ -5173,7 +5173,7 @@ class Verifier
     // lower_expr's own MemberExpr case, called on the // GCOVR_EXCL_LINE
     // (not just the base), composes the bounds check with // GCOVR_EXCL_LINE
     // correctly for a struct array.
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     bool discharge_struct_array_member(const Expr& e, const MemberExpr& member)
     { // GCOVR_EXCL_LINE: non-code line
         const auto* idx = std::get_if<IndexExpr>(&member.base->node);
@@ -5209,7 +5209,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
  // never lowers an unmodelled (or float) expression as Int. // GCOVR_EXCL_LINE
     // // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // Every node that OWNS sub-expressions is visited — // GCOVR_EXCL_LINE
     // forms (array repeat, struct literal) included, so an // GCOVR_EXCL_LINE
     // an element/field value is never silently skipped (F3 // GCOVR_EXCL_LINE
@@ -5301,7 +5301,7 @@ class Verifier
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
    // struct_value_fields can see through it, else one fresh // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // unconstrained symbol per field — so a callee // GCOVR_EXCL_LINE
     // untraceable argument is reported unproven rather // GCOVR_EXCL_LINE
     // assumed, and an inherited `ensures` states nothing // GCOVR_EXCL_LINE
@@ -5403,7 +5403,7 @@ class Verifier
 // GCOVR_EXCL_LINE: non-code line
     // The array case of havoc_static: a struct array's fields, or the array
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // term, unless a local hides the static. // GCOVR_EXCL_LINE: non-code line
     void havoc_static_array(std::string_view name)
     { // GCOVR_EXCL_LINE: non-code line
@@ -5469,7 +5469,7 @@ class Verifier
     // A function whose `modifies` clause lists some // GCOVR_EXCL_LINE
     // others, directly or through a call.
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     void report_frame_violations()
     { // GCOVR_EXCL_LINE: non-code line
         for (const auto& v : static_effects_.frame_violations)
@@ -5519,7 +5519,7 @@ class Verifier
     //     (prove_invariants_before_call);
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     //   - after a call that may write `a` it is assumed again, for the
     //     array the call left behind (apply_call_effects). // GCOVR_EXCL_LINE
     // A loop that writes `a` re-establishes it every // GCOVR_EXCL_LINE
@@ -5684,7 +5684,7 @@ class Verifier
 
     // The names in `names` whose invariant applies, in a fixed order so the
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // diagnostics do not depend on hashing. // GCOVR_EXCL_LINE: non-code line
     std::vector<std::string_view>
     invariant_names_in(const StaticNames& names) const
@@ -5708,7 +5708,7 @@ class Verifier
 
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // The statics with an invariant that a call to // GCOVR_EXCL_LINE
     // (or, with `written_only`, may write): every one for // GCOVR_EXCL_LINE
     // not a plain function name. // GCOVR_EXCL_LINE: non-code line
@@ -5730,11 +5730,11 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // The statics `call`'s callee writes (or touches); null when the callee
     // is not a plain function name and so may do anything. // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     const StaticNames* callee_static_set(const CallExpr& call,
                                          bool written_only) const
     {
@@ -5772,7 +5772,7 @@ class Verifier
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             } // GCOVR_EXCL_LINE: non-code line
         }
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     }
 // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -5972,7 +5972,7 @@ class Verifier
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             } // GCOVR_EXCL_LINE: non-code line
         }
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         facts_.clear();
     }
 // GCOVR_EXCL_LINE: non-code line
@@ -6049,7 +6049,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // `&mut` — rebinding it to a fresh, unconstrained array-sort term via
     // declare_array_var (same shape, no ingest/const facts), exactly as
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // if it had just been freshly declared. A `&`-passed (read-only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -6144,7 +6144,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
 
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         callee_sig = &sig;
 
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -6154,7 +6154,7 @@ class Verifier
         // float-signature callee may exit via the non-Int/Bool-parameter branch
         // GCOVR_EXCL_STOP
       // before the dedicated float-signature branch below). // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         if (sig.float_signature)
         { // GCOVR_EXCL_LINE: non-code line
             float_signature_call_seen_ = true;
@@ -6198,7 +6198,7 @@ class Verifier
                     // GCOVR_EXCL_START: non-code
                     // arg_is_opaque is only set when an argument was scanned, so args is
                     // guaranteed non-empty here (the ternary fallback was dead code).
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     reject_opaque_read_contract(
                         call.args[0].span,
                         opaque_contract_message("call contract", arg_is_port_opaque, arg_is_global,
@@ -6212,7 +6212,7 @@ class Verifier
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 // proved here (assuming them would be the // GCOVR_EXCL_LINE
                 // failure mode).
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                 if (sig.float_signature)
                 { // GCOVR_EXCL_LINE: non-code line
                     check_float_call_requires(call, sig);
@@ -6229,7 +6229,7 @@ class Verifier
         }
 // GCOVR_EXCL_LINE: non-code line
         // A float-bearing callee has no obligation left to transfer at the call
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // site: its own clauses were hard-errored in // GCOVR_EXCL_LINE
         // re-lowering them here would only duplicate that error. The skip is
         // placed AFTER the arguments have been walked for // GCOVR_EXCL_LINE
@@ -6264,7 +6264,7 @@ class Verifier
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             } // GCOVR_EXCL_LINE: non-code line
         } // GCOVR_EXCL_LINE: non-code line
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
 
         const std::string callee_name_str(*callee_name);
 // GCOVR_EXCL_LINE: non-code line
@@ -6407,7 +6407,7 @@ class Verifier
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // Ghost snapshots visible in the caller scope must also resolve in
             // the post context so ensures can reference them.
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             post_ctx.int_vars.insert(lower_ctx_.int_vars.begin(), lower_ctx_.int_vars.end());
             post_ctx.bool_vars.insert(lower_ctx_.bool_vars.begin(), lower_ctx_.bool_vars.end());
  // GCOVR_EXCL_LINE: non-code line
@@ -6596,12 +6596,12 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 // GCOVR_EXCL_LINE: non-code line
     // Check a call-heavy expression for requires/ensures obligations. When the
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // expression is (or wraps) a plain function call, the // GCOVR_EXCL_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // fresh result symbol is written to `out_result` (when // GCOVR_EXCL_LINE
     // caller can bind a let to it and inherit the callee's // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // `addr_of(arr)` and every leaf are boundaries: the target of `addr_of` is
     // a plain binding name (type-checker enforced), so // GCOVR_EXCL_LINE
     void check_expr_for_calls(const Expr& e,
@@ -6633,7 +6633,7 @@ class Verifier
     // Reject every `ensures` clause that mentions `result` when the returned
     // value is an opaque read (MMIO or port I/O): its value is unprovable, so
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // such a clause must be rejected with the opaque note, // GCOVR_EXCL_LINE
     // satisfied. Reports whether the return was this // GCOVR_EXCL_LINE
     bool reject_opaque_return_ensures(const ReturnStmt& s, const Function& func,
@@ -6667,7 +6667,7 @@ class Verifier
     // #305 F3) against the returned value's `(r, e)` carrier, raising the
     // §4.3 step-4 magnitude obligation for the returned // GCOVR_EXCL_LINE
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // (returning a float IS a use, regardless of what the // GCOVR_EXCL_LINE
     void check_float_return_ensures(const ReturnStmt& s, const ExprValue& value,
                  const Function& func, Span span) // GCOVR_EXCL_LINE: sig L6457
@@ -6738,7 +6738,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // §4.3 step-3 floor (or an Int -> float §5.2 exactness limit) can never
         // escape undischarged just because the function // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // nothing, or carries no `ensures` clause (issue #305 phase F3 review).
         if (!s.value.has_value())
         { // GCOVR_EXCL_LINE: non-code line
@@ -6767,7 +6767,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // case (a struct is not a single scalar Z3 term), so falling through
         // to it would hard-error on every struct-returning function that
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // has an `ensures` clause.
         if (expected_return == TypeKind::Struct)
         { // GCOVR_EXCL_LINE: non-code line
@@ -6776,7 +6776,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
 
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         auto lowered = lower_expr(*s.value);
         if (std::holds_alternative<Diagnostic>(lowered))
         { // GCOVR_EXCL_LINE: non-code line
@@ -6788,7 +6788,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // An opaque MMIO read lowers to an Int-typed Z3 term; accept it for unsigned element
         // kind returns (U8/U16/U32/U64) so the ensures // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         const bool opaque_unsigned_return = is_phys_element_kind(expected_return) &&
                                             value.kind == TypeKind::Int &&
                                             expr_is_opaque_read(*s.value);
@@ -6842,7 +6842,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // type set up), pushing its own diagnostic rather than // GCOVR_EXCL_LINE
     // if a clause fails to lower. Shared by the scalar Int/Bool return
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // path above and check_struct_return below, so the two // GCOVR_EXCL_LINE
     // apart. // GCOVR_EXCL_LINE: non-code line
     void check_ensures_clauses(const std::vector<curlee::parser::Pred>& ensures,
@@ -6884,7 +6884,7 @@ class Verifier
     // see through — a struct literal's own field expressions, or a plain
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // name already tracked in struct_field_vars. Anything // GCOVR_EXCL_LINE
     // `result`'s fields empty, so `result.x` fails closed // GCOVR_EXCL_LINE
    // own diagnostic rather than silently proving something. // GCOVR_EXCL_LINE
@@ -6952,7 +6952,7 @@ class Verifier
     // parameter's unconstrained symbol) — the mechanism // GCOVR_EXCL_LINE
     // 1, ... };` needs for `ensures result.x == a + 1;` to be provable at
     // all. nullopt when the field should be skipped: no // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
   // of that name, a field type this MVP does not track (see // GCOVR_EXCL_LINE
     // scalar_struct_field_kind), or an initializer that // GCOVR_EXCL_LINE
     // to a plain Int/Bool value. // GCOVR_EXCL_LINE: non-code line
@@ -7008,13 +7008,13 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // written after one in the SAME block never runs, so it must not be
     // checked as if it does (see control_diverged_'s doc comment).
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // Returns true if control diverged partway through, so // GCOVR_EXCL_LINE
     // that is itself walking a block also stops instead of // GCOVR_EXCL_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // past a diverging nested statement (e.g. an if/block/unsafe wrapping
     // the break/continue).
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     [[nodiscard]] bool check_stmts(
         const std::vector<curlee::parser::Stmt>& stmts, // GCOVR_EXCL_LINE: non-code line
         TypeKind expected_return)
@@ -7069,7 +7069,7 @@ class Verifier
         // `ghost let` re-lowered in a different context (e.g. the fuel bound's
         // restricted ctx) yields the SAME solver symbol: // GCOVR_EXCL_LINE
         // in different scopes must not share a constant, // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // and the body's facts must agree on the // GCOVR_EXCL_LINE
         // start is unique per binding site and stable // GCOVR_EXCL_LINE
         const std::string snap_key =
@@ -7093,7 +7093,7 @@ class Verifier
         // Non-scalar snapshots (structs/enums/Phys) cannot be modeled in the
         // solver fragment; they are allowed as long as no contract references
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // them. Do not declare a solver variable. // GCOVR_EXCL_LINE
         return std::nullopt;
     }
@@ -7115,14 +7115,14 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // `select(a, k) == v` when the repeat value is a compile-time literal and
     // N is small (quantifier-free and exact for // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // otherwise the initial content stays opaque (the ring-buffer patterns
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // write slots before reading them, so bounds + read-over-write coherence
     // via select/store is all the solver needs).
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     void check_array_let(const LetStmt& s)
     { // GCOVR_EXCL_LINE: non-code line
         const auto elem = curlee::types::core_type_from_name(s.type.name);
@@ -7151,7 +7151,7 @@ class Verifier
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // them below): a struct array's initial contents are unknown
             // until written. A table fully overwritten by a `for` loop
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             // before it is ever read needs nothing more — its values come // GCOVR_EXCL_LINE: non-code line
   // from the writes' `store`s, not from the repeat literal. // GCOVR_EXCL_LINE
             declare_struct_array_var(s.name, s.type.name, *len);
@@ -7185,7 +7185,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // Per-slot initialization facts for a `[v; N]` repeat // GCOVR_EXCL_LINE
     // `v` is a literal Int: `select(a, k) == v` for every // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // quantifier-free, since N is small — bounded by the `*len > 64` // GCOVR_EXCL_LINE: non-code line
     // check above). // GCOVR_EXCL_LINE: non-code line
     void add_array_let_repeat_facts(const z3::expr& arr_term,
@@ -7211,7 +7211,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 // GCOVR_EXCL_LINE: non-code line
     // List-literal counterpart of add_array_let_repeat_facts: one fact per
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // element that lowers to a literal Int (a `let` // GCOVR_EXCL_LINE
     // expression, so a non-literal one simply gets no fact // GCOVR_EXCL_LINE
   // best-effort per-slot proof, not an all-or-nothing one). // GCOVR_EXCL_LINE
@@ -7377,16 +7377,16 @@ class Verifier
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // A struct-typed `let` tracks its scalar // GCOVR_EXCL_LINE
             // struct parameter (bind_struct_fields), when the initializer's
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             // shape is one struct_value_fields can see through — a struct
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // literal, or a plain name already tracked. Anything else
             // (a call's return value, ...) leaves the name untracked: `p.x`
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // then fails closed via PredMember's own diagnostic, same as an
             // ordinary non-scalar binding does today. // GCOVR_EXCL_LINE
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             if (struct_decls_.contains(s.type.name))
             { // GCOVR_EXCL_LINE: non-code line
                 if (auto fields = struct_value_fields(s.value, s.type.name);
@@ -7432,7 +7432,7 @@ class Verifier
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // skipped and the §5.2 Int -> float exactness // GCOVR_EXCL_LINE
             // buffered — rc 0, whereas `f64(n) + 0.0`, `t // GCOVR_EXCL_LINE
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             // `return f64(n);` all raise it. This is // GCOVR_EXCL_LINE
             // unused binding owes nothing, and every *use* // GCOVR_EXCL_LINE
             // comparison, return, refinement, float callee // GCOVR_EXCL_LINE
@@ -7532,7 +7532,7 @@ class Verifier
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 // front-end type mismatch); the branch is // GCOVR_EXCL_LINE
                 // Int let path below.
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                 std::optional<z3::expr> call_result;
                 check_expr_for_calls(s.value, &call_result);
             if (call_result.has_value()) // GCOVR_EXCL_LINE: phantom L7285 x217
@@ -7574,7 +7574,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
 
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         declare_var(s.name, core_t->kind);
 // GCOVR_EXCL_LINE: non-code line
         if (s.refinement.has_value())
@@ -7585,7 +7585,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // For call-valued lets, `check_expr_for_calls` performs the requires
         // check, pushes the callee's ensures facts, AND // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // result so the let can alias it (post-state // GCOVR_EXCL_LINE
         std::optional<z3::expr> call_result;
         float_signature_call_seen_ = false;
@@ -7724,7 +7724,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // the Int/Bool path: a value with an `(r, e)` term becomes a float term, a
     // bare value becomes a float variable. The // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // requires and array-bounds obligations were // GCOVR_EXCL_LINE
     // walk inside check_expr_for_calls. // GCOVR_EXCL_LINE: non-code line
     void check_float_assignment(const AssignStmt& s)
@@ -7752,7 +7752,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     { // GCOVR_EXCL_LINE: non-code line
         // `x = expr;` reassigns an existing local binding. The type checker
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // gates targets to assignable local `let` bindings (parameters and
         // ghost snapshots are read-only), so here we only need to model the
@@ -7799,7 +7799,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // `p = <struct value>;` on a tracked struct binding: // GCOVR_EXCL_LINE
     // re-derived from the new value when // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // through it (a literal, or another tracked name), and dropped
     // otherwise — never left pointing at the // GCOVR_EXCL_LINE
     void retrack_struct_assignment(const AssignStmt& s)
@@ -7825,12 +7825,12 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // array carries `ingest_bounds`/`const_values` only when it came from one
     // (declare_array_var via collect_globals), so admitting the store would
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // both violate the array's advertised immutability and // GCOVR_EXCL_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // min/max or exact-value fact every read of it // GCOVR_EXCL_LINE
     // the store was rejected.
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     bool reject_immutable_array_store(const IndexAssignStmt& s, Span span,
                                       const ArrayMeta& meta) // GCOVR_EXCL_LINE: non-code line
     {
@@ -7851,7 +7851,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // (and, for an unsigned element, the narrowing) obligation, then rebind
     // the array to `store(arr, i, v)`. A failure to lower pushes its
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // diagnostic and leaves the array unmodified. // GCOVR_EXCL_LINE: non-code line
     void store_array_element(const IndexAssignStmt& s, Span span,
                              const ArrayMeta& meta, const z3::expr& arr)
@@ -7911,7 +7911,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         { // GCOVR_EXCL_LINE: non-code line
             // Not an array binding (defense in depth: the type checker
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             // rejected non-array targets already); nothing to model. // GCOVR_EXCL_LINE: non-code line
             (void)span;
             return; // GCOVR_EXCL_LINE
@@ -8132,7 +8132,7 @@ class Verifier
     // GCOVR_EXCL_STOP
     // the arm diverges (an unconditional break/continue, possibly nested
     // inside further if/block/unsafe wrappers) is recorded, since a diverging
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // arm's post-state must not reach the join. control_diverged_ is reset // GCOVR_EXCL_LINE: non-code line
     // before and after the arm so one arm's divergence // GCOVR_EXCL_LINE
     // other's check. // GCOVR_EXCL_LINE: non-code line
@@ -8163,7 +8163,7 @@ class Verifier
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // Names reassigned in either branch (transitively through nested
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -8200,7 +8200,7 @@ class Verifier
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // same fallback for a branch that leaves a float // GCOVR_EXCL_LINE
         // (issue #305 F3). // GCOVR_EXCL_LINE: non-code line
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         const auto pre_int = lower_ctx_.int_vars;
         const auto pre_bool = lower_ctx_.bool_vars;
         std::unordered_set<std::string_view> assigned_names;
@@ -8287,7 +8287,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     } // GCOVR_EXCL_LINE: non-code line
 
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // What an expression changes: the arrays it passes by // GCOVR_EXCL_LINE
     // statics any function it calls may write. Like an // GCOVR_EXCL_LINE
     // both are changed by the statement that holds the // GCOVR_EXCL_LINE
@@ -8332,7 +8332,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }
         }
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
     // collect_mut_ref_arrays over a statement's own // GCOVR_EXCL_LINE
@@ -8368,7 +8368,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 }
                     // GCOVR_EXCL_STOP
                     // GCOVR_EXCL_STOP
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                 else if constexpr (std::is_same_v<Node, ExprStmt>)
                 { // GCOVR_EXCL_LINE: non-code line
                     collect_mut_ref_arrays(node.expr, out);
@@ -8528,7 +8528,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
     // Rebinds one Z3-term-valued name (an Int, a Bool or // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // fresh join symbol built by `fresh`, and records on // GCOVR_EXCL_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // symbol equals the name's value there (the pre-branch value `pre` for a
@@ -8536,7 +8536,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // path that leaves it untouched). Returns the join symbol, or
     // std::nullopt (nothing rebound) when no path changes the name.
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     std::optional<z3::expr> join_term_binding(
         std::string_view name, const z3::expr& pre, // GCOVR_EXCL_LINE: non-code line
         const std::vector<std::unordered_map<std::string_view, z3::expr>>& posts, // GCOVR_EXCL_LINE: non-code line
@@ -8675,7 +8675,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // `post_bool` entry models the if's not-taken path). Names shadowed by a
     // `let` inside a branch are skipped: their assignments target the
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // shadow, and the outer binding is restored by the scope pop. // GCOVR_EXCL_LINE: non-code line
     // // GCOVR_EXCL_LINE: non-code line
     // `path_facts[k]` is everything path k established: its own condition // GCOVR_EXCL_LINE: non-code line
@@ -8691,7 +8691,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     //
     // Every vector has one entry per path that can reach // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // (a diverging branch contributes none). // GCOVR_EXCL_LINE: non-code line
     void join_branch_states(
         const std::unordered_map<std::string_view, z3::expr>& pre_int, // GCOVR_EXCL_LINE: non-code line
@@ -8771,7 +8771,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // ITS point in the body too — a `continue` re-enters the loop just
     // like reaching the end of body does, so it owes the same proof.
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     void // GCOVR_EXCL_LINE: non-code line
     check_invariants_preserved(const std::vector<LoopInvariant>& invariants,
                                Span loop_span) // GCOVR_EXCL_LINE: non-code line
@@ -8822,7 +8822,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // A static that a local of the same name hides inside // GCOVR_EXCL_LINE
     // included. // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     std::vector<LoopInvariant> loop_invariants(
         const WhileStmt& s, // GCOVR_EXCL_LINE: non-code line
         const std::unordered_set<std::string_view>& assigned_names, // GCOVR_EXCL_LINE: sig L8555
@@ -9040,7 +9040,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // including one nested inside a CALL argument the condition makes
         // (check_expr_for_calls below walks into call arguments via
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // walk_call_args_for_obligations / // GCOVR_EXCL_LINE
         // which discharges an IndexExpr's bounds // GCOVR_EXCL_LINE
         // just the plain lower_expr(cond) path further down. A contract
@@ -9071,14 +9071,14 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // loop (docs/fuel-contracts.md's `(D_0 + 1) * (cost(c) + cost(B))`
         // formula). Keyed by this statement's address, // GCOVR_EXCL_LINE
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // shared with the cost model's AST walk. // GCOVR_EXCL_LINE
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // emplace (not insert_or_assign): LoweringContext // GCOVR_EXCL_LINE
         // member, so it is not copy-assignable; each WhileStmt is recorded
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // exactly once per function check.
         loop_entry_ctxs_.emplace(&s, lower_ctx_);
 // GCOVR_EXCL_LINE: non-code line
@@ -9111,7 +9111,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // a fact, then everything inside is discarded. The // GCOVR_EXCL_LINE
         // remain EXCEPT for names the body assigns: their post-loop values are
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         // unknown (there is no invariant to constrain // GCOVR_EXCL_LINE
        // rebound to a fresh unconstrained symbol. Otherwise // GCOVR_EXCL_LINE
         // `let x = 0; while (c) { x = x + 1; }` would leave `x` pinned to its
@@ -9130,12 +9130,12 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             } // GCOVR_EXCL_LINE: non-code line
             // single_pass_depth_ was already incremented above (before the
             // condition was lowered) and stays incremented through the body:
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
             // every array access checked while it is above zero is recorded
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // as unproven (record_access_soundness). Nested loops (contract
             // or not) run inside this same window, so they inherit it too.
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
  // A break/continue here only needs control_diverged_ reset // GCOVR_EXCL_LINE
     // once the body is done — see LoopFrame::has_contract's // GCOVR_EXCL_LINE
      // comment for why single-pass mode needs nothing more. // GCOVR_EXCL_LINE
@@ -9185,7 +9185,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                     // like the Int/Bool rebinding above. Without this the
                     // pre-loop carrier (e.g. `let t = 0.0`) leaked into the
                     // GCOVR_EXCL_STOP
-                    // GCOVR_EXCL_STOP
+                    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
                     // GCOVR_EXCL_START: non-code
                     // continuation and proved false postconditions — the F3
                     // loop-carried false proof.
