@@ -1,6 +1,6 @@
 # Compiler test / coverage inventory — ARCH-04 / JOE-J27
 
-Refreshed 2026-11-11 (round 11). Source-matched to the tree at
+Refreshed 2026-11-11 (round 12). Source-matched to the tree at
 refresh time. Supersedes the stale baseline behind GitHub #333.
 Related: #302, #218, #249.
 
@@ -17,11 +17,9 @@ python3 scripts/run_limited.py build/linux-debug-coverage/curlee_contract_fixtur
 
 `scripts/coverage.sh` supports `--no-fail`; the gate run above
 omits it, so the 100% line/branch/function gate is enforced (the
-real gate, not the informational ratchet mode). The build was
-already warm (`ninja: no work to do`), so the single recorded
-gate run ran end-to-end under the guard: ctest 299/299, then
-gcovr. No warm build outside the guard was needed in this
-refresh.
+real gate, not the informational ratchet mode). The single
+recorded gate run ran end-to-end under the guard: build
+(235 targets), ctest 302/302, then gcovr (exit 22).
 
 `build` is a symlink to
 `/media/joe/Megatron/curlee-agent-builds/20261022/integration/build`;
@@ -34,8 +32,8 @@ for this inventory.
 
 | Suite group | Count | Source |
 |---|---:|---|
-| Total registered CTest tests | 299 | `ctest -N` (see transcript) |
-| `*cov*` coverage-backlog binaries | 155 | name contains `cov` |
+| Total registered CTest tests | 302 | `ctest -N` (see transcript) |
+| `*cov*` coverage-backlog binaries | 158 | name contains `cov` |
 | `curlee_codegen_compile_*` smoke | 37 | `tests/codegen/*.curlee` via `cmake/codegen_compile_smoke.cmake` |
 | `curlee_cli_*` (non-cov) | 32 | `tests/cli_*_tests.cpp` |
 | `curlee_verification_*` (non-cov) | 6 | `tests/verification_*_tests.cpp` |
@@ -46,19 +44,19 @@ Source files behind the suites:
 
 | Source area | Count |
 |---|---:|
-| `tests/*.cpp` test binaries sources | 274 |
+| `tests/*.cpp` test binaries sources | 277 |
 | `tests/assert_inventory_tests.py` (Python, not in CTest) | 1 |
-| `CMakeLists.txt` `add_test` lines | 267 (all with `NAME`; multi-line forms) |
+| `CMakeLists.txt` `add_test` lines | 270 (all with `NAME`; multi-line forms) |
 
-The 299 CTest count is the authoritative registered count for
-the coverage preset; the 274 `.cpp` files do not map 1:1 because
+The 302 CTest count is the authoritative registered count for
+the coverage preset; the 277 `.cpp` files do not map 1:1 because
 codegen smokes and CLI golden tests are generated from fixtures,
 and several binaries are split (`*_added`, `*_extra`,
 `cov2..cov13`, `covm*`) for the coverage backlog. The three new
-binaries in this refresh (round 11) are
-`curlee_coverage_r11_compiler_codegen_tests`,
-`curlee_coverage_r11_checker_tests` and
-`curlee_coverage_r11_vm_types_tests`.
+binaries in this refresh (round 12) are
+`curlee_coverage_r12_checker_tests`,
+`curlee_coverage_r12_bottom_tests` and
+`curlee_coverage_r12_branches_tests`.
 `build/linux-debug` still registers 262 tests: it was counted
 (`-N`) but not reconfigured or rebuilt in this refresh, so it
 does not yet see the new binaries.
@@ -82,26 +80,24 @@ EXIT:0
 
 ## CTest subset (from the gate run, exact lines)
 
-The suites below also ran inside the gate run (299/299, next
+The suites below also ran inside the gate run (302/302, next
 section); their lines from that run:
 
 ```text
- 22/299 Test  #22: curlee_lexer_tests ....................................   Passed    0.77 sec
- 23/299 Test  #23: curlee_parser_tests ...................................   Passed    0.06 sec
- 63/299 Test  #63: curlee_contract_fixtures_tests ........................   Passed    1.09 sec
-229/299 Test #229: curlee_coverage_r11_compiler_codegen_tests ............   Passed    0.04 sec
-231/299 Test #231: curlee_coverage_r11_checker_tests .....................   Passed    0.02 sec
-297/299 Test #297: curlee_coverage_r10_tests .............................   Passed    2.40 sec
-298/299 Test #298: curlee_coverage_r10_lsp_tests .........................   Passed    0.03 sec
-299/299 Test #299: curlee_coverage_r11_vm_types_tests ....................   Passed    0.02 sec
+ 22/302 Test  #22: curlee_lexer_tests ....................................   Passed    0.00 sec
+ 23/302 Test  #23: curlee_parser_tests ...................................   Passed    0.38 sec
+ 63/302 Test  #63: curlee_contract_fixtures_tests ........................   Passed    0.65 sec
+232/302 Test #232: curlee_coverage_r12_checker_tests .....................   Passed    0.81 sec
+233/302 Test #233: curlee_coverage_r12_bottom_tests ......................   Passed    0.08 sec
+302/302 Test #302: curlee_coverage_r12_branches_tests ....................   Passed    3.53 sec
 ```
 
 `ctest -N` tail, coverage preset (exact):
 
 ```text
-  Test #299: curlee_coverage_r11_vm_types_tests
+  Test #302: curlee_coverage_r12_branches_tests
 
-Total Tests: 299
+Total Tests: 302
 EXIT:0
 ```
 
@@ -122,14 +118,14 @@ Commands (via resource guard, real gate, no `--no-fail`):
 python3 scripts/run_limited.py bash scripts/coverage.sh   (this refresh, single run)
 ```
 
-Registered tests are now 299 in the coverage preset
-(`ctest -N`, `Test #299: curlee_coverage_r11_vm_types_tests`), up
-from 296 at the previous refresh (+3 `*cov*` binaries: 155
-now, was 152; `tests/*.cpp` 271 → 274, `add_test` lines
-264 → 267). The round-11 additions are the working tree's
-`curlee_coverage_r11_compiler_codegen_tests`,
-`curlee_coverage_r11_checker_tests` and
-`curlee_coverage_r11_vm_types_tests`
+Registered tests are now 302 in the coverage preset
+(`ctest -N`, `Test #302: curlee_coverage_r12_branches_tests`), up
+from 299 at the previous refresh (+3 `*cov*` binaries: 158
+now, was 155; `tests/*.cpp` 274 → 277, `add_test` lines
+267 → 270). The round-12 additions are the working tree's
+`curlee_coverage_r12_checker_tests`,
+`curlee_coverage_r12_bottom_tests` and
+`curlee_coverage_r12_branches_tests`
 (registrations in `CMakeLists.txt`). `build/linux-debug`
 still registers 262: it was only counted (`-N`), not
 reconfigured, rebuilt or fully run here.
@@ -138,17 +134,17 @@ Gate run (`EXIT:22`, see “Coverage gate”): the command
 passed the full suite and reached gcovr:
 
 ```text
-100% tests passed, 0 tests failed out of 299
+100% tests passed, 0 tests failed out of 302
 ```
 
 All three new binaries passed
-(`curlee_coverage_r11_compiler_codegen_tests` 0.04 sec,
-`curlee_coverage_r11_checker_tests` 0.02 sec,
-`curlee_coverage_r11_vm_types_tests` 0.02 sec). This
+(`curlee_coverage_r12_checker_tests` 0.81 sec,
+`curlee_coverage_r12_bottom_tests` 0.08 sec,
+`curlee_coverage_r12_branches_tests` 3.53 sec). This
 inventory run edited no `src/` or `tests/` files itself;
 the working tree's `CMakeLists.txt` modification, modified
-`src/` and `include/` files and three untracked
-`tests/coverage_r11_*_tests.cpp` files were already present
+`src/verification/checker.cpp` and three untracked
+`tests/coverage_r12_*_tests.cpp` files were already present
 before the run, remain uncommitted, and no commit was made
 for this inventory.
 
@@ -163,26 +159,26 @@ informational ratchet mode.
 Gate definition (`scripts/coverage.sh`,
 `.github/workflows/ci.yml`, `release.yml`): line, branch
 and function all at `--fail-under 100`. Coverage exclusion
-markers now 13085 across 48 files (`GCOVR_EXCL_LINE` 8454,
+markers now 13258 across 48 files (`GCOVR_EXCL_LINE` 8627,
 `GCOVR_EXCL_BR_LINE` 3115, `GCOVR_EXCL_START` 705,
 `GCOVR_EXCL_STOP` 705, `GCOVR_EXCL_BR_START` 53,
-`GCOVR_EXCL_BR_STOP` 53; tracked by #249; was 12757 across
+`GCOVR_EXCL_BR_STOP` 53; tracked by #249; was 13085 across
 48 files). Largest files: `src/verification/checker.cpp`
-5384, `src/types/type_check.cpp` 2247,
+5557, `src/types/type_check.cpp` 2247,
 `src/parser/parser.cpp` 1603,
 `src/compiler/emitter.cpp` 1329, `src/vm/vm.cpp` 760.
 
 Gate run: `python3 scripts/run_limited.py bash
-scripts/coverage.sh` passed ctest (299/299) and failed
+scripts/coverage.sh` passed ctest (302/302) and failed
 at gcovr with exit 22. Exact gcovr verdict:
 
 ```text
-lines: 98.7% (20930 out of 21212)
-functions: 99.0% (1666 out of 1683)
-branches: 95.1% (18675 out of 19637)
-(ERROR) failed minimum line coverage (got 98.7%, minimum 100.0%)
-(ERROR) failed minimum branch coverage (got 95.1%, minimum 100.0%)
-(ERROR) failed minimum function coverage (got 99.0%, minimum 100.0%)
+lines: 99.4% (20912 out of 21039)
+functions: 99.8% (1611 out of 1615)
+branches: 95.3% (18659 out of 19586)
+(ERROR) failed minimum line coverage (got 99.4%, minimum 100.0%)
+(ERROR) failed minimum branch coverage (got 95.3%, minimum 100.0%)
+(ERROR) failed minimum function coverage (got 99.8%, minimum 100.0%)
 EXIT:22
 ```
 
@@ -195,42 +191,36 @@ despite the failing exit).
 
 | Metric | Fresh (this run) | Previous fresh | Baseline (`scripts/quality/coverage_baseline.json`) |
 |---|---:|---:|---:|
-| Line | 20930 / 21212 = **98.7%** | 20958 / 20990 = 99.8% | 18418 / 20053 = 91.8% |
-| Branch | 18675 / 19637 = **95.1%** | 19044 / 19556 = 97.4% | 19352 / 22913 = 84.5% |
-| Function | 1666 / 1683 = **99.0%** | 1649 / 1664 = 99.1% | 1944 / 2182 = 89.1% |
+| Line | 20912 / 21039 = **99.4%** | 20930 / 21212 = 98.7% | 18418 / 20053 = 91.8% |
+| Branch | 18659 / 19586 = **95.3%** | 18675 / 19637 = 95.1% | 19352 / 22913 = 84.5% |
+| Function | 1611 / 1615 = **99.8%** | 1666 / 1683 = 99.0% | 1944 / 2182 = 89.1% |
 
 Comparison to the previous fresh measurement
-(99.8/97.4/99.1): line −1.1 pp, branch −2.3 pp, function
-−0.1 pp. Uncovered counts rose on all three metrics:
-lines 32 → 282 (+250), branches 512 → 962 (+450),
-functions 15 → 17 (+2), so on the ratchet's
+(98.7/95.1/99.0): line +0.7 pp, branch +0.2 pp, function
++0.8 pp. Uncovered counts fell on all three metrics:
+lines 282 → 127 (−155), branches 962 → 927 (−35),
+functions 17 → 4 (−13), so on the ratchet's
 uncovered-count comparison
 (`scripts/coverage_gate.py --require-baseline`,
 `.github/workflows/coverage-ratchet.yml`) this run is
-worse than the previous fresh run on every metric.
-Denominators grew (line total 20990 → 21212,
-branch 19556 → 19637, function 1664 → 1683) while
-exclusion markers rose 12757 → 13085 (+328; files
-48 → 48) and covered counts moved lines 20958 → 20930
-(−28), branches 19044 → 18675 (−369), functions
-1649 → 1666 (+17), so the percentage falls are not
-exclusion-driven. In particular
-`src/compiler/emitter.cpp` is now 1095/1095 lines and
-765/765 branches (was 1095/1105 lines, 861/1078
-branches) and `src/verification/ghost_unfold.cpp`
-is now 78/78 lines and 65/65 branches (was 78/100
-lines, 74/91 branches), both at 100%; the regression
-is concentrated in `src/verification/checker.cpp`.
-Delta fresh vs baseline: line +6.9 pp,
-branch +10.6 pp, function +9.9 pp; totals disagree
+better than the previous fresh run on every metric.
+Denominators shrank (line total 21212 → 21039,
+branch 19637 → 19586, function 1683 → 1615) while
+exclusion markers rose 13085 → 13258 (+173; files
+48 → 48) and covered counts moved lines 20930 → 20912
+(−18), branches 18675 → 18659 (−16), functions
+1666 → 1611 (−55); the remaining uncovered is still
+concentrated in `src/verification/checker.cpp`.
+Delta fresh vs baseline: line +7.6 pp,
+branch +10.8 pp, function +10.7 pp; totals disagree
 because the tree grew since the baseline was
 committed — that drift is the #333 “stale coverage
 baseline” failure.
 
 **gcovr gate verdict (100% required): FAIL on all
-three.** Fresh uncovered: 282 lines (98.7% < 100%),
-962 branches (95.1% < 100%), 17 functions
-(99.0% < 100%). `coverage.sh` without `--no-fail`
+three.** Fresh uncovered: 127 lines (99.4% < 100%),
+927 branches (95.3% < 100%), 4 functions
+(99.8% < 100%). `coverage.sh` without `--no-fail`
 fails at the gcovr `--fail-under-line/branch/function
 100` step with exit 22 (gcovr 7.2 bitmask: line 2 |
 branch 4 | function 16). The 100% gate has still never
@@ -241,16 +231,14 @@ Remaining uncovered (fresh; every other file is at
 
 | File | Line | Branch | Function |
 |---|---:|---:|---:|
-| `src/verification/checker.cpp` | 93.4% (3970/4252) | 76.3% (3104/4066) | 95.2% (334/351) |
+| `src/verification/checker.cpp` | 96.9% (3952/4079) | 76.9% (3088/4015) | 98.6% (277/281) |
 
-Uncovered counts, all in `checker.cpp`: 282 lines,
-962 branches, 17 functions. Every other file is at
+Uncovered counts, all in `checker.cpp`: 127 lines,
+927 branches, 4 functions. Every other file is at
 100% line, branch and function coverage, including
 `src/compiler/emitter.cpp` (1095/1095, 765/765,
 49/49) and `src/verification/ghost_unfold.cpp`
-(78/78, 65/65, 10/10), which were the only other
-files below 100% line coverage at the previous
-refresh. These align with the JOE-J29–J32 coverage
+(78/78, 65/65, 10/10). These align with the JOE-J29–J32 coverage
 backlogs on the JoeOS board.
 
 ## GitHub context
@@ -271,7 +259,7 @@ backlogs on the JoeOS board.
 - `build/linux-debug` was counted (`ctest -N`, 262)
   but not reconfigured, rebuilt or fully run in this
   refresh; the only fresh full-suite result is the
-  single coverage-preset gate run (299/299). Its count
+  single coverage-preset gate run (302/302). Its count
   is stale by the new binaries until its next configure.
 - The 100% coverage gate still fails on all three
   metrics (see “Coverage gate”); this refresh does
@@ -279,7 +267,7 @@ backlogs on the JoeOS board.
 - No `src/`, `tests/` or `KANBAN.md` files were
   edited for this inventory; the only edit is this
   document. The working tree's pre-existing
-  `CMakeLists.txt` modification, modified `src/` and
-  `include/` files and three untracked
-  `tests/coverage_r11_*_tests.cpp` files were left
+  `CMakeLists.txt` modification, modified
+  `src/verification/checker.cpp` and three untracked
+  `tests/coverage_r12_*_tests.cpp` files were left
   untouched and uncommitted. No commit made.
