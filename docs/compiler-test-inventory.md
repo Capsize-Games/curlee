@@ -137,8 +137,8 @@ full ctest suite and completed through gcovr (`EXIT:0`).
 `linux-debug-coverage` ctest (fresh build, inside coverage.sh):
 
 ```text
-100% tests passed, 0 tests failed out of 266
-Total Test time (real) =  44.78 sec
+100% tests passed, 0 tests failed out of 271
+Total Test time (real) =  69.77 sec
 EXIT:0
 ```
 
@@ -169,38 +169,35 @@ Gate definition (`scripts/coverage.sh`, `.github/workflows/ci.yml`,
 
 Fresh rerun 2026-11-10 (this refresh):
 `python3 scripts/run_limited.py bash scripts/coverage.sh --no-fail`
-rebuilt the `linux-debug-coverage` preset (186 steps; see
-the guard-stop note in the previous section), ran the full
-ctest suite (266/266, see above) and completed through
+found `ninja: no work to do` on the `linux-debug-coverage`
+preset, ran the full ctest suite (271/271,
+`100% tests passed, 0 tests failed out of 271`,
+`Total Test time (real) =  69.77 sec`) and completed through
 gcovr (`EXIT:0`), regenerating
 `build/coverage/coverage-summary.json`,
 `build/coverage/coverage.txt` and
 `build/coverage/coverage.html`. Because `coverage.sh`
 reached gcovr itself, no separate direct-gcovr fallback
 run was needed; the numbers below are the `coverage.sh`
-gcovr 7.2 artifact (filters `^src/` + `^include/`,
+gcovr artifact (filters `^src/` + `^include/`,
 throw/unreachable branches excluded), read back from the
-regenerated summary JSON (`lines: 87.2% (20985 out of
+regenerated summary JSON (`lines: 87.2% (20986 out of
 24062)`, `functions: 96.7% (2023 out of 2091)`,
-`branches: 80.5% (21716 out of 26976)`).
+`branches: 80.5% (21721 out of 26976)`).
 
 | Metric | Fresh (this run) | Previous fresh | Baseline (`scripts/quality/coverage_baseline.json`) |
 |---|---:|---:|---:|
-| Line | 20985 / 24062 = **87.2%** | 20985 / 24062 = 87.2% | 18418 / 20053 = 91.8% |
-| Branch | 21716 / 26976 = **80.5%** | 21715 / 26976 = 80.5% | 19352 / 22913 = 84.5% |
+| Line | 20986 / 24062 = **87.2%** | 20985 / 24062 = 87.2% | 18418 / 20053 = 91.8% |
+| Branch | 21721 / 26976 = **80.5%** | 21716 / 26976 = 80.5% | 19352 / 22913 = 84.5% |
 | Function | 2023 / 2091 = **96.7%** | 2023 / 2091 = 96.7% | 1944 / 2182 = 89.1% |
 
 Comparison to the previous fresh measurement
 (87.2/80.5/96.7): all three percentages are unchanged to
 one decimal — the comparison target is met exactly, with
-no improvement. Count deltas are line +0 covered / +0
-total, branch +1 / +0, function +0 / +0; uncovered counts
-are therefore lines 3077 → 3077, branches 5261 → 5260,
-functions 68 → 68. In other words the four new `*cov*`
-binaries (2320 lines of test code) covered no previously
-uncovered production line or function and exactly one
-previously uncovered branch: they are regression tests
-over already-covered code, not gap closures. Delta fresh
+no improvement. Count deltas are line +1 covered / +0
+total, branch +5 / +0, function +0 / +0; uncovered counts
+are therefore lines 3077 → 3076, branches 5260 → 5255,
+functions 68 → 68. Delta fresh
 vs baseline: line −4.6 pp, branch −4.0 pp, function
 +7.6 pp; totals disagree because the tree grew since the
 baseline was committed — that drift is the #333 “stale
@@ -208,12 +205,12 @@ coverage baseline” failure. The ratchet
 (`scripts/coverage_gate.py --require-baseline`,
 `.github/workflows/coverage-ratchet.yml`) compares
 uncovered counts, not percentages, so on uncovered counts
-this run is level with the previous fresh run on lines
-and functions and one branch better.
+this run is one line and five branches better than the
+previous fresh run and level on functions.
 
 **gcovr gate verdict (100% required): FAIL on all three.**
-Fresh uncovered: 3077 lines (87.2% < 100%),
-5260 branches (80.5% < 100%), 68 functions (96.7% < 100%).
+Fresh uncovered: 3076 lines (87.2% < 100%),
+5255 branches (80.5% < 100%), 68 functions (96.7% < 100%).
 `coverage.sh` without `--no-fail` would fail at the gcovr
 `--fail-under-line/branch/function 100` step. The 100%
 gate has still never passed; #302 stands.
@@ -224,7 +221,7 @@ next-round targets):
 | File | Line | Branch | Uncovered lines |
 |---|---:|---:|---:|
 | `src/parser/parser.cpp` | 72.8% (2721/3737) | 68.9% (2298/3333) | 1016 |
-| `src/verification/checker.cpp` | 86.5% (3994/4618) | 69.5% (4516/6501) | 624 |
+| `src/verification/checker.cpp` | 86.5% (3995/4618) | 69.5% (4521/6501) | 623 |
 | `src/vm/vm.cpp` | 72.4% (1206/1666) | 69.9% (1536/2196) | 460 |
 | `src/types/type_check.cpp` | 81.4% (1598/1962) | 76.2% (1989/2610) | 364 |
 | `src/compiler/emitter.cpp` | 89.1% (1109/1245) | 78.7% (865/1099) | 136 |
@@ -235,7 +232,7 @@ next-round targets):
 Next by uncovered lines: `include/curlee/vm/value.h`
 (55), `include/curlee/types/type.h` (54),
 `src/vm/vm_helpers.h` (42), `src/cli/cli_impl.ipp` (24).
-By uncovered branches the order is `checker.cpp` (1985),
+By uncovered branches the order is `checker.cpp` (1980),
 `parser.cpp` (1035), `vm.cpp` (660), `type_check.cpp` (621).
 These align with the JOE-J29–J32 coverage backlogs on the
 JoeOS board.
@@ -256,15 +253,15 @@ JoeOS board.
 - `build/linux-debug` was counted (`ctest -N`, 262) but not
   reconfigured, rebuilt or fully run in this refresh; the
   only fresh full-suite result is the coverage-preset run
-  (266/266). Its count is stale by the four new binaries
+  (271/271). Its count is stale by the new binaries
   until its next configure.
 - The 100% coverage gate still fails on all three metrics
   (see “Coverage gate”); this refresh does not change #302.
-- The four new `*cov*` binaries added no new line or
-  function coverage (+1 branch only; see “Coverage gate”),
-  so the top-uncovered targets above are unchanged.
+- This fresh run added only +1 line and +5 branches of
+  coverage (see “Coverage gate”), so the top-uncovered
+  targets above are unchanged in order.
 - No `src/`, `tests/` or `KANBAN.md` files were edited for
   this inventory; the only edit is this document. The
   working tree's pre-existing `CMakeLists.txt` modification
-  and four untracked `tests/*cov*_tests.cpp` files were left
+  and untracked `tests/*cov*_tests.cpp` files were left
   untouched and uncommitted. No commit made.
