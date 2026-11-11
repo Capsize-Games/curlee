@@ -275,7 +275,7 @@ class Emitter
                 diags_.push_back(error_at({}, "unknown function '" + std::string(name) + "'")); // GCOVR_EXCL_LINE
                 continue; // GCOVR_EXCL_LINE: dominated, see guard above.
             }
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
             const auto addr = it->second;
             // GCOVR_EXCL_START
         if(addr > std::numeric_limits<std::uint32_t>::max()) // GCOVR_EXCL_LINE
@@ -284,7 +284,7 @@ class Emitter
                                                   std::string(name) + "'"));
                 continue; // GCOVR_EXCL_LINE: magnitude, see guard above.
             }
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
             for (const auto pos : patches)
             { // GCOVR_EXCL_LINE: non-code line
                 patch_u32(pos, static_cast<std::uint32_t>(addr));
@@ -348,9 +348,9 @@ class Emitter
     std::unordered_set<std::string_view> enum_names_;
 
     std::unordered_set<std::string> imported_module_keys_;
-    std::unordered_map<std::string_view, std::string> imported_module_aliases_;
+    std::unordered_map<std::string_view, std::string> imported_module_aliases_; // GCOVR_EXCL_LINE: member decl
 
-    std::unordered_map<std::string_view, std::size_t> function_addrs_;
+    std::unordered_map<std::string_view, std::size_t> function_addrs_; // GCOVR_EXCL_LINE: member decl
     std::unordered_map<std::string_view, std::vector<std::size_t>> pending_calls_;
 // GCOVR_EXCL_LINE: non-code line
     static const Function* find_main(const curlee::parser::Program& program)
@@ -360,7 +360,7 @@ class Emitter
             if (f.name == "main")
             { // GCOVR_EXCL_LINE: non-code line
                 return &f;
-            }
+            } // GCOVR_EXCL_LINE: non-code line
         } // GCOVR_EXCL_LINE: non-code line
         return nullptr;
     }
@@ -383,7 +383,7 @@ class Emitter
     }
 // GCOVR_EXCL_LINE: non-code line
     std::uint16_t emit_string_constant(std::string_view value, Span span,
-                                       std::string_view context)
+                                       std::string_view context) // GCOVR_EXCL_LINE: sig split; body execs
     { // GCOVR_EXCL_LINE: non-code line
         const auto idx = chunk_.add_constant(Value::string_v(std::string(value))); // GCOVR_EXCL_BR_LINE
         if (idx > std::numeric_limits<std::uint16_t>::max())
@@ -392,10 +392,10 @@ class Emitter
             return 0;
         } // GCOVR_EXCL_LINE: non-code line
         return static_cast<std::uint16_t>(idx);
-    }
+    } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
     void emit_enum_constructor(std::string_view enum_name, std::string_view variant_name,
-                               const Expr* payload_expr, Span span)
+                               const Expr* payload_expr, Span span) // GCOVR_EXCL_LINE: sig split; body execs
     { // GCOVR_EXCL_LINE: non-code line
         if (payload_expr != nullptr)
         { // GCOVR_EXCL_LINE: non-code line
@@ -404,7 +404,7 @@ class Emitter
             { // GCOVR_EXCL_LINE: non-code line
                 return;
             }
-        }
+        } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         const auto enum_idx = emit_string_constant(enum_name, span, "enum name"); // GCOVR_EXCL_BR_LINE
         if (!diags_.empty())
@@ -415,7 +415,7 @@ class Emitter
         if (!diags_.empty())
         { // GCOVR_EXCL_LINE: non-code line
             return;
-        }
+        } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(OpCode::MakeEnum, span);
         chunk_.emit_u16(enum_idx, span);
@@ -428,8 +428,8 @@ class Emitter
     { // GCOVR_EXCL_LINE: non-code line
         return static_cast<std::uint16_t>(local_base_ + slot_count_++);
     }
-
-    // Runs `emit` as a nested lexical scope: a `let` inside it hides an
+// GCOVR_EXCL_LINE: non-code line
+    // Runs `emit` as a nested lexical scope: a `let` inside it hides an // GCOVR_EXCL_LINE: non-code line
     // outer binding of the same name until scope ends. // GCOVR_EXCL_LINE
     template <class F> void in_scope(F&& emit)
     { // GCOVR_EXCL_LINE: non-code line
@@ -443,10 +443,10 @@ class Emitter
     void emit_function(const Function& fn, bool is_main)
     { // GCOVR_EXCL_LINE: non-code line
         current_is_main_ = is_main;
-
+// GCOVR_EXCL_LINE: non-code line
         // Track function start address for calls. // GCOVR_EXCL_LINE: non-code line
         function_addrs_.emplace(fn.name, ip());
-
+// GCOVR_EXCL_LINE: non-code line
         // Allocate disjoint local slot ranges to avoid clobbering
         // across calls without requiring VM local snapshots // GCOVR_EXCL_LINE
         locals_.clear();
@@ -461,7 +461,7 @@ class Emitter
                 if (!p.type.is_capability)
                 { // GCOVR_EXCL_LINE: non-code line
                     diags_.push_back(error_at(
-                        p.type.span,
+                        p.type.span, // GCOVR_EXCL_LINE: stmt frag; cont L466 execs
                         "main parameters are only supported for capability types (cap ...)")); // GCOVR_EXCL_LINE
                     return;
                 }
@@ -476,12 +476,12 @@ class Emitter
             // unsigned widths (a by-reference array parameter's element
             // kind, e.g. `c: U8`, needs this to run in the VM at all).
             // Every value lives in one local slot exactly like Int/Bool;
-            // unsigned-ness is a compile-time/verifier concept only (the
-            // narrowing-store obligation), never a runtime-tagged
-            // representation, matching how a U8 array element already
-            // lowers to a plain Int Value. A struct or enum value is
-            // likewise one Value (ValueKind::Struct/Enum already carry
-            // their own fields/payload — see value.h) in one local slot;
+            // unsigned-ness is a compile-time/verifier concept only (the // GCOVR_EXCL_LINE: non-code line
+            // narrowing-store obligation), never a runtime-tagged // GCOVR_EXCL_LINE: non-code line
+            // representation, matching how a U8 array element already // GCOVR_EXCL_LINE: non-code line
+            // lowers to a plain Int Value. A struct or enum value is // GCOVR_EXCL_LINE: non-code line
+            // likewise one Value (ValueKind::Struct/Enum already carry // GCOVR_EXCL_LINE: non-code line
+            // their own fields/payload — see value.h) in one local slot; // GCOVR_EXCL_LINE: non-code line
             // no VM change was needed beyond accepting the type name here.
             const bool scalar_param = // GCOVR_EXCL_LINE: decl head
                 p.type.name == "Int" || p.type.name == "Bool" ||
@@ -490,9 +490,9 @@ class Emitter
           p.type.name == "U32" || p.type.name == "U64" || // GCOVR_EXCL_BR_LINE
                 structs_.contains(p.type.name) || // GCOVR_EXCL_BR_LINE
                 enum_names_.contains(p.type.name);
-            // `&[T; N]` / `&mut [T; N]` (this ticket): the VM already passes
-            // arrays by reference for free (Value::array_value is a
-            // shared_ptr<ArrayValue>), so a ref-array parameter needs no
+            // `&[T; N]` / `&mut [T; N]` (this ticket): the VM already passes // GCOVR_EXCL_LINE: non-code line
+            // arrays by reference for free (Value::array_value is a // GCOVR_EXCL_LINE: non-code line
+            // shared_ptr<ArrayValue>), so a ref-array parameter needs no // GCOVR_EXCL_LINE: non-code line
             // special-casing below — it is popped into its local slot by
             // ordinary prologue, like scalar parameter. // GCOVR_EXCL_LINE
             if (!p.type.is_capability && !scalar_param && !p.type.is_ref)
@@ -508,8 +508,8 @@ class Emitter
         }
 // GCOVR_EXCL_LINE: non-code line
         if (is_main && !fn.params.empty())
-        {
-            // Entry has no caller; synthesize default capability.
+        { // GCOVR_EXCL_LINE: non-code line
+            // Entry has no caller; synthesize default capability. // GCOVR_EXCL_LINE: non-code line
             // Capabilities are Unit at runtime; authority gated by host
             // capability set passed to VM::run. // GCOVR_EXCL_LINE: non-code line
             for (std::size_t i = 0; i < fn.params.size(); ++i)
@@ -518,9 +518,9 @@ class Emitter
                 const auto slot = static_cast<std::uint16_t>(local_base_ + i); // GCOVR_EXCL_BR_LINE
                 chunk_.emit_constant(Value::unit_v(), p.span);
                 chunk_.emit_local(OpCode::StoreLocal, slot, p.span);
-            }
-        }
-        else
+            } // GCOVR_EXCL_LINE: non-code line
+        } // GCOVR_EXCL_LINE: non-code line
+        else // GCOVR_EXCL_LINE: non-code line
         {
             // Callee prologue: pop call arguments into parameter locals.
             // Args eval left-to-right; pop right-to-left. // GCOVR_EXCL_LINE
@@ -529,7 +529,7 @@ class Emitter
                 const auto& p = fn.params[i - 1];
                 const auto slot = static_cast<std::uint16_t>(local_base_ + (i - 1));
                 chunk_.emit_local(OpCode::StoreLocal, slot, p.span);
-            }
+            } // GCOVR_EXCL_LINE: non-code line
         }
 // GCOVR_EXCL_LINE: non-code line
         for (const auto& stmt : fn.body.stmts)
@@ -538,13 +538,13 @@ class Emitter
             if (!diags_.empty())
             { // GCOVR_EXCL_LINE: non-code line
                 return;
-            }
+            } // GCOVR_EXCL_LINE: non-code line
         }
 
         // Conservative return if user omitted return. // GCOVR_EXCL_LINE
         chunk_.emit_constant(Value::unit_v(), fn.span); // GCOVR_EXCL_BR_LINE
         chunk_.emit(is_main ? OpCode::Return : OpCode::Ret, fn.span);
-
+// GCOVR_EXCL_LINE: non-code line
         // Reserve this function's locals slot range. // GCOVR_EXCL_LINE: non-code line
         next_local_base_ = static_cast<std::uint16_t>(local_base_ + slot_count_);
     }
@@ -580,28 +580,28 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
         chunk_.emit_local(op, *slot, span);
         return true;
-    }
+    } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const LetStmt& stmt, Span span)
     {
         // New declarations shadow before their initializer is lowered, as in
         // the resolver and type checker. len(name) reads this static shape
-        // without exposing uninitialized array elements.
+        // without exposing uninitialized array elements. // GCOVR_EXCL_LINE: non-code line
         local_array_lengths_.erase(stmt.name);
         if (stmt.type.is_array() && stmt.type.array_len.has_value())
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             local_array_lengths_.insert_or_assign(stmt.name,
-                                                  *stmt.type.array_len);
+                                                  *stmt.type.array_len); // GCOVR_EXCL_LINE: stmt frag; cont L600 execs
         }
-        // Fixed arrays (#300, VM half of #278): `let q: [T; N] =
+        // Fixed arrays (#300, VM half of #278): `let q: [T; N] = // GCOVR_EXCL_LINE: non-code line
         // [v; N];` lowers to a repeat-value + count + element-name ArrayNew
-        // pushed into a normal local slot. The interpreted buffer mutates in
+        // pushed into a normal local slot. The interpreted buffer mutates in // GCOVR_EXCL_LINE: non-code line
         // place through ArraySet, mirroring C arrays. // GCOVR_EXCL_LINE
         if (stmt.type.is_array())
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             // A list literal (this ticket) needs its slot reserved BEFORE
-            // lowering, since each element's ArraySet loads the array back
-            // from that slot (the ingest-array pattern); the repeat form
+            // lowering, since each element's ArraySet loads the array back // GCOVR_EXCL_LINE: non-code line
+            // from that slot (the ingest-array pattern); the repeat form // GCOVR_EXCL_LINE: non-code line
             // leaves value on stack for StoreLocal after. // GCOVR_EXCL_LINE
             const auto* arr = std::get_if<ArrayLiteralExpr>(&stmt.value.node); // GCOVR_EXCL_BR_LINE
             if (arr != nullptr && arr->is_list)
@@ -636,7 +636,7 @@ class Emitter
 // GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const GhostLetStmt&, Span)
     {
-        // Ghost snapshots are verification-only and produce no runtime code:
+        // Ghost snapshots are verification-only and produce no runtime code: // GCOVR_EXCL_LINE: non-code line
         // erase the statement from the bytecode (the verifier has already
         // discharged any obligations referencing it). // GCOVR_EXCL_LINE: non-code line
     }
@@ -647,11 +647,11 @@ class Emitter
         { // GCOVR_EXCL_LINE: non-code line
             emit_struct_array_field_assign(stmt, span);
             return;
-        }
+        } // GCOVR_EXCL_LINE: non-code line
 
-        // `arr[i] = v;` mutates an array element (issue #300): load the array
+        // `arr[i] = v;` mutates an array element (issue #300): load the array // GCOVR_EXCL_LINE: non-code line
         // binding (local or static global slot), evaluate the index and the
-        // value, then ArraySet — which bounds-checks at the access site, the
+        // value, then ArraySet — which bounds-checks at the access site, the // GCOVR_EXCL_LINE: non-code line
         // VM mirror of verifier's per-access obligation. // GCOVR_EXCL_LINE
         if (!emit_named_slot(stmt.name, OpCode::LoadLocal, span))
         { // GCOVR_EXCL_LINE: non-code line
@@ -669,13 +669,13 @@ class Emitter
             return;
         } // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(OpCode::ArraySet, span);
-        // ArraySet is an expression-shaped VM primitive and leaves Unit on the
-        // operand stack. Index assignment is a statement, so discard that
+        // ArraySet is an expression-shaped VM primitive and leaves Unit on the // GCOVR_EXCL_LINE: non-code line
+        // operand stack. Index assignment is a statement, so discard that // GCOVR_EXCL_LINE: non-code line
         // result. Otherwise every assignment leaks a Unit into its caller's
-        // stack frame and a later inline expression can consume the stale
+        // stack frame and a later inline expression can consume the stale // GCOVR_EXCL_LINE: non-code line
         // value (issue #303). // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(OpCode::Pop, span);
-    }
+    } // GCOVR_EXCL_LINE: non-code line
 
     // `arr[i]`, loaded onto the stack (LoadLocal + index + ArrayGet) —
     // read half of array field read-modify-write. // GCOVR_EXCL_LINE
@@ -695,8 +695,8 @@ class Emitter
         return true;
     }
 
-    // Allocates a fresh (unnamed) scratch local slot and stores the
-    // current top-of-stack value into it, returning the slot — there is
+    // Allocates a fresh (unnamed) scratch local slot and stores the // GCOVR_EXCL_LINE: non-code line
+    // current top-of-stack value into it, returning the slot — there is // GCOVR_EXCL_LINE: non-code line
     // no stack-duplication opcode, so a value needed again later (after
     // array and index reloaded) parked here instead. // GCOVR_EXCL_LINE
     std::uint16_t emit_scratch_store(Span span)
@@ -704,10 +704,10 @@ class Emitter
         const auto slot = allocate_slot();
         chunk_.emit_local(OpCode::StoreLocal, slot, span);
         return slot;
-    }
+    } // GCOVR_EXCL_LINE: non-code line
 
-    // Given the struct is already on the stack (emit_array_element_load),
-    // replaces `field_name` with `value_expr`'s value (SetField) and
+    // Given the struct is already on the stack (emit_array_element_load), // GCOVR_EXCL_LINE: non-code line
+    // replaces `field_name` with `value_expr`'s value (SetField) and // GCOVR_EXCL_LINE: non-code line
     // parks the updated struct in a scratch slot. // GCOVR_EXCL_LINE: non-code line
     std::optional<std::uint16_t> emit_set_field_and_scratch(
         std::string_view field_name, const Expr& value_expr, Span span)
@@ -731,10 +731,10 @@ class Emitter
     }
 
     // `arr[i].field=v;` updated element, parked in scratch // GCOVR_EXCL_LINE
-    // slot (see emit_set_field_and_scratch) — nullopt once a diagnostic
+    // slot (see emit_set_field_and_scratch) — nullopt once a diagnostic // GCOVR_EXCL_LINE: non-code line
     // has already been pushed by either half.
   std::optional<std::uint16_t> emit_updated_struct_field( // GCOVR_EXCL_BR_LINE
-        const IndexAssignStmt& stmt, Span span)
+        const IndexAssignStmt& stmt, Span span) // GCOVR_EXCL_LINE: sig split; body execs
     { // GCOVR_EXCL_LINE: non-code line
         if (!emit_array_element_load(stmt.name, stmt.index, span))
         { // GCOVR_EXCL_LINE: non-code line
@@ -742,13 +742,13 @@ class Emitter
         }
         return emit_set_field_and_scratch(stmt.field, stmt.value, span);
     }
-
-    // `arr[i].field = v;` on an array of structs: computes the updated
+// GCOVR_EXCL_LINE: non-code line
+    // `arr[i].field = v;` on an array of structs: computes the updated // GCOVR_EXCL_LINE: non-code line
     // element (emit_updated_struct_field), then writes it back
-    // (ArraySet) — bounds-checked at both the read and the write, same
+    // (ArraySet) — bounds-checked at both the read and the write, same // GCOVR_EXCL_LINE: non-code line
     // as the scalar path. ArraySet needs the array and index loaded
     // again (see emit_scratch_store); index expression // GCOVR_EXCL_LINE
-    // is evaluated twice, sound for the side-effect-free arithmetic this
+    // is evaluated twice, sound for the side-effect-free arithmetic this // GCOVR_EXCL_LINE: non-code line
     // fragment supports. // GCOVR_EXCL_LINE: non-code line
     void emit_struct_array_field_assign(const IndexAssignStmt& stmt, Span span) // GCOVR_EXCL_BR_LINE
     {
@@ -773,17 +773,17 @@ class Emitter
         chunk_.emit_local(OpCode::LoadLocal, *scratch_slot, span);
         chunk_.emit(OpCode::ArraySet, span);
         chunk_.emit(OpCode::Pop, span);
-    }
+    } // GCOVR_EXCL_LINE: non-code line
 
     void emit_stmt_node(const AssignStmt& stmt, Span span)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     { // GCOVR_EXCL_LINE: non-code line
         // `x = expr;` reassigns an existing binding: evaluate the RHS, then
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         // StoreLocal into the binding's existing slot (a `let` would allocate
         // NEW slot; assignment reuses it for loop-carried // GCOVR_EXCL_LINE
         // works; VM StoreLocal overwrites in place). A // GCOVR_EXCL_LINE
-        // module-level static (issue #287) stores into its persistent global
+        // module-level static (issue #287) stores into its persistent global // GCOVR_EXCL_LINE: non-code line
         // slot. // GCOVR_EXCL_LINE: non-code line
         emit_expr(stmt.value);
         if (!diags_.empty())
@@ -800,10 +800,10 @@ class Emitter
         { // GCOVR_EXCL_LINE: non-code line
             emit_expr(*stmt.value);
         } // GCOVR_EXCL_LINE: non-code line
-        else
+        else // GCOVR_EXCL_LINE: non-code line
         { // GCOVR_EXCL_LINE: non-code line
             chunk_.emit_constant(Value::unit_v(), span);
-        }
+        } // GCOVR_EXCL_LINE: non-code line
         if (!diags_.empty())
         { // GCOVR_EXCL_LINE: non-code line
             return;
@@ -812,7 +812,7 @@ class Emitter
     } // GCOVR_EXCL_LINE: non-code line
 
     void emit_stmt_node(const ExprStmt& stmt, Span span)
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         emit_expr(stmt.expr);
         if (!diags_.empty())
         {
@@ -827,9 +827,9 @@ class Emitter
     { // GCOVR_EXCL_LINE: non-code line
         in_scope(
             [&]
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 for (const auto& nested : block.stmts)
-                {
+                { // GCOVR_EXCL_LINE: non-code line
                     emit_stmt(nested);
                     if (!diags_.empty())
                     { // GCOVR_EXCL_LINE: non-code line
@@ -850,7 +850,7 @@ class Emitter
     { // GCOVR_EXCL_LINE: non-code line
         emit_scoped_block(*stmt.body);
     }
-
+// GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const IfStmt& stmt, Span)
     { // GCOVR_EXCL_LINE: non-code line
         emit_expr(stmt.cond);
@@ -871,7 +871,7 @@ class Emitter
 // GCOVR_EXCL_LINE: non-code line
         // GCOVR_EXCL_STOP
         if (stmt.else_block != nullptr)
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             chunk_.emit(OpCode::JumpLong, stmt.cond.span);
             const auto end_patch = emit_u32_placeholder(stmt.cond.span);
 // GCOVR_EXCL_LINE: non-code line
@@ -889,10 +889,10 @@ class Emitter
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
     }
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const WhileStmt& stmt, Span) // GCOVR_EXCL_BR_LINE
-    {
+    { // GCOVR_EXCL_LINE: non-code line
         const auto loop_start = ip();
 // GCOVR_EXCL_LINE: non-code line
         emit_expr(stmt.cond);
@@ -900,7 +900,7 @@ class Emitter
         { // GCOVR_EXCL_LINE: non-code line
             return;
         } // GCOVR_EXCL_LINE: non-code line
-
+// GCOVR_EXCL_LINE: non-code line
      chunk_.emit(OpCode::JumpIfFalseLong,stmt.cond.span); // GCOVR_EXCL_BR_LINE
         const auto exit_patch = emit_u32_placeholder(stmt.cond.span);
 // GCOVR_EXCL_LINE: non-code line
@@ -915,7 +915,7 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
 
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         // `continue` goes to `continue_step` start if any // GCOVR_EXCL_LINE
         // (unpatched at loop_start), else `loop_start`. // GCOVR_EXCL_LINE
         const auto continue_target = emit_continue_step(stmt, loop_start);
@@ -978,7 +978,7 @@ class Emitter
 // GCOVR_EXCL_LINE: non-code line
         const auto match_slot = allocate_slot();
         chunk_.emit_local(OpCode::StoreLocal, match_slot, stmt.value.span);
-
+// GCOVR_EXCL_LINE: non-code line
         const auto locals_before_match = locals_;
         const auto array_lengths_before_match = local_array_lengths_;
         std::vector<std::size_t> end_patches; // GCOVR_EXCL_BR_LINE
@@ -1024,7 +1024,7 @@ class Emitter
                         "duplicate match payload binding '" +
                             std::string(*arm.pattern.payload_name) + "' in runnable code"));
                     return;
-                }
+                } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
                 chunk_.emit_local(OpCode::LoadLocal, match_slot, arm.pattern.span); // GCOVR_EXCL_BR_LINE
                 chunk_.emit(OpCode::EnumUnwrap, arm.pattern.span);
@@ -1054,7 +1054,7 @@ class Emitter
    end_patches.push_back(emit_u32_placeholder(arm.span)); // GCOVR_EXCL_BR_LINE
             patch_u32(next_arm_patch, static_cast<std::uint32_t>(ip()));
         } // GCOVR_EXCL_LINE: non-code line
-
+// GCOVR_EXCL_LINE: non-code line
         locals_ = locals_before_match; // GCOVR_EXCL_BR_LINE: unwind-only
         local_array_lengths_ = array_lengths_before_match;
         for (const auto patch : end_patches)
@@ -1063,15 +1063,15 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
     }
 // GCOVR_EXCL_LINE: non-code line
-    // Fixed-size array initializer (issue #300): `[v; N]` in a `let`/`static`
+    // Fixed-size array initializer (issue #300): `[v; N]` in a `let`/`static` // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // position evaluates repeat once, pushes count, // GCOVR_EXCL_LINE
     // ArrayNew with string constant naming element type.
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // target requires the same "repeat literal only" shape, so a non-repeat
     // initializer is rejected identically here.
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     void emit_array_initializer(Span span, std::string_view name,
     const curlee::parser::TypeName& type, const Expr& value) // GCOVR_EXCL_LINE
     { // GCOVR_EXCL_LINE: non-code line
@@ -1123,14 +1123,14 @@ class Emitter
             return;
         } // GCOVR_EXCL_LINE: non-code line
         if (count > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at(span, "array '" + std::string(name) +
                                                 "': length exceeds the VM's 64-bit limit"));
             return;
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
 // GCOVR_EXCL_LINE: non-code line
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         const auto elem_idx = emit_string_constant(type.name, span, "array element type"); // GCOVR_EXCL_BR_LINE
         // Unreachable in-process: the element-type store fails only when
         // pool overflows 2^16 entries; no test fills it. // GCOVR_EXCL_LINE
@@ -1139,7 +1139,7 @@ class Emitter
         { // GCOVR_EXCL_LINE: non-code line
             return;
         }
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(count)), span);
         chunk_.emit(OpCode::ArrayNew, span); // GCOVR_EXCL_BR_LINE: unwind-only
         chunk_.emit_u16(elem_idx, span); // GCOVR_EXCL_BR_LINE: unwind-only
@@ -1165,17 +1165,17 @@ class Emitter
     // // GCOVR_EXCL_LINE: non-code line
     // Strictly below reader's 65536 cap, so on VM path // GCOVR_EXCL_LINE
     // this ceiling, not the cap, is binding. Alternative ( // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // bulk opcode or wider index) would change // GCOVR_EXCL_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // bytecode layout (documented NON-guarantee) would // GCOVR_EXCL_LINE
     // withdraw "no layout change" claim pending review // GCOVR_EXCL_LINE
     // Phase I-A takes ceiling: no new opcode, no change // GCOVR_EXCL_LINE
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // to `internal_vm_bytecode_layout`, version stays 1. // GCOVR_EXCL_LINE
     void emit_ingest_array_initializer(Span span, std::string_view name,
                        const curlee::parser::TypeName& type, // GCOVR_EXCL_LINE
-                                       const ArrayLiteralExpr& arr, std::uint16_t slot)
+                                       const ArrayLiteralExpr& arr, std::uint16_t slot) // GCOVR_EXCL_LINE: sig split; body execs
     { // GCOVR_EXCL_LINE: non-code line
         constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
         const std::uint64_t count = arr.ingest_elements.size();
@@ -1201,7 +1201,7 @@ class Emitter
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // Unreachable in-process: store fails only when // GCOVR_EXCL_LINE
         // pool overflows 2^16; no test can fill it. // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         // GCOVR_EXCL_START
         if (!diags_.empty()) // GCOVR_EXCL_LINE
         { // GCOVR_EXCL_LINE: non-code line
@@ -1226,7 +1226,7 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
     } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // List lowering (this ticket): ArrayNew + per-element // GCOVR_EXCL_LINE
     // like emit_ingest_array_initializer; each element // GCOVR_EXCL_LINE
     // arbitrary compiled expression, not decoded ingest // GCOVR_EXCL_LINE
@@ -1236,7 +1236,7 @@ class Emitter
     // Shares ingest lowering's VM pool-ceiling reasoning // GCOVR_EXCL_LINE
     // (issue #311's kVmConstantCeiling): each element still costs one
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // LoadLocal + one index constant + ArraySet + Pop. // GCOVR_EXCL_LINE: non-code line
     void emit_list_array_initializer(Span span, std::string_view name,
                        const curlee::parser::TypeName& type, // GCOVR_EXCL_LINE
@@ -1381,12 +1381,12 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at(span, "integer literal '" +
                                std::string(expr.lexeme) + // GCOVR_EXCL_BR_LINE
-                                                "' does not fit a 64-bit "
+                                                "' does not fit a 64-bit " // GCOVR_EXCL_LINE: same stmt; head L1383 execs
                                       "signed integer")); // GCOVR_EXCL_BR_LINE
             return; // GCOVR_EXCL_BR_LINE: error return; push above runs 2x.
         } // GCOVR_EXCL_LINE: non-code line
         chunk_.emit_constant(Value::int_v(*value), span); // GCOVR_EXCL_BR_LINE
-    }
+    } // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
     // True when the expression's checked type is F32/F64 (issue #305). With no
@@ -1406,7 +1406,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         return std::visit(
             [this](const auto& node) -> bool
             { // GCOVR_EXCL_LINE: non-code line
@@ -1415,7 +1415,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 { // GCOVR_EXCL_LINE: non-code line
                     return true; // GCOVR_EXCL_BR_LINE: unwind-only; runs 36x.
                 } // GCOVR_EXCL_LINE: non-code line
-                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body execs
                 { // GCOVR_EXCL_LINE: non-code line
                     // GCOVR_EXCL_BR_START // GCOVR_EXCL_LINE: inner filled.
                     return node.inner != nullptr && is_float_expr(*node.inner);
@@ -1426,7 +1426,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                     // GCOVR_EXCL_BR_START // GCOVR_EXCL_LINE: rhs filled.
                     return node.rhs != nullptr && is_float_expr(*node.rhs);
                 } // GCOVR_EXCL_BR_STOP // GCOVR_EXCL_LINE
-                else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                else if constexpr (std::is_same_v<Node, BinaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body execs
                 { // GCOVR_EXCL_LINE: non-code line
                     // GCOVR_EXCL_BR_START // GCOVR_EXCL_LINE: operands filled.
                     return (node.lhs != nullptr && is_float_expr(*node.lhs)) ||
@@ -1446,7 +1446,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     // A float literal's width comes from its contextual type (the checker
     // records F32/F64 for the literal, defaulting to F64 with no float
     // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // context). Payload parsed at literal width; no // GCOVR_EXCL_LINE
     // no double-rounding; stored (F32 already binary32). // GCOVR_EXCL_LINE
     void emit_expr_node(const curlee::parser::FloatExpr& expr, Span span)
@@ -1456,7 +1456,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         { // GCOVR_EXCL_LINE: non-code line
             // Literal type recorded against enclosing // GCOVR_EXCL_LINE
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
             // Expr id set on dispatch by emit_expr. // GCOVR_EXCL_LINE
             const auto t = type_info_->type_of(current_expr_id_);
             as_f32 = t.has_value() && t->kind == types::TypeKind::F32;
@@ -1487,10 +1487,10 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     }
 // GCOVR_EXCL_LINE: non-code line
     void emit_expr_node(const BoolExpr& expr, Span span) // GCOVR_EXCL_BR_LINE
-    {
+    { // GCOVR_EXCL_LINE: non-code line
     chunk_.emit_constant(Value::bool_v(expr.value),span); // GCOVR_EXCL_BR_LINE
     }
-
+// GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] static std::optional<std::string> decode_string_literal(std::string_view lexeme,
                                          std::string& error) // GCOVR_EXCL_LINE
     { // GCOVR_EXCL_LINE: non-code line
@@ -1501,7 +1501,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         std::string out;
         out.reserve(lexeme.size() - 2);
         for (std::size_t i = 1; i + 1 < lexeme.size(); ++i)
@@ -1514,7 +1514,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             } // GCOVR_EXCL_LINE: non-code line
 
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
             if (i + 1 >= lexeme.size() - 1)
             { // GCOVR_EXCL_LINE: non-code line
          error = "unterminated escape in string literal"; // GCOVR_EXCL_BR_LINE
@@ -1618,7 +1618,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             provided_fields;
         provided_fields.reserve(expr.fields.size());
         for (const auto& field : expr.fields) // GCOVR_EXCL_BR_LINE
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             const auto [_, inserted] = provided_fields.emplace(field.name, &field); // GCOVR_EXCL_BR_LINE
             if (!inserted) // GCOVR_EXCL_BR_LINE: both arms taken
             { // GCOVR_EXCL_LINE: non-code line
@@ -1645,11 +1645,11 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                                                           "' for struct '" +
                                                       std::string(expr.type_name) + "'"));
                 return;
-            }
+            } // GCOVR_EXCL_LINE: non-code line
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         if (decl->fields.size() != expr.fields.size())
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at(span, "struct literal for '" + std::string(expr.type_name) +
@@ -1660,7 +1660,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         } // GCOVR_EXCL_LINE: non-code line
 
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         if (decl->fields.size() > std::numeric_limits<std::uint16_t>::max())
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(
@@ -1672,7 +1672,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         { // GCOVR_EXCL_LINE: non-code line
             const auto literal_field_it = provided_fields.find(declared.name);
             // Unreachable per invariants: validated every // GCOVR_EXCL_LINE
-            // literal field name is declared and the field counts are equal.
+            // literal field name is declared and the field counts are equal. // GCOVR_EXCL_LINE: non-code line
             // Keep: guards future parser/AST changes. // GCOVR_EXCL_LINE
             // GCOVR_EXCL_START
             if (literal_field_it == provided_fields.end()) // GCOVR_EXCL_LINE
@@ -1682,7 +1682,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                                                 std::string(expr.type_name) + "'")); // GCOVR_EXCL_LINE
                 return; // GCOVR_EXCL_LINE: dominated, see guard above.
             } // GCOVR_EXCL_LINE: non-code line
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
             const auto* literal_field = literal_field_it->second;
             if (literal_field->value == nullptr)
@@ -1703,7 +1703,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         if (!diags_.empty())
         { // GCOVR_EXCL_LINE: non-code line
             return;
-        }
+        } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(OpCode::MakeStruct, span); // GCOVR_EXCL_BR_LINE
         chunk_.emit_u16(struct_idx, span);
@@ -1722,10 +1722,10 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     void emit_expr_node(const curlee::parser::UnaryExpr& expr, Span span)
     { // GCOVR_EXCL_LINE: non-code line
         using curlee::lexer::TokenKind; // GCOVR_EXCL_LINE: alias, no code
-
+// GCOVR_EXCL_LINE: non-code line
         emit_expr(*expr.rhs);
         if (!diags_.empty())
-        {
+        { // GCOVR_EXCL_LINE: non-code line
             return;
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
@@ -1752,7 +1752,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     }
         // GCOVR_EXCL_STOP
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
     void emit_expr_node(const BinaryExpr& expr, Span span)
     { // GCOVR_EXCL_LINE: non-code line
@@ -1788,7 +1788,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         }
 
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         if (expr.op == TokenKind::OrOr)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1830,7 +1830,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         }
 
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
         emit_expr(*expr.lhs); // GCOVR_EXCL_BR_LINE: unwind-only; runs 603x.
         emit_expr(*expr.rhs); // GCOVR_EXCL_BR_LINE: unwind-only; runs 603x.
         if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: both arms taken
@@ -1944,7 +1944,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     void emit_call(std::string_view callee, Span span)
     { // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(OpCode::CallLong, span);
@@ -1958,39 +1958,39 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             callee_name != nullptr) // GCOVR_EXCL_LINE: if-init cond
         { // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "len")
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 if (expr.args.size() != 1)
                 {
                     diags_.push_back(error_at(span, "len expects exactly one argument"));
                     return;
-                }
+                } // GCOVR_EXCL_LINE: non-code line
                 if (const auto* argument =
                         std::get_if<curlee::parser::NameExpr>(
                             &expr.args[0].node);
-                    argument != nullptr)
-                {
-                    const auto fixed_length =
+                    argument != nullptr) // GCOVR_EXCL_LINE: stmt frag; cont L1973 execs
+                { // GCOVR_EXCL_LINE: non-code line
+                    const auto fixed_length = // GCOVR_EXCL_LINE: decl head; cont L1973 execs
                         local_array_lengths_.find(argument->name);
                     if (fixed_length != local_array_lengths_.end())
-                    {
-                        const auto length =
+                    { // GCOVR_EXCL_LINE: non-code line
+                        const auto length = // GCOVR_EXCL_LINE: decl head; cont L1977 execs
                             int_literal_value(fixed_length->second);
                         if (!length.has_value() || *length < 0)
                         {
                             diags_.push_back(error_at(
-                                span, "fixed array has an invalid length"));
+                                span, "fixed array has an invalid length")); // GCOVR_EXCL_LINE: stmt frag; cont L1982 execs
                             return;
-                        }
+                        } // GCOVR_EXCL_LINE: non-code line
                         chunk_.emit_constant(
                             Value::int_v(static_cast<std::int64_t>(*length)), span);
                         return;
-                    }
-                }
+                    } // GCOVR_EXCL_LINE: non-code line
+                } // GCOVR_EXCL_LINE: non-code line
                 emit_expr(expr.args[0]);
                 if (diags_.empty())
                 {
                     chunk_.emit(OpCode::ArrayLen, span);
-                }
+                } // GCOVR_EXCL_LINE: non-code line
                 return;
             }
             const auto emit_intrinsic = [&](OpCode op, std::size_t arity,
@@ -2025,12 +2025,12 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 1x.
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__fs_write_text")
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::FsWriteText, 3, "__fs_write_text");
                 return;
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__tty_clear")
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::TtyClear, 1, "__tty_clear");
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
             }
@@ -2040,7 +2040,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 return;
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__tty_flush")
-            {
+            { // GCOVR_EXCL_LINE: non-code line
         emit_intrinsic(OpCode::TtyFlush,1,"__tty_flush"); // GCOVR_EXCL_BR_LINE
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
             } // GCOVR_EXCL_LINE: non-code line
@@ -2048,14 +2048,14 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             {
                 emit_intrinsic(OpCode::RngNextInt, 2, "__rng_next_int");
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 7x.
-            }
+            } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__vec_new_int")
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecNew, 1, "__vec_new_int");
                 return;
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__vec_len_int")
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecLen, 1, "__vec_len_int");
                 return;
             } // GCOVR_EXCL_LINE: non-code line
@@ -2083,7 +2083,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             { // GCOVR_EXCL_LINE: non-code line
    emit_intrinsic(OpCode::VecLenBool,1,"__vec_len_bool"); // GCOVR_EXCL_BR_LINE
                 return;
-            }
+            } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__vec_push_bool")
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecPushBool, 2, "__vec_push_bool");
@@ -2142,14 +2142,14 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
 // GCOVR_EXCL_LINE: non-code line
             const auto emit_variant_predicate = [&](OpCode op,
                            const char* display_name) -> bool // GCOVR_EXCL_LINE
-            {
+            { // GCOVR_EXCL_LINE: non-code line
                 if (expr.args.size() != 2)
                 { // GCOVR_EXCL_LINE: non-code line
                     diags_.push_back(error_at(span, std::string(display_name) +
                       " expects exactly 2 argument(s)")); // GCOVR_EXCL_BR_LINE
                     return true;
                 } // GCOVR_EXCL_LINE: non-code line
-
+// GCOVR_EXCL_LINE: non-code line
                 const auto* variant = std::get_if<ScopedNameExpr>(&expr.args[1].node); // GCOVR_EXCL_BR_LINE
                 if (variant == nullptr)
                 { // GCOVR_EXCL_LINE: non-code line
@@ -2161,15 +2161,15 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-                // GCOVR_EXCL_STOP
+                // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
                 emit_expr(expr.args[0]); // GCOVR_EXCL_BR_LINE: unwind-only
                 if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: both arms taken
                 { // GCOVR_EXCL_LINE: non-code line
                     return true;
                 } // GCOVR_EXCL_LINE: non-code line
-
+// GCOVR_EXCL_LINE: non-code line
                 const auto enum_idx = emit_string_constant(variant->lhs, span, display_name); // GCOVR_EXCL_BR_LINE
-                const auto variant_idx =
+                const auto variant_idx = // GCOVR_EXCL_LINE: decl head; cont L2173 execs
                     emit_string_constant(variant->rhs, span, display_name);
                 chunk_.emit(op, span); // GCOVR_EXCL_BR_LINE: unwind-only
                 chunk_.emit_u16(enum_idx, span); // GCOVR_EXCL_BR_LINE

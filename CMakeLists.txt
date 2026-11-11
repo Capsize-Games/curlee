@@ -2142,6 +2142,15 @@ target_include_directories(curlee_parser_cov9_tests PRIVATE include)
 
 add_test(NAME curlee_parser_cov9_tests COMMAND curlee_parser_cov9_tests)
 
+add_executable(curlee_parser_cov10_tests
+  tests/parser_cov10_tests.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+)
+target_include_directories(curlee_parser_cov10_tests PRIVATE include)
+
+add_test(NAME curlee_parser_cov10_tests COMMAND curlee_parser_cov10_tests)
+
 add_executable(curlee_types_extra_cov2_tests
   tests/types_extra_cov2_tests.cpp
   src/lexer/lexer.cpp
@@ -2453,6 +2462,29 @@ target_include_directories(curlee_verification_checker_cov9_tests PRIVATE includ
 target_link_libraries(curlee_verification_checker_cov9_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov9_tests COMMAND curlee_verification_checker_cov9_tests)
+
+add_executable(curlee_verification_checker_cov10_tests
+  tests/verification_checker_cov10_tests.cpp
+  src/compiler/emitter.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+)
+target_include_directories(curlee_verification_checker_cov10_tests PRIVATE include)
+target_link_libraries(curlee_verification_checker_cov10_tests PRIVATE Z3::Z3)
+
+add_test(NAME curlee_verification_checker_cov10_tests COMMAND curlee_verification_checker_cov10_tests)
 
 add_executable(curlee_verification_checker_internal_cov2_tests
   tests/verification_checker_internal_cov2_tests.cpp
