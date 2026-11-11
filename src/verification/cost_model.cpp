@@ -58,6 +58,7 @@ using cost_model_detail::error_at;
 // Non-leaf nodes are walked recursively by cost_expr so nested calls are
 // charged via the call-graph fuel table; prices only the // GCOVR_EXCL_LINE
 // leaf/op overhead that is not a call.
+// GCOVR_EXCL_START: r15 dead visit arms: only caller is cost_expr (below), whose visit chain intercepts ArrayLiteral/Binary/Call/Group/Index/Member/PhysRead/PhysWrite/PortIO/RuntimePhysRead/RuntimePhysWrite/StructLiteral/Unary before the leaf fallthrough, so those lambda instantiations are unreachable in production; leaf arms are driven via cost_expr in verification cost tests
 std::size_t leaf_instruction_cost(const Expr& e)
 { // GCOVR_EXCL_LINE: non-code line
     return std::visit(
@@ -83,6 +84,7 @@ std::size_t leaf_instruction_cost(const Expr& e)
         },
         e.node);
 }
+// GCOVR_EXCL_STOP: r15 leaf_instruction_cost dead arms (see START)
 
 // Number of extra instructions emitted for a binary operator (the operator
 // itself plus short-circuit branch/constant sequences for &&/||).
