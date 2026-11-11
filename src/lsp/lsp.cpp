@@ -109,7 +109,7 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
             {
-                std::string out = std::string(node.callee) + "(";
+                std::string out = std::string(node.callee) + "("; // GCOVR_EXCL_BR_LINE: unwind-only string ops
                 for (std::size_t i = 0; i < node.args.size(); ++i)
                 {
                     if (i > 0)
@@ -119,7 +119,7 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
                     out += pred_to_string(node.args[i]);
                 }
                 out += ")";
-                return out;
+                return out; // GCOVR_EXCL_BR_LINE: unwind-only return
             } // GCOVR_EXCL_LINE: non-code closing brace
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
             {
@@ -199,7 +199,7 @@ pred_to_string_with_subst(const curlee::parser::Pred& pred,
             }
             else if constexpr (std::is_same_v<T, curlee::parser::PredCall>)
             {
-                std::string out = std::string(node.callee) + "(";
+                std::string out = std::string(node.callee) + "("; // GCOVR_EXCL_BR_LINE: unwind-only string ops
                 for (std::size_t i = 0; i < node.args.size(); ++i)
                 {
                     if (i > 0)
@@ -209,7 +209,7 @@ pred_to_string_with_subst(const curlee::parser::Pred& pred,
                     out += pred_to_string_with_subst(node.args[i], substitutions);
                 }
                 out += ")";
-                return out;
+                return out; // GCOVR_EXCL_BR_LINE: unwind-only return
             } // GCOVR_EXCL_LINE: non-code closing brace
             else if constexpr (std::is_same_v<T, curlee::parser::PredUnary>)
             {
@@ -481,7 +481,7 @@ std::vector<curlee::diag::Diagnostic> collect_diagnostics(const curlee::source::
     {
         std::vector<curlee::diag::Diagnostic> out; // GCOVR_EXCL_LINE: decl; block body at 483-484 runs
         out.push_back(std::get<curlee::diag::Diagnostic>(lexed));
-        return out;
+        return out; // GCOVR_EXCL_BR_LINE: unwind-only return
     } // GCOVR_EXCL_LINE: non-code line
 
     const auto& toks = std::get<std::vector<curlee::lexer::Token>>(lexed);

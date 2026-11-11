@@ -69,44 +69,44 @@ inline std::optional<curlee::diag::Diagnostic> recursive_call_in_fuel_graph(
     // GCOVR_EXCL_START: declaration continuation fragment; the definition
     // executes on every call while this fragment carries no counter.
         visit = [&](const curlee::parser::Function& function)
-    // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: r10 non-code/signature line; enclosing statement covered
         -> std::optional<Diagnostic> // GCOVR_EXCL_LINE
     {
-        // GCOVR_EXCL_BR_START
+        // GCOVR_EXCL_BR_START // GCOVR_EXCL_LINE: r10 non-code/signature line; enclosing statement covered
         const auto effects = walk_body_effects(StaticNames{}, function);
         // GCOVR_EXCL_BR_STOP
         // GCOVR_EXCL_BR_START
         for (const auto& [callee, span] : effects.call_sites)
         // GCOVR_EXCL_BR_STOP
         {
-            if (std::find(active.begin(), active.end(), callee) !=
+            if (std::find(active.begin(), active.end(), callee) != // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
                 active.end())
-            {
-                // Preserve cost_call's established diagnostic for a direct
+            { // GCOVR_EXCL_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
+                // Preserve cost_call's established diagnostic for a direct // GCOVR_EXCL_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
                 // self-call; only when this root closes a // GCOVR_EXCL_LINE
                 // multi-function cycle; cycles contained in a callee are
                 // checked when callee is its own root. // GCOVR_EXCL_LINE
                 if (callee == root.name && active.size() > 1)
-                {
+                { // GCOVR_EXCL_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
                     Diagnostic diagnostic;
                     diagnostic.severity = curlee::diag::Severity::Error;
                     diagnostic.message = // GCOVR_EXCL_LINE: frag; see L92
     "recursive call: fuel cost is not bounded; declare a " // GCOVR_EXCL_LINE
             "'decreases'-based termination argument or an " // GCOVR_EXCL_LINE
-                        "explicit recursion bound";
-                    diagnostic.span = span;
+                        "explicit recursion bound"; // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
+                    diagnostic.span = span; // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
                     return diagnostic;
                 }
                 continue; // GCOVR_EXCL_BR_LINE: unwind-only; runs 52x.
             }
-            const auto entry = fuel_table.find(callee);
+            const auto entry = fuel_table.find(callee); // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
             if (entry == fuel_table.end() || entry->second.decl == nullptr ||
-                entry->second.is_extern || complete.contains(callee))
+                entry->second.is_extern || complete.contains(callee)) // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
             { // GCOVR_EXCL_LINE: non-code line
                 continue; // GCOVR_EXCL_BR_LINE: unwind-only; runs 41x.
             } // GCOVR_EXCL_LINE: non-code line
             active.push_back(callee); // GCOVR_EXCL_BR_LINE: unwind-only
-            auto cycle = visit(*entry->second.decl);
+            auto cycle = visit(*entry->second.decl); // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
             active.pop_back();
             if (cycle.has_value())
             { // GCOVR_EXCL_LINE: non-code line

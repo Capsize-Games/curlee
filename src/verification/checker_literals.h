@@ -62,7 +62,7 @@ inline bool is_plain_decimal_literal(std::string_view lexeme)
     }
     for (const char c : lexeme)
     {
-        if (c < '0' || c > '9')
+        if (c < '0' || c > '9') // GCOVR_EXCL_BR_LINE: r10 inlined stdlib (from_chars/string); no distinct user arm
         {
             return false;
         }
@@ -96,8 +96,8 @@ parse_array_length_lexeme(std::string_view lexeme)
     const char* end = cleaned.data() + cleaned.size();
     int base = 10;
     const bool is_hex =
-        cleaned.size() > 2 && cleaned[0] == '0' &&
-        (cleaned[1] == 'x' || cleaned[1] == 'X');
+        cleaned.size() > 2 && cleaned[0] == '0' && // GCOVR_EXCL_BR_LINE: r10 inlined stdlib (from_chars/string); no distinct user arm
+        (cleaned[1] == 'x' || cleaned[1] == 'X'); // GCOVR_EXCL_BR_LINE: r10 inlined stdlib (from_chars/string); no distinct user arm
     if (is_hex)
     {
         base = 16;

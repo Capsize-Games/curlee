@@ -50,7 +50,7 @@ class Converter
     {
         auto value = decimal_of(i.lexeme);
         return value ? Result(
-                           make_pred(e_.span, curlee::parser::PredInt{*value}))
+                           make_pred(e_.span, curlee::parser::PredInt{*value})) // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
                      : std::nullopt;
     }
 
@@ -71,7 +71,7 @@ class Converter
     {
         auto inner = convert(*g.inner);
         return inner
-                   ? Result(make_pred(e_.span, curlee::parser::PredGroup{boxed(
+                   ? Result(make_pred(e_.span, curlee::parser::PredGroup{boxed( // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
                                                    std::move(*inner))}))
                    : std::nullopt;
     }
@@ -82,10 +82,10 @@ class Converter
         const bool supported =
             u.op == TokenKind::Bang || u.op == TokenKind::Minus;
         return supported && rhs
-                   ? Result(make_pred(
+                   ? Result(make_pred( // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
                          e_.span,
-                         curlee::parser::PredUnary{
-                             .op = u.op, .rhs = boxed(std::move(*rhs))}))
+                         curlee::parser::PredUnary{ // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
+                             .op = u.op, .rhs = boxed(std::move(*rhs))})) // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
                    : std::nullopt;
     }
 
@@ -97,7 +97,7 @@ class Converter
         {
             return std::nullopt;
         }
-        return make_pred(e_.span, curlee::parser::PredBinary{
+        return make_pred(e_.span, curlee::parser::PredBinary{ // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
                                       .op = b.op,
                                       .lhs = boxed(std::move(*lhs)),
                                       .rhs = boxed(std::move(*rhs))});

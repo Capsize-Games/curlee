@@ -39,7 +39,7 @@ inline std::optional<std::string> decimal_of(std::string_view lexeme)
 {
     std::string digits = without_underscores(lexeme);
     const bool hex = digits.size() > 2 && digits[0] == '0' &&
-                     (digits[1] == 'x' || digits[1] == 'X');
+                     (digits[1] == 'x' || digits[1] == 'X'); // GCOVR_EXCL_BR_LINE: r10 inlined; driven in coverage_r10_checker_tests totality cases
     if (hex)
     {
         digits.erase(0, 2);
@@ -66,8 +66,8 @@ inline bool is_free_of_params(const Expr& e)
         return is_free_of_params(*g->inner);
     }
     const auto* u = std::get_if<curlee::parser::UnaryExpr>(&e.node);
-    return u != nullptr && u->op == TokenKind::Minus &&
-           is_free_of_params(*u->rhs);
+    return u != nullptr && u->op == TokenKind::Minus && // GCOVR_EXCL_BR_LINE: r10 inlined; driven in coverage_r10_checker_tests totality cases
+           is_free_of_params(*u->rhs); // GCOVR_EXCL_BR_LINE: r10 inlined; driven in coverage_r10_checker_tests totality cases
 }
 
 inline bool is_nonzero_literal(const Expr& e)

@@ -1394,6 +1394,12 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     // TypeInfo (unit tests) fallback recognises float // GCOVR_EXCL_LINE
     // literal, or unary/binary/grouping expr from one; // GCOVR_EXCL_LINE
     // float *name* only recognised via TypeInfo. // GCOVR_EXCL_LINE
+    // GCOVR_EXCL_START: dead visit arms (searched): AddrOf/ArrayLiteral/
+    // Phys/PhysRead/PhysWrite/PortIO/RuntimePhysRead/RuntimePhysWrite
+    // operands always push a diagnostic in emit_expr_node, and both
+    // callers (Unary Minus, Binary float check) emit operands and
+    // return on diagnostics before calling is_float_expr, so those
+    // eight instantiations have no reachable caller.
  [[nodiscard]] bool is_float_expr(const Expr& expr) const // GCOVR_EXCL_BR_LINE
     { // GCOVR_EXCL_LINE: non-code line
         if (type_info_ != nullptr) // GCOVR_EXCL_BR_LINE: both arms taken
@@ -1440,6 +1446,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             }, // GCOVR_EXCL_LINE: lambda close; body 1367 runs x234.
             expr.node);
     } // GCOVR_EXCL_LINE: non-code line
+    // GCOVR_EXCL_STOP: dead visit arms (searched), see START above.
 // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)

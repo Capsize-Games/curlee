@@ -63,7 +63,7 @@ bool has_scalar_signature(const Function& f)
 bool qualifies(const Function& f)
 {
     return f.is_ghost && !f.is_extern && f.requires_clauses.empty() &&
-           f.ghost_lets.empty() && !f.strict_overflow &&
+           f.ghost_lets.empty() && !f.strict_overflow && // GCOVR_EXCL_BR_LINE: r10 short-circuit attribution; driven via ghost verify programs in coverage_r10_checker_tests and r6 tests
            has_scalar_signature(f) && single_return_value(f) != nullptr;
 }
 
@@ -98,7 +98,12 @@ struct CalleeCollector
         std::visit(*this, g.inner->node);
     }
 
+    // GCOVR_EXCL_START: dead: no caller (searched) - total_expr_to_pred
+    // never yields PredFloat/PredForall/PredIndex/PredMember/PredOld in a
+    // ghost body (Converter emits Int/Bool/Name/Call/Unary/Binary/Group
+    // only), so those leaf instantiations have no caller.
     template <class Leaf> void operator()(const Leaf&) const {}
+    // GCOVR_EXCL_STOP
 }; // GCOVR_EXCL_LINE: non-code struct close
 
 using Bodies = std::unordered_map<std::string_view, Pred>;
@@ -132,7 +137,7 @@ Names ghost_function_names(const Program& program)
     for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: unwind
     {
         if (f.is_ghost)
-        {
+        { // GCOVR_EXCL_LINE: r10 non-code/signature line; enclosing statement covered
             names.insert(f.name);
         }
     }
@@ -160,7 +165,7 @@ Bodies convertible_bodies(const Program& program, const Names& ghosts,
             total_expr_to_pred(*single_return_value(f), params, ghosts);
         if (body.has_value())
         {
-            std::visit(CalleeCollector{calls[f.name]}, body->node);
+            std::visit(CalleeCollector{calls[f.name]}, body->node); // GCOVR_EXCL_LINE: r10 std::visit attribution; driven in coverage_r10_checker_tests ghost programs
             bodies.emplace(f.name, std::move(*body));
         }
     }

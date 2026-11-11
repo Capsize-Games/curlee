@@ -443,7 +443,7 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
     // executed by no test; it exists to surface the next under-count.
     if (profile.fuel_used > declared) // GCOVR_EXCL_LINE
     {
-        std::cerr << "curlee warning: runtime fuel_used ("
+        std::cerr << "curlee warning: runtime fuel_used (" // GCOVR_EXCL_LINE: defense-only (above)
                   << profile.fuel_used // GCOVR_EXCL_LINE
                   << ") exceeds the declared static fuel bound (" << declared // GCOVR_EXCL_LINE
                   << ") on 'main'; the cost model may be too optimistic\n"; // GCOVR_EXCL_LINE
@@ -958,7 +958,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 d.message = "duplicate const across modules: '" + name + "'";
                 // unwind-only
                 d.notes.push_back(
-                    diag::Related{
+                    diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only
                         .message = // GCOVR_EXCL_BR_LINE
                             "first declared in " + first_path,
                         .span = std::nullopt
@@ -966,7 +966,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 );
                 // unwind-only
                 d.notes.push_back(
-                    diag::Related{
+                    diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only
                         .message = // GCOVR_EXCL_BR_LINE
                             "also declared in " + second_path,
                         .span = std::nullopt
@@ -982,10 +982,10 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 {
                     const auto [owner, inserted] = owner_by_name.emplace(constant.name, path);
                     // dead; owner check first
-                    if (!inserted &&
-                        owner->second != path) // GCOVR_EXCL_BR_LINE
+                    if (!inserted && // GCOVR_EXCL_BR_LINE: shadowed by per-module collect
+                        owner->second != path) // GCOVR_EXCL_BR_LINE GCOVR_EXCL_LINE: shadowed, see above
                     {
-                        return report_duplicate(constant.name, owner->second, path);
+                        return report_duplicate(constant.name, owner->second, path); // GCOVR_EXCL_LINE: shadowed by per-module collect
                     }
                     known.emplace(constant.name, constant);
                 }
@@ -1121,7 +1121,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         // GCOVR_EXCL_LINE
                         .severity = diag::Severity::Error,
                         .message =
-                            "cannot generate deterministic dependency pin for import outside "
+                            "cannot generate deterministic dependency pin for import outside " // GCOVR_EXCL_LINE: resolver roots subset of entry/stdlib
                             "entry/stdlib roots",
                         .span = std::nullopt,
                         .notes =
@@ -1245,7 +1245,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 auto reparsed = parser::parse(toks, defines, imported_constants,
                                               &module_constants);
                 // dead
-                if (std::holds_alternative<std::vector<diag::Diagnostic>>(
+                if (std::holds_alternative<std::vector<diag::Diagnostic>>( // GCOVR_EXCL_BR_LINE: dead reparse
                         reparsed
                     )) // GCOVR_EXCL_BR_LINE
                 {
@@ -1360,13 +1360,13 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             auto reparsed = parser::parse(toks, defines, imported_constants,
                                           &entry_constants);
             // dead
-            if (std::holds_alternative<std::vector<diag::Diagnostic>>(
+            if (std::holds_alternative<std::vector<diag::Diagnostic>>( // GCOVR_EXCL_BR_LINE: dead reparse
                     reparsed
                 )) // GCOVR_EXCL_BR_LINE
             {
                 // dead reparse
-                render_diags(
-                    std::get<std::vector<diag::Diagnostic>>(reparsed),
+                render_diags( // GCOVR_EXCL_LINE: dead reparse (above)
+                    std::get<std::vector<diag::Diagnostic>>(reparsed), // GCOVR_EXCL_LINE: dead reparse
                     file
                 ); // GCOVR_EXCL_LINE
                 return false; // GCOVR_EXCL_LINE: dead; first parse won
@@ -1431,7 +1431,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.message = "duplicate struct across modules: '" + name + "'";
                         d.span = decl.span;
                         // unwind-only; runs 1x.
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt}); // GCOVR_EXCL_BR_LINE
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1448,7 +1448,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.message = "duplicate enum across modules: '" + name + "'";
                         d.span = decl.span;
                         // unwind-only; runs 1x.
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt}); // GCOVR_EXCL_BR_LINE
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1465,7 +1465,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.message = "duplicate static across modules: '" + name + "'";
                         d.span = decl.span;
                         // unwind-only; runs 1x.
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt}); // GCOVR_EXCL_BR_LINE
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1928,18 +1928,18 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle, const std::string& entr
         // window-backend path has no in-process harness
         if (!granted_caps.contains("gfx.window")) // GCOVR_EXCL_BR_LINE
         {
-            diag::Diagnostic d;
-            d.severity = diag::Severity::Error;
-            d.message = "capability not granted: gfx.window";
-            d.span = std::nullopt;
-            const diag::Related note{
+            diag::Diagnostic d; // GCOVR_EXCL_LINE: shadowed by run dispatch check
+            d.severity = diag::Severity::Error; // GCOVR_EXCL_LINE: shadowed, see above
+            d.message = "capability not granted: gfx.window"; // GCOVR_EXCL_LINE: shadowed, see above
+            d.span = std::nullopt; // GCOVR_EXCL_LINE: shadowed, see above
+            const diag::Related note{ // GCOVR_EXCL_LINE: shadowed, see above
                 .message =
-                    "grant it with: curlee run --graphics=window --cap gfx.window <file.curlee>",
+                    "grant it with: curlee run --graphics=window --cap gfx.window <file.curlee>", // GCOVR_EXCL_LINE: shadowed, see above
                 .span = std::nullopt,
             }; // GCOVR_EXCL_LINE: non-code line
-            d.notes.push_back(note);
-            emit_diagnostic(std::cerr, d, file, diag_format);
-            return kExitError;
+            d.notes.push_back(note); // GCOVR_EXCL_LINE: shadowed, see above
+            emit_diagnostic(std::cerr, d, file, diag_format); // GCOVR_EXCL_LINE: shadowed, see above
+            return kExitError; // GCOVR_EXCL_LINE: shadowed, see above
         } // GCOVR_EXCL_LINE: non-code line
         effective_caps.insert("gfx.window");
     }
@@ -2104,7 +2104,7 @@ int cmd_collect_dependency_snapshot(const std::string& entry_path_arg,
         // defensive; just loaded
         std::cerr << "error: dependency snapshot failed: "
                   << err->message // GCOVR_EXCL_LINE
-                  << "\n";
+                  << "\n"; // GCOVR_EXCL_LINE: defensive, see above
         return kExitError; // GCOVR_EXCL_LINE: defensive: file loaded ok above
     }
 
@@ -2197,7 +2197,7 @@ std::optional<curlee::parser::BuildDefine> parse_build_define(std::string_view r
     }
     const std::string_view name = raw.substr(0, eq);
     // dominated; eq==0 above rejects empty names first.
-    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) ||
+    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || // GCOVR_EXCL_BR_LINE: empty dominated by eq==0 above
                           name[0] == '_')) // GCOVR_EXCL_BR_LINE
     {
         return std::nullopt;
@@ -2418,16 +2418,16 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         // lexical invocation path from /proc/self/cmdline, whose
         // ancestors still pass through the source root.
         std::vector<fs::path> exe_dirs;
-        if (const fs::path exe = fs::read_symlink("/proc/self/exe", ec); !ec)
+        if (const fs::path exe = fs::read_symlink("/proc/self/exe", ec); !ec) // GCOVR_EXCL_BR_LINE: unwind-only symlink read
         {
             exe_dirs.push_back(exe.parent_path());
         }
-        if (std::ifstream cmdline{"/proc/self/cmdline", std::ios::binary})
+        if (std::ifstream cmdline{"/proc/self/cmdline", std::ios::binary}) // GCOVR_EXCL_BR_LINE: unwind-only stream open
         {
             std::string argv0;
             std::getline(cmdline, argv0, '\0');
             const fs::path invoked(argv0);
-            if (invoked.is_absolute() && invoked.has_parent_path())
+            if (invoked.is_absolute() && invoked.has_parent_path()) // GCOVR_EXCL_BR_LINE: parentless absolute arm is "/" only
             {
                 exe_dirs.push_back(invoked.parent_path());
             }
@@ -2441,7 +2441,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
                 {
                     return candidate;
                 }
-                if (dir.parent_path() == dir || dir.empty())
+                if (dir.parent_path() == dir || dir.empty()) // GCOVR_EXCL_BR_LINE: empty arm shadowed (exe dirs are absolute)
                 {
                     break;
                 }

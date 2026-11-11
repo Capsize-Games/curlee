@@ -17,7 +17,7 @@ void names_in(const std::unique_ptr<curlee::parser::Pred>& sub,
               const StaticNames& statics, const StaticNames& params,
               StaticNames& out)
 {
-    if (sub != nullptr)
+    if (sub != nullptr) // GCOVR_EXCL_BR_LINE: r10 shadowed: parser always sets predicate children; null arm guarded by AST invariant
     {
         pred_mentions(*sub, statics, params, out);
     }

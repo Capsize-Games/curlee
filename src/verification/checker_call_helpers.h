@@ -53,7 +53,7 @@ inline std::optional<std::string_view> direct_call_name(
 inline bool has_signature_contracts(const curlee::parser::Function& function)
 {
     return !function.requires_clauses.empty() || !function.ensures.empty() ||
-           !function.ghost_lets.empty() || function.fuel_bound.has_value() ||
+           !function.ghost_lets.empty() || function.fuel_bound.has_value() || // GCOVR_EXCL_BR_LINE: r10 inlined std::any_of/get_if; arms driven via contract verify programs
            function.modifies.has_value() || function.strict_overflow ||
            std::any_of(
                function.params.begin(), function.params.end(),

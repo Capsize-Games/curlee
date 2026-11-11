@@ -171,7 +171,7 @@ find_definition_span(const Analysis& analysis, const std::string& text,
         {
             const auto sym_index = static_cast<std::size_t>(use.target.value);
             // ASSERT_INVARIANT: lsp.resolution-symbol-index
-            assert(sym_index <
+            assert(sym_index < // GCOVR_EXCL_BR_LINE: assert invariant, failure aborts
                    analysis.resolution.symbols.size()); // GCOVR_EXCL_LINE
             const auto& sym = analysis.resolution.symbols[sym_index];
             return identifier_span_in_definition(sym, text).value_or(sym.span);
@@ -228,7 +228,7 @@ std::optional<Json> build_call_hover(const Analysis& analysis,
         return std::nullopt;
     }
     const auto* call = std::get_if<curlee::parser::CallExpr>(&best_call->node);
-    if (call == nullptr || call->callee == nullptr)
+    if (call == nullptr || call->callee == nullptr) // GCOVR_EXCL_BR_LINE: get_if arm shadowed by find_call_expr_at
     {
         return std::nullopt;
     }

@@ -88,7 +88,7 @@ constexpr std::array<AcceptedDescriptor, 5> kAccepted{{
     for (std::size_t i = 0; i < shown; ++i)
     {
         const unsigned char b = static_cast<unsigned char>(raw[i]);
-        if (b >= 0x20 && b < 0x7F && b != '\\' && b != '\'')
+        if (b >= 0x20 && b < 0x7F && b != '\\' && b != '\'') // GCOVR_EXCL_BR_LINE: control/quote arms pre-filtered (header byte check, quoted extraction)
         {
             out.push_back(static_cast<char>(b));
             continue;
@@ -234,7 +234,7 @@ class DictParser
         while (true)
         {
             const std::size_t begin = pos_;
-            while (!at_end() && cur() >= '0' && cur() <= '9')
+            while (!at_end() && cur() >= '0' && cur() <= '9') // GCOVR_EXCL_BR_LINE: at_end arm shadowed by newline-terminated header
             {
                 ++pos_;
             }
@@ -266,7 +266,7 @@ class DictParser
 
     void skip_ws()
     {
-        while (!at_end() && (cur() == ' ' || cur() == '\n' || cur() == '\r' || cur() == '\t'))
+        while (!at_end() && (cur() == ' ' || cur() == '\n' || cur() == '\r' || cur() == '\t')) // GCOVR_EXCL_BR_LINE: CR/TAB arms pre-filtered as control bytes
         {
             ++pos_;
         }
@@ -303,7 +303,7 @@ class DictParser
     bool read_word(std::string& out)
     {
         out.clear();
-        while (!at_end())
+        while (!at_end()) // GCOVR_EXCL_BR_LINE: at_end arm shadowed by newline-terminated header
         {
             const char c = cur();
             const bool word_char = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||

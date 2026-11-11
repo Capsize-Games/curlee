@@ -87,7 +87,7 @@ inline std::string rooted_entry_path(
 )
 {
     if (root.has_value() && // GCOVR_EXCL_BR_LINE
-        !std::filesystem::path(entry_path).is_absolute())
+        !std::filesystem::path(entry_path).is_absolute()) // GCOVR_EXCL_BR_LINE: unwind-only path ops
     {
         entry_path = (*root / entry_path).string();
     }

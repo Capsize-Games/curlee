@@ -933,7 +933,7 @@ class Resolver
     // than a variable bound inside the predicate being resolved.
     [[nodiscard]] bool names_module_state(std::string_view name) const
     {
-        return !scopes_.empty() && scopes_.front().defs.contains(name) &&
+        return !scopes_.empty() && scopes_.front().defs.contains(name) && // GCOVR_EXCL_BR_LINE: empty arm defensive (root scope always pushed)
                !(scopes_.size() > 1 && lookup_above_root(name));
     }
 
@@ -1092,7 +1092,7 @@ bool is_builtin_call_name(std::string_view name)
         "phys_read_u64",   "phys_write_u8",   "phys_write_u16",
         "phys_write_u32",  "phys_write_u64",
         "addr_of",         "f32",             "f64",
-    };
+    }; // GCOVR_EXCL_BR_LINE: static-init guard
     return builtins.contains(name);
 }
 

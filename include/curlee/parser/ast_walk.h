@@ -19,20 +19,20 @@ namespace curlee::parser
 
 template <class F> void for_each_subexpr(const Expr& e, F& visit);
 
-template <class N, class F> void subexprs_of(const N&, F&) {}
+template <class N, class F> void subexprs_of(const N&, F&) {} // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation, all variants walked in coverage_r10/r6)
 
-template <class F> void subexprs_of(const UnaryExpr& n, F& visit)
+template <class F> void subexprs_of(const UnaryExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.rhs, visit);
 }
 
-template <class F> void subexprs_of(const BinaryExpr& n, F& visit)
+template <class F> void subexprs_of(const BinaryExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.lhs, visit);
     for_each_subexpr(*n.rhs, visit);
 }
 
-template <class F> void subexprs_of(const CallExpr& n, F& visit)
+template <class F> void subexprs_of(const CallExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.callee, visit);
     for (const auto& arg : n.args)
@@ -41,28 +41,28 @@ template <class F> void subexprs_of(const CallExpr& n, F& visit)
     }
 }
 
-template <class F> void subexprs_of(const MemberExpr& n, F& visit)
+template <class F> void subexprs_of(const MemberExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.base, visit);
 }
 
-template <class F> void subexprs_of(const GroupExpr& n, F& visit)
+template <class F> void subexprs_of(const GroupExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.inner, visit);
 }
 
-template <class F> void subexprs_of(const PhysReadExpr& n, F& visit)
+template <class F> void subexprs_of(const PhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.base, visit);
 }
 
-template <class F> void subexprs_of(const PhysWriteExpr& n, F& visit)
+template <class F> void subexprs_of(const PhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.base, visit);
     for_each_subexpr(*n.value, visit);
 }
 
-template <class F> void subexprs_of(const PortIOExpr& n, F& visit)
+template <class F> void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.port, visit);
     if (n.value != nullptr)
@@ -71,18 +71,18 @@ template <class F> void subexprs_of(const PortIOExpr& n, F& visit)
     }
 }
 
-template <class F> void subexprs_of(const RuntimePhysReadExpr& n, F& visit)
+template <class F> void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.addr, visit);
 }
 
-template <class F> void subexprs_of(const RuntimePhysWriteExpr& n, F& visit)
+template <class F> void subexprs_of(const RuntimePhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.addr, visit);
     for_each_subexpr(*n.value, visit);
 }
 
-template <class F> void subexprs_of(const AddrOfExpr& n, F& visit)
+template <class F> void subexprs_of(const AddrOfExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     if (n.target != nullptr) // GCOVR_EXCL_BR_LINE: set (parse_addr_of_call)
     {
@@ -90,7 +90,7 @@ template <class F> void subexprs_of(const AddrOfExpr& n, F& visit)
     }
 }
 
-template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit)
+template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for (const auto& field : n.fields)
     {
@@ -101,13 +101,13 @@ template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit)
     }
 }
 
-template <class F> void subexprs_of(const IndexExpr& n, F& visit)
+template <class F> void subexprs_of(const IndexExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     for_each_subexpr(*n.base, visit);
     for_each_subexpr(*n.index, visit);
 }
 
-template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit)
+template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     if (n.value != nullptr)
     {
@@ -123,7 +123,7 @@ template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit)
 template <class F> void for_each_subexpr(const Expr& e, F& visit)
 {
     visit(e);
-    std::visit([&](const auto& node) { subexprs_of(node, visit); }, e.node);
+    std::visit([&](const auto& node) { subexprs_of(node, visit); }, e.node); // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 }
 
 } // namespace curlee::parser

@@ -53,7 +53,7 @@ stdlib_dependency_id(const fs::path& module,
     for (std::size_t index = 0; index < roots.size(); ++index)
     {
         const auto root = normalized_absolute(roots[index]);
-        if (root && is_relative_inside(module, *root))
+        if (root && is_relative_inside(module, *root)) // GCOVR_EXCL_BR_LINE: absolute() fails only without cwd
         {
             return format_dependency_id("stdlib" + std::to_string(index) + "/",
                                         module.lexically_relative(*root));

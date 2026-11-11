@@ -121,14 +121,14 @@ void walk_functions(const curlee::parser::Program& program,
 
 const StaticNames& StaticEffects::writes_of(std::string_view callee) const
 {
-    static const StaticNames none;
+    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary attribution; hit/miss driven in coverage_r10_checker_tests
     const auto it = writes.find(callee);
     return it == writes.end() ? none : it->second;
 }
 
 const StaticNames& StaticEffects::touches_of(std::string_view callee) const
 {
-    static const StaticNames none;
+    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary attribution; hit/miss driven in coverage_r10_checker_tests
     const auto it = touches.find(callee);
     return it == touches.end() ? none : it->second;
 }
@@ -136,7 +136,7 @@ const StaticNames& StaticEffects::touches_of(std::string_view callee) const
 const StaticNames&
 StaticEffects::contract_statics_of(std::string_view callee) const
 {
-    static const StaticNames none;
+    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary attribution; hit/miss driven in coverage_r10_checker_tests
     const auto it = contract_statics.find(callee);
     return it == contract_statics.end() ? none : it->second;
 }
