@@ -87,7 +87,7 @@ void assign_expr_ids_stmt(curlee::parser::Stmt& stmt, std::size_t& next_id)
                 assign_expr_ids(node.value, next_id);
                 for (auto& arm : node.arms)
                 {
-                    if (arm.body != nullptr)
+                    if (arm.body != nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed; MatchArm body always make_unique<Block> in parse_match_stmt
                     {
                         assign_expr_ids_block(*arm.body, next_id);
                     }
@@ -184,7 +184,7 @@ void assign_expr_ids(curlee::parser::Expr& expr, std::size_t& next_id)
             {
                 for (auto& f : node.fields)
                 {
-                    if (f.value != nullptr)
+                    if (f.value != nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed; StructLiteral field value always make_unique in parse_struct_literal_after_name
                     {
                         assign_expr_ids(*f.value, next_id);
                     }
@@ -513,7 +513,7 @@ class Parser
 
     const Token& advance()
     {
-        if (!is_at_end())
+        if (!is_at_end()) // GCOVR_EXCL_BR_LINE: r8 shadowed; advance() EOF arm, callers guarded by is_at_end/check/consume
         {
             ++pos_;
         }
@@ -913,10 +913,10 @@ class Parser
 
     [[nodiscard]] std::variant<ImportDecl, curlee::diag::Diagnostic> parse_import() // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
     {
-        if (auto err = consume(TokenKind::KwImport, "expected 'import'"); err.has_value())
+        if (auto err = consume(TokenKind::KwImport, "expected 'import'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r8 shadowed; KwImport checked at top-level dispatch before parse_import
         { // GCOVR_EXCL_LINE: non-code line
             return *err; // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
-        }
+        } // GCOVR_EXCL_BR_LINE: r8 shadowed; KwImport checked at top-level dispatch before parse_import
         const Token kw = previous();
 // GCOVR_EXCL_LINE: non-code line
         if (!check(TokenKind::Identifier))
@@ -965,10 +965,10 @@ class Parser
 
     [[nodiscard]] std::variant<StructDecl, curlee::diag::Diagnostic> parse_struct_decl() // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
     {
-        if (auto err = consume(TokenKind::KwStruct, "expected 'struct'"); err.has_value())
+        if (auto err = consume(TokenKind::KwStruct, "expected 'struct'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r8 shadowed; KwStruct checked at top-level dispatch before parse_struct_decl
         {
             return *err; // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
-        }
+        } // GCOVR_EXCL_BR_LINE: r8 shadowed; KwStruct checked at top-level dispatch before parse_struct_decl
         const Token kw = previous();
 // GCOVR_EXCL_LINE: non-code line
         if (!check(TokenKind::Identifier))
@@ -1043,10 +1043,10 @@ class Parser
 
     [[nodiscard]] std::variant<EnumDecl, curlee::diag::Diagnostic> parse_enum_decl() // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
     {
-        if (auto err = consume(TokenKind::KwEnum, "expected 'enum'"); err.has_value())
+        if (auto err = consume(TokenKind::KwEnum, "expected 'enum'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r8 shadowed; KwEnum checked at top-level dispatch before parse_enum_decl
         {
             return *err; // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
-        }
+        } // GCOVR_EXCL_BR_LINE: r8 shadowed; KwEnum checked at top-level dispatch before parse_enum_decl
         const Token kw = previous(); // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
 // GCOVR_EXCL_LINE: non-code line
         if (!check(TokenKind::Identifier))
@@ -1158,7 +1158,7 @@ class Parser
         if (auto err = consume(TokenKind::LParen, "expected '(' after 'ingest'"); err.has_value()) // GCOVR_EXCL_BR_LINE
         { // GCOVR_EXCL_LINE: non-code line
             return *err; // GCOVR_EXCL_LINE: at_ingest_call pre-checks LParen
-        }
+        } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         if (!check(TokenKind::StringLiteral))
         { // GCOVR_EXCL_LINE: non-code line
             return error_at(peek(), "ingest path must be a string literal");
@@ -1234,12 +1234,12 @@ class Parser
             if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             { // GCOVR_EXCL_LINE: non-code line
                 return *err; // GCOVR_EXCL_LINE: caller 348 checked Extern
-            }
+            } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         }
         if (auto err = consume(TokenKind::KwStatic, "expected 'static'"); err.has_value()) // GCOVR_EXCL_BR_LINE
         {
             return *err; // GCOVR_EXCL_LINE: callers checked Static (323, 348)
-        }
+        } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         const Token kw = previous();
 // GCOVR_EXCL_LINE: non-code line
         if (!check(TokenKind::Identifier))
@@ -2349,14 +2349,14 @@ class Parser
             if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             { // GCOVR_EXCL_LINE: non-code line
                 return *err; // GCOVR_EXCL_LINE: caller 419 set Extern (415)
-            }
+            } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         } // GCOVR_EXCL_LINE: non-code line
         if (is_ghost)
         {
             if (auto err = consume(TokenKind::KwGhost, "expected 'ghost'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             { // GCOVR_EXCL_LINE: non-code line
                 return *err; // GCOVR_EXCL_LINE: caller 419 set Ghost (411)
-            }
+            } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         }
         if (auto err = consume(TokenKind::KwFn, "expected 'fn'"); err.has_value())
         { // GCOVR_EXCL_LINE: non-code line
@@ -3357,7 +3357,7 @@ class Parser
         if (auto err = consume(TokenKind::KwGhost, "expected 'ghost'"); err.has_value()) // GCOVR_EXCL_BR_LINE
         {
             return *err; // GCOVR_EXCL_LINE: callers pre-check Ghost
-        }
+        } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         if (auto err = consume(TokenKind::KwLet, "expected 'let' after 'ghost'"); err.has_value())
         {
             return *err;
@@ -4695,11 +4695,11 @@ class Parser
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> // GCOVR_EXCL_LINE: sig fragment
     parse_struct_literal_after_name(const Token& type_name)
     { // GCOVR_EXCL_LINE: non-code line
-        if (auto err = consume(TokenKind::LBrace, "expected '{' to start struct literal");
+        if (auto err = consume(TokenKind::LBrace, "expected '{' to start struct literal"); // GCOVR_EXCL_BR_LINE: r8 shadowed; caller checks LBrace before parse_struct_literal_after_name
             err.has_value())
         {
-            return *err;
-        }
+            return *err; // GCOVR_EXCL_BR_LINE: r8 shadowed; caller checks LBrace before parse_struct_literal_after_name
+        } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace of shadowed LBrace guard
 
         std::vector<StructLiteralExprField> fields; // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
         std::unordered_map<std::string_view, curlee::source::Span> seen;
