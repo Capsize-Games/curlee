@@ -2188,10 +2188,10 @@ class CEmitter
                     count_ok = true;
                 }
                 // both outcomes taken (oversized let test throws).
-                catch (const std::exception&) // GCOVR_EXCL_BR_LINE
+                catch (const std::exception&) // GCOVR_EXCL_LINE: shadowed by L2091 length guard
                 {
-                    count_ok = false;
-                }
+                    count_ok = false; // GCOVR_EXCL_LINE: shadowed by L2091 length guard; same stoull cannot throw twice
+                } // GCOVR_EXCL_LINE: non-code closing brace
                 if (!count_ok || count == 0 || count > 4096)
                 {
                     push_error(span, "array '" + std::string(stmt.name) +

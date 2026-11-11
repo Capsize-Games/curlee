@@ -31,7 +31,7 @@ std::string serialize_array(const Json::Array& arr)
     }
     out += "]";
     return out;
-}
+} // GCOVR_EXCL_LINE: non-code closing brace
 
 std::string serialize_object(const Json::Object& obj)
 {

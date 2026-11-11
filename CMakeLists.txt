@@ -3497,6 +3497,15 @@ add_executable(curlee_coverage_r8_vm_tests
 )
 target_include_directories(curlee_coverage_r8_vm_tests PRIVATE include)
 add_test(NAME curlee_coverage_r8_vm_tests COMMAND curlee_coverage_r8_vm_tests)
+add_executable(curlee_coverage_r9_vm_types_tests
+  tests/coverage_r9_vm_types_tests.cpp
+  src/vm/vm.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+)
+target_include_directories(curlee_coverage_r9_vm_types_tests PRIVATE include)
+add_test(NAME curlee_coverage_r9_vm_types_tests COMMAND curlee_coverage_r9_vm_types_tests)
 
 add_executable(curlee_vm_float_cov2_tests
   tests/vm_float_cov2_tests.cpp
@@ -3595,3 +3604,52 @@ add_executable(curlee_coverage_r8_other_tests
 )
 target_include_directories(curlee_coverage_r8_other_tests PRIVATE include)
 add_test(NAME curlee_coverage_r8_other_tests COMMAND curlee_coverage_r8_other_tests)
+
+add_executable(curlee_coverage_r9_tests
+  tests/coverage_r9_tests.cpp
+  src/compiler/emitter.cpp
+  src/codegen/codegen.cpp
+  src/interop/npy_reader.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_LSP_JSON_SOURCES}
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+  src/vm/vm.cpp
+)
+target_include_directories(curlee_coverage_r9_tests PRIVATE include)
+add_test(NAME curlee_coverage_r9_tests COMMAND curlee_coverage_r9_tests)
+
+add_executable(curlee_coverage_r9_verification_tests
+  tests/coverage_r9_verification_tests.cpp
+)
+target_include_directories(curlee_coverage_r9_verification_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r9_verification_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+add_test(NAME curlee_coverage_r9_verification_tests
+  COMMAND curlee_coverage_r9_verification_tests)
+
+add_executable(curlee_coverage_r9_parser_checker_tests
+  tests/coverage_r9_parser_checker_tests.cpp
+  src/compiler/emitter.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+  src/verification/checker.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+)
+target_include_directories(curlee_coverage_r9_parser_checker_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r9_parser_checker_tests PRIVATE Z3::Z3)
+add_test(NAME curlee_coverage_r9_parser_checker_tests COMMAND curlee_coverage_r9_parser_checker_tests)

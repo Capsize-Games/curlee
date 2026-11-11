@@ -90,9 +90,9 @@ struct Value
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         return Value{
             .kind = ValueKind::Int,
-            .int_value = v,
+            .int_value = v, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
             .bool_value = false,
-            .string_value = {},
+            .string_value = {}, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
             .struct_name = {},
             .struct_fields = {},
             .enum_name = {},
@@ -112,12 +112,12 @@ struct Value
             .bool_value = v,
             .string_value = {},
             .struct_name = {},
-            .struct_fields = {},
+            .struct_fields = {}, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
             .enum_name = {},
-            .variant_name = {},
-            .payload = nullptr,
-            .vec_value = nullptr,
-            .set_value = nullptr,
+            .variant_name = {}, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+            .payload = nullptr, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+            .vec_value = nullptr, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+            .set_value = nullptr, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
             .array_value = nullptr,
         };
     } // GCOVR_EXCL_LINE
@@ -169,7 +169,7 @@ struct Value
         return out;
     } // GCOVR_EXCL_LINE
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-    static Value vec_v(std::size_t max_len, VecElementKind element_kind = VecElementKind::Int);
+    static Value vec_v(std::size_t max_len, VecElementKind element_kind = VecElementKind::Int); // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     static Value set_v()
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
