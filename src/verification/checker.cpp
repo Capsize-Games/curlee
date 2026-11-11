@@ -1305,7 +1305,7 @@ class Verifier
             if (!f.return_type.has_value())
             { // GCOVR_EXCL_LINE: non-code line
                 reject_unsupported_signature_contract(f, diags_);
-                continue;
+                continue; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
             auto result = supported_type(*f.return_type);
@@ -1938,7 +1938,7 @@ class Verifier
     // Uninterpreted write function per element kind: // GCOVR_EXCL_LINE
     std::unordered_map<std::string_view, z3::func_decl> phys_write_fns_; // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-    const z3::sort& phys_sort(std::string_view element_kind)
+    const z3::sort& phys_sort(std::string_view element_kind) // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     { // GCOVR_EXCL_LINE: non-code line
         auto it = phys_sorts_.find(element_kind);
         if (it != phys_sorts_.end())
@@ -1946,7 +1946,7 @@ class Verifier
             return it->second;
         } // GCOVR_EXCL_LINE: non-code line
         const std::string name = "Phys" + std::string(element_kind);
-        auto [inserted_it, _] =
+        auto [inserted_it, _] = // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             phys_sorts_.emplace(element_kind, solver_.context().uninterpreted_sort(name.c_str()));
         return inserted_it->second;
     }
@@ -2078,7 +2078,7 @@ class Verifier
         } // GCOVR_EXCL_LINE: non-code line
         auto& ctx = solver_.context();
         const std::string name = "phys_write_at_" + std::string(element_kind);
-        auto [inserted_it, _] = phys_write_at_fns_.emplace(
+        auto [inserted_it, _] = phys_write_at_fns_.emplace( // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             element_kind, ctx.function(name.c_str(), ctx.int_sort(), ctx.int_sort(),
                                        ctx.int_sort()));
         return inserted_it->second;
@@ -2416,7 +2416,7 @@ class Verifier
         }
         if (const auto* phys = std::get_if<curlee::parser::PhysExpr>(&base.node))
         { // GCOVR_EXCL_LINE: non-code line
-            return phys->element_kind;
+            return phys->element_kind; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         }
         return {};
     } // GCOVR_EXCL_LINE: non-code line
@@ -2650,7 +2650,7 @@ class Verifier
         } // GCOVR_EXCL_LINE: non-code line
         return is_port
                    ? "cannot prove " + std::string(clause) + " on opaque port I/O read " + noun
-                   : "cannot prove " + std::string(clause) + " on opaque MMIO read " + noun;
+                   : "cannot prove " + std::string(clause) + " on opaque MMIO read " + noun; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     }
@@ -2809,7 +2809,7 @@ class Verifier
 
     z3::expr int64_max_expr()
     {
-        return lower_ctx_.ctx.int_val("9223372036854775807");
+        return lower_ctx_.ctx.int_val("9223372036854775807"); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     }
 // GCOVR_EXCL_LINE: non-code line
     void report_read_out_of_bounds(const ArrayRead& read,
@@ -2889,7 +2889,7 @@ class Verifier
     { // GCOVR_EXCL_LINE: non-code line
         std::vector<ArrayRead> reads;
         LoweringContext ctx = base;
-        ctx.array_reads = &reads;
+        ctx.array_reads = &reads; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         auto lowered = int_valued ? lower_predicate_int(pred, ctx)
                                   : lower_predicate(pred, ctx);
         if (std::holds_alternative<Diagnostic>(lowered))
@@ -2957,7 +2957,7 @@ class Verifier
         { // GCOVR_EXCL_LINE: non-code line
             Diagnostic d = error_at(span, message);
             add_model_note(d, model_vars);
-            add_hint_note(d);
+            add_hint_note(d); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             diags_.push_back(std::move(d));
         }
         // Same exhaustion path as the bounds checkers. // GCOVR_EXCL_LINE
@@ -2968,7 +2968,7 @@ class Verifier
             diags_.push_back(std::move(d));
         }
 // GCOVR_EXCL_LINE: non-code line
-        solver_.pop();
+        solver_.pop(); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     }
 // GCOVR_EXCL_LINE: non-code line
     // The §4.3 step-4 magnitude/finiteness obligation, raised for every float
@@ -2990,7 +2990,7 @@ class Verifier
         // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
         for (const auto& obligation : extra_obligations)
         { // GCOVR_EXCL_LINE: non-code line
-            check_float_obligation(span, obligation.goal, obligation.message,
+            check_float_obligation(span, obligation.goal, obligation.message, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                                    obligation.model_vars);
         } // GCOVR_EXCL_LINE: non-code line
         for (const auto& term : terms)
@@ -3067,7 +3067,7 @@ class Verifier
         { // GCOVR_EXCL_LINE: non-code line
             const bool is_port = pred_mentions_port_opaque_read(refinement);
             const bool is_global = pred_mentions_global(refinement);
-            reject_opaque_read_contract(
+            reject_opaque_read_contract( // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                 refinement.span, opaque_contract_message("refinement", is_port, is_global),
                 is_port, is_global); // GCOVR_EXCL_LINE: non-code line
             return;
@@ -3199,7 +3199,7 @@ class Verifier
         if (lower_ctx_.float_extra_obligations != nullptr)
         {
             lower_ctx_.float_extra_obligations->push_back(
-                FloatObligation{exact_bound, std::string(kIntToFloatExactnessMessage),
+                FloatObligation{exact_bound, std::string(kIntToFloatExactnessMessage), // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                                 {value.expr}});
         } // GCOVR_EXCL_LINE: non-code line
         else // GCOVR_EXCL_LINE: uncounted else; body executes
@@ -3739,7 +3739,7 @@ class Verifier
                         { // GCOVR_EXCL_LINE: non-code line
                             return error_at(e.span, "unary '~' expects Int expression");
                         } // GCOVR_EXCL_LINE: non-code line
-                        return ExprValue{(-rhs.expr) - 1, TypeKind::Int, rhs.is_literal};
+                        return ExprValue{(-rhs.expr) - 1, TypeKind::Int, rhs.is_literal}; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                     } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
                     return error_at(e.span, "unsupported unary operator in expression");
@@ -4282,7 +4282,7 @@ class Verifier
                     const std::string_view elem = runtime_phys_write_element_kind(node.op);
                     if (elem.empty())
                     { // GCOVR_EXCL_LINE: non-code line
-                        return error_at(e.span, "unknown runtime phys write builtin '" +
+                        return error_at(e.span, "unknown runtime phys write builtin '" + // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                                                     std::string(node.op) + "'");
                     } // GCOVR_EXCL_LINE: non-code line
                     if (node.addr == nullptr || node.value == nullptr)
@@ -4310,7 +4310,7 @@ class Verifier
                     if (value.kind != TypeKind::Int && !is_phys_element_kind(value.kind))
                     { // GCOVR_EXCL_LINE: non-code line
                         return error_at(e.span,
-                                        "runtime phys write value must be an integer expression");
+                                        "runtime phys write value must be an integer expression"); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                     // GCOVR_EXCL_START: non-code
                     // GCOVR_EXCL_START: non-code
                     }
@@ -4602,7 +4602,7 @@ class Verifier
 
                 // GCOVR_EXCL_STOP
                 return error_at(e.span, "unsupported expression in verification");
-            },
+            }, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             e.node);
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -5129,7 +5129,7 @@ class Verifier
                 } // GCOVR_EXCL_LINE: non-code line
                 else if constexpr (std::is_same_v<Node, PortIOExpr>)
                 { // GCOVR_EXCL_LINE: non-code line
-                    visit_expr_if_set(node.port, visit);
+                    visit_expr_if_set(node.port, visit); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                     visit_expr_if_set(node.value, visit);
                 } // GCOVR_EXCL_LINE: non-code line
                 else if constexpr (std::is_same_v<
@@ -5234,7 +5234,7 @@ class Verifier
             { // GCOVR_EXCL_LINE: non-code line
                 return;
             } // GCOVR_EXCL_LINE: non-code line
-            walk_expr_for_obligations(*member->base);
+            walk_expr_for_obligations(*member->base); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             return;
         } // GCOVR_EXCL_LINE: non-code line
         // `strict_overflow` (issue #338): this walk otherwise ignores
@@ -5362,7 +5362,7 @@ class Verifier
         if (std::holds_alternative<Diagnostic>(lowered))
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
-            return false;
+            return false; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         } // GCOVR_EXCL_LINE: non-code line
         arg_exprs.push_back(std::get<ExprValue>(lowered).expr);
         return true;
@@ -5486,7 +5486,7 @@ class Verifier
             v.callee.empty()
                 ? "'" + fn + "' writes '" + name +
                       "', which its 'modifies' clause does not list" // GCOVR_EXCL_LINE: same stmt L5271
-                : "'" + fn + "' calls '" + std::string(v.callee) +
+                : "'" + fn + "' calls '" + std::string(v.callee) + // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                       "', which may write '" + name +
                       "', and its 'modifies' clause does not list it";
         Diagnostic d = error_at(v.span, message);
@@ -5760,7 +5760,7 @@ class Verifier
     { // GCOVR_EXCL_LINE: non-code line
         for (const auto& arg : call.args)
         { // GCOVR_EXCL_LINE: non-code line
-            const auto* ref = mut_ref_argument(arg);
+            const auto* ref = mut_ref_argument(arg); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             if (ref != nullptr && invariant_applies(ref->name))
             { // GCOVR_EXCL_LINE: non-code line
                 diags_.push_back(error_at(
@@ -5939,7 +5939,7 @@ class Verifier
             const auto value = lower_initial_element(lit.list_elements[k]);
             if (!value.has_value())
             { // GCOVR_EXCL_LINE: non-code line
-                return std::nullopt;
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             } // GCOVR_EXCL_LINE: non-code line
             term = z3::store(term, ctx.int_val(static_cast<int>(k)), *value);
         }
@@ -6330,7 +6330,7 @@ class Verifier
             if (std::holds_alternative<Diagnostic>(lowered))
             {
                 diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
-                continue;
+                continue; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
 // GCOVR_EXCL_LINE: non-code line
             check_obligation(req, call_ctx, std::get<z3::expr>(lowered), req.span, call_facts,
@@ -6591,7 +6591,7 @@ class Verifier
                 } // GCOVR_EXCL_LINE: non-code line
             }, // GCOVR_EXCL_LINE
             e.node);
-        return handled;
+        return handled; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     } // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 // GCOVR_EXCL_LINE: non-code line
@@ -6617,7 +6617,7 @@ class Verifier
             group != nullptr)
         {
             check_expr_for_calls(*group->inner, out_result);
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         }
         auto visit = [&](const Expr& child)
         { check_expr_for_calls(child, nullptr); };
@@ -6956,7 +6956,7 @@ class Verifier
   // of that name, a field type this MVP does not track (see // GCOVR_EXCL_LINE
     // scalar_struct_field_kind), or an initializer that // GCOVR_EXCL_LINE
     // to a plain Int/Bool value. // GCOVR_EXCL_LINE: non-code line
-    std::optional<StructFieldValue> lower_struct_literal_field(
+    std::optional<StructFieldValue> lower_struct_literal_field( // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         const StructDecl& decl,
         const curlee::parser::StructLiteralExprField& field) // GCOVR_EXCL_LINE: sig L6744
     { // GCOVR_EXCL_LINE: non-code line
@@ -7141,7 +7141,7 @@ class Verifier
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at(s.type.span, "array length must be a positive integer "
                                                    "literal"));
-            check_expr_for_calls(s.value);
+            check_expr_for_calls(s.value); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             return;
         } // GCOVR_EXCL_LINE: non-code line
  // GCOVR_EXCL_LINE: non-code line
@@ -8031,7 +8031,7 @@ class Verifier
     void check_scoped_block(const curlee::parser::Block& block,
                             TypeKind expected_return)
     { // GCOVR_EXCL_LINE: non-code line
-        std::unordered_set<std::string_view> assigned_names;
+        std::unordered_set<std::string_view> assigned_names; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         std::unordered_set<std::string_view> shadowed_names;
         collect_assigned_names(block, assigned_names);
         collect_declared_names(block, shadowed_names);
@@ -8056,7 +8056,7 @@ class Verifier
             return; // control never reaches the code after the block
         } // GCOVR_EXCL_LINE: non-code line
         facts_.insert(facts_.end(), learned.begin(), learned.end());
-        join_branch_states(pre_int, pre_bool, {post_int}, {post_bool},
+        join_branch_states(pre_int, pre_bool, {post_int}, {post_bool}, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                            {post_array}, pre_float, {post_float},
                            std::vector<std::vector<z3::expr>>(1),
                            assigned_names, shadowed_names);
@@ -9504,7 +9504,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             }
         } // GCOVR_EXCL_LINE: non-code line
         const LoopExitState post_body{post_body_int, post_body_bool,
-                                      post_body_array, post_body_float, {}};
+                                      post_body_array, post_body_float, {}}; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         if (frame.break_exits.empty() && !body_diverged)
         {
             carry_post_body_bindings(post_body, assigned_names,

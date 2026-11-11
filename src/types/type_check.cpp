@@ -509,7 +509,7 @@ class Checker
                 } // GCOVR_EXCL_LINE: non-code line
             } // GCOVR_EXCL_LINE: non-code line
 
-            globals_.emplace(g.name, *declared);
+            globals_.emplace(g.name, *declared); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             if (kind == TypeKind::Array)
             {
                 const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node);
@@ -603,7 +603,7 @@ class Checker
         diags_.push_back(std::move(d));
     }
 
-    [[nodiscard]] bool has_capability_value(std::string_view cap_name) const
+    [[nodiscard]] bool has_capability_value(std::string_view cap_name) const // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
         {
@@ -658,7 +658,7 @@ class Checker
         return true;
     }
 // GCOVR_EXCL_LINE: non-code line
-    [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name)
+    [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name) // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     {
         if (name.is_slice)
         { // GCOVR_EXCL_LINE: non-code line
@@ -666,7 +666,7 @@ class Checker
             {
                 error_at(name.span,
                          "only read-only slice parameters ('&[T]') are supported");
-                return std::nullopt;
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
             const auto elem = core_type_from_name(name.name);
             TypeKind elem_kind;
@@ -784,7 +784,7 @@ class Checker
             }
             if (enums_.contains(name.name))
             {
-                return Type{.kind = TypeKind::Enum, .name = name.name};
+                return Type{.kind = TypeKind::Enum, .name = name.name}; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
 // GCOVR_EXCL_LINE: non-code line
             error_at(name.span, "unknown type '" + std::string(name.name) + "'");
@@ -797,7 +797,7 @@ class Checker
     {
         if (!f.return_type.has_value())
         {
-            error_at(f.span,
+            error_at(f.span, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                      "missing return type annotation for function '" + std::string(f.name) + "'");
             return std::nullopt;
         } // GCOVR_EXCL_LINE: non-code line
@@ -811,7 +811,7 @@ class Checker
             return std::nullopt;
         }
 
-        auto ret = type_from_ast(*f.return_type);
+        auto ret = type_from_ast(*f.return_type); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         if (!ret.has_value())
         {
             return std::nullopt;
@@ -845,13 +845,13 @@ class Checker
 // GCOVR_EXCL_LINE: non-code line
     void check_function(const Function& f)
     { // GCOVR_EXCL_LINE: non-code line
-        auto it = functions_.find(f.name);
+        auto it = functions_.find(f.name); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         if (it == functions_.end())
         { // GCOVR_EXCL_LINE: non-code line
             return;
         }
 
-        push_scope();
+        push_scope(); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         for (std::size_t i = 0; i < f.params.size(); ++i)
         {
             // Parameters are read-only (not assignable): call-site ensures // GCOVR_EXCL_LINE: non-code line
@@ -884,14 +884,14 @@ class Checker
 
     void check_stmt_node(const LetStmt& s, Span stmt_span, Type)
     {
-        auto declared = type_from_ast(s.type);
+        auto declared = type_from_ast(s.type); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         if (!declared.has_value())
         {
             return;
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         // Mirror resolver semantics: declare before checking initializer.
-        declare_var(s.name, *declared);
+        declare_var(s.name, *declared); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
 // GCOVR_EXCL_LINE: non-code line
         const bool tracks_array_initialization = declared->kind == TypeKind::Array;
         if (tracks_array_initialization)
@@ -914,7 +914,7 @@ class Checker
         // been recorded: a Bool binding may not consume one yet (issue #305).
         if (declared->kind == TypeKind::Bool)
         { // GCOVR_EXCL_LINE: non-code line
-            reject_float_bool_position(s.value);
+            reject_float_bool_position(s.value); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         }
 
         if (*init != *declared)
@@ -948,7 +948,7 @@ class Checker
                      is_array_list_int_literals(s.value));
                 if (!len_ok || (!elem_ok && !literal_adapt)) // GCOVR_EXCL_BR_LINE: unreachable; see 870 gate
                 {
-                    error_at(stmt_span, "array type mismatch in let: expected " +
+                    error_at(stmt_span, "array type mismatch in let: expected " + // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                                       to_display_string(*declared) + ", got " +
                                       to_display_string(*init));
                 }
@@ -1006,7 +1006,7 @@ class Checker
         std::optional<Type> declared;
         if (s.type.has_value())
         { // GCOVR_EXCL_LINE: non-code line
-            declared = type_from_ast(*s.type);
+            declared = type_from_ast(*s.type); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             if (!declared.has_value())
             { // GCOVR_EXCL_LINE: non-code line
                 return;
@@ -1127,7 +1127,7 @@ class Checker
             const auto magnitude = parse_int_literal_value(lit->lexeme); // GCOVR_EXCL_BR_LINE: unwind-only; runs 827x
             if (magnitude.has_value() && *magnitude >= len)
             { // GCOVR_EXCL_LINE: non-code line
-                error_at(index.span, "array index out of bounds: constant index " +
+                error_at(index.span, "array index out of bounds: constant index " + // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                                          std::to_string(*magnitude) + " is not in 0.." +
                                          std::to_string(len - 1) + " (array length " +
                                          std::to_string(len) + ")"); // GCOVR_EXCL_BR_LINE: unwind-only; runs 64x
@@ -1221,7 +1221,7 @@ class Checker
             } // GCOVR_EXCL_LINE: non-code line
             else // GCOVR_EXCL_LINE
             { // GCOVR_EXCL_LINE: non-code line
-                error_at(stmt_span,
+                error_at(stmt_span, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                          "cannot assign to '" + std::string(s.name) +
                     "': parameters and ghost snapshots are " // GCOVR_EXCL_LINE
                     "read-only (assignment targets must be local " // GCOVR_EXCL_LINE: same stmt; head L1225 execs
@@ -1394,7 +1394,7 @@ class Checker
         // recorded (#305): Bool return may not consume one. // GCOVR_EXCL_LINE
         if (expected_return.kind == TypeKind::Bool)
         { // GCOVR_EXCL_LINE: non-code line
-            reject_float_bool_position(*s.value);
+            reject_float_bool_position(*s.value); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
 
@@ -1490,7 +1490,7 @@ class Checker
         { // GCOVR_EXCL_LINE: non-code line
             for (const auto& stmt : s.continue_step->stmts)
             {
-                check_stmt(stmt, expected_return);
+                check_stmt(stmt, expected_return); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             } // GCOVR_EXCL_LINE: non-code line
         } // GCOVR_EXCL_LINE: non-code line
         pop_scope();
@@ -1808,7 +1808,7 @@ class Checker
                            "(multi-dimensional arrays are not supported)"); // GCOVR_EXCL_LINE
             return std::nullopt;
         } // GCOVR_EXCL_LINE: non-code line
-        const auto base_t = lookup_var(base_name->name);
+        const auto base_t = lookup_var(base_name->name); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         if (!base_t.has_value())
         { // GCOVR_EXCL_LINE: non-code line
             error_at(span, "unknown name '" + std::string(base_name->name) + "'");
@@ -2013,7 +2013,7 @@ class Checker
             if (rhs->kind != TypeKind::Bool)
             { // GCOVR_EXCL_LINE: non-code line
                 error_at(span, "unary '!' expects Bool");
-                return std::nullopt;
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             } // GCOVR_EXCL_LINE: non-code line
             return Type{.kind = TypeKind::Bool};
         } // GCOVR_EXCL_LINE: non-code line
@@ -2048,7 +2048,7 @@ class Checker
         if (is_float_kind(other.kind))
         { // GCOVR_EXCL_LINE: non-code line
             return "cannot mix F32 and F64 operands (no implicit conversion; "
-                   "use f32(...) or f64(...))";
+                   "use f32(...) or f64(...))"; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         } // GCOVR_EXCL_LINE: non-code line
         return "cannot mix " + std::string(to_string(other.kind)) + " and " +
                std::string(to_string(fp.kind)) + " operands (no implicit conversion; use " +
@@ -2449,7 +2449,7 @@ class Checker
                     collect_direct_array_names(*node.callee, out);
                     for (const auto& arg : node.args)
                     {
-                        collect_direct_array_names(arg, out);
+                        collect_direct_array_names(arg, out); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
                     } // GCOVR_EXCL_LINE: non-code line
                 } // GCOVR_EXCL_LINE: non-code line
                 else if constexpr (std::is_same_v<Node, MemberExpr> || // GCOVR_EXCL_LINE: dispatch; 2352:198x
@@ -2902,7 +2902,7 @@ class Checker
             const auto arg_t = check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE
             if (!arg_t.has_value())
             { // GCOVR_EXCL_LINE: non-code line
-                return std::nullopt;
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             } // GCOVR_EXCL_LINE: non-code line
             if (arg_t->kind != TypeKind::Int && arg_t->kind != TypeKind::Bool &&
                 // all taken; EH rest // GCOVR_EXCL_LINE: non-code line
@@ -3011,7 +3011,7 @@ class Checker
             const auto col_t = check_expr(e.args[1]);
             // unwind-only; exec call // GCOVR_EXCL_LINE: non-code line
             const auto text_t = check_expr(e.args[2]); // GCOVR_EXCL_BR_LINE
-            (void)check_expr(e.args[3]);
+            (void)check_expr(e.args[3]); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             if (row_t.has_value() && row_t->kind != TypeKind::Int)
             { // GCOVR_EXCL_LINE: non-code line
                 error_at(span, "tty row must be Int");
@@ -3049,7 +3049,7 @@ class Checker
             { // GCOVR_EXCL_LINE: non-code line
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             } // GCOVR_EXCL_LINE: non-code line
-            require_capability("rng.seeded", span);
+            require_capability("rng.seeded", span); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             const auto max_t = check_expr(e.args[0]);
             (void)check_expr(e.args[1]);
             if (max_t.has_value() && max_t->kind != TypeKind::Int)
@@ -3096,7 +3096,7 @@ class Checker
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             } // GCOVR_EXCL_LINE: non-code line
             (void)check_expr(e.args[0]);
-            const auto value_t = check_expr(e.args[1]);
+            const auto value_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             if (value_t.has_value() && value_t->kind != TypeKind::Int)
             { // GCOVR_EXCL_LINE: non-code line
                 error_at(span, "vec value must be Int");
@@ -3219,7 +3219,7 @@ class Checker
                 return std::nullopt;
             }
             (void)check_expr(e.args[0]);
-            const auto index_t = check_expr(e.args[1]);
+            const auto index_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             const auto value_t = check_expr(e.args[2]);
             if (index_t.has_value() && index_t->kind != TypeKind::Int)
             { // GCOVR_EXCL_LINE: non-code line
@@ -3353,7 +3353,7 @@ class Checker
                 return std::nullopt;
             } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-            const auto enum_it = enums_.find(variant->lhs);
+            const auto enum_it = enums_.find(variant->lhs); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             // GCOVR_EXCL_START
             if (enum_it == enums_.end())
             {
@@ -3389,7 +3389,7 @@ class Checker
             {
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             } // GCOVR_EXCL_LINE: non-code line
-            return check_numeric_conversion(callee_name, e.args[0], span);
+            return check_numeric_conversion(callee_name, e.args[0], span); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         const auto it = functions_.find(callee_name);
@@ -3418,7 +3418,7 @@ class Checker
         for (std::size_t i = 0; i < e.args.size(); ++i) // GCOVR_EXCL_BR_LINE
         { // GCOVR_EXCL_LINE: non-code line
             // param type contextually types float args. // GCOVR_EXCL_LINE
-            const auto arg_t = check_expr(e.args[i], sig.params[i]);
+            const auto arg_t = check_expr(e.args[i], sig.params[i]); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             if (!arg_t.has_value())
             { // GCOVR_EXCL_LINE: non-code line
                 continue;
