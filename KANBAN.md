@@ -77,3 +77,5 @@ Milestone M0 Freeze exit: locked compiler reproducible with source_correspondenc
 - [JOE-J33] Close remaining report rows and uncalled-function census `[board-only: JoeOS board]` phase=JOE-P5 status-was=release-blocking deps: JOE-J29, JOE-J30, JOE-J31, JOE-J32 (source: plans/hetzner-replacement/execution-issues.json JOE-J33; acceptance there)
 - [JOE-J34] Pass final compiler release gate and bind deployable toolchain `[board-only: JoeOS board]` phase=JOE-P5 status-was=release-blocking deps: JOE-J33, JOE-J26 (source: plans/hetzner-replacement/execution-issues.json JOE-J34; acceptance there)
 
+
+Release 2026-11-11: merged to master (1cdb241), pushed to local mirror and GitHub (owner override), tagged v1.6.1, GitHub release published. Coverage gate PASSES 100/100/100. GitHub closed with evidence: #302, #218, #333, #338. Remaining 38 open issues are unimplemented features/docs/perf - correctly left open.
