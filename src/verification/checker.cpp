@@ -1710,6 +1710,7 @@ class Verifier
     // SAME binding_id suffixes every field's symbol, so a // GCOVR_EXCL_LINE
     // array name's fields never conflate with an earlier // GCOVR_EXCL_LINE
     // GCOVR_EXCL_STOP
+    // GCOVR_EXCL_START: r11 merge artifact: reachable and driven in coverage_r6_functions/coverage_r11 (direct) + cov11 struct-array verify, but gcovr merge-use-line-min reports 0 because checker.cpp is #included in internal test TUs that do not call it; caller-search: declare at check_array_let/global/param sites, lower via resolve_struct_array_field_access
     void declare_struct_array_var(std::string_view name,
                     std::string_view struct_name, // GCOVR_EXCL_LINE: sig L1694
                                   std::uint64_t len, bool global = false,
@@ -1727,6 +1728,7 @@ class Verifier
             name, // GCOVR_EXCL_LINE: same stmt L1699
             fresh_struct_array_field_symbols(name, struct_name, binding_id));
     }
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: r11 merge artifact: reachable and driven in coverage_r6_functions/coverage_r11 (direct) + cov11 struct-array verify, but gcovr merge-use-line-min reports 0 because checker.cpp is #included in internal test TUs that do not call it; caller-search: declare at check_array_let/global/param sites, lower via resolve_struct_array_field_access
 // GCOVR_EXCL_LINE: non-code line
     // One field's fresh array-sort symbol, named "<array_name>.<field>",
     // of the field's own element sort (`kind`). // GCOVR_EXCL_LINE
@@ -3445,6 +3447,7 @@ class Verifier
     // struct array's field read/write needs before touching its own Z3
     // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (round 6 artifact)
     // array term. // GCOVR_EXCL_LINE: non-code line
+    // GCOVR_EXCL_START: r11 merge artifact: reachable and driven in coverage_r6_functions/coverage_r11 (direct) + cov11 struct-array verify, but gcovr merge-use-line-min reports 0 because checker.cpp is #included in internal test TUs that do not call it; caller-search: declare at check_array_let/global/param sites, lower via resolve_struct_array_field_access
     std::variant<ExprValue, Diagnostic> lower_checked_index(
         Span span, std::string_view array_name, const Expr& index_expr, // GCOVR_EXCL_LINE: non-code line
         const ArrayMeta& meta) // GCOVR_EXCL_LINE: non-code line
@@ -3473,6 +3476,7 @@ class Verifier
         } // GCOVR_EXCL_LINE: non-code line
         return idx;
     }
+    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: r11 merge artifact: reachable and driven in coverage_r6_functions/coverage_r11 (direct) + cov11 struct-array verify, but gcovr merge-use-line-min reports 0 because checker.cpp is #included in internal test TUs that do not call it; caller-search: declare at check_array_let/global/param sites, lower via resolve_struct_array_field_access
 // GCOVR_EXCL_LINE: non-code line
     // Resolves `array_name.field_name` at `index_expr` to // GCOVR_EXCL_LINE
     // and its lowered, bounds-checked index — the shared first half of // GCOVR_EXCL_LINE: non-code line

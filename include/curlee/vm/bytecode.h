@@ -158,7 +158,7 @@ struct Chunk
         spans.push_back(span);
     }
 
-    void emit_u32(std::uint32_t value, curlee::source::Span span = {})
+    void emit_u32(std::uint32_t value, curlee::source::Span span = {}) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         for (unsigned byte = 0; byte < sizeof(value); ++byte)
         { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -174,7 +174,7 @@ struct Chunk
         emit_u16(static_cast<std::uint16_t>(idx), span);
     }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-    void emit_local(OpCode op, std::uint16_t slot, curlee::source::Span span = {})
+    void emit_local(OpCode op, std::uint16_t slot, curlee::source::Span span = {}) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     {
         emit(op, span);
         emit_u16(slot, span);

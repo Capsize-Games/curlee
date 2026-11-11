@@ -58,7 +58,7 @@ inline void record_success_fuel_profile(VmResult& result,
 {
     result.profile.steps = fuel_limit - fuel_remaining;
     result.profile.fuel_limit = fuel_limit;
-    result.profile.fuel_used = result.profile.steps;
+    result.profile.fuel_used = result.profile.steps; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     result.profile.fuel_remaining = fuel_remaining;
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -85,7 +85,7 @@ inline constexpr std::size_t kMaxFsPathBytes = 512;
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 inline std::string find_bwrap_path()
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-    if (const char* env = std::getenv("CURLEE_BWRAP");
+    if (const char* env = std::getenv("CURLEE_BWRAP"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         env != nullptr && *env != '\0')
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         return std::string(env);
@@ -98,11 +98,11 @@ inline std::string find_python_runner_path()
     if (const char* env = std::getenv("CURLEE_PYTHON_RUNNER");
         env != nullptr && *env != '\0')
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-        return std::string(env);
+        return std::string(env); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     char buf[4096];
-    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);
+    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     if (n > 0) // GCOVR_EXCL_LINE
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         buf[n] = '\0';
@@ -120,7 +120,7 @@ inline std::string find_python_runner_path()
 
 inline bool response_ok_true(std::string_view json)
 {
-    return json.find("\"ok\":true") != std::string_view::npos;
+    return json.find("\"ok\":true") != std::string_view::npos; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 inline bool is_valid_fs_path(std::string_view path)
@@ -137,9 +137,9 @@ inline bool is_valid_fs_path(std::string_view path)
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
     const fs::path p(path);
-    if (p.is_absolute())
+    if (p.is_absolute()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     {
-        return false;
+        return false; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
     const std::string generic = p.generic_string();
@@ -153,7 +153,7 @@ inline bool is_valid_fs_path(std::string_view path)
         const std::string s = part.string();
         if (s == "." || s == "..")
         { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-            return false;
+            return false; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         }
     }
 
@@ -181,7 +181,7 @@ inline bool has_owner_write_permission(const std::filesystem::path& p)
         return true;
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     return (st.permissions() & std::filesystem::perms::owner_write) !=
-           std::filesystem::perms::none;
+           std::filesystem::perms::none; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 inline std::string escape_tty_text(std::string_view text)

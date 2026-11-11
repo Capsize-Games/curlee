@@ -210,6 +210,32 @@ static void check_checker_internal_cov_10()
                                 "addr_of");
     expect_structural_unhandled(curlee::parser::IndexExpr{},
                                 "index");
+    // Handled structural kinds reach visit_expr_if_set for this
+    // function's visit lambda (r11: its instantiation was uncovered
+    // because every call above was an unhandled kind).
+    {
+        curlee::parser::ArrayLiteralExpr arr;
+        arr.value = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        const auto e = make_expr(s, std::move(arr));
+        if (!v.for_each_structural_expr_child(e, visit_none))
+        {
+            fail("expected handled structural array literal");
+        }
+    }
+    {
+        curlee::parser::StructLiteralExpr lit;
+        curlee::parser::StructLiteralExprField field;
+        field.name = "x";
+        field.value = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        lit.fields.push_back(std::move(field));
+        const auto e = make_expr(s, std::move(lit));
+        if (!v.for_each_structural_expr_child(e, visit_none))
+        {
+            fail("expected handled structural struct literal");
+        }
+    }
 }
 
 static void check_checker_internal_cov_11()
@@ -265,6 +291,31 @@ static void check_checker_internal_cov_11()
     expect_builtin_unhandled(curlee::parser::StructLiteralExpr{},
                              "struct literal");
     expect_builtin_unhandled(curlee::parser::UnaryExpr{}, "unary");
+    // Handled builtin kinds reach visit_expr_if_set for this
+    // function's visit lambda (r11: its instantiation was uncovered
+    // because every call above was an unhandled kind).
+    {
+        curlee::parser::PhysReadExpr read;
+        read.base = make_expr_ptr(
+            make_expr(s, curlee::parser::NameExpr{.name = "p"}));
+        const auto e = make_expr(s, std::move(read));
+        if (!v.for_each_builtin_expr_child(e, visit_none))
+        {
+            fail("expected handled builtin phys read");
+        }
+    }
+    {
+        curlee::parser::PhysWriteExpr write;
+        write.base = make_expr_ptr(
+            make_expr(s, curlee::parser::NameExpr{.name = "p"}));
+        write.value = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
+        const auto e = make_expr(s, std::move(write));
+        if (!v.for_each_builtin_expr_child(e, visit_none))
+        {
+            fail("expected handled builtin phys write");
+        }
+    }
 }
 
 int main()

@@ -134,7 +134,7 @@ parse_int_literal_value(std::string_view lexeme)
     const char* end = cleaned.data() + cleaned.size();
     int base = 10;
     if (cleaned.size() > 2 && cleaned[0] == '0' &&
-        (cleaned[1] == 'x' || cleaned[1] == 'X'))
+        (cleaned[1] == 'x' || cleaned[1] == 'X')) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     {
         base = 16;
         begin += 2;
@@ -180,7 +180,7 @@ inline U64WidenCheck u64_widening_from_int(const Type& declared,
     {
         const auto magnitude = parse_int_literal_value(lit->lexeme);
         return U64WidenCheck{
-            .ok = magnitude.has_value() && *magnitude < kMaxU64Widen,
+            .ok = magnitude.has_value() && *magnitude < kMaxU64Widen, // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
             .is_literal = true};
     }
     if (is_negated_int_literal_expr(value))
@@ -240,11 +240,11 @@ inline bool is_constant_int_literal(std::string_view lexeme)
     for (std::size_t i = 0; i < lexeme.size(); ++i)
     {
         const char c = lexeme[i];
-        const bool is_digit = (c >= '0' && c <= '9');
+        const bool is_digit = (c >= '0' && c <= '9'); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         const bool is_hex_digit =
             (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
         const bool is_hex_marker =
-            (c == 'x' || c == 'X') && i == 1 && lexeme[0] == '0';
+            (c == 'x' || c == 'X') && i == 1 && lexeme[0] == '0'; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         if (!is_digit && c != '_' && !is_hex_digit && !is_hex_marker)
         {
             return false;

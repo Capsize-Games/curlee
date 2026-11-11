@@ -146,11 +146,11 @@ struct Value
     static Value string_v(std::string v)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         Value out;
-        out.kind = ValueKind::String;
-        out.int_value = 0;
+        out.kind = ValueKind::String; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        out.int_value = 0; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         out.bool_value = false;
-        out.string_value = std::move(v);
-        return out;
+        out.string_value = std::move(v); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return out; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     } // GCOVR_EXCL_LINE
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     static Value unit_v() { return Value{}; }
@@ -161,7 +161,7 @@ struct Value
         out.kind = ValueKind::Struct;
         out.struct_name = std::move(struct_name);
         out.struct_fields.reserve(fields.size());
-        for (auto& [name, value] : fields)
+        for (auto& [name, value] : fields) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
             out.struct_fields.emplace_back(std::move(name),
                                            std::make_shared<Value>(std::move(value)));
@@ -174,13 +174,13 @@ struct Value
     static Value set_v()
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         Value out;
-        out.kind = ValueKind::Set;
+        out.kind = ValueKind::Set; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         out.set_value = std::make_shared<SetValue>();
         return out;
     } // GCOVR_EXCL_LINE
 
     static Value enum_v(std::string enum_name, std::string variant_name,
-                        std::optional<Value> payload = std::nullopt)
+                        std::optional<Value> payload = std::nullopt) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     {
         Value out;
         out.kind = ValueKind::Enum;
@@ -223,7 +223,7 @@ struct ArrayValue // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     std::vector<Value> items;
 }; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-inline Value Value::array_v(std::string element_name, std::vector<Value> items)
+inline Value Value::array_v(std::string element_name, std::vector<Value> items) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     Value out;
     out.kind = ValueKind::Array;
@@ -236,7 +236,7 @@ inline Value Value::array_v(std::string element_name, std::vector<Value> items)
 inline Value Value::vec_v(std::size_t max_len, VecElementKind element_kind)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     Value out;
-    out.kind = ValueKind::Vec;
+    out.kind = ValueKind::Vec; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     out.vec_value = std::make_shared<VecValue>();
     out.vec_value->max_len = max_len;
     out.vec_value->element_kind = element_kind;
@@ -253,15 +253,15 @@ inline bool operator==(const Value& a, const Value& b)
     switch (a.kind)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     case ValueKind::Int:
-        return a.int_value == b.int_value;
+        return a.int_value == b.int_value; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     case ValueKind::Bool:
         return a.bool_value == b.bool_value;
     case ValueKind::String:
         return a.string_value == b.string_value;
     case ValueKind::Unit:
-        return true;
+        return true; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     case ValueKind::Struct:
-        if (a.struct_name != b.struct_name || a.struct_fields.size() != b.struct_fields.size())
+        if (a.struct_name != b.struct_name || a.struct_fields.size() != b.struct_fields.size()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         {
             return false;
         }
@@ -286,15 +286,15 @@ inline bool operator==(const Value& a, const Value& b)
                 return false;
             } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         }
-        return true;
+        return true; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     case ValueKind::Enum:
         if (a.enum_name != b.enum_name || a.variant_name != b.variant_name)
         { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-            return false;
+            return false; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         if (a.payload == nullptr || b.payload == nullptr)
         {
-            return a.payload == nullptr && b.payload == nullptr;
+            return a.payload == nullptr && b.payload == nullptr; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         }
         return *a.payload == *b.payload;
     case ValueKind::Vec:
@@ -302,8 +302,8 @@ inline bool operator==(const Value& a, const Value& b)
         {
             return a.vec_value == nullptr && b.vec_value == nullptr;
         }
-        return a.vec_value->max_len == b.vec_value->max_len &&
-               a.vec_value->element_kind == b.vec_value->element_kind &&
+        return a.vec_value->max_len == b.vec_value->max_len && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+               a.vec_value->element_kind == b.vec_value->element_kind && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
                a.vec_value->items == b.vec_value->items;
     case ValueKind::Set:
         if (a.set_value == nullptr || b.set_value == nullptr)

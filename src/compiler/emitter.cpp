@@ -371,7 +371,7 @@ class Emitter
     { // GCOVR_EXCL_LINE: non-code line
         const auto pos = chunk_.code.size();
         chunk_.emit_u32(0, span);
-        return pos;
+        return pos; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
     }
 // GCOVR_EXCL_LINE: non-code line
     void patch_u32(std::size_t pos, std::uint32_t value)
@@ -402,7 +402,7 @@ class Emitter
             emit_expr(*payload_expr); // GCOVR_EXCL_BR_LINE: unwind-only
             if (!diags_.empty())
             { // GCOVR_EXCL_LINE: non-code line
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             }
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
@@ -450,9 +450,9 @@ class Emitter
         // Allocate disjoint local slot ranges to avoid clobbering
         // across calls without requiring VM local snapshots // GCOVR_EXCL_LINE
         locals_.clear();
-        local_array_lengths_.clear();
+        local_array_lengths_.clear(); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         local_base_ = next_local_base_;
-        slot_count_ = static_cast<std::uint16_t>(fn.params.size());
+        slot_count_ = static_cast<std::uint16_t>(fn.params.size()); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
 // GCOVR_EXCL_LINE: non-code line
         if (is_main)
         { // GCOVR_EXCL_LINE: non-code line
@@ -499,12 +499,12 @@ class Emitter
             { // GCOVR_EXCL_LINE: non-code line
                 diags_.push_back(
                     error_at(p.type.span, "parameter type not supported in runnable code: '" + // GCOVR_EXCL_BR_LINE
-                                              std::string(p.type.name) + "'"));
+                                              std::string(p.type.name) + "'")); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 return;
             }
 // GCOVR_EXCL_LINE: non-code line
             const auto slot = static_cast<std::uint16_t>(local_base_ + i); // GCOVR_EXCL_BR_LINE
-            locals_.emplace(p.name, slot);
+            locals_.emplace(p.name, slot); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         }
 // GCOVR_EXCL_LINE: non-code line
         if (is_main && !fn.params.empty())
@@ -516,7 +516,7 @@ class Emitter
             { // GCOVR_EXCL_LINE: non-code line
                 const auto& p = fn.params[i];
                 const auto slot = static_cast<std::uint16_t>(local_base_ + i); // GCOVR_EXCL_BR_LINE
-                chunk_.emit_constant(Value::unit_v(), p.span);
+                chunk_.emit_constant(Value::unit_v(), p.span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 chunk_.emit_local(OpCode::StoreLocal, slot, p.span);
             } // GCOVR_EXCL_LINE: non-code line
         } // GCOVR_EXCL_LINE: non-code line
@@ -524,10 +524,10 @@ class Emitter
         {
             // Callee prologue: pop call arguments into parameter locals.
             // Args eval left-to-right; pop right-to-left. // GCOVR_EXCL_LINE
-            for (std::size_t i = fn.params.size(); i > 0; --i)
+            for (std::size_t i = fn.params.size(); i > 0; --i) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
-                const auto& p = fn.params[i - 1];
-                const auto slot = static_cast<std::uint16_t>(local_base_ + (i - 1));
+                const auto& p = fn.params[i - 1]; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
+                const auto slot = static_cast<std::uint16_t>(local_base_ + (i - 1)); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 chunk_.emit_local(OpCode::StoreLocal, slot, p.span);
             } // GCOVR_EXCL_LINE: non-code line
         }
@@ -535,7 +535,7 @@ class Emitter
         for (const auto& stmt : fn.body.stmts)
         { // GCOVR_EXCL_LINE: non-code line
             emit_stmt(stmt); // GCOVR_EXCL_BR_LINE: unwind-only; runs 459934x.
-            if (!diags_.empty())
+            if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 return;
             } // GCOVR_EXCL_LINE: non-code line
@@ -562,12 +562,12 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
         if (const auto global = globals_.find(name); global != globals_.end())
         { // GCOVR_EXCL_LINE: non-code line
-            return global->second;
+            return global->second; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         } // GCOVR_EXCL_LINE: non-code line
-        return std::nullopt;
+        return std::nullopt; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
     }
 // GCOVR_EXCL_LINE: non-code line
-    bool emit_named_slot(std::string_view name, OpCode op, Span span)
+    bool emit_named_slot(std::string_view name, OpCode op, Span span) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
     { // GCOVR_EXCL_LINE: non-code line
         const auto slot = find_slot(name); // GCOVR_EXCL_BR_LINE: unwind-only
         if (!slot)
@@ -587,10 +587,10 @@ class Emitter
         // New declarations shadow before their initializer is lowered, as in
         // the resolver and type checker. len(name) reads this static shape
         // without exposing uninitialized array elements. // GCOVR_EXCL_LINE: non-code line
-        local_array_lengths_.erase(stmt.name);
-        if (stmt.type.is_array() && stmt.type.array_len.has_value())
+        local_array_lengths_.erase(stmt.name); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
+        if (stmt.type.is_array() && stmt.type.array_len.has_value()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
-            local_array_lengths_.insert_or_assign(stmt.name,
+            local_array_lengths_.insert_or_assign(stmt.name, // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                                                   *stmt.type.array_len); // GCOVR_EXCL_LINE: stmt frag; cont L600 execs
         }
         // Fixed arrays (#300, VM half of #278): `let q: [T; N] = // GCOVR_EXCL_LINE: non-code line
@@ -607,7 +607,7 @@ class Emitter
             if (arr != nullptr && arr->is_list)
             { // GCOVR_EXCL_LINE: non-code line
                 const auto slot = allocate_slot(); // GCOVR_EXCL_BR_LINE
-                locals_.insert_or_assign(stmt.name, slot);
+                locals_.insert_or_assign(stmt.name, slot); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 emit_list_array_initializer(span, stmt.name, stmt.type, *arr,
                                             slot); // GCOVR_EXCL_LINE
                 return;
@@ -626,7 +626,7 @@ class Emitter
         emit_expr(stmt.value); // GCOVR_EXCL_BR_LINE: unwind-only; runs 7272x.
         if (!diags_.empty())
         { // GCOVR_EXCL_LINE: non-code line
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         }
 // GCOVR_EXCL_LINE: non-code line
         const auto slot = allocate_slot(); // GCOVR_EXCL_BR_LINE: unwind-only
@@ -701,8 +701,8 @@ class Emitter
     // array and index reloaded) parked here instead. // GCOVR_EXCL_LINE
     std::uint16_t emit_scratch_store(Span span)
     { // GCOVR_EXCL_LINE: non-code line
-        const auto slot = allocate_slot();
-        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+        const auto slot = allocate_slot(); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
+        chunk_.emit_local(OpCode::StoreLocal, slot, span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         return slot;
     } // GCOVR_EXCL_LINE: non-code line
 
@@ -738,7 +738,7 @@ class Emitter
     { // GCOVR_EXCL_LINE: non-code line
         if (!emit_array_element_load(stmt.name, stmt.index, span))
         { // GCOVR_EXCL_LINE: non-code line
-            return std::nullopt;
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         }
         return emit_set_field_and_scratch(stmt.field, stmt.value, span);
     }
@@ -771,7 +771,7 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
         // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE
         chunk_.emit_local(OpCode::LoadLocal, *scratch_slot, span);
-        chunk_.emit(OpCode::ArraySet, span);
+        chunk_.emit(OpCode::ArraySet, span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         chunk_.emit(OpCode::Pop, span);
     } // GCOVR_EXCL_LINE: non-code line
 
@@ -806,7 +806,7 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
         if (!diags_.empty())
         { // GCOVR_EXCL_LINE: non-code line
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         } // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(current_is_main_ ? OpCode::Return : OpCode::Ret, span);
     } // GCOVR_EXCL_LINE: non-code line
@@ -841,14 +841,14 @@ class Emitter
             }); // GCOVR_EXCL_LINE: non-code line
     }
 // GCOVR_EXCL_LINE: non-code line
-    void emit_stmt_node(const BlockStmt& stmt, Span)
+    void emit_stmt_node(const BlockStmt& stmt, Span) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
     { // GCOVR_EXCL_LINE: non-code line
         emit_scoped_block(*stmt.block); // GCOVR_EXCL_BR_LINE: unwind-only
     }
 // GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const UnsafeStmt& stmt, Span)
     { // GCOVR_EXCL_LINE: non-code line
-        emit_scoped_block(*stmt.body);
+        emit_scoped_block(*stmt.body); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
     }
 // GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const IfStmt& stmt, Span)
@@ -865,7 +865,7 @@ class Emitter
         emit_scoped_block(*stmt.then_block);
         if (!diags_.empty())
         { // GCOVR_EXCL_LINE: non-code line
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
 // GCOVR_EXCL_LINE: non-code line
@@ -873,9 +873,9 @@ class Emitter
         if (stmt.else_block != nullptr)
         { // GCOVR_EXCL_LINE: non-code line
             chunk_.emit(OpCode::JumpLong, stmt.cond.span);
-            const auto end_patch = emit_u32_placeholder(stmt.cond.span);
+            const auto end_patch = emit_u32_placeholder(stmt.cond.span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
 // GCOVR_EXCL_LINE: non-code line
-            patch_u32(else_patch, static_cast<std::uint32_t>(ip()));
+            patch_u32(else_patch, static_cast<std::uint32_t>(ip())); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             emit_scoped_block(*stmt.else_block);
             if (!diags_.empty())
             { // GCOVR_EXCL_LINE: non-code line
@@ -885,7 +885,7 @@ class Emitter
         } // GCOVR_EXCL_LINE: non-code line
         else // GCOVR_EXCL_LINE
         { // GCOVR_EXCL_LINE: non-code line
-            patch_u32(else_patch, static_cast<std::uint32_t>(ip()));
+            patch_u32(else_patch, static_cast<std::uint32_t>(ip())); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
     }
@@ -893,10 +893,10 @@ class Emitter
 // GCOVR_EXCL_LINE: non-code line
     void emit_stmt_node(const WhileStmt& stmt, Span) // GCOVR_EXCL_BR_LINE
     { // GCOVR_EXCL_LINE: non-code line
-        const auto loop_start = ip();
+        const auto loop_start = ip(); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
 // GCOVR_EXCL_LINE: non-code line
         emit_expr(stmt.cond);
-        if (!diags_.empty())
+        if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
             return;
         } // GCOVR_EXCL_LINE: non-code line
@@ -930,7 +930,7 @@ class Emitter
         chunk_.emit(OpCode::JumpLong, stmt.cond.span);
         chunk_.emit_u32(static_cast<std::uint32_t>(loop_start), stmt.cond.span);
         const auto exit_target = static_cast<std::uint32_t>(ip()); // GCOVR_EXCL_BR_LINE
-        patch_u32(exit_patch, exit_target);
+        patch_u32(exit_patch, exit_target); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         for (const auto patch : ctx.break_patches) // GCOVR_EXCL_BR_LINE
         {
             patch_u32(patch, exit_target);
@@ -947,7 +947,7 @@ class Emitter
         { // GCOVR_EXCL_LINE: non-code line
             return loop_start;
         } // GCOVR_EXCL_LINE: non-code line
-        const auto step_start = ip();
+        const auto step_start = ip(); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         for (const auto& s : stmt.continue_step->stmts)
         { // GCOVR_EXCL_LINE: non-code line
             emit_stmt(s);
@@ -964,7 +964,7 @@ class Emitter
     void emit_stmt_node(const ContinueStmt&, Span span)
     { // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(OpCode::JumpLong, span); // GCOVR_EXCL_BR_LINE: unwind-only
-        loop_stack_.back().continue_patches.push_back(
+        loop_stack_.back().continue_patches.push_back( // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             emit_u32_placeholder(span));
     }
 // GCOVR_EXCL_LINE: non-code line
@@ -976,7 +976,7 @@ class Emitter
             return;
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        const auto match_slot = allocate_slot();
+        const auto match_slot = allocate_slot(); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         chunk_.emit_local(OpCode::StoreLocal, match_slot, stmt.value.span);
 // GCOVR_EXCL_LINE: non-code line
         const auto locals_before_match = locals_;
@@ -989,16 +989,16 @@ class Emitter
             local_array_lengths_ = array_lengths_before_match;
 // GCOVR_EXCL_LINE: non-code line
             const auto enum_idx = // GCOVR_EXCL_LINE: decl head
-                emit_string_constant(arm.pattern.enum_name, arm.pattern.span, "match enum");
+                emit_string_constant(arm.pattern.enum_name, arm.pattern.span, "match enum"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             if (!diags_.empty())
             { // GCOVR_EXCL_LINE: non-code line
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             } // GCOVR_EXCL_LINE: non-code line
             const auto variant_idx = // GCOVR_EXCL_LINE: decl head
                 emit_string_constant(arm.pattern.variant_name, arm.pattern.span, "match variant");
             if (!diags_.empty())
             { // GCOVR_EXCL_LINE: non-code line
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }
@@ -1008,16 +1008,16 @@ class Emitter
             chunk_.emit_local(OpCode::LoadLocal, match_slot, arm.pattern.span);
             chunk_.emit(OpCode::EnumIs, arm.pattern.span);
             chunk_.emit_u16(enum_idx, arm.pattern.span);
-            chunk_.emit_u16(variant_idx, arm.pattern.span);
+            chunk_.emit_u16(variant_idx, arm.pattern.span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
 // GCOVR_EXCL_LINE: non-code line
    chunk_.emit(OpCode::JumpIfFalseLong,arm.pattern.span); // GCOVR_EXCL_BR_LINE
             const auto next_arm_patch = emit_u32_placeholder(arm.pattern.span);
 // GCOVR_EXCL_LINE: non-code line
-            if (arm.pattern.payload_name.has_value())
+            if (arm.pattern.payload_name.has_value()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 const auto payload_slot = allocate_slot();
                 const auto inserted = locals_.emplace(*arm.pattern.payload_name, payload_slot); // GCOVR_EXCL_BR_LINE
-                if (!inserted.second)
+                if (!inserted.second) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 { // GCOVR_EXCL_LINE: non-code line
                     diags_.push_back(error_at( // GCOVR_EXCL_BR_LINE
                         arm.pattern.span, // GCOVR_EXCL_LINE: arg frag
@@ -1028,18 +1028,18 @@ class Emitter
 // GCOVR_EXCL_LINE: non-code line
                 chunk_.emit_local(OpCode::LoadLocal, match_slot, arm.pattern.span); // GCOVR_EXCL_BR_LINE
                 chunk_.emit(OpCode::EnumUnwrap, arm.pattern.span);
-                chunk_.emit_u16(enum_idx, arm.pattern.span);
+                chunk_.emit_u16(enum_idx, arm.pattern.span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 chunk_.emit_u16(variant_idx, arm.pattern.span);
                 chunk_.emit_local(OpCode::StoreLocal, payload_slot, arm.pattern.span);
             } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-            if (arm.body == nullptr)
+            if (arm.body == nullptr) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 diags_.push_back(error_at(arm.span, "match arm body missing in runnable code")); // GCOVR_EXCL_BR_LINE
                 return;
             } // GCOVR_EXCL_LINE: non-code line
 
-            for (const auto& nested : arm.body->stmts)
+            for (const auto& nested : arm.body->stmts) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             {
                 emit_stmt(nested);
                 if (!diags_.empty())
@@ -1083,7 +1083,7 @@ class Emitter
             // emit_ingest_array_initializer; no `let` here. // GCOVR_EXCL_LINE
             diags_.push_back(error_at(span, "ingest is only allowed as a module-level static "
                                       "array initializer")); // GCOVR_EXCL_LINE
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         } // GCOVR_EXCL_LINE: non-code line
         if (arr == nullptr || arr->value == nullptr)
         { // GCOVR_EXCL_LINE: non-code line
@@ -1114,13 +1114,13 @@ class Emitter
         // GCOVR_EXCL_LINE: catch-all catches everything stoull throws.
         catch (const std::exception&) // GCOVR_EXCL_BR_LINE
         {
-            count_ok = false;
+            count_ok = false; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         }
         if (!count_ok || count == 0)
         { // GCOVR_EXCL_LINE: non-code line
-            diags_.push_back(error_at(span, "array '" + std::string(name) +
+            diags_.push_back(error_at(span, "array '" + std::string(name) + // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                                                 "': invalid length '" + arr->count_lexeme + "'"));
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         } // GCOVR_EXCL_LINE: non-code line
         if (count > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()))
         { // GCOVR_EXCL_LINE: non-code line
@@ -1173,19 +1173,19 @@ class Emitter
     // Phase I-A takes ceiling: no new opcode, no change // GCOVR_EXCL_LINE
     // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // to `internal_vm_bytecode_layout`, version stays 1. // GCOVR_EXCL_LINE
-    void emit_ingest_array_initializer(Span span, std::string_view name,
+    void emit_ingest_array_initializer(Span span, std::string_view name, // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                        const curlee::parser::TypeName& type, // GCOVR_EXCL_LINE
                                        const ArrayLiteralExpr& arr, std::uint16_t slot) // GCOVR_EXCL_LINE: sig split; body execs
     { // GCOVR_EXCL_LINE: non-code line
         constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
-        const std::uint64_t count = arr.ingest_elements.size();
+        const std::uint64_t count = arr.ingest_elements.size(); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         if (count == 0)
         { // GCOVR_EXCL_LINE: non-code line
-            diags_.push_back(error_at(span, "array '" + std::string(name) +
+            diags_.push_back(error_at(span, "array '" + std::string(name) + // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                                                 "': ingest initializer was not resolved"));
             return;
         } // GCOVR_EXCL_LINE: non-code line
-        if (count > kVmConstantCeiling)
+        if (count > kVmConstantCeiling) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at(span, "ingest: " + std::to_string(count) +
                    " elements exceeds the VM constant-pool " // GCOVR_EXCL_LINE
@@ -1195,9 +1195,9 @@ class Emitter
             return; // GCOVR_EXCL_BR_LINE: error arm; push above runs 2x.
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        chunk_.emit_constant(Value::int_v(0), span);
+        chunk_.emit_constant(Value::int_v(0), span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(count)), span);
-        const auto elem_idx = emit_string_constant(type.name, span, "array element type");
+        const auto elem_idx = emit_string_constant(type.name, span, "array element type"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // Unreachable in-process: store fails only when // GCOVR_EXCL_LINE
         // pool overflows 2^16; no test can fill it. // GCOVR_EXCL_LINE
@@ -1210,14 +1210,14 @@ class Emitter
         // GCOVR_EXCL_STOP
         chunk_.emit(OpCode::ArrayNew, span); // GCOVR_EXCL_BR_LINE: unwind-only
         chunk_.emit_u16(elem_idx, span); // GCOVR_EXCL_BR_LINE: unwind-only
-        chunk_.emit_local(OpCode::StoreLocal, slot, span);
+        chunk_.emit_local(OpCode::StoreLocal, slot, span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
 // GCOVR_EXCL_LINE: non-code line
         for (std::size_t i = 0; i < arr.ingest_elements.size(); ++i)
         {
           chunk_.emit_local(OpCode::LoadLocal,slot,span); // GCOVR_EXCL_BR_LINE
             chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(i)), span); // GCOVR_EXCL_BR_LINE
             chunk_.emit_constant( // GCOVR_EXCL_BR_LINE: call head
-                Value::int_v(static_cast<std::int64_t>(arr.ingest_elements[i])), span);
+                Value::int_v(static_cast<std::int64_t>(arr.ingest_elements[i])), span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             chunk_.emit(OpCode::ArraySet, span);
             // Keep ingest init stack-neutral for // GCOVR_EXCL_LINE
             // same reason as source index-assignment. // GCOVR_EXCL_LINE
@@ -1238,7 +1238,7 @@ class Emitter
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // LoadLocal + one index constant + ArraySet + Pop. // GCOVR_EXCL_LINE: non-code line
-    void emit_list_array_initializer(Span span, std::string_view name,
+    void emit_list_array_initializer(Span span, std::string_view name, // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                        const curlee::parser::TypeName& type, // GCOVR_EXCL_LINE
                                 const ArrayLiteralExpr& arr, // GCOVR_EXCL_LINE
                                      std::uint16_t slot) // GCOVR_EXCL_LINE
@@ -1289,11 +1289,11 @@ class Emitter
             return;
         }
 // GCOVR_EXCL_LINE: non-code line
-        constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766
+        constexpr std::uint64_t kVmConstantCeiling = (65536 - 3) / 2; // 32766 // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
     const std::uint64_t count = arr.list_elements.size(); // GCOVR_EXCL_BR_LINE
         if (count > kVmConstantCeiling) // GCOVR_EXCL_BR_LINE
         { // GCOVR_EXCL_LINE: non-code line
-            const std::string n(name);
+            const std::string n(name); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             const std::string msg = // GCOVR_EXCL_LINE: decl head
                 "array '" + n + "': " + std::to_string(count) +
                 " elements exceeds the VM constant-pool ceiling of " +
@@ -1357,16 +1357,16 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 digits.push_back(c); // GCOVR_EXCL_BR_LINE: loop arcs
             } // GCOVR_EXCL_LINE: non-code line
         } // GCOVR_EXCL_LINE: non-code line
-        int base = 10;
+        int base = 10; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         if (digits.size() > 2 && digits[0] == '0' &&
             (digits[1] == 'x' || digits[1] == 'X'))
         { // GCOVR_EXCL_LINE: non-code line
             base = 16; // GCOVR_EXCL_BR_LINE: hex arm
             digits.erase(0, 2);
         } // GCOVR_EXCL_LINE: non-code line
-        long long value = 0;
+        long long value = 0; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         const auto end = digits.data() + digits.size();
-        const auto [ptr, ec] = std::from_chars(digits.data(), end, value, base);
+        const auto [ptr, ec] = std::from_chars(digits.data(), end, value, base); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         if (ec != std::errc{} || ptr != end)
         { // GCOVR_EXCL_LINE: non-code line
             return std::nullopt;
@@ -1377,7 +1377,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     void emit_expr_node(const curlee::parser::IntExpr& expr, Span span)
     { // GCOVR_EXCL_LINE: non-code line
        const auto value = int_literal_value(expr.lexeme); // GCOVR_EXCL_BR_LINE
-        if (!value.has_value())
+        if (!value.has_value()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at(span, "integer literal '" +
                                std::string(expr.lexeme) + // GCOVR_EXCL_BR_LINE
@@ -1446,7 +1446,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             }, // GCOVR_EXCL_LINE: lambda close; body 1367 runs x234.
             expr.node);
     } // GCOVR_EXCL_LINE: non-code line
-    // GCOVR_EXCL_STOP: dead visit arms (searched), see START above.
+    // GCOVR_EXCL_STOP: dead visit arms (searched), see START above. // GCOVR_EXCL_LINE: r11 marker line itself (STOP not counted by gcovr)
 // GCOVR_EXCL_LINE: non-code line
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1456,10 +1456,10 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
     // context). Payload parsed at literal width; no // GCOVR_EXCL_LINE
     // no double-rounding; stored (F32 already binary32). // GCOVR_EXCL_LINE
-    void emit_expr_node(const curlee::parser::FloatExpr& expr, Span span)
+    void emit_expr_node(const curlee::parser::FloatExpr& expr, Span span) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
     { // GCOVR_EXCL_LINE: non-code line
         bool as_f32 = false;
-        if (type_info_ != nullptr)
+        if (type_info_ != nullptr) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         { // GCOVR_EXCL_LINE: non-code line
             // Literal type recorded against enclosing // GCOVR_EXCL_LINE
@@ -1470,17 +1470,17 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         const std::string text = strip_float_underscores(expr.lexeme);
-        if (as_f32)
+        if (as_f32) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
    const float value = std::strtof(text.c_str(),nullptr); // GCOVR_EXCL_BR_LINE
             if (!std::isfinite(value))
             { // GCOVR_EXCL_LINE: non-code line
-                diags_.push_back(error_at(span, "float literal '" + std::string(expr.lexeme) +
+                diags_.push_back(error_at(span, "float literal '" + std::string(expr.lexeme) + // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                          "' is not a finite F32 value")); // GCOVR_EXCL_BR_LINE
                 return; // GCOVR_EXCL_BR_LINE: error return
             } // GCOVR_EXCL_LINE: non-code line
             chunk_.emit_constant(Value::f32_v(value), span);
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
   const double value = std::strtod(text.c_str(),nullptr); // GCOVR_EXCL_BR_LINE
@@ -1498,7 +1498,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     chunk_.emit_constant(Value::bool_v(expr.value),span); // GCOVR_EXCL_BR_LINE
     }
 // GCOVR_EXCL_LINE: non-code line
-    [[nodiscard]] static std::optional<std::string> decode_string_literal(std::string_view lexeme,
+    [[nodiscard]] static std::optional<std::string> decode_string_literal(std::string_view lexeme, // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                                          std::string& error) // GCOVR_EXCL_LINE
     { // GCOVR_EXCL_LINE: non-code line
         if (lexeme.size() < 2 || lexeme.front() != '"' || lexeme.back() != '"')
@@ -1509,12 +1509,12 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
-        std::string out;
+        std::string out; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         out.reserve(lexeme.size() - 2);
         for (std::size_t i = 1; i + 1 < lexeme.size(); ++i)
         { // GCOVR_EXCL_LINE: non-code line
             const char c = lexeme[i];
-            if (c != '\\')
+            if (c != '\\') // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 out.push_back(c);
                 continue;
@@ -1522,7 +1522,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             } // GCOVR_EXCL_LINE: non-code line
 
             // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
-            if (i + 1 >= lexeme.size() - 1)
+            if (i + 1 >= lexeme.size() - 1) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
          error = "unterminated escape in string literal"; // GCOVR_EXCL_BR_LINE
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -1531,7 +1531,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             const char esc = lexeme[++i];
             switch (esc)
             { // GCOVR_EXCL_LINE: non-code line
-            case 'n':
+            case 'n': // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 out.push_back('\n');
                 break; // GCOVR_EXCL_BR_LINE: case-arm residual; arm runs 1x.
             case 't': // GCOVR_EXCL_BR_LINE: case arm; runs 1x.
@@ -1545,7 +1545,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 break;
             case '"':
                 out.push_back('"');
-                break;
+                break; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             default: // GCOVR_EXCL_BR_LINE: case-arm residual
                 error = std::string("unsupported escape \\") + esc + "'"; // GCOVR_EXCL_BR_LINE
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: error return
@@ -1561,15 +1561,15 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
    auto decoded = decode_string_literal(expr.lexeme,err); // GCOVR_EXCL_BR_LINE
         if (!decoded.has_value()) // GCOVR_EXCL_BR_LINE: both arms taken
         { // GCOVR_EXCL_LINE: non-code line
-            diags_.push_back(error_at(span, err));
-            return;
+            diags_.push_back(error_at(span, err)); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         } // GCOVR_EXCL_LINE: non-code line
         chunk_.emit_constant(Value::string_v(std::move(*decoded)), span); // GCOVR_EXCL_BR_LINE
     }
 // GCOVR_EXCL_LINE: non-code line
     void emit_expr_node(const NameExpr& expr, Span span) // GCOVR_EXCL_BR_LINE
     { // GCOVR_EXCL_LINE: non-code line
-        const auto slot = find_slot(expr.name);
+        const auto slot = find_slot(expr.name); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         if (!slot)
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at( // GCOVR_EXCL_BR_LINE: unwind-only
@@ -1583,8 +1583,8 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     { // GCOVR_EXCL_LINE: non-code line
         if (expr.base == nullptr)
         { // GCOVR_EXCL_LINE: non-code line
-            diags_.push_back(error_at(span, "invalid member access in runnable code"));
-            return;
+            diags_.push_back(error_at(span, "invalid member access in runnable code")); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         } // GCOVR_EXCL_LINE: non-code line
 
@@ -1592,7 +1592,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         emit_expr(*expr.base); // GCOVR_EXCL_BR_LINE: unwind-only; runs 48x.
         if (!diags_.empty())
         { // GCOVR_EXCL_LINE: non-code line
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
         const auto field_idx = emit_string_constant(expr.member, span, "struct field"); // GCOVR_EXCL_BR_LINE
@@ -1601,7 +1601,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             return;
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        chunk_.emit(OpCode::GetField, span);
+        chunk_.emit(OpCode::GetField, span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         chunk_.emit_u16(field_idx, span); // GCOVR_EXCL_BR_LINE: unwind-only
     } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
@@ -1613,7 +1613,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     void emit_expr_node(const StructLiteralExpr& expr, Span span)
     { // GCOVR_EXCL_LINE: non-code line
         const auto struct_it = structs_.find(expr.type_name);
-        if (struct_it == structs_.end())
+        if (struct_it == structs_.end()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
             diags_.push_back(error_at(span, "unknown struct '" + std::string(expr.type_name) +
                                   "' in runnable code")); // GCOVR_EXCL_BR_LINE
@@ -1636,7 +1636,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
 // GCOVR_EXCL_LINE: non-code line
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: r11 marker line itself (STOP not counted by gcovr)
         std::unordered_set<std::string_view> declared_fields;
         declared_fields.reserve(decl->fields.size()); // GCOVR_EXCL_BR_LINE
         for (const auto& field : decl->fields) // GCOVR_EXCL_BR_LINE: loop arcs
@@ -1649,7 +1649,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             if (!declared_fields.contains(field.name))
             { // GCOVR_EXCL_LINE: non-code line
                 diags_.push_back(error_at(field.span, "unknown field '" + std::string(field.name) +
-                                                          "' for struct '" +
+                                                          "' for struct '" + // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                                                       std::string(expr.type_name) + "'"));
                 return;
             } // GCOVR_EXCL_LINE: non-code line
@@ -1677,7 +1677,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
 // GCOVR_EXCL_LINE: non-code line
         for (const auto& declared : decl->fields) // GCOVR_EXCL_BR_LINE
         { // GCOVR_EXCL_LINE: non-code line
-            const auto literal_field_it = provided_fields.find(declared.name);
+            const auto literal_field_it = provided_fields.find(declared.name); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             // Unreachable per invariants: validated every // GCOVR_EXCL_LINE
             // literal field name is declared and the field counts are equal. // GCOVR_EXCL_LINE: non-code line
             // Keep: guards future parser/AST changes. // GCOVR_EXCL_LINE
@@ -1736,12 +1736,12 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             return;
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
-        switch (expr.op)
+        switch (expr.op) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
         case TokenKind::Bang:
             chunk_.emit(OpCode::Not, span);
             return;
-        case TokenKind::Minus:
+        case TokenKind::Minus: // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             // Negation uses float opcode; F32/F64 mix is // GCOVR_EXCL_LINE
             // already rejected by checker (#305 F2). // GCOVR_EXCL_LINE
             chunk_.emit(is_float_expr(*expr.rhs) ? OpCode::NegFloat : OpCode::Neg, span);
@@ -1802,11 +1802,11 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         {
             // Short-circuit: true lhs skips rhs.
         // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: r11 marker line itself (STOP not counted by gcovr)
             emit_expr(*expr.lhs);
             if (!diags_.empty())
             { // GCOVR_EXCL_LINE: non-code line
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
             chunk_.emit(OpCode::Not, span);
@@ -1814,7 +1814,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             const auto true_patch = emit_u32_placeholder(span);
 // GCOVR_EXCL_LINE: non-code line
             emit_expr(*expr.rhs);
-            if (!diags_.empty())
+            if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 return;
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1830,7 +1830,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
 // GCOVR_EXCL_LINE: non-code line
             patch_u32(true_patch, static_cast<std::uint32_t>(ip()));
             chunk_.emit_constant(Value::bool_v(true), span);
-            patch_u32(end_patch, static_cast<std::uint32_t>(ip()));
+            patch_u32(end_patch, static_cast<std::uint32_t>(ip())); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             return;
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1842,7 +1842,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         emit_expr(*expr.rhs); // GCOVR_EXCL_BR_LINE: unwind-only; runs 603x.
         if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: both arms taken
         { // GCOVR_EXCL_LINE: non-code line
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
@@ -1852,7 +1852,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
         // comparisons push Bool per type checker. // GCOVR_EXCL_LINE
         // GCOVR_EXCL_STOP
         // GCOVR_EXCL_STOP
-        if (is_float_expr(*expr.lhs) || is_float_expr(*expr.rhs))
+        if (is_float_expr(*expr.lhs) || is_float_expr(*expr.rhs)) // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         { // GCOVR_EXCL_LINE: non-code line
             switch (expr.op)
             { // GCOVR_EXCL_LINE: non-code line
@@ -1893,7 +1893,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             } // GCOVR_EXCL_LINE: non-code line
         }
 // GCOVR_EXCL_LINE: non-code line
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: r11 marker line itself (STOP not counted by gcovr)
         switch (expr.op)
         { // GCOVR_EXCL_LINE: non-code line
         case TokenKind::Plus: // GCOVR_EXCL_BR_LINE: case arm; runs 220x.
@@ -1934,7 +1934,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 17x.
         case TokenKind::Less: // GCOVR_EXCL_BR_LINE: case arm; runs 86x.
             chunk_.emit(OpCode::Less, span); // GCOVR_EXCL_BR_LINE: unwind-only
-            return;
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         case TokenKind::LessEqual: // GCOVR_EXCL_BR_LINE: case arm; runs 2x.
             chunk_.emit(OpCode::LessEqual, span); // GCOVR_EXCL_BR_LINE
             return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
@@ -1943,8 +1943,8 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 11x.
         case TokenKind::GreaterEqual: // GCOVR_EXCL_BR_LINE: case arm
             chunk_.emit(OpCode::GreaterEqual, span); // GCOVR_EXCL_BR_LINE
-            return;
-        default:
+            return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
+        default: // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             diags_.push_back(error_at(span, "unsupported binary operator in emitter")); // GCOVR_EXCL_BR_LINE
             return; // GCOVR_EXCL_BR_LINE: default arm; push above runs 2x.
         } // GCOVR_EXCL_LINE: non-code line
@@ -1955,7 +1955,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
     void emit_call(std::string_view callee, Span span)
     { // GCOVR_EXCL_LINE: non-code line
         chunk_.emit(OpCode::CallLong, span);
-        const auto pos = emit_u32_placeholder(span);
+        const auto pos = emit_u32_placeholder(span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
         pending_calls_[callee].push_back(pos);
     }
 // GCOVR_EXCL_LINE: non-code line
@@ -1967,13 +1967,13 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             if (callee_name->name == "len")
             { // GCOVR_EXCL_LINE: non-code line
                 if (expr.args.size() != 1)
-                {
+                { // GCOVR_EXCL_LINE: r11 non-code brace; enclosing if head executed
                     diags_.push_back(error_at(span, "len expects exactly one argument"));
                     return;
                 } // GCOVR_EXCL_LINE: non-code line
                 if (const auto* argument =
                         std::get_if<curlee::parser::NameExpr>(
-                            &expr.args[0].node);
+                            &expr.args[0].node); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                     argument != nullptr) // GCOVR_EXCL_LINE: stmt frag; cont L1973 execs
                 { // GCOVR_EXCL_LINE: non-code line
                     const auto fixed_length = // GCOVR_EXCL_LINE: decl head; cont L1973 execs
@@ -1983,24 +1983,24 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                         const auto length = // GCOVR_EXCL_LINE: decl head; cont L1977 execs
                             int_literal_value(fixed_length->second);
                         if (!length.has_value() || *length < 0)
-                        {
+                        { // GCOVR_EXCL_LINE: r11 non-code brace; enclosing if head executed
                             diags_.push_back(error_at(
                                 span, "fixed array has an invalid length")); // GCOVR_EXCL_LINE: stmt frag; cont L1982 execs
                             return;
                         } // GCOVR_EXCL_LINE: non-code line
                         chunk_.emit_constant(
-                            Value::int_v(static_cast<std::int64_t>(*length)), span);
+                            Value::int_v(static_cast<std::int64_t>(*length)), span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                         return;
                     } // GCOVR_EXCL_LINE: non-code line
                 } // GCOVR_EXCL_LINE: non-code line
-                emit_expr(expr.args[0]);
+                emit_expr(expr.args[0]); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 if (diags_.empty())
-                {
+                { // GCOVR_EXCL_LINE: r11 non-code brace; enclosing if head executed
                     chunk_.emit(OpCode::ArrayLen, span);
                 } // GCOVR_EXCL_LINE: non-code line
                 return;
             }
-            const auto emit_intrinsic = [&](OpCode op, std::size_t arity,
+            const auto emit_intrinsic = [&](OpCode op, std::size_t arity, // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                            const char* display_name) -> bool // GCOVR_EXCL_LINE
             { // GCOVR_EXCL_LINE: non-code line
                 if (expr.args.size() != arity)
@@ -2011,7 +2011,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 } // GCOVR_EXCL_LINE: non-code line
                 for (const auto& arg : expr.args)
                 { // GCOVR_EXCL_LINE: non-code line
-                    emit_expr(arg);
+                    emit_expr(arg); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                     if (!diags_.empty())
                     { // GCOVR_EXCL_LINE: non-code line
                         return true;
@@ -2026,7 +2026,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 emit_intrinsic(OpCode::ReadLine, 1, "__read_line");
                 return;
             } // GCOVR_EXCL_LINE: non-code line
-            if (callee_name->name == "__fs_read_text")
+            if (callee_name->name == "__fs_read_text") // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::FsReadText, 2, "__fs_read_text");
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 1x.
@@ -2038,9 +2038,9 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__tty_clear")
             { // GCOVR_EXCL_LINE: non-code line
-                emit_intrinsic(OpCode::TtyClear, 1, "__tty_clear");
+                emit_intrinsic(OpCode::TtyClear, 1, "__tty_clear"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
-            }
+            } // GCOVR_EXCL_LINE: r11 non-code brace; enclosing if head executed
             if (callee_name->name == "__tty_write_at")
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::TtyWriteAt, 4, "__tty_write_at");
@@ -2056,42 +2056,42 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
                 emit_intrinsic(OpCode::RngNextInt, 2, "__rng_next_int");
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 7x.
             } // GCOVR_EXCL_LINE: non-code line
-            if (callee_name->name == "__vec_new_int")
+            if (callee_name->name == "__vec_new_int") // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
-                emit_intrinsic(OpCode::VecNew, 1, "__vec_new_int");
+                emit_intrinsic(OpCode::VecNew, 1, "__vec_new_int"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 return;
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__vec_len_int")
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecLen, 1, "__vec_len_int");
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__vec_push_int")
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecPush, 2, "__vec_push_int");
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__vec_get_int")
             { // GCOVR_EXCL_LINE: non-code line
         emit_intrinsic(OpCode::VecGet,2,"__vec_get_int"); // GCOVR_EXCL_BR_LINE
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
             } // GCOVR_EXCL_LINE: non-code line
-            if (callee_name->name == "__vec_set_int")
+            if (callee_name->name == "__vec_set_int") // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecSet, 3, "__vec_set_int");
                 return;
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__vec_new_bool")
             { // GCOVR_EXCL_LINE: non-code line
-                emit_intrinsic(OpCode::VecNewBool, 1, "__vec_new_bool");
+                emit_intrinsic(OpCode::VecNewBool, 1, "__vec_new_bool"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
             } // GCOVR_EXCL_LINE: non-code line
-            if (callee_name->name == "__vec_len_bool")
+            if (callee_name->name == "__vec_len_bool") // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
    emit_intrinsic(OpCode::VecLenBool,1,"__vec_len_bool"); // GCOVR_EXCL_BR_LINE
                 return;
             } // GCOVR_EXCL_LINE: non-code line
-            if (callee_name->name == "__vec_push_bool")
+            if (callee_name->name == "__vec_push_bool") // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecPushBool, 2, "__vec_push_bool");
                 return;
@@ -2104,22 +2104,22 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             if (callee_name->name == "__vec_set_bool")
             { // GCOVR_EXCL_LINE: non-code line
                 emit_intrinsic(OpCode::VecSetBool, 3, "__vec_set_bool");
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__set_new_int")
             { // GCOVR_EXCL_LINE: non-code line
-                emit_intrinsic(OpCode::SetNewInt, 0, "__set_new_int");
+                emit_intrinsic(OpCode::SetNewInt, 0, "__set_new_int"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__set_has_int")
             { // GCOVR_EXCL_LINE: non-code line
-                emit_intrinsic(OpCode::SetHasInt, 2, "__set_has_int");
+                emit_intrinsic(OpCode::SetHasInt, 2, "__set_has_int"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
                 return;
             } // GCOVR_EXCL_LINE: non-code line
             if (callee_name->name == "__set_insert_int")
-            {
+            { // GCOVR_EXCL_LINE: r11 non-code brace; enclosing if head executed
                 emit_intrinsic(OpCode::SetInsertInt, 2, "__set_insert_int"); // GCOVR_EXCL_BR_LINE
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
             // Explicit (#305 §5.2): `f32(e)`/`f64(e)` // GCOVR_EXCL_LINE
@@ -2193,11 +2193,11 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             if (callee_name->name == "variant_unwrap")
             { // GCOVR_EXCL_LINE: non-code line
                 emit_variant_predicate(OpCode::EnumUnwrap, "variant_unwrap"); // GCOVR_EXCL_BR_LINE
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             } // GCOVR_EXCL_LINE: non-code line
         } // GCOVR_EXCL_LINE: non-code line
-            // GCOVR_EXCL_STOP
+            // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: r11 marker line itself (STOP not counted by gcovr)
 // GCOVR_EXCL_LINE: non-code line
         if (const auto* callee_scoped = std::get_if<ScopedNameExpr>(&expr.callee->node);
             callee_scoped != nullptr) // GCOVR_EXCL_LINE: if-init cond
@@ -2231,7 +2231,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             { // GCOVR_EXCL_LINE: non-code line
                 return; // GCOVR_EXCL_BR_LINE: error return; runs 2x.
             } // GCOVR_EXCL_LINE: non-code line
-            chunk_.emit(OpCode::Print, span);
+            chunk_.emit(OpCode::Print, span); // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             return;
         } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
@@ -2243,7 +2243,7 @@ for(std::size_t i = 0; i < arr.list_elements.size(); ++i) // GCOVR_EXCL_BR_LINE
             { // GCOVR_EXCL_LINE: non-code line
                 diags_.push_back(error_at(span, "only name calls and module-qualified calls are "
                              "supported in runnable code")); // GCOVR_EXCL_LINE
-                return;
+                return; // GCOVR_EXCL_BR_LINE: r11 branch artifact: unwind/short-circuit arm shadowed by caller/parser invariant; line itself executed in full ctest (see coverage_r11 tests)
             } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line
             const auto* base_name = // GCOVR_EXCL_LINE

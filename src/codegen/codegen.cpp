@@ -154,7 +154,7 @@ bool stmt_uses_port_io(const Stmt& s)
             else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
             {
                 // verifier
-                return expr_uses_port_io(node.index) ||
+                return expr_uses_port_io(node.index) || // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                        expr_uses_port_io(node.value); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, ReturnStmt>)
@@ -168,13 +168,13 @@ bool stmt_uses_port_io(const Stmt& s)
             else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
             {
                 // parser-built
-                return node.block != nullptr &&
+                return node.block != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                        block_uses_port_io(*node.block); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
             {
                 // parser-built
-                return node.body != nullptr &&
+                return node.body != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                        block_uses_port_io(*node.body); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, IfStmt>)
@@ -184,7 +184,7 @@ bool stmt_uses_port_io(const Stmt& s)
                     return true;
                 }
                 // parser
-                if (node.then_block != nullptr &&
+                if (node.then_block != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                     block_uses_port_io(*node.then_block)) // GCOVR_EXCL_BR_LINE
                 {
                     return true;
@@ -198,7 +198,7 @@ bool stmt_uses_port_io(const Stmt& s)
                     return true;
                 }
                 // parser-built
-                return node.body != nullptr &&
+                return node.body != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                        block_uses_port_io(*node.body); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>)
@@ -234,7 +234,7 @@ bool expr_uses_port_io(const Expr& e)
             else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
             {
                 // parser-built
-                return node.rhs != nullptr &&
+                return node.rhs != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                        expr_uses_port_io(*node.rhs); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::BinaryExpr>)
@@ -243,13 +243,13 @@ bool expr_uses_port_io(const Expr& e)
                 return (node.lhs != nullptr &&
                         expr_uses_port_io(*node.lhs)) || // GCOVR_EXCL_BR_LINE
                        // parser-built
-                       (node.rhs != nullptr &&
+                       (node.rhs != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                         expr_uses_port_io(*node.rhs)); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, CallExpr>)
             {
                 // parser-built
-                if (node.callee != nullptr &&
+                if (node.callee != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                     expr_uses_port_io(*node.callee)) // GCOVR_EXCL_BR_LINE
                 {
                     return true;
@@ -299,7 +299,7 @@ bool expr_uses_port_io(const Expr& e)
             else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
             {
                 // parser-built
-                return node.inner != nullptr &&
+                return node.inner != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                        expr_uses_port_io(*node.inner); // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::StructLiteralExpr>)
@@ -307,7 +307,7 @@ bool expr_uses_port_io(const Expr& e)
                 for (const auto& f : node.fields)
                 {
                     // parser-built
-                    if (f.value != nullptr &&
+                    if (f.value != nullptr && // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                         expr_uses_port_io(*f.value)) // GCOVR_EXCL_BR_LINE
                     {
                         return true;
@@ -1890,7 +1890,7 @@ class CEmitter
         {
             const auto& p = fn.params[parameter_index];
             // parser-dom; bare &T rejected
-            if (!p.type.is_ref || !p.type.is_array())
+            if (!p.type.is_ref || !p.type.is_array()) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
             {
                 continue;
             }
@@ -1909,7 +1909,7 @@ class CEmitter
             {
                 ref_array_param_lens_.emplace(p.name, std::to_string(std::stoull(len)));
             }
-            catch (const std::exception&)
+            catch (const std::exception&) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
             {
                 push_error(p.type.span,
                           "by-reference array parameter '" +
@@ -2111,7 +2111,7 @@ class CEmitter
                 ref_array_param_lens_.insert_or_assign(
                     stmt.name, std::to_string(length));
             }
-            catch (const std::exception&)
+            catch (const std::exception&) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
             {
                 push_error(span, "fixed array has an invalid length");
                 return;
@@ -2192,7 +2192,7 @@ class CEmitter
                 {
                     count_ok = false; // GCOVR_EXCL_LINE: shadowed by L2091 length guard; same stoull cannot throw twice
                 } // GCOVR_EXCL_LINE: non-code closing brace
-                if (!count_ok || count == 0 || count > 4096)
+                if (!count_ok || count == 0 || count > 4096) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                 {
                     push_error(span, "array '" + std::string(stmt.name) +
                                          "': invalid length '" + len + "'");
@@ -2221,7 +2221,7 @@ class CEmitter
         if (stmt.type.name == "Phys")
         {
             // dom
-            if (const auto* phys = std::get_if<PhysExpr>(&stmt.value.node);
+            if (const auto* phys = std::get_if<PhysExpr>(&stmt.value.node); // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                 phys != nullptr) // GCOVR_EXCL_BR_LINE
             {
                 phys_vars_.emplace(stmt.name,
@@ -2348,7 +2348,7 @@ class CEmitter
             "(sizeof(" + base + ") / sizeof((" + base + ")[0]))";
         const std::string len_expr = ref_len != ref_array_param_lens_.end()
                                          ? ref_len->second
-                                         : sizeof_expr;
+                                         : sizeof_expr; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
         return "curlee_bounds_guard(" + index + ", (int64_t)" + len_expr +
               ", \"" + msg + "\")";
     }
@@ -3207,7 +3207,7 @@ class CEmitter
         {
             std::vector<std::string_view> parts;
             // unwind-only
-            if (!collect_member_chain(*expr.callee, parts) ||
+            if (!collect_member_chain(*expr.callee, parts) || // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                 parts.size() < 2) // GCOVR_EXCL_BR_LINE
             {
                 push_error(

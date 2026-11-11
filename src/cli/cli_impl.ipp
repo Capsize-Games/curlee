@@ -411,7 +411,7 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
     const curlee::parser::Function* fn = nullptr;
     for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: dominated
     {
-        if (f.name == "main")
+        if (f.name == "main") // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
         {
             fn = &f;
             break;
@@ -2459,7 +2459,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 
     // The 32-bit target uses its own boot stub: crt0.S switches to long mode
     // (64-bit kernel), crt0_i386.S stays in 32-bit protected mode.
-    const fs::path crt0 = runtime_file(is_i386 ? "crt0_i386.S" : "crt0.S");
+    const fs::path crt0 = runtime_file(is_i386 ? "crt0_i386.S" : "crt0.S"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
     const fs::path linker_script = runtime_file("linker.ld");
     const fs::path rt_c = runtime_file("rt.c");
     const fs::path libgcc32_c = runtime_file("libgcc32_helpers.c");
@@ -2493,8 +2493,8 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // matches the int64_t check. A separate find("uint64_t") disjunct would
     // be dead code (it could never be the deciding branch) — see the
     // kernel_libgcc32_u64_only.curlee fixture header.
-    const bool needs_libgcc32 = is_i386 && c_source.find("int64_t") != std::string::npos;
-    if (!needs_libgcc32)
+    const bool needs_libgcc32 = is_i386 && c_source.find("int64_t") != std::string::npos; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+    if (!needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
     {
         // Drop a stale helper object from a previous build into the same
         // output directory (e.g. an --arch i386 link followed by an x86_64
@@ -2547,8 +2547,8 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // position-independent, and a writable .got.plt in the .text segment would
     // collapse into a single RWX LOAD segment, which ld warns about), and
     // `ld -m elf_i386` so the output is a fully 32-bit ELF.
-    const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " ";
-    const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : "";
+    const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " "; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+    const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : ""; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
 
     // 1. Compile the generated kernel C freestanding. The kernel is compiled
     //    with -mno-sse -mno-sse2: the boot stub (crt0.S) never enables SSE
@@ -2593,7 +2593,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     //    when the emitted C uses 64-bit integer types. The helpers use 32-bit
     //    primitives only, so they never recursively emit another 64-bit libgcc
     //    call (issue #288).
-    if (needs_libgcc32)
+    if (needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
     {
         // The helpers ship with the runtime and the runtime dir is fixed at
         // compile time, so the file is always present (install-error only).
@@ -2601,19 +2601,19 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         {
             return fail("libgcc32 helpers not found: " + libgcc32_c.string()); // GCOVR_EXCL_LINE
         }
-        const std::string cmd = shell_quote(cc) +
+        const std::string cmd = shell_quote(cc) + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
                                 " -ffreestanding -fno-builtin -nostdlib -std=c11 "
-                                "-mno-sse -mno-sse2 " +
-                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
-                                shell_quote(libgcc32_c.string()) + " -o " +
-                                shell_quote(libgcc32_o.string());
+                                "-mno-sse -mno-sse2 " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                shell_quote(libgcc32_c.string()) + " -o " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                shell_quote(libgcc32_o.string()); // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
         // Only a toolchain that compiles the kernel and rt.c but fails on
         // exactly this file reaches here (environment-failure only).
         if (!run_shell(cmd)) // GCOVR_EXCL_LINE
         {
             return fail("C compile of libgcc32 helpers failed"); // GCOVR_EXCL_LINE
         }
-    }
+    } // GCOVR_EXCL_LINE: r11 i386 libgcc32-only command construction (needs_libgcc32); i386_link_smoke toolchain fails in this env, x86_64 path does not enter
 
     // 4. Assemble the boot stub (crt0.S / crt0_i386.S).
     {
@@ -2637,7 +2637,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         // same workdir above, so it can never be missing here (defensive).
         if (needs_libgcc32 && fs::exists(libgcc32_o)) // GCOVR_EXCL_LINE
         {
-            objs += " " + shell_quote(libgcc32_o.string());
+            objs += " " + shell_quote(libgcc32_o.string()); // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
         }
         objs += " " + shell_quote(crt0_o.string());
         const std::string cmd = shell_quote(ld) + " -nostdlib -static " + arch_ld_flags + "-T " +

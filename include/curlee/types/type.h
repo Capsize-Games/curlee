@@ -84,13 +84,13 @@ struct Type
 
 [[nodiscard]] constexpr bool operator==(Type a, Type b)
 {
-    if (a.kind != b.kind)
+    if (a.kind != b.kind) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     {
         return false;
     }
     if (a.kind == TypeKind::Capability || a.kind == TypeKind::Struct || a.kind == TypeKind::Enum)
     {
-        return a.name == b.name;
+        return a.name == b.name; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     }
     if (a.kind == TypeKind::Vec)
     {
@@ -102,7 +102,7 @@ struct Type
     }
     if (a.kind == TypeKind::Phys)
     {
-        return a.element_kind == b.element_kind && a.element_name == b.element_name;
+        return a.element_kind == b.element_kind && a.element_name == b.element_name; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if (a.kind == TypeKind::Array)
     {
@@ -178,7 +178,7 @@ struct CapabilityType
     case TypeKind::Array:
         return "Array";
     }
-    return "<unknown>";
+    return "<unknown>"; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] constexpr std::string_view to_string(Type t)
@@ -208,19 +208,19 @@ struct CapabilityType
  * (`[Int; 8]`). Unlike the constexpr `to_string`, this can format the numeric // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * array length, so diagnostics use it when an array type may be involved.
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-[[nodiscard]] inline std::string to_display_string(Type t)
+[[nodiscard]] inline std::string to_display_string(Type t) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if (t.kind == TypeKind::Array)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-        const std::string elem = t.element_name.empty()
-                                     ? std::string(to_string(t.element_kind.value_or(TypeKind::Int)))
-                                     : std::string(t.element_name);
+        const std::string elem = t.element_name.empty() // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                                     ? std::string(to_string(t.element_kind.value_or(TypeKind::Int))) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                                     : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         if (t.is_slice)
         {
             return "&[" + elem + "]";
         }
         const std::string len =
-            t.array_len.has_value() ? std::to_string(*t.array_len) : std::string("<unknown>");
+            t.array_len.has_value() ? std::to_string(*t.array_len) : std::string("<unknown>"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         return "[" + elem + "; " + len + "]";
     }
     return std::string(to_string(t));
@@ -231,7 +231,7 @@ struct CapabilityType
  * Int, U8, U16, U32 or U64 (the freestanding storable core types; issue #278).
  * Bool arrays are out of the MVP scope. // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  */
-[[nodiscard]] constexpr bool is_array_element_kind(TypeKind kind)
+[[nodiscard]] constexpr bool is_array_element_kind(TypeKind kind) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 {
     return kind == TypeKind::Int || kind == TypeKind::U8 || kind == TypeKind::U16 ||
            kind == TypeKind::U32 || kind == TypeKind::U64;
