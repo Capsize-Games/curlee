@@ -69,7 +69,9 @@ the exclusion audit pass. No new exclusion or lower threshold was introduced.
 
 Run the [release checklist](Release-Checklist-and-Versioning.md) against the
 final candidate: Debug build/tests, Debug and Release smoke, strict 100% line,
-function and branch coverage, and applicable quality/workflow contracts. Record
+function and branch coverage of the counted set (as defined in the
+[release checklist](Release-Checklist-and-Versioning.md); FIN-02 wording,
+2026-11-16), and applicable quality/workflow contracts. Record
 exact results, failures and exclusions before merging or tagging. A ratchet
 baseline or an old report does not satisfy the release gate. Keep downstream
 Curlee use paused until the requested consolidation and version are qualified.

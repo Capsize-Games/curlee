@@ -39,8 +39,15 @@ python3 scripts/run_limited.py bash scripts/smoke.sh --both
 python3 scripts/run_limited.py bash scripts/coverage.sh --fail-under 100 --fail-under-branch 100 --fail-under-function 100
 ```
 
-The coverage gate requires 100% line, function and branch coverage over the
-non-excluded production surface. A failed gate blocks release. An incomplete
+The coverage gate requires 100% line, branch and function coverage **of the counted set**:
+production sources under `src/` and `include/` after gcovr
+exclusions — all `GCOVR_EXCL_*` markers (13,748 markers in 48
+files at curlee `2a922ee`, including 759 START/STOP range spans
+covering ~3,078 lines) plus `--exclude-throw-branches` and
+`--exclude-unreachable-branches` (defaults in
+`scripts/coverage.sh`). Counted totals: 20,904 lines, 18,307
+branches, 2,145 functions (`scripts/quality/coverage_baseline.json`).
+This is not 100% of all production lines or branches. A failed gate blocks release. An incomplete
 run or a stale baseline is not passing evidence. Guard exit status 75 means
 the workstation resource reserve is unavailable; retry when capacity returns.
 

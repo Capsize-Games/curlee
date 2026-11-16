@@ -21,7 +21,8 @@ python3 scripts/run_limited.py build/linux-debug-coverage/curlee_contract_fixtur
 
 `scripts/coverage.sh` supports `--no-fail`; the gate run above
 omits it, so the 100% line/branch/function gate is enforced (the
-real gate, not the informational ratchet mode). The recorded
+real gate, not the informational ratchet mode) — 100% of the counted set,
+as defined in the FIN-02 wording below (2026-11-16). The recorded
 gate verdict comes from the completing run under the guard:
 ctest 308/308, then gcovr at 100.0%/100.0%/100.0%
 (line/function/branch), exit 0 (see “Full CTest suite run”).
@@ -211,7 +212,17 @@ Comparison to round 13: branch +3.1 pp, function
 with ctest 308/308 and 100.0%/100.0%/100.0%
 (line/function/branch).
 
-Remaining uncovered: none. Every file is at 100% line,
+FIN-02 wording (2026-11-16): 100% line, branch and function coverage **of the counted set**:
+production sources under `src/` and `include/` after gcovr
+exclusions — all `GCOVR_EXCL_*` markers (13,748 markers in 48
+files at curlee `2a922ee`, including 759 START/STOP range spans
+covering ~3,078 lines) plus `--exclude-throw-branches` and
+`--exclude-unreachable-branches` (defaults in
+`scripts/coverage.sh`). Counted totals: 20,904 lines, 18,307
+branches, 2,145 functions (`scripts/quality/coverage_baseline.json`).
+This is not 100% of all production lines or branches.
+
+Remaining uncovered in the counted set: none. Every counted file is at 100% line,
 branch and function coverage, including
 `src/verification/checker.cpp` (3950/3950, 2737/2737,
 525/525), `src/compiler/emitter.cpp` (1095/1095,

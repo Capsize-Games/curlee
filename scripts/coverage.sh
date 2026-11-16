@@ -2,7 +2,7 @@
 set -euo pipefail
 
 preset="linux-debug-coverage"
-# Release blocking gate: 100% line, branch and function coverage.
+# Release blocking gate: 100% line, branch and function coverage of the counted set (GCOVR_EXCL markers + throw/unreachable branch exclusions).
 fail_under="100"
 fail_under_branch="100"
 fail_under_function="100"

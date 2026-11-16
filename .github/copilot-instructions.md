@@ -162,7 +162,7 @@ When reporting work as “done”, include the exact command(s) you ran to verif
 Curlee treats coverage as a **hard quality gate** for landing code.
 
 - When making code changes (implementation or tests), run `./scripts/coverage.sh` before claiming work is done.
-- Treat any drop below **100% line/function/branch coverage** as a blocker: keep iterating until the report is back to 100%.
+- Treat any drop below **100% line/function/branch coverage** (counted set, as defined in the release checklist) as a blocker: keep iterating until the report is back to 100%.
 - If coverage appears “stuck” due to tooling artifacts, prefer fixing the root cause (missing tests / stale build notes). Only use targeted exclusions when the uncovered line is truly non-executable (e.g., brace-only lines) and the exclusion is narrowly scoped.
 
 ---
