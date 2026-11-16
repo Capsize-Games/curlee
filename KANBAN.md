@@ -8,11 +8,11 @@ Tags: `[GitHub]` = imported GitHub issue. `[board-only]` = local card with no Gi
 
 ## Ready
 
-- [ARCH-03 / GitHub #338] feat(verification): strict integer-overflow obligations for verified arithmetic `[GitHub+board]` milestone=M0 size=M deps: ARCH-02 | acceptance: strict-overflow obligations enforced for the server fragment; rejected-overflow fixtures fail `curlee check` | gate: verification_checker tests. https://github.com/w4ffl35/curlee/issues/338 | status=Done (2026-11-10: implementation already complete, 6 new fixtures, 264 fixtures 0 failed + ctest subset 3/3 PASS verified; GitHub #338 stays open on stale mirror until owner closes with this evidence)
+- [ARCH-03 / GitHub #338] feat(verification): strict integer-overflow obligations for verified arithmetic `[GitHub+board]` milestone=M0 size=M deps: ARCH-02 | acceptance: strict-overflow obligations enforced for the server fragment; rejected-overflow fixtures fail `curlee check` | gate: verification_checker tests. https://github.com/w4ffl35/curlee/issues/338 | status=Done (2026-11-10: implementation already complete, 6 new fixtures, 264 fixtures 0 failed + ctest subset 3/3 PASS verified; GitHub #338 closed 2026-11-11) | FIN-01 (2026-11-16): Done — retained under Ready heading for history; treat as Done, not Ready
 
 ## Blocked
 
-- [#333] CI red repo-wide: stale coverage baseline, audit hard-length line, runner pip (blocks #330 #331 #332) `[GitHub]` (blocks #330/#331/#332 per its title) https://github.com/w4ffl35/curlee/issues/333
+- [#333] CI red repo-wide: stale coverage baseline, audit hard-length line, runner pip (blocks #330 #331 #332) `[GitHub]` (blocks #330/#331/#332 per its title) https://github.com/w4ffl35/curlee/issues/333 | FIN-01 (2026-11-16): closed on GitHub 2026-11-11 (v1.6.1 release; board release line above) — annotated closed, not Blocked
 
 ## Backlog
 
@@ -35,7 +35,7 @@ Tags: `[GitHub]` = imported GitHub issue. `[board-only]` = local card with no Gi
 - [#310] feat(lang): add F32/F64 to fixed-size array element kinds (unblocks #306 phase I-B) `[GitHub]` https://github.com/w4ffl35/curlee/issues/310
 - [#309] feat(verification): opt-in exact QF_FP lowering for Float contracts (CURLEE_VERIFY_FP) (issue #305 phase F4) `[GitHub]` https://github.com/w4ffl35/curlee/issues/309
 - [#303] VM: inline addition of two function-call results fails type-check, despite curlee check passing `[GitHub]` https://github.com/w4ffl35/curlee/issues/303
-- [#302] Release workflow's 100% coverage gate has never actually passed (chronic, not new) `[GitHub]` https://github.com/w4ffl35/curlee/issues/302
+- [#302] Release workflow's 100% coverage gate has never actually passed (chronic, not new) `[GitHub]` https://github.com/w4ffl35/curlee/issues/302 | FIN-01 (2026-11-16): closed on GitHub 2026-11-11 (v1.6.1 release; board release line below) — annotated closed, not Backlog
 - [#294] docs: verify and clean up README (badges, stale capability claims, tone) `[GitHub]` https://github.com/w4ffl35/curlee/issues/294
 - [#292] perf: investigate 32-bit-target cost of Int always lowering to int64_t (measure before optimizing) `[GitHub]` https://github.com/w4ffl35/curlee/issues/292
 - [#291] perf: freestanding builds compile at implicit -O0 (curlee build --link never passes an optimization flag) `[GitHub]` https://github.com/w4ffl35/curlee/issues/291
@@ -55,7 +55,7 @@ Tags: `[GitHub]` = imported GitHub issue. `[board-only]` = local card with no Gi
 - [#243] Grow the supported fragment toward one concrete use case and publish the roadmap `[GitHub]` https://github.com/w4ffl35/curlee/issues/243
 - [#242] Migrate the GitHub wiki into the repo as docs/ `[GitHub]` https://github.com/w4ffl35/curlee/issues/242
 - [#241] Implement python_ffi.call or permanently descope Python interop `[GitHub]` https://github.com/w4ffl35/curlee/issues/241
-- [#218] Post-feature-complete: raise coverage gate to 100% `[GitHub]` https://github.com/w4ffl35/curlee/issues/218
+- [#218] Post-feature-complete: raise coverage gate to 100% `[GitHub]` https://github.com/w4ffl35/curlee/issues/218 | FIN-01 (2026-11-16): closed on GitHub 2026-11-11 (v1.6.1 release; board release line below) — annotated closed, not Backlog
 
 ## New architecture issues (synthesis 2026-11-10, curlee scope)
 
@@ -79,3 +79,10 @@ Milestone M0 Freeze exit: locked compiler reproducible with source_correspondenc
 
 
 Release 2026-11-11: merged to master (1cdb241), pushed to local mirror and GitHub (owner override), tagged v1.6.1, GitHub release published. Coverage gate PASSES 100/100/100. GitHub closed with evidence: #302, #218, #333, #338. Remaining 38 open issues are unimplemented features/docs/perf - correctly left open.
+
+## Finish architecture (audit 2026-11-16, FIN cards)
+
+Source: Ember audit workflow 2026-11-16 over curlee HEAD 2a922ee and joe HEAD adb1ea9 (full split on the JoeOS board, /home/joe/Projects/joe/KANBAN.md FIN-01..FIN-11). Correction to the release line above: the gate enforces 100% of the counted set — throw/unreachable branches are excluded by default in scripts/coverage.sh, there are 13,748 GCOVR_EXCL markers across 48 files, and the 1cdb241 baseline refresh shrank the counted branch total (22913 -> 18307). The claim must be reworded wherever it is stated as unqualified 100%.
+
+- [FIN-01] Truth/board reconciliation (curlee side) `[board-only]` size=S deps: none | acceptance: ARCH-03 moved out of Ready (Done), #333 out of Blocked, #302/#218 out of Backlog per the 2026-11-11 GitHub closures; ARCH-02 status updated for the joe 1060286 lock recapture | maps-to: ARCH-02/03, #302/#218/#333/#338 | status=In Progress (2026-11-16)
+- [FIN-02] Counted-set claim + marker triage + lock recapture `[board-only]` size=M deps: none | acceptance: claim reworded to counted set; #249 triage list produced; known dead blocks in src/verification/ghost_unfold.cpp and src/compiler/emitter.cpp deleted instead of excluded; joe server/toolchain.lock.json recaptured from this HEAD with bit-identical rebuild, release_qualified only after the final gate + server toolchain tests on that artifact | gate: scripts/coverage.sh + toolchain tests (heavy, serialized) | maps-to: #249, ARCH-04, joe FIN-02/JOE-J34 | status=Ready
