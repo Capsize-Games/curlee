@@ -7,10 +7,15 @@
 // literals; see the report, item 8b findings).
 //
 // Inspect the emitted C:
-//   ./build/linux-debug/curlee build -o - tests/audit/joeos_08b_layout_unsigned.curlee
+//   ./build/linux-debug/curlee build -o - \
+//     tests/audit/joeos_08b_layout_unsigned.curlee
 // The emitted `typedef struct` uses NATURAL C alignment (uint32_t at 0/4,
 // uint8_t at 8/9, padding to 12), NOT the packed mb2_fb_tag layout
 // (u64 at +8, u32 at +16/20/24, u8 at +28/29).
+
+// PCI_CONFIG_DATA = 0xCFC (PCI config data), COM1_LSR = 0x3FD.
+const PCI_CONFIG_DATA: Int = 3324;
+const COM1_LSR: Int = 1021;
 
 struct SmallTag {
   a: U32;
@@ -21,9 +26,9 @@ struct SmallTag {
 
 fn main(pm: cap phys.mem) -> Int {
   unsafe {
-    let a: U32 = port_inl(0xCFC);   // PCI config data (opaque)
+    let a: U32 = port_inl(PCI_CONFIG_DATA); // PCI config data (opaque)
     let b: U32 = a;
-    let c: U8 = port_inb(0x3FD);    // COM1 LSR (opaque)
+    let c: U8 = port_inb(COM1_LSR);        // COM1 LSR (opaque)
     let d: U8 = c;
     let t: SmallTag = SmallTag{ a: a, b: b, c: c, d: d };
     let sum: Int = (t.a + 0) + (t.b + 0) + (t.c + 0) + (t.d + 0);

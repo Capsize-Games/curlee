@@ -1,4 +1,6 @@
-fn main(out: cap io.stdout) -> Int {
+fn main(out: cap io.stdout) -> Int
+  [ ensures result == 0; ]
+{
   print("x");
   return 0;
 }

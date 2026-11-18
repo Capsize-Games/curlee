@@ -16,11 +16,15 @@
 // the uninterpreted read/write functions, and emitted with the port in the DX
 // register (the "Nd" asm constraint falls back to DX for non-immediates).
 
+// VIRTIO_PCI_QUEUE_SEL = 0x0E, VIRTIO_PCI_QUEUE_NUM = 0x0C.
+const QUEUE_SEL: Int = 14;
+const QUEUE_NUM: Int = 12;
+
 fn main(pm: cap phys.mem) -> U16 {
   unsafe {
     let io_base: Int = 49152;     // runtime-discovered I/O BAR base (0xC000)
     let qsel: Int = 0;            // VIRTIO_PCI_QUEUE_SEL = 0x0E
-    port_outw(io_base + 0x0E, qsel);     // outw(io_base + QUEUE_SEL, qsel)
-    return port_inw(io_base + 0x0C);     // inw(io_base + QUEUE_NUM)
+    port_outw(io_base + QUEUE_SEL, qsel); // outw(io_base + QUEUE_SEL)
+    return port_inw(io_base + QUEUE_NUM); // inw(io_base + QUEUE_NUM)
   }
 }

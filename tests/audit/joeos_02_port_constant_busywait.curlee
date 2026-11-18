@@ -16,17 +16,22 @@
 // Build: ./build/linux-debug/curlee build --link -o build/audit/02.elf \
 //          tests/audit/joeos_02_port_constant_busywait.curlee
 
-extern fn curlee_halt() -> Unit;
+extern fn curlee_halt() -> Unit [ fuel 1; ];
+
+// COM1_LSR = 0x3FD, COM1_DATA = 0x3F8, LSR_THR_EMPTY = 0x20.
+const COM1_LSR: Int = 1021;
+const COM1_DATA: Int = 1016;
+const LSR_THR_EMPTY: Int = 32;
 
 fn putc(pm: cap phys.mem) -> Unit {
   unsafe {
-    let lsr: U8 = port_inb(0x3FD);        // COM1 LSR (opaque read)
-    while ((lsr & 32) == 0) {             // LSR bit 5 = THR empty
+    let lsr: U8 = port_inb(COM1_LSR);   // COM1 LSR (opaque read)
+    while ((lsr & LSR_THR_EMPTY) == 0) {  // LSR bit 5 = THR empty
       // busy-wait. putc_driver.c also emits a `pause` here; Curlee has no
       // instruction intrinsic, and the emulated UART drains fast, so the
       // plain loop is the portable equivalent.
     }
-    port_outb(0x3F8, lsr);                // COM1 THR: write the byte back
+    port_outb(COM1_DATA, lsr);            // COM1 THR: write the byte back
   }
   return;
 }

@@ -1,10 +1,17 @@
-fn foo() -> Int {
-  return 7;
+const FOO_RESULT: Int = 7;
+
+fn foo() -> Int
+  [ ensures result == FOO_RESULT; ]
+{
+  return FOO_RESULT;
 }
 
-fn main() -> Int {
+fn main() -> Int
+  [ ensures result == FOO_RESULT + 1 || result == 0; ]
+{
   if (true) {
-    return foo() + 1;
+    let tmp: Int = foo();
+    return tmp + 1;
   } else {
     while (true) {
       return 0;

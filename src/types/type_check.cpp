@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "type_check_helpers.h"
+
+#include "../frontend/module_scope.h"
 #include <cassert>
 #include <charconv>
 #include <cstdint>
@@ -21,6 +23,7 @@ namespace
 
 using curlee::diag::Diagnostic;
 using curlee::diag::Severity;
+using curlee::frontend::ModuleImports;
 using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
 using curlee::parser::BinaryExpr;
@@ -65,7 +68,6 @@ using type_check_detail::is_constant_int_literal;
 using type_check_detail::is_int_literal_expr;
 using type_check_detail::is_negated_int_literal_expr;
 using type_check_detail::is_widening_unsigned;
-using type_check_detail::join_path;
 using type_check_detail::parse_int_literal_value;
 using type_check_detail::plain_int_literal;
 using type_check_detail::u64_widening_from_int;
@@ -97,17 +99,7 @@ class Checker
   public:
     [[nodiscard]] TypeCheckResult run(const curlee::parser::Program& program)
     {
-        imported_module_keys_.clear();
-        imported_module_aliases_.clear();
-        for (const auto& imp : program.imports)
-        {
-            const std::string key = join_path(imp.path);
-            imported_module_keys_.insert(key);
-            if (imp.alias.has_value())
-            {
-                imported_module_aliases_.emplace(*imp.alias, key);
-            }
-        }
+        imports_.record_imports(program);
 
         collect_structs_and_enums(program);
 
@@ -187,8 +179,7 @@ class Checker
     // silently mutate compile-time-known data the verifier's range facts
     // assume is fixed.
     std::unordered_set<std::string_view> immutable_globals_;
-    std::unordered_set<std::string> imported_module_keys_;
-    std::unordered_map<std::string_view, std::string> imported_module_aliases_;
+    ModuleImports imports_;
     std::vector<Scope> scopes_;
     std::vector<Diagnostic> diags_;
     TypeInfo info_;
@@ -2825,27 +2816,13 @@ class Checker
             const std::string_view member = parts.back(); // GCOVR_EXCL_BR_LINE
             const std::vector<std::string_view> qualifier(parts.begin(), parts.end() - 1); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
 // GCOVR_EXCL_LINE: non-code line
-            bool qualifier_ok = false; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-            if (qualifier.size() == 1)
-            { // GCOVR_EXCL_LINE: non-code line
-                if (imported_module_aliases_.contains(qualifier[0]))
-                { // GCOVR_EXCL_LINE: non-code line
-                    qualifier_ok = true; // GCOVR_EXCL_BR_LINE: unwind-only
-                } // GCOVR_EXCL_LINE: non-code line
-            } // GCOVR_EXCL_LINE: non-code line
-            if (!qualifier_ok) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-            { // GCOVR_EXCL_LINE: non-code line
-                const std::string key = join_path(qualifier);
-                // all taken; EH rest
-                if (imported_module_keys_.contains(key)) // GCOVR_EXCL_BR_LINE
-                { // GCOVR_EXCL_LINE: non-code line
-                    qualifier_ok = true; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                } // GCOVR_EXCL_LINE: non-code line
-            }
+            const auto bad_qualifier =
+                imports_.resolve_qualifier(qualifier);
 // GCOVR_EXCL_LINE: non-code line
-            if (!qualifier_ok) // GCOVR_EXCL_BR_LINE: all taken; EH rest
+            if (bad_qualifier.has_value()) // GCOVR_EXCL_BR_LINE
             { // GCOVR_EXCL_LINE: non-code line
-                error_at(span, "unknown module qualifier in call: '" + join_path(qualifier) + "'"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "unknown module qualifier in call: '" +
+                                   *bad_qualifier + "'"); // GCOVR_EXCL_BR_LINE
                 return std::nullopt;
             } // GCOVR_EXCL_LINE: non-code line
 // GCOVR_EXCL_LINE: non-code line

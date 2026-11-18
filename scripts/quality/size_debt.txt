@@ -11,12 +11,9 @@ function tests/stack/ok_else_if_continue.curlee::classify 22
 function tests/stack/ok_for_and_block_scopes.curlee::main 28
 long-lines examples/llm-few-shot/15_rejected_array_oob.curlee 2
 long-lines examples/llm-few-shot/16_rejected_ensures.curlee 1
-long-lines tests/audit/joeos_01_mutable_loop_state.curlee 1
 long-lines tests/audit/joeos_05_bitwise_pack_pci.curlee 3
 long-lines tests/audit/joeos_07a_array_ring.curlee 1
 long-lines tests/audit/joeos_07b_ring_bookkeeping.curlee 1
-long-lines tests/audit/joeos_08b_layout_only.curlee 1
-long-lines tests/audit/joeos_08b_layout_unsigned.curlee 1
 long-lines tests/audit/joeos_08b_struct_layout_probe.curlee 1
 long-lines tests/audit/joeos_11_phys_write_runtime.curlee 3
 long-lines tests/audit/joeos_13_addr_of_virtio_desc.curlee 1

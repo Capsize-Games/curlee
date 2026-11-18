@@ -150,6 +150,12 @@ set(CURLEE_COMPILER_SOURCES
   src/codegen/codegen.cpp
   src/bundle/bundle.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/diag/render.cpp
   src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
@@ -1069,6 +1075,12 @@ add_test(
 add_executable(curlee_e2e_tests
   tests/e2e_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
@@ -1104,6 +1116,12 @@ add_executable(curlee_compiler_tests
   tests/compiler_tests.cpp
   tests/compiler_emitter_literal_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -1266,6 +1284,12 @@ add_test(NAME curlee_coverage_r2_rest_tests
 add_executable(curlee_coverage_r6_functions_tests
   tests/coverage_r6_functions_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -1345,6 +1369,12 @@ add_executable(curlee_verification_checker_tests
   tests/verification_checker_cases_4.cpp
   tests/verification_checker_cases_5.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2009,6 +2039,12 @@ set_tests_properties(curlee_codegen_cov11_tests PROPERTIES WORKING_DIRECTORY ${C
 add_executable(curlee_compiler_cov2_tests
   tests/compiler_cov2_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2020,6 +2056,12 @@ add_test(NAME curlee_compiler_cov2_tests COMMAND curlee_compiler_cov2_tests)
 add_executable(curlee_compiler_cov3_tests
   tests/compiler_cov3_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2031,6 +2073,12 @@ add_test(NAME curlee_compiler_cov3_tests COMMAND curlee_compiler_cov3_tests)
 add_executable(curlee_compiler_cov4_tests
   tests/compiler_cov4_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2042,6 +2090,12 @@ add_test(NAME curlee_compiler_cov4_tests COMMAND curlee_compiler_cov4_tests)
 add_executable(curlee_compiler_cov5_tests
   tests/compiler_cov5_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2053,6 +2107,12 @@ add_test(NAME curlee_compiler_cov5_tests COMMAND curlee_compiler_cov5_tests)
 add_executable(curlee_compiler_cov6_tests
   tests/compiler_cov6_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2064,6 +2124,12 @@ add_test(NAME curlee_compiler_cov6_tests COMMAND curlee_compiler_cov6_tests)
 add_executable(curlee_compiler_cov7_tests
   tests/compiler_cov7_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2074,6 +2140,12 @@ add_test(NAME curlee_compiler_cov7_tests COMMAND curlee_compiler_cov7_tests)
 add_executable(curlee_compiler_cov8_tests
   tests/compiler_cov8_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2085,6 +2157,12 @@ add_test(NAME curlee_compiler_cov8_tests COMMAND curlee_compiler_cov8_tests)
 add_executable(curlee_compiler_cov9_tests
   tests/compiler_cov9_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2096,6 +2174,12 @@ add_test(NAME curlee_compiler_cov9_tests COMMAND curlee_compiler_cov9_tests)
 add_executable(curlee_compiler_cov10_tests
   tests/compiler_cov10_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/vm/vm.cpp
@@ -2366,6 +2450,12 @@ add_test(NAME curlee_types_extra_cov14_tests COMMAND curlee_types_extra_cov14_te
 add_executable(curlee_verification_checker_cov2_tests
   tests/verification_checker_cov2_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2389,6 +2479,12 @@ add_test(NAME curlee_verification_checker_cov2_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov3_tests
   tests/verification_checker_cov3_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2412,6 +2508,12 @@ add_test(NAME curlee_verification_checker_cov3_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov4_tests
   tests/verification_checker_cov4_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2435,6 +2537,12 @@ add_test(NAME curlee_verification_checker_cov4_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov5_tests
   tests/verification_checker_cov5_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2457,6 +2565,12 @@ add_test(NAME curlee_verification_checker_cov5_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov6_tests
   tests/verification_checker_cov6_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2480,6 +2594,12 @@ add_test(NAME curlee_verification_checker_cov6_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov7_tests
   tests/verification_checker_cov7_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2503,6 +2623,12 @@ add_test(NAME curlee_verification_checker_cov7_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov8_tests
   tests/verification_checker_cov8_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2526,6 +2652,12 @@ add_test(NAME curlee_verification_checker_cov8_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov9_tests
   tests/verification_checker_cov9_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2549,6 +2681,12 @@ add_test(NAME curlee_verification_checker_cov9_tests COMMAND curlee_verification
 add_executable(curlee_verification_checker_cov10_tests
   tests/verification_checker_cov10_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2572,6 +2710,12 @@ add_test(NAME curlee_verification_checker_cov10_tests COMMAND curlee_verificatio
 add_executable(curlee_verification_checker_cov11_tests
   tests/verification_checker_cov11_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2595,6 +2739,12 @@ add_test(NAME curlee_verification_checker_cov11_tests COMMAND curlee_verificatio
 add_executable(curlee_coverage_r7_branch_0_tests
   tests/coverage_r7_branch_0_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2618,6 +2768,12 @@ add_test(NAME curlee_coverage_r7_branch_0_tests COMMAND curlee_coverage_r7_branc
 add_executable(curlee_coverage_r8_checker_tests
   tests/coverage_r8_checker_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -2642,6 +2798,12 @@ add_executable(curlee_coverage_r11_compiler_codegen_tests
   tests/coverage_r11_compiler_codegen_tests.cpp
   src/codegen/codegen.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
@@ -2874,6 +3036,12 @@ add_test(NAME curlee_coverage_r15_tests
 add_executable(curlee_coverage_r6_branches_b_tests
   tests/coverage_r6_branches_b_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
@@ -3752,6 +3920,12 @@ add_executable(curlee_coverage_r10_vm_types_compiler_codegen_tests
   tests/coverage_r10_vm_types_compiler_codegen_tests.cpp
   src/vm/vm.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/codegen/codegen.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
@@ -3866,6 +4040,12 @@ add_test(NAME curlee_coverage_r8_other_tests COMMAND curlee_coverage_r8_other_te
 add_executable(curlee_coverage_r9_tests
   tests/coverage_r9_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/codegen/codegen.cpp
   src/interop/npy_reader.cpp
   src/lexer/lexer.cpp
@@ -3893,6 +4073,12 @@ add_test(NAME curlee_coverage_r9_verification_tests
 add_executable(curlee_coverage_r9_parser_checker_tests
   tests/coverage_r9_parser_checker_tests.cpp
   src/compiler/emitter.cpp
+  src/compiler/emitter_array.cpp
+  src/compiler/emitter_call.cpp
+  src/compiler/emitter_expr.cpp
+  src/compiler/emitter_function.cpp
+  src/compiler/emitter_operators.cpp
+  src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp

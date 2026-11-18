@@ -1,10 +1,16 @@
+const START: Int = 5;
+
 fn take_nonzero(x: Int) -> Int [
   requires x != 0;
+  ensures result == x;
 ] {
   return x;
 }
 
-fn main() -> Int {
-  let x: Int where x > 0 = 5;
-  return take_nonzero(x);
+fn main() -> Int
+  [ ensures result == START; ]
+{
+  let x: Int where x > 0 = START;
+  let tmp: Int = take_nonzero(x);
+  return tmp;
 }

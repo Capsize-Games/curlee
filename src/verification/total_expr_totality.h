@@ -24,15 +24,7 @@ using curlee::parser::Expr;
 
 inline std::string without_underscores(std::string_view lexeme)
 {
-    std::string digits;
-    for (const char c : lexeme)
-    {
-        if (c != '_')
-        {
-            digits.push_back(c);
-        }
-    }
-    return digits;
+    return curlee::lexer::strip_underscores(lexeme);
 } // GCOVR_EXCL_LINE: non-code line
 
 inline std::optional<std::string> decimal_of(std::string_view lexeme)

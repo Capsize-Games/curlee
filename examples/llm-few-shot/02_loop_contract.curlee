@@ -14,6 +14,11 @@ fn sum_to(n: Int) -> Int
   return acc;
 }
 
-fn main() -> Int {
-  return sum_to(5);
+const SUM_N: Int = 5;
+
+fn main() -> Int
+  [ ensures result >= 0; ]
+{
+  let tmp: Int = sum_to(SUM_N);
+  return tmp;
 }

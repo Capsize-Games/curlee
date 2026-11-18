@@ -21,7 +21,13 @@
 //     tests/audit/joeos_10_vbe_globals.curlee
 //   (then bash scripts/audit_qemu_boot.sh <generated.c> 10, expect rc=3)
 
-extern fn curlee_halt() -> Unit;
+extern fn curlee_halt() -> Unit [ fuel 1; ];
+
+// VBE framebuffer info-block values (stdvga LFB base = 0xFD000000).
+const FB_BASE: Int = 4252016640;
+const FB_PITCH: Int = 128;
+const FB_WIDTH: Int = 1024;
+const FB_HEIGHT: Int = 768;
 
 // vbe_state.c shim: the four framebuffer globals.
 static fb_addr: Int = 0;
@@ -32,10 +38,10 @@ static fb_height: Int = 0;
 fn vbe_probe() -> Int {
   // kernel/vbe.curlee probe: fills the globals from the VBE info block
   // (vbe_state.c's probe; the four stores move into Curlee).
-  fb_addr = 0xFD00_0000;
-  fb_pitch = 128;
-  fb_width = 1024;
-  fb_height = 768;
+  fb_addr = FB_BASE;
+  fb_pitch = FB_PITCH;
+  fb_width = FB_WIDTH;
+  fb_height = FB_HEIGHT;
   return fb_addr;
 }
 

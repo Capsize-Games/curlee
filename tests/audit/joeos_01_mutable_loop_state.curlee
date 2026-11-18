@@ -12,7 +12,11 @@
 // Build: ./build/linux-debug/curlee build --link -o build/audit/01.elf \
 //          tests/audit/joeos_01_mutable_loop_state.curlee
 
-extern fn curlee_halt() -> Unit;
+extern fn curlee_halt() -> Unit [ fuel 1; ];
+
+// FRAME_RING_SLOTS = 4 (fb.c), summand count for the accumulator check.
+const RING_SLOTS: Int = 4;
+const SUM_INPUT: Int = 5;
 
 fn sum_to(n: Int) -> Int
   [ requires n >= 0;
@@ -32,20 +36,25 @@ fn sum_to(n: Int) -> Int
   return acc;
 }
 
-fn main() -> Int {
+fn main() -> Int
+  [ ensures result >= 0; ]
+{
   // fb.c fb_run_loop: a frame counter advanced once per tick (loop fuel),
   // and a ring slot advanced by modulo (FRAME_RING_SLOTS = 4).
   let frame: Int = 0;
   let slot: Int = 0;
-  let n: Int = 4;
+  let n: Int = RING_SLOTS;
   while (frame < n)
-    [ invariant 0 <= frame && frame <= n && 0 <= slot && slot < 4;
+    [ invariant 0 <= frame && frame <= n && 0 <= slot && slot < RING_SLOTS;
       decreases n - frame; ]
   {
     frame = frame + 1;
-    slot = (slot + 1) % 4;   // fb.c: ring_slot = (ring_slot + 1) % FRAME_RING_SLOTS
+    // fb.c: ring_slot = (ring_slot + 1) % FRAME_RING_SLOTS
+    slot = (slot + 1) % RING_SLOTS;
   }
-  let total: Int = sum_to(5) + slot; // 15 + (4 % 4) = 15
+  // 15 + (4 % 4) = 15; split: one expression sharing both is opaque.
+  let part: Int = sum_to(SUM_INPUT);
+  let total: Int = part + slot;
   curlee_halt();
   return total;
 }

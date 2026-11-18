@@ -12,6 +12,9 @@ fn grid_at(row: Int, col: Int) -> Int
   return GRID[row * COLS + col];
 }
 
-fn main() -> Int {
-  return grid_at(1, 2);
+fn main() -> Int
+  [ ensures result >= 1 && result <= ROWS * COLS; ]
+{
+  let tmp: Int = grid_at(1, 2);
+  return tmp;
 }

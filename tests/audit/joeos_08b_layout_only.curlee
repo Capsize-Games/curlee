@@ -5,9 +5,14 @@
 // the MVP grammar — wiki Language-Syntax §5.2/§6.)
 //
 // Int-field struct (Int lowers to int64_t). Inspect the emitted C:
-//   ./build/linux-debug/curlee build -o - tests/audit/joeos_08b_layout_only.curlee
+//   ./build/linux-debug/curlee build -o - \
+//     tests/audit/joeos_08b_layout_only.curlee
 // The emitted `typedef struct` uses NATURAL C alignment (int64_t members,
 // 8-byte aligned, sizeof == 32), NOT a packed layout.
+
+const C_VAL: Int = 3;
+const D_VAL: Int = 4;
+const FIELD_SUM: Int = 10;
 
 struct SmallTag {
   a: Int;
@@ -16,7 +21,9 @@ struct SmallTag {
   d: Int;
 }
 
-fn main() -> Int {
-  let t: SmallTag = SmallTag{ a: 1, b: 2, c: 3, d: 4 };
+fn main() -> Int
+  [ ensures result == FIELD_SUM; ]
+{
+  let t: SmallTag = SmallTag{ a: 1, b: 2, c: C_VAL, d: D_VAL };
   return t.a + t.b + t.c + t.d;
 }

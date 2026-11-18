@@ -1,4 +1,6 @@
-fn identity_int(value: Int, out: cap io.stdout) -> Int {
+fn identity_int(value: Int, out: cap io.stdout) -> Int
+  [ ensures result == value; ]
+{
   return value;
 }
 

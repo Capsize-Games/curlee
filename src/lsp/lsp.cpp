@@ -40,53 +40,7 @@ namespace
 
 std::string token_op_to_string(curlee::lexer::TokenKind kind)
 {
-    using curlee::lexer::TokenKind;
-    switch (kind)
-    {
-    case TokenKind::EqualEqual:
-        return "==";
-    case TokenKind::BangEqual:
-        return "!=";
-    case TokenKind::Less:
-        return "<";
-    case TokenKind::LessEqual:
-        return "<=";
-    case TokenKind::Greater:
-        return ">";
-    case TokenKind::GreaterEqual:
-        return ">=";
-    case TokenKind::AndAnd:
-        return "&&";
-    case TokenKind::OrOr:
-        return "||";
-    case TokenKind::Bang:
-        return "!";
-    case TokenKind::Plus:
-        return "+";
-    case TokenKind::Minus:
-        return "-";
-    case TokenKind::Star:
-        return "*";
-    case TokenKind::Slash:
-        return "/";
-    case TokenKind::Amp:
-        return "&";
-    case TokenKind::Pipe:
-        return "|";
-    case TokenKind::Caret:
-        return "^";
-    case TokenKind::Tilde:
-        return "~";
-    case TokenKind::ShiftLeft:
-        return "<<";
-    case TokenKind::ShiftRight:
-        return ">>";
-    case TokenKind::Percent:
-        return "%";
-    default:
-        break;
-    }
-    return "<op>";
+    return curlee::lexer::token_operator_spelling(kind);
 }
 
 std::string pred_to_string(const curlee::parser::Pred& pred)

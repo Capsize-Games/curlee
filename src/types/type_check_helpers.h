@@ -16,28 +16,17 @@
 
 #include <curlee/lexer/token.h>
 #include <curlee/parser/ast.h>
+#include <curlee/parser/ast_helpers.h>
 #include <curlee/types/type.h>
 
 namespace curlee::types::type_check_detail
 {
 
+using curlee::parser::ast_detail::collect_member_chain;
+using curlee::parser::ast_detail::join_path;
 using curlee::parser::Expr;
 using curlee::parser::MemberExpr;
 using curlee::parser::NameExpr;
-
-inline std::string join_path(const std::vector<std::string_view>& parts)
-{
-    std::string out;
-    for (std::size_t i = 0; i < parts.size(); ++i)
-    {
-        out += std::string(parts[i]);
-        if (i + 1 < parts.size())
-        {
-            out += '.';
-        }
-    }
-    return out;
-} // GCOVR_EXCL_LINE
 
 // True for the unsigned fixed-width integer types that implicitly widen
 // to Int in binary-operator contexts (issue #274): U8/U16/U32. U64 is
@@ -120,15 +109,8 @@ inline bool is_negated_int_literal_expr(const Expr& e)
 inline std::optional<std::uint64_t>
 parse_int_literal_value(std::string_view lexeme)
 {
-    std::string cleaned;
-    cleaned.reserve(lexeme.size());
-    for (const char ch : lexeme)
-    {
-        if (ch != '_')
-        {
-            cleaned.push_back(ch);
-        }
-    }
+    std::string cleaned =
+        curlee::lexer::strip_underscores(lexeme);
     std::uint64_t value = 0;
     const char* begin = cleaned.data();
     const char* end = cleaned.data() + cleaned.size();
@@ -251,32 +233,6 @@ inline bool is_constant_int_literal(std::string_view lexeme)
         }
     }
     return true;
-}
-
-inline bool collect_member_chain(const Expr& expr,
-                                 std::vector<std::string_view>& out)
-{
-    if (const auto* name = std::get_if<NameExpr>(&expr.node))
-    {
-        out.push_back(name->name);
-        return true;
-    }
-
-    if (const auto* mem = std::get_if<MemberExpr>(&expr.node))
-    {
-        if (mem->base == nullptr)
-        {
-            return false;
-        }
-        if (!collect_member_chain(*mem->base, out))
-        {
-            return false;
-        }
-        out.push_back(mem->member);
-        return true;
-    }
-
-    return false;
 }
 
 struct Scope

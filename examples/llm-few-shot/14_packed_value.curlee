@@ -1,12 +1,24 @@
 // A realistic small pure function: pack two 8-bit fields into one Int,
 // with a contract proving the packed value's range.
+const BYTE_MAX: Int = 256;
+const CELL_MAX: Int = 65536;
+
 fn pack_cell(ch: Int, attr: Int) -> Int
-  [ requires ch >= 0 && ch < 256 && attr >= 0 && attr < 256;
-    ensures result >= 0 && result < 65536; ]
+  [ requires ch >= 0 && ch < BYTE_MAX && attr >= 0 && attr < BYTE_MAX;
+    ensures result >= 0 && result < CELL_MAX; ]
 {
-  return ch + attr * 256;
+  return ch + attr * BYTE_MAX;
 }
 
-fn main() -> Int {
-  return pack_cell(72, 15);
+const SAMPLE_CH: Int = 72;
+const SAMPLE_ATTR: Int = 15;
+const SAMPLE_CELL: Int = 3912;
+
+fn main() -> Int
+  [ ensures result >= 0 && result < CELL_MAX; ]
+{
+  // Exact value 3912 (= 72 + 15 * 256) is out of the decidable fragment:
+  // pack_cell's contract proves only the range, so main states the range.
+  let tmp: Int = pack_cell(SAMPLE_CH, SAMPLE_ATTR);
+  return tmp;
 }

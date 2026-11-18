@@ -12,7 +12,11 @@
 // Build: ./build/linux-debug/curlee build --link -o build/audit/08a.elf \
 //          tests/audit/joeos_08a_phys_write_loop.curlee
 
-extern fn curlee_halt() -> Unit;
+extern fn curlee_halt() -> Unit [ fuel 1; ];
+
+// One pixel = 0xFF8800 (fb.c: p[i] = c).
+const PIXEL: Int = 16746496;
+const CLEAR_PIXELS: Int = 64;
 
 fn fb_clear(pm: cap phys.mem, pixels: Int) -> Unit
   [ requires pixels >= 0; ]
@@ -24,7 +28,7 @@ fn fb_clear(pm: cap phys.mem, pixels: Int) -> Unit
       [ invariant 0 <= i && i <= pixels;
         decreases pixels - i; ]
     {
-      fb.write(0xFF8800);      // one pixel (fb.c: p[i] = c)
+      fb.write(PIXEL);           // one pixel (fb.c: p[i] = c)
       i = i + 1;
     }
   }
@@ -32,7 +36,7 @@ fn fb_clear(pm: cap phys.mem, pixels: Int) -> Unit
 }
 
 fn main(pm: cap phys.mem) -> U32 {
-  fb_clear(pm, 64);
+  fb_clear(pm, CLEAR_PIXELS);
   unsafe {
     let v: U32 = phys<U32>(0xFD00_0000).read();  // read one pixel back
     curlee_halt();

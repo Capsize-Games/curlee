@@ -1,4 +1,8 @@
-fn classify(x: Int) -> Int {
+const SAMPLE_X: Int = 5;
+
+fn classify(x: Int) -> Int
+  [ ensures result == 0 || result == 1 || result == 2; ]
+{
   if (x < 0) {
     return 0;
   } else {
@@ -10,6 +14,9 @@ fn classify(x: Int) -> Int {
   }
 }
 
-fn main() -> Int {
-  return classify(5);
+fn main() -> Int
+  [ ensures result == 0 || result == 1 || result == 2; ]
+{
+  let tmp: Int = classify(SAMPLE_X);
+  return tmp;
 }

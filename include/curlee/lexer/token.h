@@ -2,6 +2,7 @@
 #pragma once
 
 #include <curlee/source/span.h>
+#include <string>
 #include <string_view>
 
 /**
@@ -282,5 +283,81 @@ struct Token
     }
     return "unknown";
 }
+
+/**
+ * @brief Spelling of an operator token for diagnostics and rendering.
+ *
+ * Shared by the verifier and LSP layers (previously identical private
+ * copies); kinds without an operator spelling render as "<op>".
+ */
+inline std::string token_operator_spelling(TokenKind kind)
+{
+    switch (kind)
+    {
+    case TokenKind::Plus:
+        return "+";
+    case TokenKind::Minus:
+        return "-";
+    case TokenKind::Star:
+        return "*";
+    case TokenKind::Slash:
+        return "/";
+    case TokenKind::Percent:
+        return "%";
+    case TokenKind::EqualEqual:
+        return "==";
+    case TokenKind::BangEqual:
+        return "!=";
+    case TokenKind::Less:
+        return "<";
+    case TokenKind::LessEqual:
+        return "<=";
+    case TokenKind::Greater:
+        return ">";
+    case TokenKind::GreaterEqual:
+        return ">=";
+    case TokenKind::AndAnd:
+        return "&&";
+    case TokenKind::OrOr:
+        return "||";
+    case TokenKind::Bang:
+        return "!";
+    case TokenKind::Amp:
+        return "&";
+    case TokenKind::Pipe:
+        return "|";
+    case TokenKind::Caret:
+        return "^";
+    case TokenKind::Tilde:
+        return "~";
+    case TokenKind::ShiftLeft:
+        return "<<";
+    case TokenKind::ShiftRight:
+        return ">>";
+    default:
+        break;
+    }
+    return "<op>";
+}
+
+/**
+ * @brief Return the lexeme with '_' digit separators removed.
+ *
+ * Shared by the integer/float lexeme consumers (previously identical
+ * private loops); the callers' own base/width contracts are unchanged.
+ */
+inline std::string strip_underscores(std::string_view lexeme)
+{
+    std::string out;
+    out.reserve(lexeme.size());
+    for (const char c : lexeme)
+    {
+        if (c != '_')
+        {
+            out.push_back(c);
+        }
+    }
+    return out;
+} // GCOVR_EXCL_LINE: lone closing brace (non-code line)
 
 } // namespace curlee::lexer

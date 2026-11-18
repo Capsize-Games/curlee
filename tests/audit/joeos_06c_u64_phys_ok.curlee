@@ -24,9 +24,11 @@
 // Build: ./build/linux-debug/curlee build --link -o build/audit/06c.elf \
 //          tests/audit/joeos_06c_u64_phys_ok.curlee
 
-extern fn curlee_halt() -> Unit;
+extern fn curlee_halt() -> Unit [ fuel 1; ];
 
-fn main(pm: cap phys.mem) -> Int {
+fn main(pm: cap phys.mem) -> Int
+  [ ensures result >= 0 && result <= 1; ]
+{
   unsafe {
     let x: U64 = phys<U64>(0x4000).read();  // opaque, uninterpreted
     let y: U64 = x;                         // U64-to-U64 binding stays legal

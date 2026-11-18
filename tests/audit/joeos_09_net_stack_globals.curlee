@@ -20,7 +20,12 @@
 //     tests/audit/joeos_09_net_stack_globals.curlee
 //   (then bash scripts/audit_qemu_boot.sh <generated.c> 09, expect rc=3)
 
-extern fn curlee_halt() -> Unit;
+extern fn curlee_halt() -> Unit [ fuel 1; ];
+
+const POLL_SLOTS: Int = 4;
+const FIRST_BYTE: Int = 65; // 0x41
+const TEST_PORT: Int = 1234;
+const SEND_LEN: Int = 64;
 
 // net_stack.c shim state: connection phase/seq/ports...
 static conn_state: Int = 0;
@@ -31,7 +36,9 @@ static rx_phase: Int = 0;
 // ...and the one-shot 256-byte response body store (net_stack.c:256 bytes).
 static response_body: [U8; 256] = [0; 256];
 
-fn net_connect(port: Int) -> Int {
+fn net_connect(port: Int) -> Int
+  [ requires port >= 0; ]
+{
   local_port = port;
   conn_state = 1;
   seq = 0;
@@ -39,21 +46,26 @@ fn net_connect(port: Int) -> Int {
   return conn_state;
 }
 
-fn net_send(len: Int) -> Int {
+fn net_send(len: Int) -> Int
+  [ requires len >= 0;
+    ensures result == len; ]
+{
   seq = seq + 1;    // one-shot connection: sequence advances per send
   rx_phase = 1;     // waiting for a response
   return len;
 }
 
-fn net_stack_poll() -> Int {
+fn net_stack_poll() -> Int
+  [ ensures response_body[0] == FIRST_BYTE; ]
+{
   // Simulated NIC DMA into the shared response buffer, slot by slot
   // (net_stack.c's response body store, written by the ISR / poll path).
   let i: Int = 0;
-  while (i < 4)
-    [ invariant 0 <= i && i <= 4;
-      decreases 4 - i; ]
+  while (i < POLL_SLOTS)
+    [ invariant 0 <= i && i <= POLL_SLOTS;
+      decreases POLL_SLOTS - i; ]
   {
-    response_body[i] = 0x41;
+    response_body[i] = FIRST_BYTE;
     i = i + 1;
   }
   ack = seq;        // must observe net_send's seq: cross-call persistence
@@ -64,8 +76,8 @@ fn net_stack_poll() -> Int {
 }
 
 fn main() -> Int {
-  let opened: Int = net_connect(1234); // 1
-  let sent: Int = net_send(64);        // seq -> 1, rx_phase -> 1
+  let opened: Int = net_connect(TEST_PORT); // 1
+  let sent: Int = net_send(SEND_LEN);        // seq -> 1, rx_phase -> 1
   let polled: Int = net_stack_poll();  // 0x41 + 1 + 1234 = 1300
   // 1 + 64 + 1300 = 1365. If the statics were re-initialized per call
   // (locals), ack would be 0 and polled would be 1299 — the shape only

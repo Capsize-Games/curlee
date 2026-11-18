@@ -4,6 +4,7 @@
 #include <curlee/source/span.h>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /**
@@ -52,5 +53,22 @@ struct Diagnostic
     // files; the consumer can resolve the file via a function->file map.
     std::string function_name;
 };
+
+/**
+ * @brief Build an error-severity diagnostic for the given span.
+ *
+ * Single home for the identical error_at bodies in the verifier,
+ * emitter and codegen layers; those keep thin wrappers so existing
+ * call sites are unaffected.
+ */
+inline Diagnostic make_error(curlee::source::Span span,
+                             std::string message)
+{
+    Diagnostic d;
+    d.severity = Severity::Error;
+    d.message = std::move(message);
+    d.span = span;
+    return d;
+}
 
 } // namespace curlee::diag

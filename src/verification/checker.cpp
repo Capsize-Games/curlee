@@ -82,53 +82,7 @@ using curlee::types::TypeKind;
 
 std::string token_to_string(curlee::lexer::TokenKind kind)
 {
-    using curlee::lexer::TokenKind;
-    switch (kind)
-    {
-    case TokenKind::Plus:
-        return "+";
-    case TokenKind::Minus:
-        return "-";
-    case TokenKind::Star:
-        return "*";
-    case TokenKind::Slash:
-        return "/";
-    case TokenKind::Percent:
-        return "%";
-    case TokenKind::EqualEqual:
-        return "==";
-    case TokenKind::BangEqual:
-        return "!=";
-    case TokenKind::Less:
-        return "<";
-    case TokenKind::LessEqual:
-        return "<=";
-    case TokenKind::Greater:
-        return ">";
-    case TokenKind::GreaterEqual:
-        return ">=";
-    case TokenKind::AndAnd:
-        return "&&";
-    case TokenKind::OrOr:
-        return "||";
-    case TokenKind::Bang:
-        return "!";
-    case TokenKind::Amp:
-        return "&";
-    case TokenKind::Pipe:
-        return "|";
-    case TokenKind::Caret:
-        return "^";
-    case TokenKind::Tilde:
-        return "~";
-    case TokenKind::ShiftLeft:
-        return "<<";
-    case TokenKind::ShiftRight:
-        return ">>";
-    default:
-        break;
-    }
-    return "<op>";
+    return curlee::lexer::token_operator_spelling(kind);
 }
 
 std::string pred_to_string(const curlee::parser::Pred& pred);
@@ -329,11 +283,7 @@ using ExprLowerResult = std::variant<ExprValue, Diagnostic>;
 
 Diagnostic error_at(Span span, std::string message)
 {
-    Diagnostic d;
-    d.severity = Severity::Error;
-    d.message = std::move(message);
-    d.span = span;
-    return d;
+    return curlee::diag::make_error(span, std::move(message));
 }
 
 Diagnostic note_at(Span span, std::string message)
@@ -375,14 +325,12 @@ std::optional<std::string> int_literal_to_decimal(std::string_view lexeme)
         base = 16;
         digits = lexeme.substr(2);
     }
+    const std::string stripped =
+        curlee::lexer::strip_underscores(digits);
     std::string value = "0";
     bool any_digit = false;
-    for (const char ch : digits)
+    for (const char ch : stripped)
     {
-        if (ch == '_')
-        {
-            continue;
-        }
         int digit = -1;
         if (ch >= '0' && ch <= '9') // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {

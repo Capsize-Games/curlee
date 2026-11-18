@@ -1,4 +1,6 @@
-fn new_int(max_len: Int) -> Vec {
+fn new_int(max_len: Int) -> Vec
+  [ requires max_len >= 0; ]
+{
   return __vec_new_int(max_len);
 }
 
@@ -11,11 +13,15 @@ fn push_int(v: Vec, value: Int) -> Unit {
   return;
 }
 
-fn get_int(v: Vec, index: Int) -> Int {
+fn get_int(v: Vec, index: Int) -> Int
+  [ requires index >= 0; ]
+{
   return __vec_get_int(v, index);
 }
 
-fn set_int(v: Vec, index: Int, value: Int) -> Unit {
+fn set_int(v: Vec, index: Int, value: Int) -> Unit
+  [ requires index >= 0; ]
+{
   __vec_set_int(v, index, value);
   return;
 }

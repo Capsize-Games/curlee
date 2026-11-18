@@ -82,7 +82,6 @@ using codegen_detail::divmod_guard_message;
 using codegen_detail::divmod_guard_text;
 using codegen_detail::error_at;
 using codegen_detail::escape_c_string;
-using codegen_detail::find_main;
 using codegen_detail::error_at_function;
 using codegen_detail::index_base_name;
 using codegen_detail::mangle_name;
@@ -609,19 +608,15 @@ class CEmitter
 
         // Ghost functions are verification-only and erased from the freestanding
         // C output. They cannot be `main` (the entry point must be runnable).
-        for (const auto& f : program.functions)
+        if (!curlee::frontend::check_ghost_main(program, diags_, error_at))
         {
-            if (f.is_ghost && f.name == "main")
-            {
-                diags_.push_back(error_at(f.span, "ghost function cannot be 'main'"));
-                return diags_;
-            }
+            return diags_;
         }
 
-        const Function* entry = find_main(program);
+        const Function* entry =
+            curlee::frontend::check_has_main(program, diags_, error_at);
         if (entry == nullptr)
         {
-            diags_.push_back(error_at({}, "no entry function 'main' found"));
             return diags_;
         }
 

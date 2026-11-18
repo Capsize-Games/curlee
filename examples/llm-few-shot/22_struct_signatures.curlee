@@ -12,7 +12,11 @@ fn translate(p: Point, dx: Int) -> Point
   return Point{ x: p.x + dx, y: p.y };
 }
 
+const ORIGIN_X: Int = 3;
+const ORIGIN_Y: Int = 4;
+const SHIFT: Int = 10;
+
 fn main() -> Int {
-  let moved: Point = translate(Point{ x: 3, y: 4 }, 10);
+  let moved: Point = translate(Point{ x: ORIGIN_X, y: ORIGIN_Y }, SHIFT);
   return moved.x;
 }

@@ -13,10 +13,13 @@
 #include <cstddef>
 
 #include <curlee/diag/diagnostic.h>
+#include <curlee/lexer/token.h>
 #include <curlee/parser/ast.h>
 #include <curlee/source/span.h>
 #include <curlee/types/type.h>
 #include <curlee/types/type_check.h>
+
+#include "../frontend/entry_guard.h"
 
 namespace curlee::codegen::codegen_detail
 {
@@ -27,11 +30,7 @@ using curlee::source::Span;
 
 inline Diagnostic error_at(Span span, std::string message)
 {
-    Diagnostic d;
-    d.severity = Severity::Error;
-    d.message = std::move(message);
-    d.span = span;
-    return d;
+    return curlee::diag::make_error(span, std::move(message));
 }
 
 // A diagnostic produced while emitting the current function. Attaches the
@@ -83,16 +82,7 @@ inline std::string mangle_variant_name(std::string_view enum_name,
 // no-op for them.
 inline std::string strip_underscores(std::string_view lexeme)
 {
-    std::string out;
-    out.reserve(lexeme.size());
-    for (const char ch : lexeme)
-    {
-        if (ch != '_')
-        {
-            out.push_back(ch);
-        }
-    }
-    return out;
+    return curlee::lexer::strip_underscores(lexeme);
 } // GCOVR_EXCL_LINE: lone closing brace (non-code line)
 
 inline std::optional<std::string_view> c_type_for_core(std::string_view name)
@@ -209,20 +199,10 @@ inline std::string divmod_guard_text(const std::string& lhs,
            "\", " + std::string(is_mod ? "1" : "0") + ")";
 }
 
-// The entry point must be a function named `main`; ghost `main` and
-// missing `main` are reported by the caller.
-inline const curlee::parser::Function*
-find_main(const curlee::parser::Program& program)
-{
-    for (const auto& f : program.functions)
-    {
-        if (f.name == "main")
-        {
-            return &f;
-        }
-    }
-    return nullptr;
-}
+// Shared entry-point lookup lives in src/frontend/entry_guard.h so the
+// bytecode emitter shares the same definition; this alias keeps the
+// existing codegen_detail::find_main users compiling.
+using curlee::frontend::find_main;
 
 inline std::string_view c_type_for_phys_element(std::string_view element_kind)
 {

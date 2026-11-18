@@ -1,3 +1,5 @@
-fn next_int(max_exclusive: Int, rng: cap rng.seeded) -> Int {
+fn next_int(max_exclusive: Int, rng: cap rng.seeded) -> Int
+  [ requires max_exclusive >= 1; ]
+{
   return __rng_next_int(max_exclusive, rng);
 }

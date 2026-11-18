@@ -1,4 +1,6 @@
-fn main() -> Int {
+fn main() -> Int
+  [ ensures result == 1 + 2; ]
+{
   let x: Int = 1;
   return x + 2;
 }
