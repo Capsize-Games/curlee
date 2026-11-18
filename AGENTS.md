@@ -104,7 +104,7 @@ handshake failure, confirm with an isolated rerun and the debug suite before
 changing code. Preserve the #338 return-without-ensures traversal regression
 and the fixes in `0349319` and `895ea05`.
 
-# Local-only source hosting
+# Source hosting (GitHub primary, local mirror as backup)
 
 Owner decision, 2026-10-26: CURLEE and JOEOS use the owner's local mirrors.
 Do not push their source, branches, tags, LFS objects, wikis or releases to
@@ -112,15 +112,23 @@ GitHub, including through backup automation. Do not create GitHub PRs or use
 GitHub Actions for new work on these repositories. Keep the existing GitHub
 copies private. Moving the mirror to the cloud is future work.
 
-- CURLEE fetch/push: `file:///media/joe/starscream1/github-active/mirrors/w4ffl35/curlee.git`.
-- JOEOS fetch/push: `file:///media/joe/starscream1/github-active/mirrors/w4ffl35/joe.git`.
-- The scoped backup policy is
-  `/home/joe/Projects/github-contingency-backup/local-only-policy.sh`.
+Owner reversal, 2026-11-18: the local-only decision above is reversed for
+CURLEE. GitHub (`github` remote) is the primary source host again; push
+branches and commits there. The local mirror below is kept as a backup
+remote (`origin`) and may be pushed alongside. The JOEOS mirror entry and
+backup policy remain local-only and unchanged until a separate owner
+decision says otherwise.
+
+- CURLEE push: `github` (`git@github.com:w4ffl35/curlee.git`) primary;
+  `origin`
+  (`file:///media/joe/starscream1/github-active/mirrors/w4ffl35/curlee.git`)
+  backup mirror.
+- JOEOS: unchanged; use the local mirror only.
 - Local builds, reviews and release evidence must preserve the existing
-  checks, including 100% line, function and branch coverage. Moving hosting
+  checks, including 100% line, function and branch coverage. Changing hosting
   does not qualify the paused compiler candidate or authorize a release.
-- Preserve mirror history when reconciling divergent refs; never discard
-  commits to make the mirrors match.
+- Preserve host history when reconciling divergent refs; never discard
+  commits to make two hosts match.
 
 The JOEOS server feasibility assessment lives in the JOE repository at
 `plans/hetzner-replacement/architecture.md`. A booting prototype is not
