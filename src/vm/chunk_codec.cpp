@@ -219,7 +219,7 @@ std::vector<std::uint8_t> encode_chunk(const Chunk& chunk)
     }
 
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 
 // Read a length field: v1 stores it as u32, v2 as u64 (checked against

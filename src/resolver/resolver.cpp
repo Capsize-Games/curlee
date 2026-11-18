@@ -58,7 +58,7 @@ static std::string join_path(const std::vector<std::string_view>& parts)
         }
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 static bool collect_member_chain(const Expr& expr, std::vector<std::string_view>& out)
 {

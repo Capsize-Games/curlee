@@ -15,7 +15,7 @@ static bool is_reserved_builtin_name(std::string_view name)
         "__vec_set_int",   "__vec_new_bool",   "__vec_len_bool",   "__vec_push_bool",
         "__vec_get_bool",  "__vec_set_bool",   "__set_new_int",    "__set_has_int",
         "__set_insert_int", "len",
-    }; // GCOVR_EXCL_LINE
+    }; // GCOVR_EXCL_BR_LINE: inlined std::unordered_set initializer; has no source-level arms
     return reserved.contains(name);
 }
 
@@ -249,17 +249,16 @@ static bool is_reserved_builtin_name(std::string_view name)
     {
         // GCOVR_EXCL_START: over-4GiB guard is totality-only for tests.
         if (chunk_.code.size() > std::numeric_limits<std::uint32_t>::max()) // GCOVR_EXCL_LINE
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             diags_.push_back(error_at({}, "runnable bytecode exceeds the 32-bit address space")); // GCOVR_EXCL_LINE
             return; // GCOVR_EXCL_LINE: magnitude, see guard above.
         } // GCOVR_EXCL_STOP
-        // GCOVR_EXCL_LINE
         for (const auto& [name, patches] : pending_calls_)
-        { // GCOVR_EXCL_LINE
+        {
             auto it = function_addrs_.find(name);
             // GCOVR_EXCL_START
             if (it == function_addrs_.end()) // GCOVR_EXCL_LINE
-            { // GCOVR_EXCL_LINE: non-code line
+            {
                 diags_.push_back(error_at({}, "unknown function '" + std::string(name) + "'")); // GCOVR_EXCL_LINE
                 continue; // GCOVR_EXCL_LINE: dominated, see guard above.
             }
@@ -267,24 +266,21 @@ static bool is_reserved_builtin_name(std::string_view name)
             const auto addr = it->second;
             // GCOVR_EXCL_START
         if(addr > std::numeric_limits<std::uint32_t>::max()) // GCOVR_EXCL_LINE
-            { // GCOVR_EXCL_LINE: non-code line
+            {
                 diags_.push_back(error_at({}, "function too large for 32-bit address '" + // GCOVR_EXCL_LINE
                                                   std::string(name) + "'"));
                 continue; // GCOVR_EXCL_LINE: magnitude, see guard above.
             }
             // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
             for (const auto pos : patches)
-            { // GCOVR_EXCL_LINE: non-code line
+            {
                 patch_u32(pos, static_cast<std::uint32_t>(addr));
             }
         }
-// GCOVR_EXCL_LINE: non-code line
     }
-// GCOVR_EXCL_LINE: non-code line
     std::size_t Emitter::ip() const { return chunk_.code.size(); }
-// GCOVR_EXCL_LINE: non-code line
     std::size_t Emitter::emit_u32_placeholder(Span span)
-    { // GCOVR_EXCL_LINE: non-code line
+    {
         const auto pos = chunk_.code.size();
         chunk_.emit_u32(0, span);
         // r11 branch artifact: unwind/short-circuit arm shadowed by
@@ -292,54 +288,49 @@ static bool is_reserved_builtin_name(std::string_view name)
         // (see coverage_r11 tests).
         return pos; // GCOVR_EXCL_BR_LINE: r11
     }
-// GCOVR_EXCL_LINE: non-code line
     void Emitter::patch_u32(std::size_t pos, std::uint32_t value)
-    { // GCOVR_EXCL_LINE: non-code line
+    {
         for (unsigned byte = 0; byte < sizeof(value); ++byte)
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             chunk_.code[pos + byte] = static_cast<std::uint8_t>(value >> (byte * 8));
-        } // GCOVR_EXCL_LINE: non-code line
+        }
     }
-// GCOVR_EXCL_LINE: non-code line
     std::uint16_t Emitter::emit_string_constant(std::string_view value, Span span,
-                                                std::string_view context) // GCOVR_EXCL_LINE: sig split; body execs
-    { // GCOVR_EXCL_LINE: non-code line
+                                                std::string_view context)
+    {
         const auto idx = chunk_.add_constant(Value::string_v(std::string(value))); // GCOVR_EXCL_BR_LINE
         if (idx > std::numeric_limits<std::uint16_t>::max())
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             diags_.push_back(error_at(span, std::string(context) + " constant index overflow"));
             return 0;
-        } // GCOVR_EXCL_LINE: non-code line
+        }
         return static_cast<std::uint16_t>(idx);
-    } // GCOVR_EXCL_LINE: non-code line
-// GCOVR_EXCL_LINE: non-code line
+    }
     void Emitter::emit_enum_constructor(std::string_view enum_name, std::string_view variant_name,
-                                        const Expr* payload_expr, Span span) // GCOVR_EXCL_LINE: sig split; body execs
-    { // GCOVR_EXCL_LINE: non-code line
+                                        const Expr* payload_expr, Span span)
+    {
         if (payload_expr != nullptr)
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             emit_expr(*payload_expr); // GCOVR_EXCL_BR_LINE: unwind-only
             if (!diags_.empty())
-            { // GCOVR_EXCL_LINE: non-code line
+            {
                 // r11 branch artifact: unwind/short-circuit arm
                 // shadowed by caller/parser invariant; line itself
                 // executed in full ctest (see coverage_r11 tests).
                 return; // GCOVR_EXCL_BR_LINE: r11
             }
-        } // GCOVR_EXCL_LINE: non-code line
-// GCOVR_EXCL_LINE: non-code line
+        }
 
         const auto enum_idx = emit_string_constant(enum_name, span, "enum name"); // GCOVR_EXCL_BR_LINE
         if (!diags_.empty())
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             return;
-        } // GCOVR_EXCL_LINE: non-code line
+        }
         const auto variant_idx = emit_string_constant(variant_name, span, "enum variant"); // GCOVR_EXCL_BR_LINE
         if (!diags_.empty())
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             return;
-        } // GCOVR_EXCL_LINE: non-code line
-// GCOVR_EXCL_LINE: non-code line
+        }
 
         chunk_.emit(OpCode::MakeEnum, span);
         chunk_.emit_u16(enum_idx, span);
@@ -347,9 +338,8 @@ static bool is_reserved_builtin_name(std::string_view name)
         chunk_.code.push_back(payload_expr != nullptr ? 1 : 0);
         chunk_.spans.push_back(span);
     }
-// GCOVR_EXCL_LINE: non-code line
     std::uint16_t Emitter::allocate_slot()
-    { // GCOVR_EXCL_LINE: non-code line
+    {
         return static_cast<std::uint16_t>(local_base_ + slot_count_++);
     }
 

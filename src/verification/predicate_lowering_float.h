@@ -32,7 +32,7 @@ inline z3::expr real_pow2(z3::context& ctx, int k)
         value = ((k >= 0) ? (value * 2) : (value / 2)).simplify();
     }
     return value;
-} // GCOVR_EXCL_LINE: non-code line
+}
 
 inline bool is_exact_zero(const z3::expr& e)
 {

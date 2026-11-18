@@ -1466,7 +1466,7 @@ class CEmitter
             deps.insert(std::string(type_name.name));
         }
         return deps;
-    } // GCOVR_EXCL_LINE: lone closing brace (non-code line)
+    }
 
     // Emit struct/enum definitions in dependency order so that a by-value
     // field/payload referencing another nominal type is always complete at the
@@ -1634,7 +1634,7 @@ class CEmitter
         }
         list += "}";
         return list;
-    } // GCOVR_EXCL_LINE: lone closing brace (non-code line)
+    }
 
     // List-literal counterpart of braced_initializer_from_ingest: each
     // element is a compiled expression, not a decoded constant (this
@@ -2186,7 +2186,7 @@ class CEmitter
                 catch (const std::exception&) // GCOVR_EXCL_LINE: shadowed by L2091 length guard
                 {
                     count_ok = false; // GCOVR_EXCL_LINE: shadowed by L2091 length guard; same stoull cannot throw twice
-                } // GCOVR_EXCL_LINE: non-code closing brace
+                }
                 if (!count_ok || count == 0 || count > 4096) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::visit/short-circuit null arm shadowed by parser invariant; line itself executed in full ctest
                 {
                     push_error(span, "array '" + std::string(stmt.name) +

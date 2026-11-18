@@ -103,79 +103,79 @@ struct CalleeCollector
     // ghost body (Converter emits Int/Bool/Name/Call/Unary/Binary/Group
     // only), so those leaf instantiations have no caller.
     template <class Leaf> void operator()(const Leaf&) const {}
-    // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: marker line (r11 artifact)
-}; // GCOVR_EXCL_LINE: non-code struct close
+    // GCOVR_EXCL_STOP
+};
 
 using Bodies = std::unordered_map<std::string_view, Pred>;
-// GCOVR_EXCL_LINE: non-code line (r11)
+
 bool reaches(std::string_view from, std::string_view target, // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; reaches driven in coverage_r11_checker_tests ghost programs
              const std::unordered_map<std::string_view, Names>& calls,
-             Names& seen) // GCOVR_EXCL_LINE: sig continuation (r11)
-{ // GCOVR_EXCL_LINE: non-code line (r11)
+             Names& seen)
+{
     const auto it = calls.find(from); // GCOVR_EXCL_BR_LINE: r11 inlined unordered_map find artifact; driven in coverage_r11_checker_tests
     if (it == calls.end()) // GCOVR_EXCL_BR_LINE: unwind-only
-    { // GCOVR_EXCL_LINE: non-code line (r11)
+    {
         return false; // GCOVR_EXCL_BR_LINE: unwind-only
-    } // GCOVR_EXCL_LINE: non-code line (r11)
+    }
     for (const auto callee : it->second)
-    { // GCOVR_EXCL_LINE: non-code line (r11)
+    {
         if (callee == target) // GCOVR_EXCL_BR_LINE: unwind-only
-        { // GCOVR_EXCL_LINE: non-code line (r11)
+        {
             return true;
         }
         if (seen.insert(callee).second && reaches(callee, target, calls, seen))
-        { // GCOVR_EXCL_LINE: non-code line (r11)
+        {
             return true;
-        } // GCOVR_EXCL_LINE: non-code line (r11)
+        }
     }
     return false;
-} // GCOVR_EXCL_LINE: non-code line (r11)
+}
 
 Names ghost_function_names(const Program& program) // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; driven in coverage_r11_checker_tests
-{ // GCOVR_EXCL_LINE: non-code line (r11)
+{
     Names names; // GCOVR_EXCL_BR_LINE: r11 inlined stdlib artifact; driven in coverage_r11_checker_tests
     for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: unwind
     {
         if (f.is_ghost)
-        { // GCOVR_EXCL_LINE: r10 non-code/signature line; enclosing statement covered
+        {
             names.insert(f.name);
         }
     }
     return names;
-} // GCOVR_EXCL_LINE: non-code line
+}
 
-/// The bodies of the qualifying ghost functions that convert, and the ghost // GCOVR_EXCL_LINE: non-code line (r11)
-/// functions each calls. // GCOVR_EXCL_LINE: non-code line (r11)
+/// The bodies of the qualifying ghost functions that convert, and the ghost
+/// functions each calls.
 Bodies convertible_bodies(const Program& program, const Names& ghosts,
-                          std::unordered_map<std::string_view, Names>& calls) // GCOVR_EXCL_LINE: sig continuation (r11)
-{ // GCOVR_EXCL_LINE: non-code line (r11)
+                          std::unordered_map<std::string_view, Names>& calls)
+{
     Bodies bodies;
     for (const auto& f : program.functions)
-    { // GCOVR_EXCL_LINE: non-code line (r11)
+    {
         if (!qualifies(f)) // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; driven in coverage_r11_checker_tests
         {
             continue; // GCOVR_EXCL_BR_LINE: r11 unwind artifact; driven in coverage_r11_checker_tests
         }
         Names params;
         for (const auto& p : f.params) // GCOVR_EXCL_BR_LINE: r11 unwind artifact; driven in coverage_r11_checker_tests
-        { // GCOVR_EXCL_LINE: non-code line (r11)
+        {
             params.insert(p.name); // GCOVR_EXCL_BR_LINE: unwind-only
-        } // GCOVR_EXCL_LINE: non-code line (r11)
+        }
         auto body = // GCOVR_EXCL_LINE: same stmt L165 (r11)
             total_expr_to_pred(*single_return_value(f), params, ghosts);
         if (body.has_value())
-        { // GCOVR_EXCL_LINE: non-code line (r11)
+        {
             std::visit(CalleeCollector{calls[f.name]}, body->node); // GCOVR_EXCL_LINE: r10 std::visit attribution; driven in coverage_r10_checker_tests ghost programs
             bodies.emplace(f.name, std::move(*body));
         }
     }
     return bodies;
-} // GCOVR_EXCL_LINE: non-code line
-// GCOVR_EXCL_LINE: non-code line (r11)
+}
+
 } // namespace
-// GCOVR_EXCL_LINE: non-code line (r11)
+
 GhostBodyTable unfoldable_ghost_bodies(const Program& program)
-{ // GCOVR_EXCL_LINE: non-code line (r11)
+{
     std::unordered_map<std::string_view, Names> calls; // GCOVR_EXCL_BR_LINE
     auto bodies = // GCOVR_EXCL_LINE: same stmt below (r11)
         convertible_bodies(program, ghost_function_names(program), calls); // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; driven in coverage_r11_checker_tests
@@ -184,7 +184,7 @@ GhostBodyTable unfoldable_ghost_bodies(const Program& program)
     {
         Names seen;
         if (!reaches(name, name, calls, seen))
-        { // GCOVR_EXCL_LINE: non-code line (r11)
+        {
             table.emplace(name, std::make_shared<const Pred>(std::move(body)));
         }
     }

@@ -223,7 +223,7 @@ struct ArrayRead
  * @brief Context used when lowering predicates to Z3 expressions.
  *
  * Holds temporary results and symbol maps for int and bool variables.
- */ // GCOVR_EXCL_LINE: non-code line
+ */
 struct LoweringContext
 {
     explicit LoweringContext(z3::context& context) : ctx(context) {}

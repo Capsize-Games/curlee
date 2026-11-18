@@ -383,7 +383,7 @@ class Lexer
         d.message = std::string(message);
         d.span = curlee::source::Span{start, end};
         return d;
-    } // GCOVR_EXCL_LINE
+    }
 
     // Skips whitespace and comments. Returns a diagnostic on unterminated block comment.
     [[nodiscard]] std::optional<curlee::diag::Diagnostic> skip_trivia()

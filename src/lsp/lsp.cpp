@@ -74,7 +74,7 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
                 }
                 out += ")";
                 return out; // GCOVR_EXCL_BR_LINE: unwind-only return
-            } // GCOVR_EXCL_LINE: non-code closing brace
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
             {
                 return token_op_to_string(node.op) + pred_to_string(*node.rhs);
@@ -164,7 +164,7 @@ pred_to_string_with_subst(const curlee::parser::Pred& pred,
                 }
                 out += ")";
                 return out; // GCOVR_EXCL_BR_LINE: unwind-only return
-            } // GCOVR_EXCL_LINE: non-code closing brace
+            }
             else if constexpr (std::is_same_v<T, curlee::parser::PredUnary>)
             {
                 return token_op_to_string(node.op) +
@@ -436,7 +436,7 @@ std::vector<curlee::diag::Diagnostic> collect_diagnostics(const curlee::source::
         std::vector<curlee::diag::Diagnostic> out; // GCOVR_EXCL_LINE: decl; block body at 483-484 runs
         out.push_back(std::get<curlee::diag::Diagnostic>(lexed));
         return out; // GCOVR_EXCL_BR_LINE: unwind-only return
-    } // GCOVR_EXCL_LINE: non-code line
+    }
 
     const auto& toks = std::get<std::vector<curlee::lexer::Token>>(lexed);
     const auto parsed = curlee::parser::parse(toks);
@@ -1032,7 +1032,7 @@ std::string diagnostics_to_json(const std::vector<curlee::diag::Diagnostic>& dia
     }
     out += "]";
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 #include "lsp_handlers.ipp"
 

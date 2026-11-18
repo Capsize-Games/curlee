@@ -10,7 +10,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from coverage_gate import missing_metrics, read_state
-from coverage_exclusions import unpaired_marker_errors
+from coverage_exclusions import plain_marker_errors, unpaired_marker_errors
 
 SCRIPT = Path(__file__).resolve().parents[2] / "coverage_gate.py"
 METRICS = ("line", "function", "branch")
@@ -158,3 +158,46 @@ def test_exclusion_ranges_must_be_paired_in_source_order() -> None:
         "source.cpp:1: GCOVR_EXCL_STOP without GCOVR_EXCL_START",
         "source.cpp:2: GCOVR_EXCL_START without GCOVR_EXCL_STOP",
     ]
+
+
+def test_plain_line_markers_need_a_reason() -> None:
+    assert plain_marker_errors(
+        "new.cpp",
+        "excluded(); // GCOVR_EXCL_LINE: generated non-code",
+        {},
+    ) == []
+    assert plain_marker_errors(
+        "new.cpp",
+        "excluded(); // GCOVR_EXCL_LINE:\n",
+        {},
+    ) != []
+
+
+def test_plain_line_markers_rejected_beyond_allowlist() -> None:
+    allowlist = {"known.cpp": 1}
+    assert (
+        plain_marker_errors(
+            "known.cpp",
+            "a(); // GCOVR_EXCL_LINE\n",
+            allowlist,
+        )
+        == []
+    )
+    errors = plain_marker_errors(
+        "known.cpp",
+        "a(); // GCOVR_EXCL_LINE\nb(); // GCOVR_EXCL_LINE\n",
+        allowlist,
+    )
+    assert len(errors) == 1
+    assert "known.cpp:2" in errors[0]
+
+
+def test_plain_line_markers_rejected_in_unlisted_file() -> None:
+    assert (
+        plain_marker_errors(
+            "unlisted.cpp",
+            "a(); // GCOVR_EXCL_BR_LINE\n",
+            {"other.cpp": 5},
+        )
+        != []
+    )

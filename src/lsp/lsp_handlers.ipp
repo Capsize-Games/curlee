@@ -10,7 +10,7 @@ Json::Object response_envelope(const Json::Object& root,
         response["id"] = id_it->second;
     }
     return response;
-} // GCOVR_EXCL_LINE: non-code closing brace
+}
 
 void handle_initialize(const Json::Object& root,
                        const Json::Object::const_iterator& id_it)

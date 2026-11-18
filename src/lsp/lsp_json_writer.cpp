@@ -31,7 +31,7 @@ std::string serialize_array(const Json::Array& arr)
     }
     out += "]";
     return out;
-} // GCOVR_EXCL_LINE: non-code closing brace
+}
 
 std::string serialize_object(const Json::Object& obj)
 {
@@ -89,7 +89,7 @@ std::string json_escape(std::string_view input)
         }
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::string json_serialize(const Json& value)
 {
@@ -114,6 +114,6 @@ std::string json_serialize(const Json& value)
         return serialize_array(*value.as_array());
     }
     return serialize_object(*value.as_object());
-} // GCOVR_EXCL_LINE
+}
 
 } // namespace curlee::lsp::json_detail

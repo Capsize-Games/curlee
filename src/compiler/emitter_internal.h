@@ -154,7 +154,6 @@ class Emitter
         std::size_t> function_addrs_; // GCOVR_EXCL_LINE
     std::unordered_map<std::string_view,
         std::vector<std::size_t>> pending_calls_;
-// GCOVR_EXCL_LINE: non-code line
     std::size_t ip() const;
     std::size_t emit_u32_placeholder(Span span);
     void patch_u32(std::size_t pos, std::uint32_t value);
@@ -165,10 +164,9 @@ class Emitter
                                const Expr* payload_expr, Span span);
     std::uint16_t allocate_slot();
     // Runs `emit` as a nested lexical scope: a `let` inside it hides an
-    // GCOVR_EXCL_LINE: non-code line
-    // outer binding of the same name until scope ends. // GCOVR_EXCL_LINE
+    // outer binding of the same name until scope ends.
     template <class F> void in_scope(F&& emit)
-    { // GCOVR_EXCL_LINE: non-code line
+    {
         const auto outer = locals_;
         const auto outer_array_lengths = local_array_lengths_;
         emit();

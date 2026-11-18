@@ -25,7 +25,7 @@ StaticNames static_names(const curlee::parser::Program& program,
         }
     }
     return names;
-} // GCOVR_EXCL_LINE: non-code line
+}
 
 namespace
 {

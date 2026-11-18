@@ -344,7 +344,7 @@ std::string json_escape(std::string_view input)
         }
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::string json_serialize(const Json& value)
 {

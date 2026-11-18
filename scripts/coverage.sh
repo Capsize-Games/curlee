@@ -9,12 +9,19 @@ fail_under_function="100"
 out_dir="build/coverage"
 exclude_throw_branches=1
 exclude_unreachable_branches=1
+# Drop gcov noise without hiding real code: lines that look like non-code
+# (brace/comment-only) and function-definition lines. Enabled by default;
+# pass --include-noncode-lines / --include-function-lines to count them.
+# These only shrink the counted totals; they never exclude a statement.
+exclude_noncode_lines=1
+exclude_function_lines=1
 
 usage() {
   cat <<'EOF'
 Usage: scripts/coverage.sh [--preset <cmake-preset>] [--out <dir>] [--fail-under <percent>] [--no-fail]
                            [--fail-under-branch <percent>] [--fail-under-function <percent>]
                            [--include-throw-branches] [--include-unreachable-branches]
+                           [--include-noncode-lines] [--include-function-lines]
 
 Builds + runs tests under coverage instrumentation, then prints a coverage summary.
 
@@ -29,6 +36,14 @@ Notes:
   --fail-under is line coverage; branch and function gates default to
   100 as well. Pass --no-fail for an informational run (used by the
   ratchet, which compares uncovered counts against its own baseline).
+
+  gcovr runs with --exclude-noncode-lines and --exclude-function-lines
+  when the installed gcovr supports them (probed via gcovr --help, so
+  older gcovr still works). Either flag shrinks the counted totals
+  without excluding statements; the lcov fallback has no equivalent
+  and therefore reports slightly larger totals. If the gcovr totals
+  move, refresh the ratchet baseline once with
+  coverage_gate.py --update-baseline after a full run.
 
 Requires one of:
   - gcovr (recommended), or
@@ -62,6 +77,10 @@ while [[ $# -gt 0 ]]; do
       exclude_throw_branches=0; shift ;;
     --include-unreachable-branches)
       exclude_unreachable_branches=0; shift ;;
+    --include-noncode-lines)
+      exclude_noncode_lines=0; shift ;;
+    --include-function-lines)
+      exclude_function_lines=0; shift ;;
     -h|--help)
       usage; exit 0 ;;
     *)
@@ -149,6 +168,25 @@ if command -v gcovr >/dev/null 2>&1; then
 
   if [[ $exclude_unreachable_branches -eq 1 ]]; then
     args+=(--exclude-unreachable-branches)
+  fi
+
+  # Feature-probe gcovr so an older gcovr without these flags still
+  # runs: the noise filter is best-effort, never a hard dependency.
+  gcovr_help="$(gcovr --help 2>&1 || true)"
+  if [[ $exclude_noncode_lines -eq 1 ]]; then
+    if grep -q -- '--exclude-noncode-lines' <<<"$gcovr_help"; then
+      args+=(--exclude-noncode-lines)
+    else
+      echo "note: gcovr lacks --exclude-noncode-lines; counting non-code lines" >&2
+    fi
+  fi
+
+  if [[ $exclude_function_lines -eq 1 ]]; then
+    if grep -q -- '--exclude-function-lines' <<<"$gcovr_help"; then
+      args+=(--exclude-function-lines)
+    else
+      echo "note: gcovr lacks --exclude-function-lines; counting function lines" >&2
+    fi
   fi
 
   if [[ $no_fail -eq 0 ]]; then

@@ -103,7 +103,7 @@ constexpr std::array<AcceptedDescriptor, 5> kAccepted{{
         out += "...";
     }
     return out;
-} // GCOVR_EXCL_LINE: non-code closing brace
+}
 
 struct HeaderFields
 {

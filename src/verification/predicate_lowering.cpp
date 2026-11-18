@@ -118,7 +118,7 @@ std::optional<FloatTerm> literal_as(const LoweringContext& ctx, const FloatTerm&
 }
 
 /// Split a float lexeme into the exact rational of its decimal value.
-///
+
 /// `digits`/`scale` describe `value = digits / 10^scale` as decimal numeral
 /// strings (no big-integer library needed: the digits are copied verbatim).
 bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::string& scale,
@@ -1283,39 +1283,39 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
     if (node.callee == "len")
     {
         if (node.args.size() != 1)
-        { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        {
             return error_at(pred.span, "len expects exactly one argument");
-        } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        }
         const auto* name = std::get_if<curlee::parser::PredName>(&node.args[0].node);
         if (name == nullptr)
-        { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        {
             return error_at(pred.span, "len expects an array or slice binding name"); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
         }
         if (ctx.array_meta == nullptr)
-        { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        {
             return error_at(pred.span, "len is unavailable in this predicate context");
-        } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        }
         const auto meta = ctx.array_meta->find(name->name); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
         if (meta == ctx.array_meta->end())
-        { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        {
             return error_at(pred.span, "len expects an array or slice"); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-        } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        }
         const z3::expr length = meta->second.symbolic_len.has_value() // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                                     ? *meta->second.symbolic_len // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                                     : ctx.ctx.int_val(std::to_string(meta->second.len).c_str()); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
         return TypedExpr{length, PredType::Int, false}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     }
     // Calls in predicates are restricted to ghost functions, which lower to
-    // uninterpreted function applications (mirroring the phys_read // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    // uninterpreted function applications (mirroring the phys_read
     // machinery), or are expanded in place when the body allows it.
     if (ctx.ghost_fns == nullptr) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     {
         return error_at(pred.span,
                         "calls are not supported in verification expressions"); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     auto sig_it = ctx.ghost_fns->find(node.callee); // GCOVR_EXCL_BR_LINE
     if (sig_it == ctx.ghost_fns->end()) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at(pred.span, "unknown ghost function '" +
                                        std::string(node.callee) + "'");
     }
@@ -1330,11 +1330,11 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
     }
     auto args = lower_ghost_args(node, sig, ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(args))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(args);
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     if (sig.result != TypeKind::Int && sig.result != TypeKind::Bool)
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at(pred.span,
                         "ghost function '" + std::string(node.callee) +
                             "' must return Int or Bool in predicates");
@@ -1343,57 +1343,57 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
     if (sig.body != nullptr) // GCOVR_EXCL_BR_LINE: both taken
     {
         return unfold_ghost_call(pred, node, sig, arg_exprs, ctx);
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     return ghost_application(node, sig, arg_exprs, ctx);
 }
-// GCOVR_EXCL_LINE: r10 non-code line
+
 LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                            bool is_and)
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     LoweringContext out = ctx; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     if (left.type != PredType::Bool || !left.facts.has_value()) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return out; // GCOVR_EXCL_BR_LINE: unwind-only
     }
     const z3::expr& when = is_and ? left.facts->assume : left.facts->deny; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     out.read_guard =
         ctx.read_guard.has_value() ? (*ctx.read_guard && when) : when;
     return out; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-} // GCOVR_EXCL_LINE: non-code line
+}
 
 TypedResult lower_index(const curlee::parser::Pred& pred, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                         const curlee::parser::PredIndex& node, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                         const LoweringContext& ctx)
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     if (ctx.array_reads == nullptr)
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at( // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
             pred.span, "array element reads are not supported in this clause");
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     const auto arr = ctx.array_vars.find(node.array);
     const ArrayMeta* meta = nullptr; // GCOVR_EXCL_BR_LINE
     if (ctx.array_meta != nullptr) // GCOVR_EXCL_BR_LINE: both taken
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         if (const auto it = ctx.array_meta->find(node.array); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
             it != ctx.array_meta->end())
-        { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        {
             meta = &it->second;
-        } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        }
     }
     if (arr == ctx.array_vars.end() || meta == nullptr) // GCOVR_EXCL_BR_LINE
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at(pred.span,
                         "'" + std::string(node.array) + // GCOVR_EXCL_LINE
                             "' is not an array that a contract can read here");
     }
     auto index = lower_node(*node.index, ctx); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     if (std::holds_alternative<curlee::diag::Diagnostic>(index))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(index);
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     const auto& typed = std::get<TypedExpr>(index);
     if (typed.type != PredType::Int)
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at(node.index->span,
                         "array index must be an Int expression");
     }
@@ -1404,13 +1404,13 @@ TypedResult lower_index(const curlee::parser::Pred& pred, // GCOVR_EXCL_BR_LINE:
                   typed.expr,
                   element, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                   ctx.read_guard.value_or(ctx.ctx.bool_val(true)), // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-                  {}}); // GCOVR_EXCL_LINE: head fires
+                  {}});
     return TypedExpr{element, PredType::Int, false}; // GCOVR_EXCL_BR_LINE
 }
-// GCOVR_EXCL_LINE: r10 non-code line
+
 TypedResult lower_old(const curlee::parser::Pred& inner, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                       const LoweringContext& ctx)
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     LoweringContext entry = ctx;
     entry.array_vars = ctx.old_array_vars;
     entry.int_vars = ctx.old_int_vars;
@@ -1422,11 +1422,11 @@ TypedResult lower_old(const curlee::parser::Pred& inner, // GCOVR_EXCL_BR_LINE: 
     return lower_node(inner, entry);
 }
 
-/// One bound of a `forall` range, which must be an Int. // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+/// One bound of a `forall` range, which must be an Int.
 std::variant<z3::expr, curlee::diag::Diagnostic>
 lower_range_bound(const curlee::parser::Pred& bound, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-                  const LoweringContext& ctx) // GCOVR_EXCL_BR_LINE // GCOVR_EXCL_LINE: r10 non-code/signature line; enclosing statement covered
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+                  const LoweringContext& ctx) // GCOVR_EXCL_BR_LINE
+{
     auto lowered = lower_node(bound, ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
     {
@@ -1434,39 +1434,39 @@ lower_range_bound(const curlee::parser::Pred& bound, // GCOVR_EXCL_BR_LINE: r10 
     }
     const auto& typed = std::get<TypedExpr>(lowered);
     if (typed.type != PredType::Int)
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at(bound.span, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                         "the bounds of a forall range must be Int");
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     return typed.expr;
 }
-// GCOVR_EXCL_LINE: r10 non-code line
+
 /// Hands the array reads made under a quantifier to the enclosing clause,
-/// each now conditional on the quantified variable being in range. // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+/// each now conditional on the quantified variable being in range.
 void hand_over_quantified_reads(std::vector<ArrayRead>& inner,
                                 const z3::expr& range, const z3::expr& var,
                                 std::vector<ArrayRead>* outer) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     for (auto& read : inner) // GCOVR_EXCL_BR_LINE: unwind-only
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         read.guard = range && read.guard;
         read.bound_vars.push_back(var);
         outer->push_back(std::move(read)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
 }
-// GCOVR_EXCL_LINE: r10 non-code line
+
 TypedResult lower_forall(const curlee::parser::Pred& pred,
                          const curlee::parser::PredForall& node, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                          const LoweringContext& ctx)
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     auto lo = lower_range_bound(*node.lo, ctx); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     if (std::holds_alternative<curlee::diag::Diagnostic>(lo))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(lo);
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     auto hi = lower_range_bound(*node.hi, ctx); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     if (std::holds_alternative<curlee::diag::Diagnostic>(hi))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(hi); // GCOVR_EXCL_BR_LINE
     }
     const std::string symbol = // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
@@ -1474,23 +1474,23 @@ TypedResult lower_forall(const curlee::parser::Pred& pred,
     const z3::expr var = ctx.ctx.int_const(symbol.c_str()); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     const z3::expr range =
         std::get<z3::expr>(lo) <= var && var < std::get<z3::expr>(hi);
-// GCOVR_EXCL_LINE: r10 non-code line
+
     LoweringContext body_ctx = ctx; // GCOVR_EXCL_BR_LINE: unwind-only
     body_ctx.bool_vars.erase(node.var); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     body_ctx.int_vars.insert_or_assign(node.var, var);
     std::vector<ArrayRead> inner; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     if (ctx.array_reads != nullptr) // GCOVR_EXCL_BR_LINE: both taken
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         body_ctx.array_reads = &inner;
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     auto body = lower_node(*node.body, body_ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(body))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(body);
     }
     const auto& typed = std::get<TypedExpr>(body);
     if (typed.type != PredType::Bool || !typed.facts.has_value()) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at(node.body->span,
                         "the body of a forall must be a Bool predicate");
     }
@@ -1506,7 +1506,7 @@ TypedResult lower_forall(const curlee::parser::Pred& pred,
         z3::exists(bound, range && typed.facts->deny)}; // GCOVR_EXCL_BR_LINE
     return TypedExpr{facts.assume, PredType::Bool, false, std::nullopt, facts}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
 }
-// GCOVR_EXCL_LINE: r10 non-code line
+
 bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
     return std::visit(
@@ -1518,26 +1518,26 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
                 return true; // GCOVR_EXCL_BR_LINE
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredName>) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-            { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            {
                 if (node.name == "result")
                 {
                     return ctx.result_float.has_value();
-                } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+                }
                 return ctx.float_terms.contains(node.name) || ctx.float_vars.contains(node.name);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
-            { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            {
                 for (const auto& arg : node.args)
                 {
                     if (pred_mentions_float_inner(arg, ctx))
-                    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+                    {
                         return true;
                     }
                 }
                 return false;
-            } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-            { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            {
                 return pred_mentions_float_inner(*node.rhs, ctx);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
@@ -1552,9 +1552,9 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
             else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
             {
                 return pred_mentions_float_inner(*node.index, ctx);
-            } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
-            { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            {
                 return pred_mentions_float_inner(*node.inner, ctx);
             }
             else if constexpr (std::is_same_v<Node, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
@@ -1563,41 +1563,41 @@ bool pred_mentions_float_inner(const curlee::parser::Pred& pred, const LoweringC
                 return pred_mentions_float_inner(*node.lo, ctx) ||
                        pred_mentions_float_inner(*node.hi, ctx) ||
                        pred_mentions_float_inner(*node.body, ctx); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-            } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-            { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-                // Struct fields are Int/Bool only in this MVP (see // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+            {
+                // Struct fields are Int/Bool only in this MVP (see
                 // StructFieldValue) — never the float carrier.
                 return false; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
             }
             return false; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-        }, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+        },
         pred.node);
-} // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+}
 
 } // namespace
-// GCOVR_EXCL_LINE: r10 non-code line
+
 bool predicate_mentions_float(const curlee::parser::Pred& pred, const LoweringContext& ctx) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     return pred_mentions_float_inner(pred, ctx); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-} // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-// GCOVR_EXCL_LINE: r10 non-code line
+}
+
 FloatTermLowerResult float_binary_op(const LoweringContext& ctx, curlee::lexer::TokenKind op,
                                      curlee::source::Span span, const FloatTerm& a, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                                      const FloatTerm& b)
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     TypedExpr left{ctx.ctx.bool_val(true), PredType::Float, a.lexeme.empty() == false, a,
                    std::nullopt}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     TypedExpr right{ctx.ctx.bool_val(true), PredType::Float, b.lexeme.empty() == false, b,
                     std::nullopt}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     auto lowered = combine_float_op(op, span, std::move(left), std::move(right), ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(std::move(lowered)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     return *std::get<TypedExpr>(std::move(lowered)).fterm; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
 }
-// GCOVR_EXCL_LINE: r10 non-code line
+
 FloatFactResult float_relation(const LoweringContext& ctx, curlee::lexer::TokenKind op,
                                curlee::source::Span span, const FloatTerm& a, const FloatTerm& b) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
 {
@@ -1607,7 +1607,7 @@ FloatFactResult float_relation(const LoweringContext& ctx, curlee::lexer::TokenK
                     std::nullopt}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     auto lowered = float_comparison(op, span, std::move(left), std::move(right), ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(std::move(lowered)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     }
     return *std::get<TypedExpr>(std::move(lowered)).facts; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
@@ -1616,7 +1616,7 @@ FloatFactResult float_relation(const LoweringContext& ctx, curlee::lexer::TokenK
 FloatFactResult float_equality_facts(const LoweringContext& ctx, curlee::lexer::TokenKind op, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                                      curlee::source::Span span, const FloatTerm& a, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                                      const FloatTerm& b)
-{ // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+{
     TypedExpr left{ctx.ctx.bool_val(true), PredType::Float, a.lexeme.empty() == false, a,
                    std::nullopt}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     TypedExpr right{ctx.ctx.bool_val(true), PredType::Float, b.lexeme.empty() == false, b, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
@@ -1625,7 +1625,7 @@ FloatFactResult float_equality_facts(const LoweringContext& ctx, curlee::lexer::
     if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
     {
         return std::get<curlee::diag::Diagnostic>(std::move(lowered)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
     return *std::get<TypedExpr>(std::move(lowered)).facts;
 }
 
@@ -1636,7 +1636,7 @@ ClauseLoweringResult lower_predicate_obligation(const curlee::parser::Pred& pred
     if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
     {
         return std::get<curlee::diag::Diagnostic>(lowered);
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
 
     auto typed = std::get<TypedExpr>(lowered);
     if (typed.type != PredType::Bool || !typed.facts.has_value()) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
@@ -1656,19 +1656,19 @@ LoweringResult lower_predicate(const curlee::parser::Pred& pred, const LoweringC
 {
     auto lowered = lower_node(pred, ctx);
     if (std::holds_alternative<curlee::diag::Diagnostic>(lowered))
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return std::get<curlee::diag::Diagnostic>(lowered);
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
 
     auto typed = std::get<TypedExpr>(lowered);
     if (typed.type != PredType::Bool || !typed.facts.has_value()) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    { // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    {
         return error_at(pred.span, "predicate must resolve to Bool");
-    } // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    }
 
     // The *assumed* form: the sound consequence of the clause holding (§4.3
-    // step 6). For an exact Int/Bool predicate this is the lowered term itself, // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
-    // identical to the pre-F3 behaviour. // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
+    // step 6). For an exact Int/Bool predicate this is the lowered term itself,
+    // identical to the pre-F3 behaviour.
     return typed.facts->assume;
 }
 

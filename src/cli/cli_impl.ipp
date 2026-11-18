@@ -250,7 +250,7 @@ std::string json_escape(std::string_view input)
         }
     }
     return out;
-} // GCOVR_EXCL_LINE: non-code line
+}
 
 void emit_span_json(std::ostream& out, const std::optional<curlee::source::Span>& span)
 {
@@ -485,7 +485,7 @@ std::string join_csv(const std::vector<std::string>& xs)
         out.append(xs[i]);
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::string join_import_pins(const std::vector<curlee::bundle::ImportPin>& pins)
 {
@@ -501,7 +501,7 @@ std::string join_import_pins(const std::vector<curlee::bundle::ImportPin>& pins)
         out.append(pins[i].hash);
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::vector<std::string> split_nonempty_csv(std::string_view value)
 {
@@ -1118,7 +1118,6 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 if (!dependency_id.has_value())
                 {
                     const diag::Diagnostic d{ // GCOVR_EXCL_BR_LINE: residuals
-                        // GCOVR_EXCL_LINE
                         .severity = diag::Severity::Error,
                         .message =
                             "cannot generate deterministic dependency pin for import outside " // GCOVR_EXCL_LINE: resolver roots subset of entry/stdlib
@@ -1198,7 +1197,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                     emit_diagnostic(std::cerr, d, stable_file, diag_format);
                     visiting.erase(key);
                     return false;
-                } // GCOVR_EXCL_LINE
+                }
             }
 
             for (const auto& imp : mod_program.imports)
@@ -1209,7 +1208,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                     emit_diagnostic(std::cerr, *d, stable_file, diag_format);
                     visiting.erase(key);
                     return false;
-                } // GCOVR_EXCL_LINE
+                }
 
                 const auto& dep_ok = std::get<ImportLoadResult>(dep_loaded);
                 if (visiting.contains(dep_ok.key))
@@ -1287,7 +1286,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             visiting.erase(key);
             visited.insert(key);
             return true;
-        }; // GCOVR_EXCL_LINE
+        }; // GCOVR_EXCL_BR_LINE: std::function lambda cleanup edges; no source-level arms
 
         const auto lexed = lexer::lex(file.contents);
         if (std::holds_alternative<diag::Diagnostic>(lexed))
@@ -1722,7 +1721,6 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
         if (out_c_source == nullptr) // GCOVR_EXCL_BR_LINE: dominated
         {
-            // GCOVR_EXCL_LINE
             return kExitError; // GCOVR_EXCL_LINE
         }
         *out_c_source = std::get<std::string>(emitted);
@@ -1936,11 +1934,11 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle, const std::string& entr
                 .message =
                     "grant it with: curlee run --graphics=window --cap gfx.window <file.curlee>", // GCOVR_EXCL_LINE: shadowed, see above
                 .span = std::nullopt,
-            }; // GCOVR_EXCL_LINE: non-code line
+            }; // GCOVR_EXCL_LINE: designated-initializer close; inner lines carry the exclusion
             d.notes.push_back(note); // GCOVR_EXCL_LINE: shadowed, see above
             emit_diagnostic(std::cerr, d, file, diag_format); // GCOVR_EXCL_LINE: shadowed, see above
             return kExitError; // GCOVR_EXCL_LINE: shadowed, see above
-        } // GCOVR_EXCL_LINE: non-code line
+        }
         effective_caps.insert("gfx.window");
     }
 
@@ -2613,7 +2611,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         {
             return fail("C compile of libgcc32 helpers failed"); // GCOVR_EXCL_LINE
         }
-    } // GCOVR_EXCL_LINE: r11 i386 libgcc32-only command construction (needs_libgcc32); i386_link_smoke toolchain fails in this env, x86_64 path does not enter
+    }
 
     // 4. Assemble the boot stub (crt0.S / crt0_i386.S).
     {
@@ -2679,7 +2677,7 @@ std::vector<std::filesystem::path> load_stdlib_roots_from_env()
         }
     }
     return roots;
-} // GCOVR_EXCL_LINE
+}
 
 } // namespace
 
@@ -3110,11 +3108,11 @@ int run(int argc, char** argv)
                         std::cerr << "error: expected path after --root=\n\n";
                         print_usage(std::cerr);
                         return kExitUsage;
-                    } // GCOVR_EXCL_LINE
+                    }
                     root = std::filesystem::path(std::string(root_value)); // GCOVR_EXCL_LINE
                     ++i;                                                   // GCOVR_EXCL_LINE
                     continue;                                              // GCOVR_EXCL_LINE
-                } // GCOVR_EXCL_LINE
+                }
 
                 if (a == "--stdlib-root")
                 {
@@ -3142,7 +3140,7 @@ int run(int argc, char** argv)
                     stdlib_roots.push_back(std::string(root_value)); // GCOVR_EXCL_LINE
                     ++i;                                             // GCOVR_EXCL_LINE
                     continue;                                        // GCOVR_EXCL_LINE
-                } // GCOVR_EXCL_LINE
+                }
 
                 if (a == "--cap" || a == "--capability") // GCOVR_EXCL_LINE
                 {
@@ -3169,7 +3167,7 @@ int run(int argc, char** argv)
                     caps.insert(std::string(cap)); // GCOVR_EXCL_LINE
                     ++i;                           // GCOVR_EXCL_LINE
                     continue;                      // GCOVR_EXCL_LINE
-                } // GCOVR_EXCL_LINE
+                }
 
                 if (a.starts_with('-'))
                 {

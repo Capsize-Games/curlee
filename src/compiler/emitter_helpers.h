@@ -37,6 +37,6 @@ inline Diagnostic error_at(Span span, std::string message)
 inline std::string strip_float_underscores(std::string_view lexeme)
 {
     return curlee::lexer::strip_underscores(lexeme);
-} // GCOVR_EXCL_LINE: lone closing brace (non-code line)
+}
 
 } // namespace curlee::compiler::emitter_detail

@@ -73,7 +73,7 @@ std::string to_hex(std::uint64_t value)
         value >>= 4;
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::vector<std::string> split(std::string_view input, char delim)
 {
@@ -99,7 +99,7 @@ std::vector<std::string> split(std::string_view input, char delim)
         out.push_back(current);
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::string base64_encode(const std::vector<std::uint8_t>& bytes)
 {
@@ -137,7 +137,7 @@ std::string base64_encode(const std::vector<std::uint8_t>& bytes)
     }
 
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view input)
 {
@@ -207,7 +207,7 @@ std::string join_pairs(const std::vector<ImportPin>& imports)
         out.append(imports[i].hash);
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::string join_csv(const std::vector<std::string>& xs)
 {
@@ -221,7 +221,7 @@ std::string join_csv(const std::vector<std::string>& xs)
         out.append(xs[i]);
     }
     return out;
-} // GCOVR_EXCL_LINE
+}
 
 std::string compute_manifest_hash(const Manifest& manifest)
 {

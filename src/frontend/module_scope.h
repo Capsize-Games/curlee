@@ -49,17 +49,16 @@ struct ModuleImports
         const std::vector<std::string_view>& qualifier) const
     {
         if (qualifier.size() == 1) // GCOVR_EXCL_BR_LINE: both arms taken
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             if (aliases.contains(qualifier[0]))
-            { // GCOVR_EXCL_LINE: non-code line
+            {
                 return std::nullopt;
-            } // GCOVR_EXCL_LINE: non-code line
+            }
         }
         if (keys.contains(join_path(qualifier))) // GCOVR_EXCL_BR_LINE
-        { // GCOVR_EXCL_LINE: non-code line
+        {
             return std::nullopt;
-        } // GCOVR_EXCL_LINE: non-code line
-// GCOVR_EXCL_LINE: non-code line
+        }
         return join_path(qualifier);
     }
 };
