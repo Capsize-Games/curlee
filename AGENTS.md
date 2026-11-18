@@ -57,24 +57,13 @@ and the fixes in `0349319` and `895ea05`.
 
 # Source hosting (GitHub primary, local mirror as backup)
 
-Owner decision, 2026-10-26: CURLEE and JOEOS use the owner's local mirrors.
-Do not push their source, branches, tags, LFS objects, wikis or releases to
-GitHub, including through backup automation. Do not create GitHub PRs or use
-GitHub Actions for new work on these repositories. Keep the existing GitHub
-copies private. Moving the mirror to the cloud is future work.
-
-Owner reversal, 2026-11-18: the local-only decision above is reversed for
-CURLEE. GitHub (`github` remote) is the primary source host again; push
-branches and commits there. The local mirror below is kept as a backup
-remote (`origin`) and may be pushed alongside. The JOEOS mirror entry and
-backup policy remain local-only and unchanged until a separate owner
-decision says otherwise.
-
-- CURLEE push: `github` (`git@github.com:w4ffl35/curlee.git`) primary;
-  `origin`
-  (`file:///media/joe/starscream1/github-active/mirrors/w4ffl35/curlee.git`)
-  backup mirror.
-- JOEOS: unchanged; use the local mirror only.
+Owner decision, 2026-11-18: GitHub (`github`,
+`git@github.com:w4ffl35/curlee.git`) is the primary source host for CURLEE;
+push branches and commits there. The local mirror (`origin`,
+`file:///media/joe/starscream1/github-active/mirrors/w4ffl35/curlee.git`)
+is kept as a backup remote and may be pushed alongside. The local-only
+decision of 2026-10-26 is reversed; JOEOS reversed its own policy the same
+day (see the JOE repository).
 - Local builds, reviews and release evidence must preserve the existing
   checks, including 100% line, function and branch coverage. Changing hosting
   does not qualify the paused compiler candidate or authorize a release.
