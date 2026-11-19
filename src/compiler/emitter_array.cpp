@@ -309,6 +309,26 @@ namespace curlee::compiler
         }
     }
 
+    // The ArrayNew fill for a list lowering (issue #310): the fill is
+    // fully overwritten by the per-element stores below, but the VM checks
+    // the repeat kind against the element type, so a float array needs a
+    // float-typed zero.
+    void Emitter::emit_list_fill_constant(std::string_view elem_name, Span span)
+    {
+        if (elem_name == "F32")
+        {
+            chunk_.emit_constant(Value::f32_v(0.0F), span);
+        }
+        else if (elem_name == "F64")
+        {
+            chunk_.emit_constant(Value::f64_v(0.0), span);
+        }
+        else
+        {
+            chunk_.emit_constant(Value::int_v(0), span);
+        }
+    }
+
     // List lowering (this ticket): ArrayNew + per-element
     // like emit_ingest_array_initializer; each element
     // arbitrary compiled expression, not decoded ingest
@@ -394,7 +414,7 @@ namespace curlee::compiler
             return; // GCOVR_EXCL_BR_LINE: error return; push above runs 1x.
         }
 
-        chunk_.emit_constant(Value::int_v(0), span);
+        emit_list_fill_constant(type.name, span);
         const auto count_i = static_cast<std::int64_t>(count);
         chunk_.emit_constant(Value::int_v(count_i), span);
         const auto elem_idx = // GCOVR_EXCL_LINE: decl head

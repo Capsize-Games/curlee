@@ -1,0 +1,7 @@
+// Negative: the imported module fails its own interface, so the
+// dependency-ordered pass rejects the build before the importer runs.
+import contract_dep_order_bad;
+
+fn main() -> Int {
+  return contract_dep_order_bad.bad();
+}

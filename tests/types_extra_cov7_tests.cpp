@@ -326,16 +326,16 @@ static void check_types_cov_b9_p3()
                         "}")),
                     "constant index -1 is not in 0..1");
 
-        // Float list element (type_check.cpp:1728-1735): covers the
-        // `is_float_kind` arc of the element-kind check (the tail
-        // disambiguates from the repeat-form float/struct arms).
+        // A float list literal against an Int annotation is an element-kind
+        // mismatch at the `let` (float elements type-check since issue
+        // #310; only the mixing is rejected).
         expect_diag(types::type_check(parse_ok(
                         "fn main() -> Int {\n"
                         "  let a: [Int; 2] = [1.5, 2.5];\n"
                         "  return 0;\n"
                         "}")),
-                    "array literal element type F64 is not supported "
-                    "(expected Int, U8, U16, U32 or U64)");
+                    "array type mismatch in let: expected [Int; 2], got "
+                    "[F64; 2]");
 }
 
 // Relocated wave coverage.

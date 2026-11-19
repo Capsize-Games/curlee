@@ -1,0 +1,6 @@
+// Middle module with a violated interface for its own import.
+import contract_mid_leaf;
+
+interface contract_mid_leaf {
+  fn f(x: Int) -> Int [ ensures result == x + 1; ];
+}

@@ -877,14 +877,35 @@ fn main() -> Int {
         }
     }
 
-    // python_ffi.call(...) should lower to a PythonCall opcode.
+    // python_ffi.call(...) is de-scoped from v1: emission must fail
+    // with an unknown-qualifier diagnostic, like python_ffi.nope().
     {
         const std::string source = "fn main() -> Int { python_ffi.call(); return 0; }";
-        const auto chunk = compile_to_chunk(source);
-        const auto ops = decode_ops(chunk);
-        if (!contains_op(ops, curlee::vm::OpCode::PythonCall))
+
+        const auto lexed = curlee::lexer::lex(source);
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
         {
-            fail("expected python_ffi.call() to emit PythonCall opcode");
+            fail("expected lexing to succeed for python_ffi de-scope case");
+        }
+
+        const auto& tokens = std::get<std::vector<curlee::lexer::Token>>(lexed);
+        const auto parsed = curlee::parser::parse(tokens);
+        if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(parsed))
+        {
+            fail("expected parsing to succeed for python_ffi de-scope case");
+        }
+
+        const auto& program = std::get<curlee::parser::Program>(parsed);
+        const auto emitted = curlee::compiler::emit_bytecode(program);
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(emitted))
+        {
+            fail("expected emission to fail for python_ffi.call()");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(emitted);
+        if (diags.empty() || diags[0].message.find("unknown module qualifier") ==
+                std::string::npos)
+        {
+            fail("expected unknown module qualifier diagnostic for python_ffi.call()");
         }
     }
 

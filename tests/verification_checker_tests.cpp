@@ -123,6 +123,69 @@ int run_added_verification_checker_cases();
 
 int main() {
     {
+        // Typestates (issue #263): the open -> read -> close chain verifies;
+        // `state(f)` predicates in requires/ensures discharge against the
+        // tracked states, and call-site transitions compose.
+        const std::string source =
+            "state File { Open, Closed }\n"
+            "extern fn open() -> File<Open>;\n"
+            "fn read(f: File<Open>) -> Int [\n"
+            "  requires state(f) == Open;\n"
+            "] {\n"
+            "  return 0;\n"
+            "}\n"
+            "fn close(f: File<Open>) -> File<Closed> [\n"
+            "  requires state(f) == Open;\n"
+            "  ensures state(f) == Closed;\n"
+            "] {\n"
+            "  return f;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  let f: File<Open> = open();\n"
+            "  let n: Int = read(f);\n"
+            "  let g: File<Closed> = close(f);\n"
+            "  return n;\n"
+            "}\n";
+
+        const auto verified = verify_program(source, "typestate chain test");
+        if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+            for (const auto& d : diags)
+            {
+                std::cerr << "unexpected diag: " << d.message << "\n";
+            }
+            fail("expected typestate open/read/close chain to verify");
+        }
+    }
+
+    {
+        // A state predicate that contradicts the tracked state fails:
+        // close() ensures Closed but the body claims Open is still held.
+        const std::string source =
+            "state File { Open, Closed }\n"
+            "fn close(f: File<Open>) -> File<Closed> [\n"
+            "  ensures state(f) == Open;\n"
+            "] {\n"
+            "  return f;\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n";
+
+        const auto verified = verify_program(source, "typestate ensures test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            fail("expected verification to fail for contradicted state ensures");
+        }
+        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
+        if (!has_message_substr(diags, "is not satisfied"))
+        {
+            fail("expected state predicate failure diagnostic");
+        }
+    }
+
+    {
         // Call-site checking: requires clause should be enforced on calls.
         const std::string source = "fn take_nonzero(x: Int where x > 0) -> Int [\n"
                                    "  requires x != 0;\n"
@@ -232,6 +295,26 @@ int main() {
         if (!has_message_substr(diags, "calls are not supported in verification expressions"))
         {
             fail("expected calls unsupported diagnostic");
+        }
+    }
+
+    {
+        // A nested call whose result the call machinery cannot model
+        // (here: an unmodelled String parameter) falls back to lowering,
+        // which rejects calls in verification expressions.
+        const std::string nested =
+            "fn str_fn(s: String) -> Int { return 0; }\n"
+            "fn use(x: Int) -> Int { return x; }\n"
+            "fn main() -> Int { return use(str_fn(\"hi\")); }\n";
+        const auto nested_verified = verify_program(nested, "nested unmodelled call test");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(nested_verified))
+        {
+            fail("expected verification to fail for nested unmodelled call test");
+        }
+        if (!has_message_substr(std::get<std::vector<curlee::diag::Diagnostic>>(nested_verified),
+                                "calls are not supported in verification expressions"))
+        {
+            fail("expected calls unsupported diagnostic for nested call");
         }
     }
 
@@ -616,20 +699,6 @@ int main() {
         if (!has_message_substr(diags, "is not a struct value here"))
         {
             fail("expected a 'not a struct value' diagnostic");
-        }
-    }
-
-    {
-        // python_ffi.call(...) should not be treated as a verifier-checked call.
-        const std::string source = "fn main(p: cap python.ffi) -> Int {\n"
-                                   "  unsafe { python_ffi.call(); }\n"
-                                   "  return 0;\n"
-                                   "}\n";
-
-        const auto verified = verify_program(source, "python_ffi.call skip call-site check");
-        if (!std::holds_alternative<curlee::verification::Verified>(verified))
-        {
-            fail("expected verification to succeed for python_ffi.call skip call-site check");
         }
     }
 

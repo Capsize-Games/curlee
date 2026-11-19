@@ -29,6 +29,28 @@ the parameters. `requires in_grid(i)` therefore means `requires i >= 0 && i <
 `cells[i]` is proved in bounds. The clause text is written once instead of
 once per function.
 
+### `state(f)` and typestate predicates
+
+A `state` declaration makes `File<Open>` and `File<Closed>` distinct types.
+Contracts can name the current state with `state(f)`, which lowers to the
+binding's tracked state symbol, and compare it against a declared state
+name (`Open`), which lowers to that state's integer code:
+
+```curlee
+state File { Open, Closed }
+
+extern fn read(f: File<Open>) -> Int
+  [ requires state(f) == Open;
+    ensures result >= 0; ]
+```
+
+Calling a function that takes `Base<S1>` and returns `Base<S2>` (same base,
+different states) moves the argument binding from `S1` to `S2` for the rest
+of the caller's scope. A use in the wrong state, or a state that cannot be
+proven from parameters and tracked calls, is a compile-time error raised
+before verification. State-tracked values verify under `curlee check` but
+have no runtime representation in the MVP.
+
 ### Which ghost functions are expanded
 
 A ghost function is expanded when all of these hold:
@@ -59,6 +81,54 @@ sites.
 The body of a ghost function is still verified as an ordinary function, so
 its own `ensures` clauses must hold. An error inside an expansion is
 reported at the contract that used it, with the function's name.
+
+## Equivalence declarations
+
+An `equiv` declaration proves two functions behaviorally equivalent on
+every shared input. It is the compile-time replacement for a regression
+test: instead of running both versions on sampled inputs, the verifier
+proves no input distinguishes them, and reports a counterexample input
+when one does.
+
+```curlee
+fn new_sum(v: Int) -> Int {
+  return v + 1;
+}
+
+equiv new_sum == old_sum forall v where v >= 0;
+```
+
+The `==` separator may also be written `≡`. The `forall` clause names
+every parameter positionally: entry `i` stands for parameter `i` of each
+side, so the two sides may use different parameter names. The `where`
+guard is optional and is assumed on both sides. A declaration without
+parameters takes no `forall` clause.
+
+The verifier checks both sides by product construction: each parameter
+is bound to a fresh symbol per side with a shared-input axiom, the
+optional guard is assumed on both sides, both straight-line bodies are
+symbolically executed, and the solver is asked for an input where the
+return values or the final contents of `&mut` array parameters differ.
+A satisfying assignment is reported with the input model; an
+unsatisfiable query proves equivalence. A solver `unknown` answer is a
+diagnosable error naming the declaration, never a silent pass; the
+product query runs under a fixed solver timeout.
+
+The relational `ensures result == old_sum(v);` form proves the same
+claim through a ghost call (see "Ghost functions in contracts" above)
+and needs no `equiv` declaration. Pre-state snapshots compose with
+both forms: a contract-block `ghost let` is lowered on each side's
+entry symbols, so two stateful versions of one function (for example
+two copy orders over a `&mut` array) can be proven equivalent.
+
+The fragment is straight-line only: both bodies must avoid loops,
+branches, calls, address-of/physical/port operations, and
+module-level state. Anything outside it fails closed with its own
+diagnostic. Equivalence over loops needs loop invariants and is
+rejected until they land (issue #261). Only `Int`, `Bool`, unsigned
+integer, fixed-size array parameters and scalar-or-`Unit` results are
+supported; `extern` functions cannot appear because their bodies are
+assumed, not verified.
 
 ## What a call does to module-level statics
 
@@ -116,6 +186,15 @@ Reads are allowed in `requires`, `ensures` and loop `invariant` /
 in `ghost let`, and only arrays can be indexed: a scalar static still cannot
 appear in a contract, and the elements of an array of structs cannot be read.
 
+An `ingest(...)`-initialised `static` array is immutable — element stores,
+`&mut` passing and whole-array reassignment are all rejected — so the
+verifier treats its payload as constant data (issue #312). A read at a
+constant index carries the exact ingested value, which is what makes a
+contract such as `ensures result == w[0]` provable; a read at a variable
+index carries only the payload's range. This is necessary but not sufficient
+for a verified weighted sum: `Σ wᵢ·xᵢ` stays a symbolic weight-times-state
+product unless the sum is unrolled with literal weights.
+
 `index` is any integer expression over the parameters and other reads. It is
 proved to lie in `0..N-1` wherever the read is evaluated, and a read that
 cannot be shown in bounds is an error:
@@ -142,6 +221,18 @@ cannot be shown in bounds is an error:
 - A parameter with the same name as a static hides it, as in the body.
 - If a caller has a local with the same name as a static, a callee's clause
   about that static cannot be evaluated there and is reported.
+
+### Typestate predicates
+
+`state(f)` names the compile-time tracked state of a stateful value
+(issue #263): `requires state(f) == Open;` holds when `f` enters in `Open`,
+and `ensures state(f) == Closed;` holds after a declared transition into
+`Closed` (including `state(result)` for the returned value). The two sides
+of `==`/`!=` are the `state(...)` call and a bare state literal. These
+predicates never reach the solver: they are discharged against the
+flow-sensitive state table at function entries, call sites and returns, and
+a contradiction is a hard error. Anything else shaped like a state
+comparison (a non-variable argument, an unknown state) fails closed.
 
 ### One array under two names
 

@@ -46,6 +46,18 @@ verify_program(std::string_view source, const std::string& what)
 }
 inline std::variant<curlee::verification::Verified,
                     std::vector<curlee::diag::Diagnostic>>
+verify_program_unenforced(std::string_view source, const std::string& what)
+{
+    auto program = parse_program_or_fail(source, what);
+    const auto typed = curlee::types::type_check(program);
+    if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(typed))
+        fail("expected type checking to succeed for " + what);
+    const auto& type_info = std::get<curlee::types::TypeInfo>(typed);
+    return curlee::verification::verify(program, type_info, nullptr, nullptr,
+                                        nullptr, /*enforce_interfaces=*/false);
+}
+inline std::variant<curlee::verification::Verified,
+                    std::vector<curlee::diag::Diagnostic>>
 verify_program_accesses(std::string_view source, const std::string& what,
                         std::vector<curlee::source::Span>& out_unproven)
 {

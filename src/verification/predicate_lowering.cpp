@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 #include "predicate_lowering_float.h"
 #include <curlee/verification/predicate_lowering.h>
+#include <curlee/verification/solver.h>
 
 #include <algorithm>
 #include <cfloat>
@@ -647,6 +648,20 @@ TypedResult float_equality(curlee::lexer::TokenKind op, curlee::source::Span spa
     log_float_term(ctx, b);
     if (!a.exact || !b.exact)
     {
+        // Issue #309 opt-in exact path (`CURLEE_VERIFY_FP=1`): a computed
+        // float equality is discharged as an exact, margin-free obligation
+        // over the Real carrier (`r_a == r_b`) instead of a hard error. The
+        // only rule relaxed is this one; every other F3 hard error fires
+        // unchanged, and the per-term magnitude and divisor-floor
+        // obligations above still apply.
+        if (fp_exact_enabled())
+        {
+            const z3::expr exact = (a.r == b.r).simplify();
+            const z3::expr value =
+                (op == curlee::lexer::TokenKind::EqualEqual) ? exact : (!exact);
+            return TypedExpr{value, PredType::Bool, false, std::nullopt,
+                             exact_facts(value)};
+        }
         return error_at(span,
                         "floating-point equality on a computed value has no margin and is not "
                         "supported in verification predicates");
@@ -740,6 +755,13 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 {
                     return TypedExpr{it->second, PredType::Bool, false, std::nullopt,
                                      exact_facts(it->second)};
+                }
+                // A declared state name (`Open` in `state File { Open, ... }`,
+                // issue #263 M4) lowers to its integer code, so
+                // `state(f) == Open` is an Int equality.
+                if (auto it = ctx.state_codes.find(node.name); it != ctx.state_codes.end())
+                {
+                    return TypedExpr{it->second, PredType::Int, false};
                 }
                 // A float-typed name the carrier cannot model stays fail-closed
                 // with a float-specific diagnostic (the F1 tripwire, now a
@@ -1280,6 +1302,29 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
                              const curlee::parser::PredCall& node,
                              const LoweringContext& ctx)
 {
+    // `state(f)`: the current typestate code of binding `f` (issue #263
+    // M4). Lowers to the binding's tracked state symbol, which the verifier
+    // binds at function entry and rebinds at state transitions.
+    if (node.callee == "state")
+    {
+        if (node.args.size() != 1)
+        {
+            return error_at(pred.span, "state expects exactly one argument");
+        }
+        const auto* name = std::get_if<curlee::parser::PredName>(&node.args[0].node);
+        if (name == nullptr)
+        {
+            return error_at(pred.span, "state expects a binding name");
+        }
+        const auto it = ctx.state_vars.find(name->name);
+        if (it == ctx.state_vars.end())
+        {
+            return error_at(pred.span, "cannot prove the state of '" +
+                                           std::string(name->name) +
+                                           "' here (not a state-tracked binding in scope)");
+        }
+        return TypedExpr{it->second, PredType::Int, false};
+    }
     if (node.callee == "len")
     {
         if (node.args.size() != 1)

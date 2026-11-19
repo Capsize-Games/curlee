@@ -24,6 +24,12 @@ if [[ ! "$run" =~ ^[0-9]+$ || ! "$attempt" =~ ^[0-9]+$ ||
   echo "invalid build job identity" >&2
   exit 1
 fi
+if [[ ! "$runner_name" =~ ^[a-zA-Z0-9_-]+$ ||
+      ! "$runner_os" =~ ^[a-zA-Z0-9_-]+$ ||
+      ! "$runner_arch" =~ ^[a-zA-Z0-9_-]+$ ]]; then
+  echo "invalid runner identity" >&2
+  exit 1
+fi
 compiler="${CXX:-c++}"
 cc_compiler="${CC:-cc}"
 compiler_path="$(command -v "$compiler" || true)"

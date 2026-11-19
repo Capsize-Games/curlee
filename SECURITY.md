@@ -45,7 +45,10 @@ In scope:
 
 Out of scope (by design, documented):
 
-- The `python_ffi` stub (not yet implemented).
+- Python interop: de-scoped from v1 (issue #241). `python_ffi.*` source
+  usage is rejected at resolve/check/compile time; the runner protocol and
+  the `PythonCall` opcode remain as tested plumbing for future
+  issue-gated work, not as a usable language surface.
 - The bundle manifest hash is integrity-only, not cryptographic authentication.
 - The vendored Z3 path builds Z3 from a pinned tag; verify your clone's git
   history if you consume prebuilt artifacts.

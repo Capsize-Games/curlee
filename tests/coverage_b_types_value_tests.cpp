@@ -166,7 +166,8 @@ static void check_type_names()
     expect_true(is_array_element_kind(TypeKind::Int), "arr elem Int");
     expect_true(is_array_element_kind(TypeKind::U64), "arr elem U64");
     expect_false(is_array_element_kind(TypeKind::Bool), "arr elem Bool");
-    expect_false(is_array_element_kind(TypeKind::F32), "arr elem F32");
+    expect_true(is_array_element_kind(TypeKind::F32), "arr elem F32");
+    expect_true(is_array_element_kind(TypeKind::F64), "arr elem F64");
     expect_true(is_float_kind(TypeKind::F32), "float F32");
     expect_true(is_float_kind(TypeKind::F64), "float F64");
     expect_false(is_float_kind(TypeKind::Int), "float Int");

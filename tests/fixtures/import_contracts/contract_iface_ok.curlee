@@ -1,0 +1,10 @@
+// Positive: the declared interface matches the implementation.
+import contract_iface_dep;
+
+interface contract_iface_dep {
+  fn get(x: Int) -> Int [ requires x >= 0; ensures result >= x; ];
+}
+
+fn main() -> Int {
+  return contract_iface_dep.get(2);
+}

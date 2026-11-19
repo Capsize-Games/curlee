@@ -57,8 +57,9 @@ human approval or a second independent maintainer.
    dependencies.
 2. The maintainer reproduces the issue, confirms the task can be completed
    without unpublished context, and labels it with its area, `status:ready`
-   and `good first issue`. Do not apply `good first issue` to a design decision
-   or an unbounded subsystem rewrite.
+   and `good first issue`. The canonical label set lives in
+   [.github/labels.yml](../.github/labels.yml). Do not apply
+   `good first issue` to a design decision or an unbounded subsystem rewrite.
 3. A contributor links the issue in a small pull request with concrete test
    results. Review follows [CONTRIBUTING](../CONTRIBUTING.md), including the
    existing quality and coverage gates.

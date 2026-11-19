@@ -52,6 +52,7 @@ int main()
             TokenKind::KwFuel,        TokenKind::KwUnsafe,
             TokenKind::KwCap,         TokenKind::KwImport,
             TokenKind::KwAs,          TokenKind::KwPhys,
+            TokenKind::KwInterface,
             TokenKind::KwStruct,      TokenKind::KwEnum,
             TokenKind::KwMatch,       TokenKind::KwStatic,
             TokenKind::KwConst,
@@ -74,7 +75,8 @@ int main()
             TokenKind::ShiftRight,    TokenKind::Percent,
             TokenKind::KwFor,         TokenKind::KwIn,
             TokenKind::DotDot,        TokenKind::KwBreak,
-            TokenKind::KwContinue,
+            TokenKind::KwContinue,    TokenKind::At,
+            TokenKind::KwEquiv,
         };
 
         for (const auto kind : all_kinds)
@@ -101,6 +103,36 @@ int main()
 
         const auto& toks = std::get<std::vector<Token>>(res);
         expect_token(toks, 0, TokenKind::KwMatch, "match");
+        expect_token(toks, 1, TokenKind::Eof, "");
+    }
+
+    {
+        // The cross-module contract interface keyword (issue #265) lexes as
+        // a keyword, while a longer identifier keeps its own spelling.
+        const std::string src = "interface";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for interface keyword");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwInterface, "interface");
+        expect_token(toks, 1, TokenKind::Eof, "");
+    }
+
+    {
+        // A longer identifier that merely starts with the keyword keeps its
+        // own spelling.
+        const std::string src = "interfaces";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for interfaces identifier");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::Identifier, "interfaces");
         expect_token(toks, 1, TokenKind::Eof, "");
     }
 
@@ -477,8 +509,22 @@ int main()
     }
 
     {
+        // `@` introduces a parameter annotation (issue #263): it lexes as
+        // punctuation and the parser rejects uses outside `@linear`.
         const std::string src = "@";
         const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for at punctuation");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::At, "@");
+        expect_token(toks, 1, TokenKind::Eof, "");
+    }
+    {
+        const std::string bad = "`";
+        const auto res = lex(bad);
         if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
         {
             fail("expected error for invalid character");
@@ -844,6 +890,154 @@ int main()
     if (to_string(TokenKind::KwExtern) != "kw_extern")
     {
         fail("expected KwExtern to stringify to 'kw_extern'");
+    }
+
+    // `@` introduces `@linear` (issue #263): lexes as At. `state` is a
+    // reserved word (issues #263 M4, #266): it lexes as KwState; the
+    // `state(f)` contract predicate and member-access positions are
+    // matched explicitly by the parser.
+    {
+        const std::string src = "@linear";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for @linear marker");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::At, "@");
+        expect_token(toks, 1, TokenKind::Identifier, "linear");
+        expect_token(toks, 2, TokenKind::Eof, "");
+    }
+
+    {
+        const std::string src = "state";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for state keyword");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwState, "state");
+        expect_token(toks, 1, TokenKind::Eof, "");
+    }
+
+    if (to_string(TokenKind::At) != "at")
+    {
+        fail("expected At to stringify to 'at'");
+    }
+
+    // `equiv` is a keyword (issue #264): lexes as KwEquiv, not an identifier.
+    {
+        const std::string src = "equiv";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for equiv keyword");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwEquiv, "equiv");
+        expect_token(toks, 1, TokenKind::Eof, "");
+    }
+
+    // A U+2261 lead byte followed by a non-0x89 byte is not the
+    // equivalence operator: the second-byte arm returns false and the
+    // byte falls through to the invalid-character error.
+    {
+        const std::string src = "f \xe2+ g";
+        const auto res = lex(src);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+        {
+            fail("expected a diagnostic for a bad equivalence lead-in");
+        }
+    }
+
+    // A truncated U+2261 (`E2 89` at end of input) has no third byte:
+    // the length arm returns false and lexing reports an error.
+    {
+        const std::string src = "f \xe2\x89";
+        const auto res = lex(src);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+        {
+            fail("expected a diagnostic for a truncated equivalence sign");
+        }
+    }
+
+    // A U+2261 lead with a wrong third byte is not the equivalence
+    // operator either: the third-byte arm returns false and lexing
+    // reports an invalid character.
+    {
+        const std::string src = "f \xe2\x89\xa0 g";
+        const auto res = lex(src);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+        {
+            fail("expected a diagnostic for a bad equivalence third byte");
+        }
+    }
+
+    // The Unicode `≡` (U+2261) lexes as EqualEqual so
+    // `equiv f ≡ g` and `equiv f == g` parse identically.
+    {
+        const std::string src = "equiv f \xe2\x89\xa1 g";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for equiv separator");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwEquiv, "equiv");
+        expect_token(toks, 1, TokenKind::Identifier, "f");
+        expect_token(toks, 2, TokenKind::EqualEqual, "\xe2\x89\xa1");
+        expect_token(toks, 3, TokenKind::Identifier, "g");
+        expect_token(toks, 4, TokenKind::Eof, "");
+    }
+
+    // to_string(KwEquiv) must be stable and non-"unknown".
+    if (to_string(TokenKind::KwEquiv) != "kw_equiv")
+    {
+        fail("expected KwEquiv to stringify to 'kw_equiv'");
+    }
+
+    // Roadmap keywords (issues #263-#265): `state`, `equiv`, `interface`
+    // lex as keywords, `@` as its own token; contextual words (`forall`,
+    // `linear`) stay identifiers.
+    {
+        const std::string src = "state equiv interface @linear forall linear";
+        const auto res = lex(src);
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for roadmap keywords");
+        }
+
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::KwState, "state");
+        expect_token(toks, 1, TokenKind::KwEquiv, "equiv");
+        expect_token(toks, 2, TokenKind::KwInterface, "interface");
+        expect_token(toks, 3, TokenKind::At, "@");
+        expect_token(toks, 4, TokenKind::Identifier, "linear");
+        expect_token(toks, 5, TokenKind::Identifier, "forall");
+        expect_token(toks, 6, TokenKind::Identifier, "linear");
+        expect_token(toks, 7, TokenKind::Eof, "");
+    }
+
+    if (to_string(TokenKind::KwState) != "kw_state")
+    {
+        fail("expected KwState to stringify to 'kw_state'");
+    }
+    if (to_string(TokenKind::KwEquiv) != "kw_equiv")
+    {
+        fail("expected KwEquiv to stringify to 'kw_equiv'");
+    }
+    if (to_string(TokenKind::KwInterface) != "kw_interface")
+    {
+        fail("expected KwInterface to stringify to 'kw_interface'");
+    }
+    if (to_string(TokenKind::At) != "at")
+    {
+        fail("expected At to stringify to 'at'");
     }
 
     std::cout << "OK\n";

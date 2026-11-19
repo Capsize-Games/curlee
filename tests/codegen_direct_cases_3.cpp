@@ -305,12 +305,85 @@ static void check_narrowing_loop_guards()
     }
 }
 
+// Freestanding --link now compiles at -O2, not the implicit -O0
+// (issue #291). These fixtures pin the emission properties that keep
+// that safe: volatile MMIO stores that GCC must not elide or reorder,
+// and a busy-wait loop whose port read must be re-polled, never hoisted
+// into a single read or an eliminated loop.
+static void check_codegen_opt_level_safety()
+{
+    // Literal-Phys write/read: the volatile store and the volatile load
+    // survive (the store value is present, both derefs are volatile).
+    expect_codegen_contains("fn main(pm: cap phys.mem) -> U32 {\n"
+                            "  unsafe {\n"
+                            "    let fb: Phys<U32> = phys<U32>(0xFD000000);\n"
+                            "    fb.write(3735928559);\n"
+                            "    return fb.read();\n"
+                            "  }\n"
+                            "}\n",
+                            "(*(volatile uint32_t*)(uintptr_t)(0xFD000000)) "
+                            "= (3735928559)",
+                            "mmio write kept");
+    expect_codegen_contains("fn main(pm: cap phys.mem) -> U32 {\n"
+                            "  unsafe {\n"
+                            "    let fb: Phys<U32> = phys<U32>(0xFD000000);\n"
+                            "    fb.write(3735928559);\n"
+                            "    return fb.read();\n"
+                            "  }\n"
+                            "}\n",
+                            "return (*(volatile uint32_t*)(uintptr_t)"
+                            "(0xFD000000));",
+                            "mmio read kept");
+    // Runtime-address write: the volatile store survives (issue #285).
+    expect_codegen_contains("fn main(pm: cap phys.mem) -> Unit {\n"
+                            "  unsafe {\n"
+                            "    phys_write_u32(4160749568, 16744576);\n"
+                            "  }\n"
+                            "  return;\n"
+                            "}\n",
+                            "(*(volatile uint32_t*)(uintptr_t)(4160749568)) "
+                            "= (16744576)",
+                            "runtime mmio write kept");
+    // Busy-wait re-poll: the volatile port read sits inside the loop
+    // condition, so -O2 must re-execute it every iteration (the `inb`
+    // helper is `__asm__ volatile`, a compiler barrier).
+    const std::string wait_src =
+        "const COM1_LSR: Int = 1021;\n"
+        "const LSR_THR_EMPTY: Int = 32;\n"
+        "fn wait_lsr(pm: cap phys.mem) -> Unit {\n"
+        "  unsafe {\n"
+        "    while ((port_inb(COM1_LSR) & LSR_THR_EMPTY) == 0) {\n"
+        "      // busy-wait: the port is re-polled every iteration.\n"
+        "    }\n"
+        "  }\n"
+        "  return;\n"
+        "}\n"
+        "fn main(pm: cap phys.mem) -> Unit {\n"
+        "  wait_lsr(pm);\n"
+        "  return;\n"
+        "}\n";
+    expect_codegen_contains(wait_src, "__asm__ volatile(\"inb",
+                            "poll is a compiler barrier");
+    const std::string wait_c = codegen_ok_text(wait_src, "busy-wait re-poll");
+    const std::string::size_type loop_at = wait_c.find("while (");
+    if (loop_at == std::string::npos)
+    {
+        fail("codegen output for busy-wait re-poll lacks 'while ('");
+    }
+    if (wait_c.find("curlee_port_inb", loop_at) == std::string::npos)
+    {
+        fail("codegen output for busy-wait re-poll hoists the port read "
+             "out of the loop");
+    }
+}
+
 void run_codegen_case_group_3()
 {
     check_codegen_phys_errors();
     check_codegen_port_walkers();
     check_codegen_helper_units();
     check_narrowing_loop_guards();
+    check_codegen_opt_level_safety();
 }
 
 void run_codegen_direct_cases()

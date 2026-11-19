@@ -193,12 +193,12 @@ fi
 grep -q "ensures clause not satisfied" "$outdir/body.err" ||
   fail "missing imported ensures diagnostic: $(cat "$outdir/body.err")"
 
-cat >"$outdir/state.curlee" <<'CURLEE'
+cat >"$outdir/store.curlee" <<'CURLEE'
 static count: Int = 0;
 fn set_count() -> Unit [ modifies count; ] { count = 1; return; }
 CURLEE
 cat >"$outdir/frame.curlee" <<'CURLEE'
-import state as lib;
+import store as lib;
 fn main() -> Int [ modifies; ] { lib.set_count(); return 0; }
 CURLEE
 if "$bin" check "$outdir/frame.curlee" >/dev/null 2>"$outdir/frame.err"; then

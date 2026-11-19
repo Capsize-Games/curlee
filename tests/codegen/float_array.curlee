@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// Issue #310: fixed-size float arrays in the freestanding C target (x86_64).
+// `[F64; N]` lowers to `double name[N]` and `[F32; N]` to `float name[N]`;
+// repeat initializers expand to brace lists, list literals emit element by
+// element, and reads/writes are ordinary C index expressions. The i386
+// target rejects float arrays (see
+// tests/cli_diagnostics/build_float_i386_not_supported.stderr.golden).
+
+fn main() -> Int {
+  let q: [F64; 2] = [1.5; 2];
+  q[1] = 2.5;
+  let r: [F32; 2] = [0.25, 0.5];
+  let x: F64 = q[0] + q[1];
+  let y: F32 = r[0] + r[1];
+  if ((x > 3.0) && (y > f32(0.7))) {
+    return 1;
+  }
+  return 0;
+}

@@ -2,10 +2,12 @@
 #include "type_check_helpers.h"
 
 #include "../frontend/module_scope.h"
+#include <algorithm>
 #include <cassert>
 #include <charconv>
 #include <cstdint>
 #include <curlee/parser/ast.h>
+#include <curlee/parser/ast_walk.h>
 #include <curlee/types/type_check.h>
 #include <set>
 #include <string>
@@ -32,6 +34,7 @@ using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr;
 using curlee::parser::ContinueStmt;
 using curlee::parser::Expr;
+using curlee::parser::EquivDecl;
 using curlee::parser::ExprStmt;
 using curlee::parser::FloatExpr;
 using curlee::parser::Function;
@@ -66,9 +69,11 @@ using type_check_detail::is_array_list_int_literals;
 using type_check_detail::is_array_repeat_int_literal;
 using type_check_detail::is_constant_int_literal;
 using type_check_detail::is_int_literal_expr;
+using type_check_detail::is_negated_float_literal_expr;
 using type_check_detail::is_negated_int_literal_expr;
 using type_check_detail::is_widening_unsigned;
 using type_check_detail::parse_int_literal_value;
+using type_check_detail::plain_float_literal;
 using type_check_detail::plain_int_literal;
 using type_check_detail::u64_widening_from_int;
 using type_check_detail::widens_to_int;
@@ -101,6 +106,7 @@ class Checker
     {
         imports_.record_imports(program);
 
+        collect_states(program);
         collect_structs_and_enums(program);
 
         // Module-level mutable state (issue #287): validate each `static`
@@ -137,9 +143,86 @@ class Checker
             function_bodies_.emplace(f.name, &f);
         }
 
+        // Explicit cross-module contract seams (issue #265 M6): register
+        // interface methods as trusted signatures BEFORE bodies are
+        // checked, so calls through the seam resolve like extern calls.
+        for (const auto& iface : program.interfaces)
+        {
+            for (const auto& m : iface.entries)
+            {
+                if (is_reserved_builtin_name(m.name))
+                {
+                    error_at(m.span, "cannot declare builtin function '" +
+                                         std::string(m.name) + "'");
+                    continue;
+                }
+                auto sig = function_signature(m);
+                if (!sig.has_value())
+                {
+                    continue;
+                }
+                if (interface_method_names_.contains(m.name))
+                {
+                    error_at(m.span, "duplicate interface method '" +
+                                         std::string(m.name) + "'");
+                    continue;
+                }
+                interface_method_names_.insert(m.name);
+                if (!functions_.contains(m.name))
+                {
+                    // No merged implementation under this name: the seam
+                    // itself is the trusted signature (proved by the
+                    // verifier against whatever provides it).
+                    functions_.emplace(m.name, *sig);
+                    function_bodies_.emplace(m.name, &m);
+                }
+                // Otherwise the seam describes the merged implementation of
+                // the same name; the verifier proves the entry against it
+                // (check_interfaces), so the function keeps its slot.
+            }
+        }
+
         for (const auto& f : program.functions)
         {
             check_function(f);
+        }
+
+        for (const auto& e : program.equivs)
+        {
+            check_equiv_decl(e);
+        }
+
+        // Explicit imported-module contract interfaces (issue #265): each
+        // entry is a body-less signature whose contracts are proved by the
+        // verifier against the merged implementation, so only the signature
+        // itself is validated here.
+        for (const auto& iface : program.interfaces)
+        {
+            for (const auto& e : iface.entries)
+            {
+                if (!function_signature(e).has_value())
+                {
+                    continue;
+                }
+            }
+        }
+
+        // Interface method bodies are trusted seams (always empty): validate
+        // their contracts resolve, without checking a body.
+        for (const auto& iface : program.interfaces)
+        {
+            for (const auto& m : iface.entries)
+            {
+                check_interface_method(iface, m);
+            }
+        }
+
+        // Relational equivalence obligations (issue #264 M5): both sides
+        // must exist with compatible signatures (the relational proof
+        // itself is the verifier's product construction).
+        for (const auto& e : program.equivs)
+        {
+            check_equiv(e);
         }
 
         if (!diags_.empty())
@@ -208,6 +291,51 @@ class Checker
 
     std::unordered_map<std::string_view, StructInfo> structs_;
     std::unordered_map<std::string_view, EnumInfo> enums_;
+    // Typestate declarations (issue #263 M4), by type name. Collected before
+    // structs/enums so a `state` name collides with them ("duplicate type
+    // name") and struct/enum field resolution can interpret `<State>`.
+    std::unordered_map<std::string_view, const curlee::parser::StateDecl*> states_;
+    // Declared types of the current function's bindings, recorded during
+    // the main check (params first, then each `let`): the flow-sensitive
+    // typestate/linearity pass reads them without re-resolving.
+    std::unordered_map<std::string_view, Type> flow_types_;
+    // Interface method names (issue #265 M6), for duplicate detection with
+    // a seam-specific diagnostic.
+    std::unordered_set<std::string_view> interface_method_names_;
+    // Flow-pass working state (issue #263 M4): current tracked state per
+    // binding, consumption counts for linear bindings, and the set of
+    // bindings currently treated as linear (with a declaration-order vector
+    // so multi-violation diagnostics are deterministic).
+    std::unordered_map<std::string_view, std::string_view> flow_env_;
+    std::unordered_map<std::string_view, int> flow_uses_;
+    std::unordered_set<std::string_view> flow_linear_;
+    std::vector<std::string_view> flow_linear_order_;
+
+    void collect_states(const curlee::parser::Program& program)
+    {
+        // State names must be globally unique across declarations (issue
+        // #263 M4): the verifier lowers a state name (`Open`) to a single
+        // integer code, so two types sharing a state name would collide.
+        std::unordered_set<std::string_view> seen_states;
+        for (const auto& s : program.states)
+        {
+            if (states_.contains(s.name))
+            {
+                error_at(s.span, "duplicate type name '" + std::string(s.name) + "'");
+                continue;
+            }
+            states_.emplace(s.name, &s);
+            for (const auto& st : s.states)
+            {
+                if (!seen_states.insert(st).second)
+                {
+                    error_at(s.span, "duplicate state name '" + std::string(st) +
+                                         "' (state names must be unique across all "
+                                         "state declarations)");
+                }
+            }
+        }
+    }
 
     void collect_structs_and_enums(const curlee::parser::Program& program)
     {
@@ -215,7 +343,7 @@ class Checker
         for (const auto& s : program.structs)
         {
             // Note: enums_ is empty during this first structs-only pass.
-            if (structs_.contains(s.name))
+            if (structs_.contains(s.name) || states_.contains(s.name))
             {
                 error_at(s.span, "duplicate type name '" + std::string(s.name) + "'");
                 continue;
@@ -225,7 +353,8 @@ class Checker
 
         for (const auto& e : program.enums) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         {
-            if (structs_.contains(e.name) || enums_.contains(e.name))
+            if (structs_.contains(e.name) || enums_.contains(e.name) ||
+                states_.contains(e.name))
             {
                 error_at(e.span, "duplicate type name '" + std::string(e.name) + "'");
                 continue;
@@ -254,6 +383,17 @@ class Checker
                 auto ft = type_from_ast(field.type);
                 if (!ft.has_value())
                 {
+                    continue;
+                }
+                if (!ft->state.empty())
+                {
+                    // State-tracked values are flow-tracked bindings (params,
+                    // lets); a struct field would hide them from the
+                    // typestate pass, so the MVP rejects them here rather
+                    // than tracking them unsoundly (issue #263 M4).
+                    error_at(field.type.span, "state-tracked types cannot appear as struct "
+                                              "fields in the MVP (bind the value to a name "
+                                              "instead)");
                     continue;
                 }
                 info.fields.emplace(field.name, *ft);
@@ -285,6 +425,13 @@ class Checker
                     auto pt = type_from_ast(*v.payload);
                     if (pt.has_value())
                     {
+                        if (!pt->state.empty())
+                        {
+                            error_at(v.payload->span, "state-tracked types cannot appear as "
+                                                      "enum variant payloads in the MVP (bind "
+                                                      "the value to a name instead)");
+                            continue;
+                        }
                         vi.payload = *pt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
                     }
                 }
@@ -297,12 +444,18 @@ class Checker
 
     // True if the initializer expression is a compile-time constant suitable
     // for a C file-scope `static` initializer: a plain Int literal (decimal or
-    // hex, parentheses unwrapped), a negated Int literal (`-1`), or a Bool
-    // literal. Arrays additionally require the `[v; N]` repeat form with a
-    // constant repeat value (checked by the caller).
+    // hex, parentheses unwrapped), a negated Int literal (`-1`), a plain or
+    // negated float literal (`1.5`, `-1.5`, issue #310), or a Bool literal.
+    // Arrays additionally require the `[v; N]` repeat form with a constant
+    // repeat value (checked by the caller).
     static bool is_constant_static_initializer(const Expr& e)
     {
         if (plain_int_literal(e) != nullptr || is_negated_int_literal_expr(e))
+        {
+            return true;
+        }
+        if (plain_float_literal(e) != nullptr ||
+            is_negated_float_literal_expr(e))
         {
             return true;
         }
@@ -428,7 +581,9 @@ class Checker
                 continue; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             }
 
-            auto init = check_expr(g.value);
+            // The declared type contextually types a float literal
+            // initializer (issue #310), exactly like a `let` binding.
+            auto init = check_expr(g.value, *declared);
             if (!init.has_value())
             {
                 continue;
@@ -512,21 +667,6 @@ class Checker
         }
     }
 
-    static bool is_python_ffi_call(const Expr& callee)
-    {
-        const auto* member = std::get_if<MemberExpr>(&callee.node); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-        if (member == nullptr || member->base == nullptr)
-        {
-            return false;
-        }
-        const auto* base_name = std::get_if<NameExpr>(&member->base->node);
-        if (base_name == nullptr)
-        {
-            return false;
-        }
-        return base_name->name == "python_ffi" && member->member == "call";
-    }
-
     // unwind-only; runs 7725x
     void push_scope() { scopes_.push_back(Scope{}); } // GCOVR_EXCL_BR_LINE
     void pop_scope() { scopes_.pop_back(); }
@@ -563,6 +703,22 @@ class Checker
         }
     }
 
+    // Rebind a local's tracked type after a state transition (issue #263
+    // M4): straight-line uses after `f = close(f)` see `File<Closed>`.
+    // Locals only; a transition through a module-level binding is out of
+    // scope (statics carry no state).
+    void retype_var(std::string_view name, Type t)
+    {
+        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
+        {
+            if (auto found = it->vars.find(name); found != it->vars.end())
+            {
+                found->second = t;
+                return;
+            }
+        }
+    }
+
     // Resolve the type of a name for an assignment target, along with whether
     // the binding is assignable. Returns std::nullopt when the name is not a
     // variable (or is a function name).
@@ -592,6 +748,25 @@ class Checker
         d.message = std::move(message); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         d.span = span;
         diags_.push_back(std::move(d)); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    }
+
+    // State detail for a type-mismatch diagnostic (issue #263 M4):
+    // `to_string` renders a state-tracked type as its bare base name, so
+    // `File<Open>` vs `File<Closed>` would print as `File` vs `File`.
+    // Returns "" for non-stateful pairs (existing messages stay
+    // byte-identical) or " ('Base<S1>' vs 'Base<S2>')" otherwise.
+    [[nodiscard]] static std::string mismatch_state_detail(Type expected, Type got)
+    {
+        if (expected.kind != TypeKind::Struct || got.kind != TypeKind::Struct)
+        {
+            return {};
+        }
+        if (expected.state.empty() && got.state.empty())
+        {
+            return {};
+        }
+        return " ('" + to_display_string(expected) + "' vs '" +
+               to_display_string(got) + "')";
     }
 
     [[nodiscard]] bool has_capability_value(std::string_view cap_name) const // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
@@ -685,17 +860,17 @@ class Checker
                         .is_mut = false,
                         .is_slice = true}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
-        // Fixed-size array type `[T; N]` (issue #278): T must be a storable
-        // core element type and N a compile-time positive literal.
+        // Fixed-size array type `[T; N]` (issues #278, #310): T must be a
+        // storable core element type (Int, U8/U16/U32/U64, F32/F64) and N
+        // a compile-time positive literal.
+        // Typestates ride on bindings, not elements (issue #263): an array
+        // of stateful values is out of scope. The parser only accepts a
+        // bare element name here, so a state argument (as in
+        // `[File<Open>; 2]`) fails there with "expected ';' after array
+        // element type" and never reaches this resolver.
         if (name.is_array())
         {
             const auto elem = core_type_from_name(name.name);
-            if (elem.has_value() && is_float_kind(elem->kind))
-            {
-                error_at(name.span, "array element type '" + std::string(name.name) +
-                         "' is not supported (float arrays are out of scope)");
-                return std::nullopt;
-            }
 
             TypeKind elem_kind;
             if (elem.has_value() && is_array_element_kind(elem->kind))
@@ -719,8 +894,8 @@ class Checker
             {
                 error_at(name.span, "array element type '" + std::string(name.name) +
                                        "' is not supported (expected Int, U8, " // GCOVR_EXCL_LINE: same stmt; head L729 execs
-                                       "U16, U32, U64 or a struct with only "
-                                        "those field types)");
+                                       "U16, U32, U64, F32, F64 or a struct "
+                                        "with only those field types)");
                 return std::nullopt;
             }
 
@@ -766,19 +941,86 @@ class Checker
                         .element_name = elem};
         }
 
+        // State-tracked nominal types (issue #263 M4): `File<Open>` resolves
+        // the `<State>` argument (parsed into `type_arg` by the existing
+        // generic-argument path) against the `state File { ... }`
+        // declaration. The state becomes part of the type, so `File<Open>`
+        // and `File<Closed>` are different types.
+        if (states_.contains(name.name))
+        {
+            const auto* decl = states_.at(name.name);
+            if (!name.type_arg.has_value())
+            {
+                // Message carries both historical wordings: issue #263 tests
+                // match "requires exactly one state argument" while issue
+                // #266 tests match "requires a state argument".
+                error_at(name.span, "state-tracked type '" + std::string(name.name) +
+                                        "' requires exactly one state argument ('" +
+                                        std::string(name.name) +
+                                        "<State>'); a bare '" + std::string(name.name) +
+                                        "' requires a state argument");
+                return std::nullopt;
+            }
+            for (const auto& s : decl->states)
+            {
+                if (s == *name.type_arg)
+                {
+                    return Type{.kind = TypeKind::Struct, .name = name.name,
+                                .state = *name.type_arg};
+                }
+            }
+            std::string known;
+            for (std::size_t i = 0; i < decl->states.size(); ++i)
+            {
+                known += std::string(decl->states[i]);
+                if (i + 1 < decl->states.size())
+                {
+                    known += ", ";
+                }
+            }
+            error_at(name.span, "unknown state '" + std::string(*name.type_arg) +
+                                    "' for state-tracked type '" + std::string(name.name) +
+                                    "' (expected one of: " + known + ")");
+            return std::nullopt;
+        }
+
         const auto t = core_type_from_name(name.name);
         if (!t.has_value())
         {
             if (structs_.contains(name.name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             {
+                if (name.has_state())
+                {
+                    error_at(name.span, "type '" + std::string(name.name) +
+                                               "' declares no states (state arguments require a "
+                                               "`state` machine)");
+                    return std::nullopt;
+                }
                 return Type{.kind = TypeKind::Struct, .name = name.name};
             }
             if (enums_.contains(name.name))
             {
+                if (name.has_state())
+                {
+                    error_at(name.span, "type '" + std::string(name.name) +
+                                               "' declares no states (state arguments require a "
+                                               "`state` machine)");
+                    return std::nullopt;
+                }
                 return Type{.kind = TypeKind::Enum, .name = name.name}; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
+            // Note: a declared state machine never reaches here: the
+            // `states_` block above resolves (or rejects) every machine
+            // name first. Only genuinely unknown names fall through.
 
             error_at(name.span, "unknown type '" + std::string(name.name) + "'");
+            return std::nullopt;
+        }
+        if (name.has_state())
+        {
+            error_at(name.span, "type '" + std::string(name.name) +
+                                       "' declares no states (state arguments require a "
+                                       "`state` machine)");
             return std::nullopt;
         }
         return *t;
@@ -842,6 +1084,15 @@ class Checker
             return;
         }
 
+        // Declared types of this function's bindings (issue #263 M4): the
+        // flow-sensitive typestate/linearity pass below reads them without
+        // re-resolving (which would duplicate diagnostics for bad types).
+        flow_types_.clear();
+        for (std::size_t i = 0; i < f.params.size(); ++i)
+        {
+            flow_types_.emplace(f.params[i].name, it->second.params[i]);
+        }
+
         push_scope(); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
         for (std::size_t i = 0; i < f.params.size(); ++i)
         {
@@ -864,7 +1115,1493 @@ class Checker
             check_stmt(s, it->second.result);
         }
 
+        // Issue #263: flow-sensitive typestate transitions and exactly-once
+        // `@linear` consumption. Both passes skip unknown callees and states,
+        // so they stay silent on programs the main pass already rejected.
+        check_function_typestates(f);
+        check_function_linear(f);
+
         pop_scope();
+
+        // Flow-sensitive typestate + exactly-once linearity pass (issue #263
+        // M4). Runs after the main check so it can reuse the recorded
+        // declared types; it only diagnoses, never changes the result.
+        check_typestate_and_linearity(f);
+    }
+
+    // Validate one interface method's trusted contracts (issue #265 M6): the
+    // signature was already collected, so declare the parameters and check
+    // the method's ghost snapshots resolve. The body is always empty (a
+    // trusted seam, like an extern declaration) and is never checked.
+    void check_interface_method(const curlee::parser::InterfaceDecl&, const Function& m)
+    {
+        auto it = functions_.find(m.name);
+        if (it == functions_.end())
+        {
+            return;
+        }
+        push_scope();
+        for (std::size_t i = 0; i < m.params.size(); ++i)
+        {
+            declare_var(m.params[i].name, it->second.params[i], /*read_only=*/true);
+        }
+        // Interface methods cannot declare snapshots (the parser rejects
+        // `ghost let` in entries), so there is nothing to check here.
+        pop_scope();
+    }
+
+    // Validate one relational equivalence declaration (issue #264 M5): both
+    // sides must exist with compatible signatures (same parameter count and
+    // types, same result type) and neither side may be extern (opaque
+    // bodies admit no relational proof). The relational proof itself is the
+    // verifier's product construction over these checked signatures.
+    void check_equiv(const curlee::parser::EquivDecl& e)
+    {
+        const auto l = functions_.find(e.lhs);
+        if (l == functions_.end())
+        {
+            error_at(e.span, "unknown function '" + std::string(e.lhs) +
+                                 "' in equiv declaration");
+            return;
+        }
+        const auto r = functions_.find(e.rhs);
+        if (r == functions_.end())
+        {
+            error_at(e.span, "unknown function '" + std::string(e.rhs) +
+                                 "' in equiv declaration");
+            return;
+        }
+        const FunctionType& ls = l->second;
+        const FunctionType& rs = r->second;
+        if (ls.params.size() != rs.params.size() ||
+            e.bound_vars.size() != ls.params.size())
+        {
+            error_at(e.span, "equiv bound variables must match both functions' "
+                             "parameter lists exactly");
+            return;
+        }
+        for (std::size_t i = 0; i < e.bound_vars.size(); ++i)
+        {
+            // Bare `forall x` (issue #264) binds positionally with no
+            // annotation to check; `forall v: Int` (issue #266) must match
+            // both sides' parameter types.
+            if (!e.bound_vars[i].type.has_value())
+            {
+                continue;
+            }
+            auto bt = type_from_ast(*e.bound_vars[i].type);
+            if (!bt.has_value())
+            {
+                return;
+            }
+            if (!(*bt == ls.params[i]) || !(*bt == rs.params[i]))
+            {
+                error_at(e.bound_vars[i].span,
+                         "equiv bound variable '" + std::string(e.bound_vars[i].name) +
+                             "' must match both functions' parameter types");
+                return;
+            }
+        }
+        if (!(ls.result == rs.result))
+        {
+            error_at(e.span, "equiv functions must have the same return type");
+            return;
+        }
+        // Extern sides are not rejected here: their bodies are opaque, so
+        // the verifier reports the fail-closed "assumed, not verified"
+        // diagnostic with the counterexample machinery instead.
+    }
+
+    // Record a use of a possibly-linear binding (issue #263 M4). Non-linear
+    // names are ignored; linear names count toward the exactly-once check.
+    void flow_use_name(std::string_view name, Span)
+    {
+        if (flow_linear_.contains(name))
+        {
+            flow_uses_[name]++;
+        }
+    }
+
+    // Collect every name mentioned in an expression subtree (for the
+    // loop-body linearity scan below).
+    static void flow_collect_names(const curlee::parser::Expr& e,
+                                   std::unordered_set<std::string_view>& out)
+    {
+        bool root = true;
+        auto visit = [&](const curlee::parser::Expr& sub) {
+            if (root)
+            {
+                root = false;
+                return;
+            }
+            if (const auto* n = std::get_if<curlee::parser::NameExpr>(&sub.node))
+            {
+                out.insert(n->name);
+            }
+        };
+        curlee::parser::for_each_subexpr(e, visit);
+    }
+
+    // Collect every name mentioned in a statement subtree. Ghost snapshots
+    // are skipped (verification-only: they never consume runtime values).
+    static void flow_collect_stmt_names(const curlee::parser::Stmt& s,
+                                        std::unordered_set<std::string_view>& out)
+    {
+        std::visit(
+            [&](const auto& node) {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, curlee::parser::LetStmt>)
+                {
+                    flow_collect_names(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::AssignStmt>)
+                {
+                    flow_collect_names(node.value, out);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::ReturnStmt>)
+                {
+                    if (node.value.has_value())
+                    {
+                        flow_collect_names(*node.value, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::ExprStmt>)
+                {
+                    flow_collect_names(node.expr, out);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
+                {
+                    flow_collect_block_names(*node.block, out);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
+                {
+                    flow_collect_block_names(*node.body, out);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::IfStmt>)
+                {
+                    flow_collect_names(node.cond, out);
+                    flow_collect_block_names(*node.then_block, out);
+                    if (node.else_block != nullptr)
+                    {
+                        flow_collect_block_names(*node.else_block, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>)
+                {
+                    flow_collect_names(node.cond, out);
+                    flow_collect_block_names(*node.body, out);
+                    if (node.continue_step != nullptr)
+                    {
+                        flow_collect_block_names(*node.continue_step, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>)
+                {
+                    flow_collect_names(node.value, out);
+                    for (const auto& arm : node.arms)
+                    {
+                        // A null arm body is invalid AST (reported by the
+                        // main pass); it contributes no names here.
+                        if (arm.body != nullptr)
+                        {
+                            flow_collect_block_names(*arm.body, out);
+                        }
+                    }
+                }
+                else if constexpr (std::is_same_v<
+                                       Node, curlee::parser::IndexAssignStmt>)
+                {
+                    flow_collect_names(node.index, out);
+                    flow_collect_names(node.value, out);
+                }
+                else
+                {
+                    // GhostLetStmt (verification-only), BreakStmt,
+                    // ContinueStmt: no runtime name uses.
+                }
+            },
+            s.node);
+    }
+
+    static void flow_collect_block_names(const curlee::parser::Block& b,
+                                         std::unordered_set<std::string_view>& out)
+    {
+        for (const auto& s : b.stmts)
+        {
+            flow_collect_stmt_names(s, out);
+        }
+    }
+
+    // The callee's declared return state, or empty when the callee is
+    // unknown or its result is not state-tracked.
+    std::string_view flow_call_return_state(const curlee::parser::CallExpr& call)
+    {
+        std::string_view cname;
+        if (const auto* n =
+                std::get_if<curlee::parser::NameExpr>(&call.callee->node))
+        {
+            cname = n->name;
+        }
+        else if (const auto* m =
+                     std::get_if<curlee::parser::MemberExpr>(&call.callee->node))
+        {
+            cname = m->member;
+        }
+        else
+        {
+            return {};
+        }
+        const auto fit = functions_.find(cname);
+        if (fit == functions_.end())
+        {
+            return {};
+        }
+        return fit->second.result.state;
+    }
+
+    // Check one call expression: walk nested calls inside the arguments
+    // first (they evaluate first), then enforce the callee's state and
+    // linearity rules on plain-name arguments.
+    void flow_walk_call(const curlee::parser::CallExpr& call, Span)
+    {
+        std::string_view cname;
+        bool have_name = false;
+        if (const auto* n =
+                std::get_if<curlee::parser::NameExpr>(&call.callee->node))
+        {
+            cname = n->name;
+            have_name = true;
+        }
+        else if (const auto* m =
+                     std::get_if<curlee::parser::MemberExpr>(&call.callee->node))
+        {
+            // Module-qualified calls (`alias.fn`, flattened by the CLI merge)
+            // resolve by member name; the merged program guarantees the flat
+            // name is unique (issue #265 M6).
+            cname = m->member;
+            have_name = true;
+        }
+        else
+        {
+            flow_walk_expr(*call.callee);
+        }
+        const auto fit = have_name ? functions_.find(cname) : functions_.end();
+        if (fit == functions_.end())
+        {
+            // Unknown callee (a resolver/type error reported elsewhere):
+            // still walk the arguments so nested calls are checked.
+            if (have_name)
+            {
+                for (const auto& arg : call.args)
+                {
+                    flow_walk_expr(arg);
+                }
+            }
+            else
+            {
+                for (const auto& arg : call.args)
+                {
+                    if (std::get_if<curlee::parser::NameExpr>(&arg.node) == nullptr)
+                    {
+                        flow_walk_expr(arg);
+                    }
+                    else if (const auto* an =
+                                 std::get_if<curlee::parser::NameExpr>(&arg.node))
+                    {
+                        flow_use_name(an->name, arg.span);
+                    }
+                }
+            }
+            return;
+        }
+        const FunctionType& sig = fit->second;
+        const curlee::parser::Function* decl = nullptr;
+        if (const auto bit = function_bodies_.find(cname);
+            bit != function_bodies_.end())
+        {
+            decl = bit->second;
+        }
+        const std::size_t n = std::min(call.args.size(), sig.params.size());
+        for (std::size_t i = 0; i < call.args.size(); ++i)
+        {
+            const auto& arg = call.args[i];
+            // Plain names are checked against the parameter below; every
+            // other shape is walked now (nested calls transition first).
+            if (std::get_if<curlee::parser::NameExpr>(&arg.node) == nullptr)
+            {
+                flow_walk_expr(arg);
+            }
+        }
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const auto& arg = call.args[i];
+            const Type& pt = sig.params[i];
+            const auto* aname = std::get_if<curlee::parser::NameExpr>(&arg.node);
+            if (!pt.state.empty())
+            {
+                if (aname != nullptr)
+                {
+                    const auto eit = flow_env_.find(aname->name);
+                    if (eit == flow_env_.end())
+                    {
+                        error_at(arg.span, "cannot prove the state of '" +
+                                               std::string(aname->name) +
+                                               "' here (bind it from a state-tracked "
+                                               "parameter or call first)");
+                    }
+                    else if (eit->second != pt.state)
+                    {
+                        error_at(arg.span, "use in wrong state: '" +
+                                               std::string(aname->name) + "' is '" +
+                                               std::string(eit->second) + "' but '" +
+                                               std::string(cname) + "' requires '" +
+                                               std::string(pt.state) + "'");
+                    }
+                    else if (!sig.result.state.empty() &&
+                             sig.result.name == pt.name &&
+                             sig.result.state != pt.state)
+                    {
+                        // State transition (issue #263 M4): a call that
+                        // takes `Base<S1>` and returns `Base<S2>` moves the
+                        // argument binding from S1 to S2.
+                        eit->second = sig.result.state;
+                    }
+                }
+                else if (const auto* inner =
+                             std::get_if<curlee::parser::CallExpr>(&arg.node))
+                {
+                    // A nested call producing the required state inline is
+                    // accepted when its declared return state matches.
+                    const std::string_view produced = flow_call_return_state(*inner);
+                    if (produced.empty())
+                    {
+                        error_at(arg.span, "cannot prove the state of this call's "
+                                           "result here (bind it to a name first)");
+                    }
+                    else if (produced != pt.state)
+                    {
+                        error_at(arg.span, "use in wrong state: this call produces '" +
+                                               std::string(produced) + "' but '" +
+                                               std::string(cname) + "' requires '" +
+                                               std::string(pt.state) + "'");
+                    }
+                }
+                // Any other shape was already rejected by the main check
+                // (a literal cannot have a state-tracked type); stay silent
+                // here so one type error does not cascade into two.
+            }
+            if (aname != nullptr && flow_linear_.contains(aname->name))
+            {
+                const bool param_linear = decl != nullptr &&
+                                          i < decl->params.size() &&
+                                          decl->params[i].is_linear;
+                if (param_linear)
+                {
+                    flow_uses_[aname->name]++;
+                }
+                else
+                {
+                    error_at(arg.span, "linear value '" + std::string(aname->name) +
+                                           "' passed to non-linear parameter of '" +
+                                           std::string(cname) + "'");
+                }
+            }
+        }
+    }
+
+    void flow_walk_expr(const curlee::parser::Expr& e)
+    {
+        if (const auto* call = std::get_if<curlee::parser::CallExpr>(&e.node))
+        {
+            flow_walk_call(*call, e.span);
+            return;
+        }
+        if (const auto* name = std::get_if<curlee::parser::NameExpr>(&e.node))
+        {
+            flow_use_name(name->name, e.span);
+            return;
+        }
+        // Every other shape: recurse into children (generic coverage via
+        // ast_walk, so no variant is silently skipped).
+        bool root = true;
+        auto walk = [&](const curlee::parser::Expr& sub) {
+            if (root)
+            {
+                root = false;
+                return;
+            }
+            flow_walk_expr(sub);
+        };
+        curlee::parser::for_each_subexpr(e, walk);
+    }
+
+    // Join two branch snapshots back into the working maps: states survive
+    // only when every branch agrees (otherwise the state is unprovable
+    // after the join — fail closed); linear consumption must agree on all
+    // paths, or the value leaks on one of them.
+    void flow_join_branch(std::unordered_map<std::string_view, std::string_view> saved_env,
+                          std::unordered_map<std::string_view, int> saved_uses,
+                          std::unordered_map<std::string_view, std::string_view> then_env,
+                          std::unordered_map<std::string_view, int> then_uses,
+                          Span span)
+    {
+        for (const auto& [name, uses] : saved_uses)
+        {
+            const int t = then_uses.count(name) ? then_uses.at(name) : uses;
+            const int e = flow_uses_.count(name) ? flow_uses_.at(name) : uses;
+            if (t != e)
+            {
+                error_at(span, "linear value '" + std::string(name) +
+                                   "' is consumed on some paths but not others");
+            }
+            flow_uses_[name] = t;
+        }
+        // Bindings that became linear inside exactly one branch (a `let y =
+        // x` move): the other path never knew them, so merge the higher
+        // count instead of demanding agreement.
+        for (const auto& [name, t] : then_uses)
+        {
+            if (saved_uses.contains(name))
+            {
+                continue;
+            }
+            const auto e = flow_uses_.find(name);
+            const int ev = e != flow_uses_.end() ? e->second : 0;
+            flow_uses_[name] = std::max(t, ev);
+        }
+        for (const auto& [name, state] : saved_env)
+        {
+            const auto t = then_env.find(name);
+            const auto e = flow_env_.find(name);
+            if (t != then_env.end() && e != flow_env_.end() && t->second == e->second)
+            {
+                flow_env_[name] = t->second;
+            }
+            else
+            {
+                flow_env_.erase(name);
+            }
+            (void)state;
+        }
+        // Names introduced in exactly one branch are unprovable after the
+        // join (the other path never bound them): drop them.
+        for (auto it = flow_env_.begin(); it != flow_env_.end();)
+        {
+            if (!saved_env.contains(it->first))
+            {
+                it = flow_env_.erase(it);
+            }
+            else
+            {
+                ++it;
+            }
+        }
+    }
+
+    void flow_walk_stmt(const curlee::parser::Stmt& s)
+    {
+        std::visit(
+            [&](const auto& node) {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, curlee::parser::LetStmt>)
+                {
+                    flow_walk_expr(node.value);
+                    const auto* iname =
+                        std::get_if<curlee::parser::NameExpr>(&node.value.node);
+                    const auto* icall =
+                        std::get_if<curlee::parser::CallExpr>(&node.value.node);
+                    auto tit = flow_types_.find(node.name);
+                    const bool declared_stateful =
+                        tit != flow_types_.end() && !tit->second.state.empty();
+                    if (iname != nullptr)
+                    {
+                        const auto src = flow_env_.find(iname->name);
+                        if (src != flow_env_.end())
+                        {
+                            flow_env_.insert_or_assign(node.name, src->second);
+                        }
+                        else if (declared_stateful)
+                        {
+                            flow_env_.insert_or_assign(node.name,
+                                                       tit->second.state);
+                        }
+                        // Move semantics for linearity (issue #263 M4): `let y
+                        // = x` consumes a linear `x` (the walk above already
+                        // recorded that single use) and `y` becomes linear.
+                        if (flow_linear_.contains(iname->name))
+                        {
+                            if (flow_linear_.insert(node.name).second)
+                            {
+                                flow_linear_order_.push_back(node.name);
+                                flow_uses_.emplace(node.name, 0);
+                            }
+                        }
+                    }
+                    else if (icall != nullptr)
+                    {
+                        const std::string_view produced = flow_call_return_state(*icall);
+                        if (!produced.empty())
+                        {
+                            flow_env_.insert_or_assign(node.name, produced);
+                        }
+                        else if (declared_stateful)
+                        {
+                            flow_env_.insert_or_assign(node.name,
+                                                       tit->second.state);
+                        }
+                    }
+                    else if (declared_stateful)
+                    {
+                        // A stateful-typed binding from an untrackable
+                        // initializer: trust the annotation (the initializer
+                        // itself was already checked by the main pass).
+                        flow_env_.insert_or_assign(node.name, tit->second.state);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::GhostLetStmt>)
+                {
+                    // Verification-only snapshot (erased at codegen): it
+                    // neither consumes linear values nor transitions states.
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::AssignStmt>)
+                {
+                    flow_walk_expr(node.value);
+                    const auto eit = flow_env_.find(node.name);
+                    if (eit != flow_env_.end())
+                    {
+                        if (const auto* n = std::get_if<curlee::parser::NameExpr>(
+                                &node.value.node))
+                        {
+                            const auto src = flow_env_.find(n->name);
+                            if (src != flow_env_.end())
+                            {
+                                eit->second = src->second;
+                            }
+                            else
+                            {
+                                flow_env_.erase(eit);
+                            }
+                        }
+                        else if (const auto* c =
+                                     std::get_if<curlee::parser::CallExpr>(
+                                         &node.value.node))
+                        {
+                            const std::string_view produced =
+                                flow_call_return_state(*c);
+                            if (!produced.empty())
+                            {
+                                eit->second = produced;
+                            }
+                            else
+                            {
+                                flow_env_.erase(eit);
+                            }
+                        }
+                        else
+                        {
+                            flow_env_.erase(eit);
+                        }
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::ReturnStmt>)
+                {
+                    if (node.value.has_value())
+                    {
+                        flow_walk_expr(*node.value);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::ExprStmt>)
+                {
+                    flow_walk_expr(node.expr);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
+                {
+                    flow_walk_block(*node.block);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
+                {
+                    flow_walk_block(*node.body);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::IfStmt>)
+                {
+                    flow_walk_expr(node.cond);
+                    auto saved_env = flow_env_;
+                    auto saved_uses = flow_uses_;
+                    flow_walk_block(*node.then_block);
+                    auto then_env = flow_env_;
+                    auto then_uses = flow_uses_;
+                    flow_env_ = saved_env;
+                    flow_uses_ = saved_uses;
+                    if (node.else_block != nullptr)
+                    {
+                        flow_walk_block(*node.else_block);
+                    }
+                    flow_join_branch(std::move(saved_env), std::move(saved_uses),
+                                     std::move(then_env), std::move(then_uses),
+                                     s.span);
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>)
+                {
+                    flow_walk_expr(node.cond);
+                    // A loop body (or step) may execute zero or many times,
+                    // so a linear value mentioned there cannot be consumed
+                    // exactly once: reject it outright (fail closed).
+                    std::unordered_set<std::string_view> mentioned;
+                    flow_collect_names(node.cond, mentioned);
+                    flow_collect_block_names(*node.body, mentioned);
+                    if (node.continue_step != nullptr)
+                    {
+                        flow_collect_block_names(*node.continue_step, mentioned);
+                    }
+                    for (const auto& name : mentioned)
+                    {
+                        if (flow_linear_.contains(name))
+                        {
+                            error_at(s.span, "linear value '" + std::string(name) +
+                                                 "' used inside a loop is not supported "
+                                                 "in the MVP (consume it before the loop "
+                                                 "or after it)");
+                        }
+                    }
+                    // Loops may run zero times: walk the body on a copy and
+                    // keep only transitions that agree with the entry state
+                    // (the common same-state step); everything else becomes
+                    // unprovable after the loop (fail closed).
+                    auto saved_env = flow_env_;
+                    auto saved_uses = flow_uses_;
+                    flow_walk_block(*node.body);
+                    if (node.continue_step != nullptr)
+                    {
+                        flow_walk_block(*node.continue_step);
+                    }
+                    for (const auto& [name, state] : saved_env)
+                    {
+                        const auto post = flow_env_.find(name);
+                        if (post == flow_env_.end() || post->second != state)
+                        {
+                            flow_env_.erase(name);
+                        }
+                    }
+                    flow_uses_ = saved_uses;
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>)
+                {
+                    flow_walk_expr(node.value);
+                    auto saved_env = flow_env_;
+                    auto saved_uses = flow_uses_;
+                    bool first = true;
+                    std::unordered_map<std::string_view, std::string_view> acc_env;
+                    std::unordered_map<std::string_view, int> acc_uses;
+                    for (const auto& arm : node.arms)
+                    {
+                        flow_env_ = saved_env;
+                        flow_uses_ = saved_uses;
+                        // A null arm body is invalid AST (reported by the
+                        // main pass); it contributes no transitions here.
+                        if (arm.body == nullptr)
+                        {
+                            continue;
+                        }
+                        flow_walk_block(*arm.body);
+                        if (first)
+                        {
+                            acc_env = flow_env_;
+                            acc_uses = flow_uses_;
+                            first = false;
+                        }
+                        else
+                        {
+                            // Pairwise join against the accumulator: keep the
+                            // working maps on the accumulator side.
+                            auto arm_env = flow_env_;
+                            auto arm_uses = flow_uses_;
+                            flow_env_ = acc_env;
+                            flow_uses_ = acc_uses;
+                            flow_join_branch(saved_env, saved_uses,
+                                             std::move(arm_env), std::move(arm_uses),
+                                             arm.span);
+                            acc_env = flow_env_;
+                            acc_uses = flow_uses_;
+                        }
+                    }
+                    // The match may be non-exhaustive: join the arms'
+                    // accumulator against the entry snapshot as an implicit
+                    // fall-through branch (a use must agree with doing
+                    // nothing, or it leaks on the fall-through path).
+                    if (!first)
+                    {
+                        flow_env_ = saved_env;
+                        flow_uses_ = saved_uses;
+                        flow_join_branch(std::move(saved_env), std::move(saved_uses),
+                                         std::move(acc_env), std::move(acc_uses),
+                                         s.span);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, curlee::parser::IndexAssignStmt>)
+                {
+                    flow_walk_expr(node.index);
+                    flow_walk_expr(node.value);
+                }
+                else
+                {
+                    // BreakStmt / ContinueStmt: no bindings, no calls.
+                }
+            },
+            s.node);
+    }
+
+    void flow_walk_block(const curlee::parser::Block& b)
+    {
+        for (const auto& s : b.stmts)
+        {
+            flow_walk_stmt(s);
+        }
+    }
+
+    // Flow-sensitive typestate + exactly-once linearity for one function
+    // (issue #263 M4). States flow through params, lets and assignments;
+    // a use in the wrong state, a use after a transition, or a linear
+    // value consumed zero/multiple times (or on only some paths) is a
+    // compile-time error raised before verification.
+    void check_typestate_and_linearity(const Function& f)
+    {
+        // Extern declarations have no body to consume anything in; their
+        // `@linear` parameters are trusted boundaries (like `modifies`).
+        if (f.is_extern)
+        {
+            return;
+        }
+        // No functions_.contains guard: the sole caller (check_function)
+        // returns early when the signature is missing, so f is always
+        // registered here.
+        // Stateful lets can appear in any function once the program
+        // declares states, so the presence of any `state` declaration
+        // enables the state walk (the walk itself stays silent when the
+        // function binds nothing stateful). Linearity is per-binding and
+        // seeded from annotated parameters, so it stays per-function.
+        bool track_states = !states_.empty();
+        bool track_linear = false;
+        for (const auto& p : f.params)
+        {
+            track_linear = track_linear || p.is_linear;
+        }
+        if (!track_states && !track_linear)
+        {
+            return;
+        }
+
+        flow_env_.clear();
+        flow_uses_.clear();
+        flow_linear_.clear();
+        flow_linear_order_.clear();
+        for (const auto& p : f.params)
+        {
+            const auto tit = flow_types_.find(p.name);
+            if (tit != flow_types_.end() && !tit->second.state.empty())
+            {
+                flow_env_.emplace(p.name, tit->second.state);
+            }
+            if (p.is_linear)
+            {
+                flow_linear_.insert(p.name);
+                flow_linear_order_.push_back(p.name);
+                flow_uses_.emplace(p.name, 0);
+            }
+        }
+        flow_walk_block(f.body);
+        // Deterministic order (declaration/transfer order): unordered_set
+        // iteration would make multi-violation output order unstable.
+        for (const auto& name : flow_linear_order_)
+        {
+            const auto uit = flow_uses_.find(name);
+            const int uses = uit != flow_uses_.end() ? uit->second : 0;
+            // No contains guard: order_ entries are pushed only together
+            // with a flow_linear_ insertion, and nothing erases mid-walk.
+            if (uses == 0)
+            {
+                error_at(f.span, "linear value '" + std::string(name) +
+                                     "' is never consumed (must be consumed exactly "
+                                     "once)");
+            }
+            else if (uses != 1)
+            {
+                error_at(f.span, "linear value '" + std::string(name) + "' is used " +
+                                     std::to_string(uses) +
+                                     " times (must be consumed exactly once)");
+            }
+        }
+    }
+
+    // A tracked binding: the nominal type and its current state.
+    struct TypestateBinding
+    {
+        std::string_view type;
+        std::string_view state;
+    };
+
+    // Flow-sensitive typestate environment (issue #263): current state per
+    // stateful binding, plus names consumed by a state transition. Nested
+    // blocks run on a copy (transitions inside `if`/`while`/etc. bodies do
+    // not escape), so straight-line chains are precise and branches are
+    // conservative (missed errors, never false positives).
+    struct TypestateEnv
+    {
+        std::unordered_map<std::string_view, TypestateBinding> states;
+        std::unordered_set<std::string_view> moved;
+    };
+
+    // Silent state-argument lookup: the state of `t` when `t` names a
+    // declared `state` machine with exactly that state, std::nullopt
+    // otherwise. Emits no diagnostics (the main pass owns validation).
+    [[nodiscard]] std::optional<std::string_view>
+    state_arg_of(const curlee::parser::TypeName& t) const
+    {
+        if (!t.has_state())
+        {
+            return std::nullopt;
+        }
+        const auto it = states_.find(t.name);
+        if (it == states_.end() || t.state_args.size() != 1)
+        {
+            return std::nullopt;
+        }
+        for (const auto known : it->second->states)
+        {
+            if (known == t.state_args[0])
+            {
+                return t.state_args[0];
+            }
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] const FunctionType* callee_sig(std::string_view name) const
+    {
+        const auto it = functions_.find(name);
+        return it == functions_.end() ? nullptr : &it->second;
+    }
+
+    // The state carried by an operand: a tracked binding, a parenthesized
+    // operand, or a call whose signature returns into a state. Anything
+    // else (literals, arithmetic, stateless calls) carries no state.
+    [[nodiscard]] std::optional<TypestateBinding>
+    operand_state(const Expr& e, const TypestateEnv& env) const
+    {
+        if (const auto* name = std::get_if<NameExpr>(&e.node))
+        {
+            const auto it = env.states.find(name->name);
+            if (it == env.states.end())
+            {
+                return std::nullopt;
+            }
+            return it->second;
+        }
+        if (const auto* group = std::get_if<GroupExpr>(&e.node))
+        {
+            return operand_state(*group->inner, env);
+        }
+        if (const auto* call = std::get_if<CallExpr>(&e.node))
+        {
+            const auto* callee = std::get_if<NameExpr>(&call->callee->node);
+            const FunctionType* sig =
+                callee != nullptr ? callee_sig(callee->name) : nullptr;
+            if (sig == nullptr || sig->result.state.empty())
+            {
+                return std::nullopt;
+            }
+            return TypestateBinding{.type = sig->result.name,
+                                    .state = sig->result.state};
+        }
+        return std::nullopt;
+    }
+
+    // All calls inside `e`, outermost first. A parent is checked before its
+    // nested calls: parents compare callee *result* states (available without
+    // processing the child), while `NameExpr` arguments are leaves, so no
+    // child transition can invalidate a check that already ran.
+    void check_typestate_calls_in(const Expr& e, TypestateEnv& env)
+    {
+        std::vector<const CallExpr*> calls;
+        auto collect = [&](const Expr& sub)
+        {
+            if (const auto* c = std::get_if<CallExpr>(&sub.node))
+            {
+                calls.push_back(c);
+            }
+        };
+        curlee::parser::for_each_subexpr(e, collect);
+        for (const auto* c : calls)
+        {
+            check_typestate_call(*c, env);
+        }
+    }
+
+    // One call: use-in-wrong-state and use-after-transition diagnostics,
+    // then the transition effects (stateful arguments are consumed when
+    // the call returns into a new state).
+    void check_typestate_call(const CallExpr& call, TypestateEnv& env)
+    {
+        const auto* callee = std::get_if<NameExpr>(&call.callee->node);
+        if (callee == nullptr)
+        {
+            return;
+        }
+        const FunctionType* sig = callee_sig(callee->name);
+        if (sig == nullptr)
+        {
+            return;
+        }
+        bool has_stateful_param = false;
+        for (std::size_t i = 0; i < call.args.size() && i < sig->params.size(); ++i)
+        {
+            if (sig->params[i].state.empty())
+            {
+                continue;
+            }
+            has_stateful_param = true;
+            const auto* name = std::get_if<NameExpr>(&call.args[i].node);
+            if (name != nullptr && env.moved.contains(name->name))
+            {
+                error_at(call.args[i].span, "use-after-transition: '" +
+                                                std::string(name->name) +
+                                                "' was moved by an earlier state transition");
+                continue;
+            }
+            const auto got = operand_state(call.args[i], env);
+            if (!got.has_value() || got->type != sig->params[i].name)
+            {
+                continue;
+            }
+            if (got->state != sig->params[i].state)
+            {
+                const Type want = sig->params[i];
+                const Type have{.kind = want.kind, .name = got->type, .state = got->state};
+                error_at(call.args[i].span,
+                         "use-in-wrong-state: '" + std::string(callee->name) + "' expects '" +
+                             to_display_string(want) + "' but the argument is '" +
+                             to_display_string(have) + "'");
+            }
+        }
+        if (!sig->result.state.empty() && has_stateful_param)
+        {
+            for (std::size_t i = 0; i < call.args.size() && i < sig->params.size(); ++i)
+            {
+                if (sig->params[i].state.empty())
+                {
+                    continue;
+                }
+                if (const auto* name = std::get_if<NameExpr>(&call.args[i].node))
+                {
+                    env.moved.insert(name->name);
+                }
+            }
+        }
+    }
+
+    // Every non-callee name use in `e` that was moved by an earlier
+    // transition is an error. Runs once per statement expression, after
+    // that statement's calls have applied their effects.
+    void check_typestate_uses(const Expr& e, const TypestateEnv& env)
+    {
+        if (env.moved.empty())
+        {
+            return;
+        }
+        std::vector<const CallExpr*> calls;
+        auto collect = [&](const Expr& sub)
+        {
+            if (const auto* c = std::get_if<CallExpr>(&sub.node))
+            {
+                calls.push_back(c);
+            }
+        };
+        curlee::parser::for_each_subexpr(e, collect);
+        std::unordered_set<const Expr*> callees;
+        for (const auto* c : calls)
+        {
+            callees.insert(c->callee.get());
+        }
+        auto check = [&](const Expr& sub)
+        {
+            const auto* name = std::get_if<NameExpr>(&sub.node);
+            if (name == nullptr || callees.contains(&sub))
+            {
+                return;
+            }
+            if (env.moved.contains(name->name))
+            {
+                error_at(sub.span, "use-after-transition: '" + std::string(name->name) +
+                                              "' was moved by an earlier state transition");
+            }
+        };
+        curlee::parser::for_each_subexpr(e, check);
+    }
+
+    // One statement expression: apply its calls' transition effects, then
+    // check its uses against only the moves that predate this expression.
+    // A call's own transition takes effect for LATER statements — checking
+    // uses against the post-call set would flag the transitioning call's
+    // own argument, so every state-changing call would be use-after-move.
+    void check_typestate_expr(const Expr& e, TypestateEnv& env)
+    {
+        const auto moved_before = env.moved;
+        check_typestate_calls_in(e, env);
+        auto moved_after = env.moved;
+        env.moved = moved_before;
+        check_typestate_uses(e, env);
+        env.moved = std::move(moved_after);
+    }
+
+    void check_typestate_block(const curlee::parser::Block& b, TypestateEnv env)
+    {
+        for (const auto& s : b.stmts)
+        {
+            check_typestate_stmt(s, env);
+        }
+    }
+
+    void check_typestate_stmt(const Stmt& s, TypestateEnv& env)
+    {
+        std::visit([&](const auto& node) { check_typestate_node(node, env); },
+                   s.node);
+    }
+
+    void check_typestate_node(const LetStmt& s, TypestateEnv& env)
+    {
+        check_typestate_expr(s.value, env);
+        if (const auto st = state_arg_of(s.type); st.has_value())
+        {
+            env.states.insert_or_assign(s.name, TypestateBinding{.type = s.type.name,
+                                                                 .state = *st});
+        }
+        if (const auto* src = std::get_if<NameExpr>(&s.value.node))
+        {
+            const auto it = env.states.find(src->name);
+            if (it != env.states.end() && it->first != s.name)
+            {
+                env.moved.insert(src->name);
+            }
+        }
+    }
+
+    void check_typestate_node(const AssignStmt& s, TypestateEnv& env)
+    {
+        check_typestate_expr(s.value, env);
+        const auto it = env.states.find(s.name);
+        if (it == env.states.end())
+        {
+            return;
+        }
+        if (const auto st = operand_state(s.value, env); st.has_value())
+        {
+            it->second = *st;
+            env.moved.erase(s.name);
+        }
+        if (const auto* src = std::get_if<NameExpr>(&s.value.node))
+        {
+            if (src->name != s.name && env.states.contains(src->name))
+            {
+                env.moved.insert(src->name);
+            }
+        }
+    }
+
+    void check_typestate_node(const ReturnStmt& s, TypestateEnv& env)
+    {
+        if (!s.value.has_value())
+        {
+            return;
+        }
+        check_typestate_expr(*s.value, env);
+    }
+
+    void check_typestate_node(const ExprStmt& s, TypestateEnv& env)
+    {
+        check_typestate_expr(s.expr, env);
+    }
+
+    void check_typestate_node(const IndexAssignStmt& s, TypestateEnv& env)
+    {
+        check_typestate_expr(s.index, env);
+        check_typestate_expr(s.value, env);
+    }
+
+    void check_typestate_node(const IfStmt& s, TypestateEnv& env)
+    {
+        check_typestate_expr(s.cond, env);
+        check_typestate_block(*s.then_block, env);
+        if (s.else_block != nullptr)
+        {
+            check_typestate_block(*s.else_block, env);
+        }
+    }
+
+    void check_typestate_node(const WhileStmt& s, TypestateEnv& env)
+    {
+        check_typestate_expr(s.cond, env);
+        check_typestate_block(*s.body, env);
+    }
+
+    void check_typestate_node(const MatchStmt& s, TypestateEnv& env)
+    {
+        check_typestate_expr(s.value, env);
+        for (const auto& arm : s.arms)
+        {
+            // A null arm body is invalid AST (reported by the main pass).
+            if (arm.body == nullptr)
+            {
+                continue;
+            }
+            check_typestate_block(*arm.body, env);
+        }
+    }
+
+    void check_typestate_node(const BlockStmt& s, TypestateEnv& env)
+    {
+        check_typestate_block(*s.block, env);
+    }
+
+    void check_typestate_node(const UnsafeStmt& s, TypestateEnv& env)
+    {
+        check_typestate_block(*s.body, env);
+    }
+
+    void check_typestate_node(const BreakStmt&, TypestateEnv&)
+    {
+    }
+
+    void check_typestate_node(const ContinueStmt&, TypestateEnv&)
+    {
+    }
+
+    void check_typestate_node(const GhostLetStmt&, TypestateEnv&)
+    {
+    }
+
+    void check_function_typestates(const Function& f)
+    {
+        TypestateEnv env;
+        if (const FunctionType* sig = callee_sig(f.name);
+            sig != nullptr && sig->params.size() == f.params.size())
+        {
+            for (std::size_t i = 0; i < f.params.size(); ++i)
+            {
+                if (!sig->params[i].state.empty())
+                {
+                    env.states.emplace(f.params[i].name,
+                                       TypestateBinding{.type = sig->params[i].name,
+                                                        .state = sig->params[i].state});
+                }
+            }
+        }
+        for (const auto& g : f.ghost_lets)
+        {
+            check_typestate_expr(g.value, env);
+        }
+        check_typestate_block(f.body, env);
+    }
+
+    // Uses of `name` in one expression, excluding callee positions (a call
+    // target is not a value use). Counts each syntactic occurrence once.
+    [[nodiscard]] std::size_t count_param_uses_in_expr(const Expr& e,
+                                                       std::string_view name) const
+    {
+        std::vector<const CallExpr*> calls;
+        auto collect = [&](const Expr& sub)
+        {
+            if (const auto* c = std::get_if<CallExpr>(&sub.node))
+            {
+                calls.push_back(c);
+            }
+        };
+        curlee::parser::for_each_subexpr(e, collect);
+        std::unordered_set<const Expr*> callees;
+        for (const auto* c : calls)
+        {
+            callees.insert(c->callee.get());
+        }
+        std::size_t n = 0;
+        auto count = [&](const Expr& sub)
+        {
+            const auto* id = std::get_if<NameExpr>(&sub.node);
+            if (id != nullptr && id->name == name && !callees.contains(&sub))
+            {
+                ++n;
+            }
+        };
+        curlee::parser::for_each_subexpr(e, count);
+        return n;
+    }
+
+    [[nodiscard]] std::size_t
+    count_param_uses_in_block(const curlee::parser::Block& b, std::string_view name) const
+    {
+        std::size_t n = 0;
+        for (const auto& s : b.stmts)
+        {
+            n += std::visit(
+                [&](const auto& node) -> std::size_t
+                { return count_param_uses_in_node(node, name); },
+                s.node);
+        }
+        return n;
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const LetStmt& s,
+                                                      std::string_view name) const
+    {
+        return count_param_uses_in_expr(s.value, name);
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const AssignStmt& s,
+                                                      std::string_view name) const
+    {
+        return count_param_uses_in_expr(s.value, name);
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const ReturnStmt& s,
+                                                      std::string_view name) const
+    {
+        return s.value.has_value() ? count_param_uses_in_expr(*s.value, name) : 0;
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const ExprStmt& s,
+                                                      std::string_view name) const
+    {
+        return count_param_uses_in_expr(s.expr, name);
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const IndexAssignStmt& s,
+                                                      std::string_view name) const
+    {
+        return count_param_uses_in_expr(s.index, name) +
+               count_param_uses_in_expr(s.value, name);
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const IfStmt& s,
+                                                      std::string_view name) const
+    {
+        std::size_t n = count_param_uses_in_expr(s.cond, name);
+        n += count_param_uses_in_block(*s.then_block, name);
+        if (s.else_block != nullptr)
+        {
+            n += count_param_uses_in_block(*s.else_block, name);
+        }
+        return n;
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const WhileStmt& s,
+                                                      std::string_view name) const
+    {
+        return count_param_uses_in_expr(s.cond, name) +
+               count_param_uses_in_block(*s.body, name);
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const MatchStmt& s,
+                                                      std::string_view name) const
+    {
+        std::size_t n = count_param_uses_in_expr(s.value, name);
+        for (const auto& arm : s.arms)
+        {
+            // A null arm body is invalid AST (reported by the main pass).
+            if (arm.body == nullptr)
+            {
+                continue;
+            }
+            n += count_param_uses_in_block(*arm.body, name);
+        }
+        return n;
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const BlockStmt& s,
+                                                      std::string_view name) const
+    {
+        return count_param_uses_in_block(*s.block, name);
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const UnsafeStmt& s,
+                                                      std::string_view name) const
+    {
+        return count_param_uses_in_block(*s.body, name);
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const BreakStmt&,
+                                                      std::string_view) const
+    {
+        return 0;
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const ContinueStmt&,
+                                                      std::string_view) const
+    {
+        return 0;
+    }
+
+    [[nodiscard]] std::size_t count_param_uses_in_node(const GhostLetStmt&,
+                                                      std::string_view) const
+    {
+        return 0;
+    }
+
+    // True when a body contains any branching construct (issue #263 M4):
+    // a textual use count over branches is unsound (one use per branch is
+    // still exactly-once per path), so branching bodies defer multi-use
+    // judgment to the path-sensitive flow pass below.
+    [[nodiscard]] static bool body_has_branching(const curlee::parser::Block& b)
+    {
+        for (const auto& s : b.stmts)
+        {
+            bool found = std::visit(
+                [&](const auto& node) -> bool {
+                    using Node = std::decay_t<decltype(node)>;
+                    if constexpr (std::is_same_v<Node, curlee::parser::IfStmt>)
+                    {
+                        return true;
+                    }
+                    else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>)
+                    {
+                        return true;
+                    }
+                    else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>)
+                    {
+                        return true;
+                    }
+                    else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
+                    {
+                        return body_has_branching(*node.block);
+                    }
+                    else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
+                    {
+                        return body_has_branching(*node.body);
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                },
+                s.node);
+            if (found)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // Exactly-once `@linear` consumption (issue #263): every linear
+    // parameter must be used exactly once in the body. Ghost snapshots are
+    // verification-only and never consume a runtime value, so they are not
+    // counted. A straight-line multi-use is rejected here; a branching
+    // body is judged path-sensitively by the flow pass instead (one use
+    // per branch is still exactly-once per path).
+    void check_function_linear(const Function& f)
+    {
+        // Extern declarations (and body-less interface entries) have no
+        // body in which to consume the parameter; consumption is checked
+        // at the implementation and call sites instead.
+        if (f.is_extern)
+        {
+            return;
+        }
+        const bool branching = body_has_branching(f.body);
+        for (const auto& p : f.params)
+        {
+            if (!p.is_linear)
+            {
+                continue;
+            }
+            const std::size_t n = count_param_uses_in_block(f.body, p.name);
+            if (n == 0)
+            {
+                error_at(p.span, "linear parameter '" + std::string(p.name) +
+                                            "' must be consumed exactly once (never used)");
+            }
+            else if (n > 1 && !branching)
+            {
+                error_at(p.span, "linear parameter '" + std::string(p.name) +
+                                            "' must be consumed exactly once (used " +
+                                            std::to_string(n) + " times)");
+            }
+        }
+    }
+
+    // Structural checking for an `equiv lhs == rhs forall xs [where
+    // guard];` declaration (issue #264, M5): both sides must name
+    // declared functions with identical signatures, and the `forall`
+    // clause must positionally cover every parameter (entry `i` stands
+    // for parameter `i` of each side). The guard itself is a contract
+    // like `requires`: the verifier lowers it and reports unknown
+    // names there, so it is not re-checked here.
+    void check_equiv_decl(const EquivDecl& e)
+    {
+        const auto lhs_fn = function_bodies_.find(e.lhs);
+        if (lhs_fn == function_bodies_.end())
+        {
+            error_at(e.lhs_span, "equivalence refers to unknown function '" +
+                                     std::string(e.lhs) + "'");
+            return;
+        }
+        const auto rhs_fn = function_bodies_.find(e.rhs);
+        if (rhs_fn == function_bodies_.end())
+        {
+            error_at(e.span, "equivalence refers to unknown function '" +
+                                 std::string(e.rhs) + "'");
+            return;
+        }
+        const auto lhs_sig = functions_.find(e.lhs);
+        const auto rhs_sig = functions_.find(e.rhs);
+        // No missing-signature guard: bodies and signatures are inserted
+        // as pairs (builtins have signatures but no bodies, so they fail
+        // the body lookup above), and neither map is ever erased.
+        if (!(lhs_sig->second == rhs_sig->second))
+        {
+            error_at(e.span, "functions '" + std::string(e.lhs) + "' and '" +
+                                 std::string(e.rhs) +
+                                 "' in an equivalence declaration must have "
+                                 "identical parameter and return types");
+            return;
+        }
+        const std::size_t param_count = lhs_sig->second.params.size();
+        if (param_count == 0)
+        {
+            if (!e.bound_vars.empty())
+            {
+                error_at(e.span, "'forall' in an equivalence declaration "
+                                 "names parameters, but '" +
+                                     std::string(e.lhs) + "' and '" +
+                                     std::string(e.rhs) + "' take none");
+            }
+            return;
+        }
+        if (e.bound_vars.empty())
+        {
+            error_at(e.span, "equivalence declaration for functions with "
+                             "parameters requires a 'forall' clause naming "
+                             "each parameter");
+            return;
+        }
+        if (e.bound_vars.size() != param_count)
+        {
+            error_at(e.span, "equivalence declaration must bind every "
+                             "parameter: expected " +
+                                 std::to_string(param_count) + " bound " +
+                                 "variable(s), got " +
+                                 std::to_string(e.bound_vars.size()));
+            return;
+        }
+        for (std::size_t i = 0; i < e.bound_vars.size(); ++i)
+        {
+            for (std::size_t j = i + 1; j < e.bound_vars.size(); ++j)
+            {
+                if (e.bound_vars[i].name == e.bound_vars[j].name)
+                {
+                    error_at(e.span, "duplicate bound variable '" +
+                                         std::string(e.bound_vars[i].name) +
+                                         "' in equivalence declaration");
+                    return;
+                }
+            }
+        }
     }
 
     void check_stmt(const Stmt& s, Type expected_return)
@@ -883,6 +2620,8 @@ class Checker
 
         // Mirror resolver semantics: declare before checking initializer.
         declare_var(s.name, *declared); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+        // Record for the typestate/linearity flow pass (issue #263 M4).
+        flow_types_.insert_or_assign(s.name, *declared);
 
         const bool tracks_array_initialization = declared->kind == TypeKind::Array; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         if (tracks_array_initialization) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
@@ -970,7 +2709,8 @@ class Checker
             {
                 error_at(stmt_span, "type mismatch in let: expected " +
                                  std::string(to_string(*declared)) + ", got " +
-                                 std::string(to_string(*init)));
+                                 std::string(to_string(*init)) +
+                                 mismatch_state_detail(*declared, *init));
             }
         }
     }
@@ -1030,7 +2770,8 @@ class Checker
                 {
                     error_at(stmt_span, "type mismatch in ghost let: expected " +
                                  std::string(to_string(*declared)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                                 std::string(to_string(*init)));
+                                 std::string(to_string(*init)) +
+                                 mismatch_state_detail(*declared, *init));
                 }
             }
             // Ghost snapshots freeze a pre-state value; they are read-only.
@@ -1071,6 +2812,19 @@ class Checker
             return;
         }
 
+        // Whole-array reassignment of an immutable array (issue #312):
+        // an `ingest(...)`-initialised `static` or a `const` array is
+        // verifier-visible constant data only while no construct can
+        // change it, so rebinding the name is rejected here, matching
+        // the element-store and `&mut` rejections for the same set.
+        if (immutable_globals_.contains(s.name))
+        {
+            error_at(stmt_span, "cannot assign to '" + std::string(s.name) +
+                                    "': this array is immutable (ingested " // GCOVR_EXCL_LINE
+                                    "or 'const')");
+            return;
+        }
+
         auto value_t = check_expr(s.value, target->first); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         if (!value_t.has_value())
         {
@@ -1086,11 +2840,30 @@ class Checker
 
         const bool assign_widens =
             widens_to_int(value_t->kind, target->first.kind);
-        if (*value_t != target->first && !assign_widens)
+        // A state transition (issue #263 M4): assigning a `Base<S2>` value
+        // to a `Base<S1>` binding (same base, both state-tracked) moves the
+        // binding from S1 to S2. The flow pass tracks the new state.
+        const bool assign_transitions =
+            value_t->kind == TypeKind::Struct &&
+            target->first.kind == TypeKind::Struct &&
+            value_t->name == target->first.name && !value_t->state.empty() &&
+            !target->first.state.empty();
+        if (*value_t != target->first && !assign_widens && !assign_transitions)
         {
             error_at(stmt_span, "type mismatch in assignment: expected " +
                              std::string(to_string(target->first)) + ", got " +
-                             std::string(to_string(*value_t)));
+                             std::string(to_string(*value_t)) +
+                             mismatch_state_detail(target->first, *value_t));
+        }
+        // A state transition rebinds the name to the new state (issue
+        // #263 M4): later uses in straight-line code see the post-state.
+        // (Branches are handled conservatively by the flow pass, which
+        // runs on a copy per block and never leaks a branch-local
+        // transition outward.)
+        if (assign_transitions)
+        {
+            retype_var(s.name, *value_t);
+            flow_types_.insert_or_assign(s.name, *value_t);
         }
     }
 
@@ -1236,8 +3009,9 @@ class Checker
         }
         check_constant_index_bounds(target->first, s.index, stmt_span); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
 
-        // float literals take the element type (a float
-        // array rejected earlier; diagnostics only).
+        // The stored value is checked against the element type: a float
+        // literal takes a float element kind (issue #310), any other
+        // mismatch is a span-precise hard error (no implicit conversion).
         const Type elem_type{.kind = *target->first.element_kind, // GCOVR_EXCL_BR_LINE: unwind-only; runs 1166x
                      // unwind-only; runs 1166x
                      .name = target->first.element_name}; // GCOVR_EXCL_BR_LINE
@@ -1390,12 +3164,22 @@ class Checker
         }
 
         // GCOVR_EXCL_STOP
-        if (*value_t != expected_return && // GCOVR_EXCL_BR_LINE: all taken
+        // A stateful return of the same nominal (`return f;` in
+        // `fn close(f: File<Open>) -> File<Closed>`) declares the transition:
+        // the signature is the axiom, checked by the typestate pass and the
+        // verifier, so the state-insensitive nominal match is accepted here.
+        const bool same_state_machine =
+            (value_t->kind == TypeKind::Struct || value_t->kind == TypeKind::Enum ||
+             value_t->kind == TypeKind::Capability) &&
+            value_t->kind == expected_return.kind && value_t->name == expected_return.name &&
+            (!value_t->state.empty() || !expected_return.state.empty());
+        if (*value_t != expected_return && !same_state_machine && // GCOVR_EXCL_BR_LINE: all taken
             !widens_to_int(value_t->kind, expected_return.kind)) // GCOVR_EXCL_BR_LINE: all taken; EH rest
         {
             error_at(stmt_span, "return type mismatch: expected " +
                            std::string(to_string(expected_return)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                           std::string(to_string(*value_t)));
+                           std::string(to_string(*value_t)) +
+                           mismatch_state_detail(expected_return, *value_t));
         }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1657,10 +3441,10 @@ class Checker
      *
      * `float_hint` types float literals (F32/F64). // GCOVR_EXCL_LINE
      * so `let x: F32 = 0.5`, F32/F64 params and an // GCOVR_EXCL_LINE
-     * F32/F64 returns contextually type it (#305 §5.2). // GCOVR_EXCL_LINE
-     * Only these nodes forward the hint: literal, grouping, // GCOVR_EXCL_LINE
-     * unary, binary forward it; all other nodes ignore // GCOVR_EXCL_LINE
-     * it; unknown type defaults float literals to F64. // GCOVR_EXCL_LINE
+     * F32/F64 returns contextually type it (#305 §5.2). An array hint
+     * contributes only its float element kind (issue #310). Only these
+     * nodes forward the hint: literal, grouping, unary, binary and array
+     * literals forward it; the rest ignore it (F64 default).
      */
     [[nodiscard]] std::optional<Type> check_expr(const Expr& e, // GCOVR_EXCL_BR_LINE: sig split; EH entry/exit
                                  std::optional<Type> float_hint = std::nullopt)
@@ -1672,7 +3456,8 @@ class Checker
                 // constexpr dispatch; arms at 1607/1611 run
                 if constexpr (std::is_same_v<Node, FloatExpr> || std::is_same_v<Node, GroupExpr> || // GCOVR_EXCL_LINE
                               std::is_same_v<Node, curlee::parser::UnaryExpr> || // GCOVR_EXCL_LINE: dispatch; 1607/1611
-                           std::is_same_v<Node, BinaryExpr>) // GCOVR_EXCL_LINE
+                           std::is_same_v<Node, BinaryExpr> || // GCOVR_EXCL_LINE
+                           std::is_same_v<Node, ArrayLiteralExpr>)
                 {
                     return check_expr_node(node, e.span, float_hint); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
                 }
@@ -1826,7 +3611,7 @@ class Checker
         }
         check_constant_index_bounds(*base_t, *e.index, span);
 
-        // reads have the element type (Int/unsigned).
+        // reads have the element type (Int/unsigned/float).
         return Type{.kind = *base_t->element_kind, .name = base_t->element_name};
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1837,20 +3622,41 @@ class Checker
     // elements share one kind (no mixed-width lists). Split
     // out to keep the function-size
     // limit.
-    [[nodiscard]] std::optional<TypeKind> check_array_list_element( // GCOVR_EXCL_BR_LINE: sig split; EH entry/exit
-        const Expr& el, std::optional<TypeKind> want) // GCOVR_EXCL_LINE
+    // Derive the element hint an array hint contributes (issue #310):
+    // only a `[F32; N]`/`[F64; N]` annotation types float elements; any
+    // other hint behaves as no hint, preserving prior behavior exactly.
+    // An Array hint always carries its element kind (type_from_ast sets
+    // it); value_or defaults defensively to Int, which is never float.
+    [[nodiscard]] static std::optional<Type>
+    array_elem_hint(std::optional<Type> hint)
     {
-        const auto t = check_expr(el);
+        if (!hint.has_value() || hint->kind != TypeKind::Array)
+        {
+            return std::nullopt;
+        }
+        const TypeKind elem = hint->element_kind.value_or(TypeKind::Int);
+        if (!is_float_kind(elem))
+        {
+            return std::nullopt;
+        }
+        return Type{.kind = elem};
+    }
+
+    [[nodiscard]] std::optional<TypeKind> check_array_list_element( // GCOVR_EXCL_BR_LINE: sig split; EH entry/exit
+        const Expr& el, std::optional<TypeKind> want, // GCOVR_EXCL_LINE
+        std::optional<Type> elem_hint) // GCOVR_EXCL_LINE
+    {
+        const auto t = check_expr(el, elem_hint);
         if (!t.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         {
             return std::nullopt;
         }
-        if (is_float_kind(t->kind) || !is_array_element_kind(t->kind))
+        if (!is_array_element_kind(t->kind))
         {
             error_at(el.span, "array literal element type " + // GCOVR_EXCL_BR_LINE: unwind-only; exec error_at
                                   std::string(to_string(*t)) +
-                     " is not supported (expected Int, U8, " // GCOVR_EXCL_LINE
-                                  "U16, U32 or U64)"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                     " is not supported (expected Int, U8, U16, " // GCOVR_EXCL_LINE
+                                  "U32, U64, F32 or F64)"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
         // all taken; EH rest
@@ -1875,7 +3681,8 @@ class Checker
     // both on mismatch, as for the repeat
     // form's length).
     [[nodiscard]] std::optional<Type> // GCOVR_EXCL_LINE
-    check_array_list_literal(const ArrayLiteralExpr& e, Span span) // GCOVR_EXCL_BR_LINE: unwind-only; exec call
+    check_array_list_literal(const ArrayLiteralExpr& e, Span span, // GCOVR_EXCL_BR_LINE: unwind-only; exec call
+                             std::optional<Type> elem_hint) // GCOVR_EXCL_LINE
     {
         // GCOVR_EXCL_START: unreachable — a list literal is only built after
         // once its first element parses, so `[]`
@@ -1889,7 +3696,8 @@ class Checker
         std::optional<TypeKind> elem_kind; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         for (const auto& el : e.list_elements)
         {
-            const auto kind = check_array_list_element(el, elem_kind);
+            const auto kind =
+                check_array_list_element(el, elem_kind, elem_hint);
             if (!kind.has_value())
             {
                 return std::nullopt;
@@ -1908,11 +3716,13 @@ class Checker
     // GCOVR_EXCL_STOP
     // signature split; untaken arc(s) are entry/exit EH (no condition on this
     // line)
-    [[nodiscard]] std::optional<Type> check_expr_node(const ArrayLiteralExpr& e, Span span) // GCOVR_EXCL_BR_LINE
+    [[nodiscard]] std::optional<Type> check_expr_node(
+        const ArrayLiteralExpr& e, Span span, std::optional<Type> float_hint)
     {
+        const auto elem_hint = array_elem_hint(float_hint);
         if (e.is_list)
         {
-            return check_array_list_literal(e, span);
+            return check_array_list_literal(e, span, elem_hint);
         }
         // GCOVR_EXCL_START: unreachable — the repeat form always sets
         // `value`; ingest sets Int-zero placeholder, and
@@ -1922,17 +3732,9 @@ class Checker
             error_at(span, "invalid array literal");
             return std::nullopt;
         } // GCOVR_EXCL_STOP
-        const auto value_t = check_expr(*e.value); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const auto value_t = check_expr(*e.value, elem_hint); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         if (!value_t.has_value())
         {
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
-        }
-        if (is_float_kind(value_t->kind))
-        {
-            // no condition on this line; untaken arc(s) leave an executed
-            // error_at call (call-site unwind)
-            error_at(span, "array literal element type " + std::string(to_string(*value_t)) + // GCOVR_EXCL_BR_LINE
-                               " is not supported (float arrays are out of scope)");
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
         }
         if (value_t->kind == TypeKind::Struct) // GCOVR_EXCL_BR_LINE: all taken
@@ -1956,8 +3758,9 @@ class Checker
         {
             error_at(span, "array literal element type " + // GCOVR_EXCL_BR_LINE: unwind-only; exec error_at
                                std::string(to_string(*value_t)) +
-                               " is not supported (expected Int, U8, U16, U32, " // GCOVR_EXCL_LINE
-                               "U64 or a struct with only those field types)"); // GCOVR_EXCL_BR_LINE: unwind-only
+                               " is not supported (expected Int, U8, U16, " // GCOVR_EXCL_LINE
+                               "U32, U64, F32, F64 or a struct with only " // GCOVR_EXCL_LINE
+                               "those field types)"); // GCOVR_EXCL_BR_LINE: unwind-only
             return std::nullopt;
         }
         const auto count = parse_int_literal_value(e.count_lexeme);
@@ -2716,25 +4519,8 @@ class Checker
 
     [[nodiscard]] std::optional<Type> check_expr_node(const CallExpr& e, Span span)
     {
-        if (is_python_ffi_call(*e.callee))
-        {
-            if (unsafe_depth_ == 0) // GCOVR_EXCL_BR_LINE: all taken; EH rest
-            {
-                error_at(span, "python_ffi.call requires an unsafe context"); // GCOVR_EXCL_BR_LINE: unwind-only
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-            }
-
-            require_capability("python.ffi", span);
-
-            if (!e.args.empty())
-            {
-                error_at(span, "python_ffi.call is stubbed and currently takes 0 arguments");
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-            }
-
-            return Type{.kind = TypeKind::Unit};
-        }
-
+        // python_ffi.* is not part of the Curlee v1 surface: member calls
+        // fall through to the generic unknown-qualifier diagnostic below.
         if (const auto* callee_scoped = std::get_if<ScopedNameExpr>(&e.callee->node); // GCOVR_EXCL_BR_LINE: all taken
             callee_scoped != nullptr) // GCOVR_EXCL_LINE
         {

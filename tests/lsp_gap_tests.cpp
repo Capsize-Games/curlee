@@ -40,15 +40,29 @@ namespace
 
 void case_lexer_error()
 {
-    // "@" is not lexable: collect_diagnostics must take the
+    // "`" is not lexable (issue #263 made "@" a punctuation token, so it
+    // no longer takes this arm): collect_diagnostics must take the
     // lexer-error arm (lines 480-484) and return one diagnostic.
-    const auto lexed = curlee::lexer::lex("@\n");
+    const auto lexed = curlee::lexer::lex("`\n");
     expect(std::holds_alternative<curlee::diag::Diagnostic>(lexed),
-           "lex(@) is a diagnostic");
+           "lex(`) is a diagnostic");
     const curlee::source::SourceFile file{.path = "gap.curlee",
-                                          .contents = "@\n"};
+                                          .contents = "`\n"};
     const auto diags = collect_diagnostics(file);
     expect(diags.size() == 1, "lex error yields one diagnostic");
+}
+
+void case_analyze_lexer_error()
+{
+    // analyze() maps a lexer failure to nullopt (the early arm of
+    // analyze in src/lsp/lsp.cpp): unlexable bytes never reach the
+    // parser, while valid content analyzes fine.
+    const curlee::source::SourceFile bad{.path = "gap.curlee",
+                                        .contents = "`\n"};
+    expect(!analyze(bad).has_value(), "analyze(`) is nullopt");
+    const curlee::source::SourceFile good{
+        .path = "gap.curlee", .contents = "fn main() -> Int { return 0; }\n"};
+    expect(analyze(good).has_value(), "analyze(valid) succeeds");
 }
 
 void case_two_arg_call()
@@ -165,6 +179,7 @@ void case_string_walker()
 int main()
 {
     case_lexer_error();
+    case_analyze_lexer_error();
     case_two_arg_call();
     case_arity_arms();
     case_null_port();

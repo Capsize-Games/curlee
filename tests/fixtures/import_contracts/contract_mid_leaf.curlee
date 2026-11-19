@@ -1,0 +1,4 @@
+// Leaf module for the mid-chain interface cases (issue #265).
+fn f(x: Int) -> Int [ requires x >= 0; ensures result >= x; ] {
+  return x;
+}

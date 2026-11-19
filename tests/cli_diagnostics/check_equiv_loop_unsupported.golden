@@ -1,0 +1,8 @@
+tests/fixtures/check_equiv_loop_unsupported.curlee:32:7: error: cannot check equivalence of 'sum_a' and 'sum_b': 'sum_a' uses a loop, which is outside the straight-line equivalence fragment (loop equivalence needs invariants; see issue #261)
+  |
+  | equiv sum_a == sum_b forall n;
+  |       ^^^^^
+tests/fixtures/check_equiv_loop_unsupported.curlee:32:1: error: equivalence requires straight-line single-return bodies (loop-bearing equivalence is outside the relational fragment)
+  |
+  | equiv sum_a == sum_b forall n;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

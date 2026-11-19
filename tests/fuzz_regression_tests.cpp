@@ -7,6 +7,7 @@
 #include <curlee/parser/parser.h>
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
+#include <curlee/vm/chunk_codec.h>
 #include <curlee/vm/vm.h>
 #include <filesystem>
 #include <fstream>
@@ -119,6 +120,48 @@ void run_ingest_fixture(const std::filesystem::path& path)
     (void)curlee::interop::read_npy_elements(bytes, *header);
 }
 
+// Bytecode chunk decoder (issue #246): encoded chunks are untrusted
+// input, so every byte string must decode-or-reject without
+// crashing; a successful decode is re-encoded to cover the chunk
+// emitter on the same bytes.
+void run_chunk_codec_fixture(const std::filesystem::path& path)
+{
+    const auto bytes = read_all_bytes(path);
+    const auto decoded = curlee::vm::decode_chunk(bytes);
+    if (!std::holds_alternative<curlee::vm::Chunk>(decoded))
+    {
+        return;
+    }
+
+    const auto& chunk = std::get<curlee::vm::Chunk>(decoded);
+    (void)curlee::vm::encode_chunk(chunk);
+}
+
+// Bytecode emitter (issue #246): arbitrary source text must
+// lex/parse/emit-or-reject without crashing.
+void run_emitter_fixture(const std::filesystem::path& path)
+{
+    const auto bytes = read_all_bytes(path);
+    const std::string input(reinterpret_cast<const char*>(bytes.data()),
+                            bytes.size());
+
+    const auto lexed = curlee::lexer::lex(input);
+    if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
+    {
+        return;
+    }
+
+    const auto& tokens = std::get<std::vector<curlee::lexer::Token>>(lexed);
+    const auto parsed = curlee::parser::parse(tokens);
+    if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(parsed))
+    {
+        return;
+    }
+
+    const auto& program = std::get<curlee::parser::Program>(parsed);
+    (void)curlee::compiler::emit_bytecode(program);
+}
+
 void run_vm_fixture(const std::filesystem::path& path)
 {
     const auto bytes = read_all_bytes(path);
@@ -168,6 +211,8 @@ int main(int argc, char** argv)
     const auto verification_files = collect_files(root / "verification");
     const auto vm_files = collect_files(root / "vm");
     const auto ingest_files = collect_files(root / "ingest");
+    const auto chunk_codec_files = collect_files(root / "chunk_codec");
+    const auto emitter_files = collect_files(root / "emitter");
 
     for (const auto& path : lexer_files)
     {
@@ -192,6 +237,16 @@ int main(int argc, char** argv)
     for (const auto& path : ingest_files)
     {
         run_ingest_fixture(path);
+    }
+
+    for (const auto& path : chunk_codec_files)
+    {
+        run_chunk_codec_fixture(path);
+    }
+
+    for (const auto& path : emitter_files)
+    {
+        run_emitter_fixture(path);
     }
 
     return 0;

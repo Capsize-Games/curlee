@@ -1,0 +1,14 @@
+// A postcondition the body does not establish is rejected with a
+// counterexample, not accepted.
+// expect: fail
+// error: ensures clause not satisfied
+
+static slot: [Int; 4] = [0; 4];
+
+fn store(i: Int, v: Int) -> Unit
+  [ requires 0 <= i && i < 4;
+    ensures slot[i] == v + 1; ]
+{
+  slot[i] = v;
+  return;
+}

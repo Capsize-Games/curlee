@@ -36,10 +36,10 @@ enum class TypeKind
 
     // Floating-point types (issue #305). Width-explicit by design: there is no
     // bare `Float` type name (see plans/issues/10-float-type-verification.md
-    // §5.1). F32/F64 are scalars only — neither is_array_element_kind nor
-    // is_phys_element_kind (both below) accepts them. Float *contracts* are
-    // supported, however: the issue #305 phase F3 fragment lowers them to a
-    // linear real model with a rounding-error budget (see
+    // §5.1). F32/F64 are scalars and, since issue #310, fixed-size array
+    // element kinds — is_phys_element_kind (below) still rejects them. Float
+    // *contracts* are supported: the issue #305 phase F3 fragment lowers
+    // them to a linear real model with a rounding-error budget (see
     // src/verification/predicate_lowering.cpp).
     F32,
     F64,
@@ -63,6 +63,11 @@ struct Type
     // For nominal types (Struct/Enum), this is the declared type name.
     // Empty for core scalar types.
     std::string_view name = {};
+    // For a state-tracked nominal type (`state File { Open, Closed }`,
+    // issue #263 M4), the `<State>` argument of this reference
+    // (`File<Open>`). Empty for every other type. Part of equality: two
+    // references with different states are different types.
+    std::string_view state = {};
     // For Vec<T>, this stores the element type kind/name.
     std::optional<TypeKind> element_kind = std::nullopt;
     std::string_view element_name = {};
@@ -88,9 +93,19 @@ struct Type
     {
         return false;
     }
-    if (a.kind == TypeKind::Capability || a.kind == TypeKind::Struct || a.kind == TypeKind::Enum)
+    if (a.kind == TypeKind::Capability || a.kind == TypeKind::Enum)
     {
-        return a.name == b.name; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        // Typestates are part of the type (issue #263): `File<Open>` is not
+        // `File<Closed>`. Stateless types all carry an empty state, so this
+        // comparison is invisible to existing programs.
+        return a.name == b.name && a.state == b.state; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    }
+    if (a.kind == TypeKind::Struct)
+    {
+        // State-tracked nominal types (issue #263 M4): `File<Open>` and
+        // `File<Closed>` are different types. Plain structs carry an empty
+        // state on both sides, so this is backward-compatible.
+        return a.name == b.name && a.state == b.state;
     }
     if (a.kind == TypeKind::Vec)
     {
@@ -210,6 +225,13 @@ struct CapabilityType
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] inline std::string to_display_string(Type t) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    if ((t.kind == TypeKind::Struct || t.kind == TypeKind::Enum ||
+         t.kind == TypeKind::Capability) &&
+        !t.state.empty())
+    {
+        // Stateful nominal type: `File<Open>` (issue #263).
+        return std::string(t.name) + "<" + std::string(t.state) + ">";
+    }
     if (t.kind == TypeKind::Array)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         const std::string elem = t.element_name.empty() // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
@@ -228,13 +250,15 @@ struct CapabilityType
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 /**
  * @brief True if the kind is a supported fixed-size array element kind:
- * Int, U8, U16, U32 or U64 (the freestanding storable core types; issue #278).
- * Bool arrays are out of the MVP scope. // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+ * Int, U8, U16, U32, U64 (the freestanding storable core types; issue
+ * #278) and, since issue #310, F32/F64. Bool arrays are out of scope.
+ * // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  */
 [[nodiscard]] constexpr bool is_array_element_kind(TypeKind kind) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 {
     return kind == TypeKind::Int || kind == TypeKind::U8 || kind == TypeKind::U16 ||
-           kind == TypeKind::U32 || kind == TypeKind::U64;
+           kind == TypeKind::U32 || kind == TypeKind::U64 ||
+           kind == TypeKind::F32 || kind == TypeKind::F64;
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
 /** @brief Resolve a core type name ("Int", "Bool", "String", "Unit") to a Type. */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)

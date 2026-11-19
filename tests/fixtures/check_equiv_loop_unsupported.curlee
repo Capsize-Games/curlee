@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+fn sum_a(n: Int) -> Int [
+  requires n >= 0;
+] {
+  let total: Int = 0;
+  let i: Int = 0;
+  while (i < n)
+    [ invariant 0 <= i && i <= n && total >= 0;
+      decreases n - i; ]
+  {
+    total = total + i;
+    i = i + 1;
+  }
+  return total;
+}
+
+fn sum_b(n: Int) -> Int [
+  requires n >= 0;
+] {
+  let total: Int = 0;
+  let i: Int = 0;
+  while (i < n)
+    [ invariant 0 <= i && i <= n && total >= 0;
+      decreases n - i; ]
+  {
+    total = total + i;
+    i = i + 1;
+  }
+  return total;
+}
+
+equiv sum_a == sum_b forall n;

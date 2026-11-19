@@ -81,6 +81,27 @@ int main()
     }
 
     {
+        // Typestate contracts (issue #263): `state(f)` is not a function
+        // call to resolve, and the state literal is not a variable — both
+        // sides of `state(f) == Open` resolve without declarations.
+        const std::string src = R"(state File { Open, Closed }
+fn read(f: File<Open>) -> Int [
+  requires state(f) == Open;
+] {
+  return 0;
+}
+fn main() -> Int {
+  return 0;
+})";
+        const auto program = parse_ok(src);
+        const auto res = resolver::resolve(program);
+        if (!std::holds_alternative<resolver::Resolution>(res))
+        {
+            fail("expected resolver success for state(f) contract predicates");
+        }
+    }
+
+    {
         // Imports require a source file path: cover the base_path_==null diagnostic.
         const std::string src = R"(import foo.bar;
 
@@ -408,7 +429,7 @@ fn main() -> Unit { return 0; })";
         const fs::path base = fs::temp_directory_path() / "curlee_resolver_tests_import_lex_fail";
         const fs::path module_dir = base / "foo";
         fs::create_directories(module_dir);
-        write_file(module_dir / "bad.curlee", "@");
+        write_file(module_dir / "bad.curlee", "`");
 
         const fs::path main_path = base / "main.curlee";
         const auto res = resolve_with_source(src, main_path.string());
@@ -997,6 +1018,130 @@ fn main() -> Unit {
         if (!std::holds_alternative<resolver::Resolution>(res))
         {
             fail("expected resolver success for extern fn call");
+        }
+    }
+
+    {
+        // A bare state name in a non-state-call predicate position
+        // resolves to the verifier's state lattice, not a binding
+        // (issue #263 M4): `Open` on the literal side needs no
+        // declaration, while the variable side still resolves.
+        const std::string src = R"(state File { Open, Closed }
+fn f(x: Int) -> Int [
+  requires x == Open;
+] {
+  return x;
+}
+fn main() -> Int {
+  return 0;
+}
+)";
+        const auto res = resolve_with_source(src, "tests/fixtures/resolve_state_literal.curlee");
+        if (!std::holds_alternative<resolver::Resolution>(res))
+        {
+            fail("expected resolver success for a bare state literal predicate");
+        }
+    }
+
+    {
+        // A `state(...)` call with the wrong arity is not the typestate
+        // predicate (issue #263): it resolves as an ordinary call, so its
+        // arguments still resolve as variables.
+        const std::string src = R"(state File { Open, Closed }
+fn f(g: File<Open>) -> Int [
+  requires state(g, g) == Open;
+] {
+  return 0;
+}
+fn main() -> Int {
+  return 0;
+}
+)";
+        const auto res = resolve_with_source(src, "tests/fixtures/resolve_state_arity.curlee");
+        if (!std::holds_alternative<resolver::Resolution>(res))
+        {
+            fail("expected resolver success for a non-predicate state call");
+        }
+    }
+
+    {
+        // Mirror-image state predicate (issue #263): `Open == state(f)`
+        // resolves the call side exactly like `state(f) == Open`.
+        const std::string src = R"(state File { Open, Closed }
+fn read(f: File<Open>) -> Int [
+  requires Open == state(f);
+] {
+  return 0;
+}
+fn main() -> Int {
+  return 0;
+}
+)";
+        const auto res = resolve_with_source(src, "tests/fixtures/resolve_state_mirror.curlee");
+        if (!std::holds_alternative<resolver::Resolution>(res))
+        {
+            fail("expected resolver success for a mirror-image state predicate");
+        }
+    }
+
+    {
+        // Two state calls around `==` are not a state predicate (issue
+        // #263): neither side is a literal, so both sides resolve and the
+        // stateful parameters must be declared.
+        const std::string src = R"(state File { Open, Closed }
+fn f(g: File<Open>, h: File<Open>) -> Int [
+  requires state(g) == state(h);
+] {
+  return 0;
+}
+fn main() -> Int {
+  return 0;
+}
+)";
+        const auto res = resolve_with_source(src, "tests/fixtures/resolve_state_both_calls.curlee");
+        if (!std::holds_alternative<resolver::Resolution>(res))
+        {
+            fail("expected resolver success for a two-call state comparison");
+        }
+    }
+
+    {
+        // A non-equality comparison against a state call is not a state
+        // predicate (issue #263): both sides resolve as ordinary names.
+        const std::string src = R"(state File { Open, Closed }
+fn f(x: Int, g: File<Open>) -> Int [
+  requires x >= state(g);
+] {
+  return x;
+}
+fn main() -> Int {
+  return 0;
+}
+)";
+        const auto res = resolve_with_source(src, "tests/fixtures/resolve_state_non_eq.curlee");
+        if (!std::holds_alternative<resolver::Resolution>(res))
+        {
+            fail("expected resolver success for a non-equality state comparison");
+        }
+    }
+
+    {
+        // A literal compared against an ordinary variable is not a state
+        // predicate either (issue #263): the variable side still resolves.
+        const std::string src = R"(state File { Open, Closed }
+fn f(x: Int) -> Int [
+  requires Open == x;
+] {
+  return x;
+}
+fn main() -> Int {
+  return 0;
+}
+)";
+        const auto res = resolve_with_source(src, "tests/fixtures/resolve_state_literal_lhs.curlee");
+        if (!std::holds_alternative<resolver::Resolution>(res))
+        {
+            fail("expected resolver success for a literal-to-variable comparison");
         }
     }
 

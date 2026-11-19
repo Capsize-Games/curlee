@@ -1,0 +1,12 @@
+// Pattern: bounds-guarded array read at a call boundary (the precondition
+// style required by array benchmarks such as array-max scans). The `&&`
+// chain proves the index in bounds before the element is read.
+// expect: pass
+
+static buf: [Int; 4] = [0; 4];
+
+fn get(i: Int) -> Int
+  [ requires 0 <= i && i < 4 && buf[i] > 0; ]
+{
+  return buf[i];
+}

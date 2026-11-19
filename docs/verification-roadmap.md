@@ -29,6 +29,58 @@ fixed-event ABI and a quantized-weight loader (NIR-C revision
 not trained. Training, NIR export, and an ingest path remain open work; do not
 describe them as implemented or validated.
 
+## Decision record (issue #243)
+
+[Issue #243](https://github.com/w4ffl35/curlee/issues/243) asks for one
+concrete use case to grow the supported fragment toward, plus a published
+fragment roadmap and decidable-scope rules. This section records that
+decision.
+
+Selected use case: small freestanding kernel/driver functions for the JOE OS
+port. The fragment grows toward proving bounded, fixed-size, no-heap driver
+logic: module-state mutation, port I/O, bitwise register handling, fixed
+arrays, and physical-memory access under explicit trust assumptions. The
+audit probes in [`tests/audit/`](../tests/audit/) and the IRQ guard cited
+above are the conformance instances: fragment work is done when it lets more
+of those patterns carry proofs, and a proposal is out of scope when those
+patterns cannot exercise it.
+
+Candidate considered and deferred: verified agent actions (small provable
+functions for LLM output). No consumer has selected a Curlee dependency for
+that workload, and the repository's demonstrated verification demand is the
+kernel/driver port. It remains a future candidate, not the current target.
+Revisiting it requires a tracked issue naming the consumer and acceptance
+fixtures before any fragment growth is claimed for it.
+
+Fragment growth serving the selected use case, in deliberate order:
+
+1. Landed: function contracts, refinements, bounded `forall`, array reads
+   with bounds obligations, static invariants and frame clauses
+   ([issue #317](https://github.com/w4ffl35/curlee/issues/317)), loop
+   invariants and variants, fuel bounds, and opt-in `strict_overflow`
+   arithmetic ([issue #338](https://github.com/w4ffl35/curlee/issues/338)).
+2. Ordered candidates, each landing only through its own tracked issue
+   meeting the scope rules below: verifier-visible ingest constants
+   ([issue #312](https://github.com/w4ffl35/curlee/issues/312)),
+   cross-module contract composition
+   ([issue #265](https://github.com/w4ffl35/curlee/issues/265)), and
+   typestate for compile-time state tracking
+   ([issue #263](https://github.com/w4ffl35/curlee/issues/263)).
+3. Separate research, not use-case growth: relational/equivalence
+   verification ([issue #264](https://github.com/w4ffl35/curlee/issues/264)).
+4. Explicitly out of scope for this use case: length-symbolic slices and
+   heap/temporal reasoning ([issue #339](https://github.com/w4ffl35/curlee/issues/339)),
+   pointer provenance ([issue #340](https://github.com/w4ffl35/curlee/issues/340)),
+   phys/extern range framing ([issue #341](https://github.com/w4ffl35/curlee/issues/341)),
+   and privilege separation with tenant isolation
+   ([issue #345](https://github.com/w4ffl35/curlee/issues/345)).
+
+The decidable-scope rules are normative in
+[Verification Scope](Verification-Scope.md) ("Scope rules for future
+changes"); the checklist in "Deciding whether a feature belongs in scope"
+below restates them for proposal triage. No fragment extension is described
+as supported until every condition there holds in the same change.
+
 ## Deciding whether a feature belongs in scope
 
 An issue proposing verification support should identify:

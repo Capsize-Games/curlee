@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// Issue #309 opt-in exact path (`CURLEE_VERIFY_FP=1`): inequality on a
+// computed float discharges as the exact negated obligation (`!(r_a ==
+// r_b)`) instead of the default hard error. `v + 1.0 != v + 2.0` holds
+// exactly, so this fixture verifies under the opt-in.
+fn bump(v : F64) -> F64
+  [ requires v >= 0.0 && v <= 10.0;
+    ensures result != v + 2.0; ]
+{
+    return v + 1.0;
+}
+
+fn main() -> Int
+{
+    let a : F64 = bump(1.0);
+    return 0;
+}

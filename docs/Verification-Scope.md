@@ -29,9 +29,18 @@ production integration has shipped.
 | Integer and Boolean predicates | Supported operators and type limits are listed in the syntax reference. | [Syntax](Language-Syntax.md) |
 | Bounded universal predicates | `forall v in lo..hi: p` ranges over the half-open interval; it is bounded, not unrestricted first-order quantification. | [Contract language](contract-language.md) |
 | Array reads | Reads in contracts require a proof of `0 <= index < length`. Static-array invariants and frame clauses provide the documented state reasoning. | [Contract language](contract-language.md) |
+| Immutable `ingest` constants | An `ingest`-initialised `static` array no construct can write contributes its exact per-element values at constant indices; all other statics keep the #287 opacity. | [Contract language](contract-language.md) |
 | Ghost functions | A limited single-return expression can be expanded in contracts; other ghost calls do not reveal their body to callers. | [Contract language](contract-language.md) |
+| Relational equivalence | `equiv f == g forall xs [where w];` is discharged by product construction over both bodies; a satisfying assignment is reported as a counterexample input. The fragment is straight-line only and loops fail closed. | [Contract language](contract-language.md) |
 | Loop reasoning | Declared invariants and decreasing variants are checked; uncontracted loops have the single-pass limits described in the loop guide. | [Loop contracts](loop-contracts.md) |
 | Static fuel | A declared `fuel` bound is checked against the implemented cost model; constructs without computable bounds fail closed. | [Fuel contracts](fuel-contracts.md) |
+| Typestate predicates | `state(f) == Open` in `requires`/`ensures` is discharged against the flow-sensitive tracked state at entries, call sites and returns; contradictions are hard errors. | [Syntax](Language-Syntax.md) |
+| Cross-module composition | Imported calls discharge preconditions, inherit post-state, and chain `Post => Pre` across nesting; modules verify bottom-up after their dependencies. | [Modules](modules.md), `tests/fixtures/import_contracts/` |
+| Explicit module interfaces | `interface` entries are proved against the merged implementation: requires contravariant, ensures covariant (scalar clauses). | [Modules](modules.md) |
+| Typestates | `state` declarations make `File<Open>` and `File<Closed>` distinct types; use-in-wrong-state is a type error and `state(f)` predicates prove against the tracked lattice. | [Syntax](Language-Syntax.md) |
+| Linear consumption | `@linear` parameters must be consumed exactly once on every path; double-use, non-consumption, and path-divergent consumption are type errors. | [Syntax](Language-Syntax.md) |
+| Relational equivalence | `equiv f == g forall xs where w` proves two straight-line bodies agree on all admitted inputs; differences fail with a counterexample model. | [Syntax](Language-Syntax.md) |
+| Cross-module composition | Imported contracts merge into one program (dependency-ordered, cycle-checked); callee `ensures` enable later `requires` across module boundaries, and explicit `interface` seams enforce trusted contracts. | [modules](modules.md) |
 | Trusted boundaries | Physical-memory operations and extern calls have explicit trust assumptions; hardware values remain opaque to ordinary proofs. | [Running programs](Running-Programs.md) |
 
 ## Guarantee taxonomy
@@ -54,14 +63,62 @@ implies a guarantee from another column.
 | Multi-driver address-space sharing | Tenant isolation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) |
 | Executable behavior of verified source | Correspondence, not proof | Gap in [issue #343](https://github.com/w4ffl35/curlee/issues/343) |
 | Hardware, boot, drivers, solver, toolchain | Assurance, not proof | Gap in [issue #344](https://github.com/w4ffl35/curlee/issues/344) |
-| Typestate and linear consumption | State safety | Planned in [issue #263](https://github.com/w4ffl35/curlee/issues/263) |
+| Typestate and linear consumption | State safety | Implemented in [issue #263](https://github.com/w4ffl35/curlee/issues/263): `state` machines, flow-sensitive transitions, exactly-once `@linear` use; `state(f)` predicates discharge against the tracked states, never in the solver |
+| Relational equivalence of straight-line bodies | Behavioral equivalence on shared inputs | Proved within the model ([issue #264](https://github.com/w4ffl35/curlee/issues/264)); loops fail closed until [issue #261](https://github.com/w4ffl35/curlee/issues/261) |
+| Typestate and linear consumption | State safety | Proved within the model ([issue #263](https://github.com/w4ffl35/curlee/issues/263)) |
 
 Floating-point contracts have a separate model and limits documented in the
 [float verification decision and implementation record](../plans/issues/10-float-type-verification.md).
-Constant-array ingestion is also documented as an explicit boundary in the
+Constant-array ingestion is documented as an explicit boundary in the
 [ingestion design record](../plans/issues/11-constant-array-ingestion.md):
-the bytes are loaded and checked for their declared representation, but their
-contents are not general solver facts.
+the bytes are loaded and checked for their declared representation.
+
+Module-level mutable state is opaque to the verifier (issue #287): each
+function sees a fresh uninterpreted symbol per scalar global, so a contract
+mentioning one is rejected rather than proved. Issue #312 narrows that rule
+without weakening it: an `ingest`-initialised module-level `static` array is
+verifier-visible constant data, because every construct that could make it
+non-constant is rejected — element stores by the type checker and the
+verifier, `&mut` passing and whole-array reassignment by the type checker —
+so its decoded payload never changes after ingestion. A read of such an
+array at a compile-time-constant index carries the exact ingested value; at
+a variable index only the payload's min/max range is known, as before. Every
+other static keeps the #287 opacity: scalar globals are still rejected in
+contracts, and mutable arrays still prove only their width (never exact
+contents). Only integer element kinds qualify; float weights additionally
+need the float phases of issue #305, and symbolic weight-times-state
+products stay outside the fragment either way.
+
+This carve-out is necessary but not sufficient for a verified SNN weighted
+sum: even with verifier-visible constants, `Σ wᵢ·xᵢ` is a symbolic weight ×
+state product unless the sum is unrolled with literal weights, and only the
+literal-weighted linear form is admitted by #305 §4.3.
+
+## Opt-in verification modes
+
+### Exact float equality (`CURLEE_VERIFY_FP=1`)
+
+This mode ([issue #309](https://github.com/w4ffl35/curlee/issues/309),
+phase F4 of the float plan) relaxes exactly one rule of the float model:
+
+- Enable with environment variable: `CURLEE_VERIFY_FP=1` (also accepts
+  `true` / `on`), for that invocation only.
+- Scope change in this mode: `==` / `!=` on a computed float is discharged
+  as an exact, margin-free obligation over the Real carrier instead of the
+  F3 hard error. The obligation carries the same per-term magnitude and
+  divisor-floor side conditions as any other float proof.
+- Default remains conservative: with the variable unset, behaviour is
+  byte-for-byte the F3 default path — the same diagnostics, the same
+  obligation bytes, and computed-float equality stays a hard error.
+- Determinism and safety behavior: every other F3 hard error still fires
+  unchanged, and solver `unknown` remains a verification failure.
+- Solver timeout: each check is bounded to 5000 ms on this path only. The
+  default path configures no logic and no timeout at all.
+
+This mode discharges equality exactly within the Real-carrier model; it is
+not a bit-precise IEEE-754 decision procedure. Full floating-point-theory
+(QF_FP) lowering remains future work, pending the time-boxed edit-time
+benchmark recorded as open question U3 in issue #309.
 
 ## Scope rules for future changes
 
@@ -98,12 +155,23 @@ implied.
 - Dynamically sized arrays, general pointer arithmetic, and unrestricted heap reasoning
   are outside the documented fragment. Fixed-size arrays have per-access
   bounds obligations.
-- Imported source bodies are verified after module merging. Direct qualified
-  calls discharge the callee's preconditions and track its static effects;
-  supported let-bound call results can contribute postconditions to later
-  obligations. This does not imply arbitrary nested call-expression lowering
-  or optional module interfaces; further composition work remains in
-  [issue #265](https://github.com/w4ffl35/curlee/issues/265).
+- Cross-module contracts compose by induction over the import graph
+  ([issue #265](https://github.com/w4ffl35/curlee/issues/265)): the resolver
+  retains imported signatures with their full contracts, each module verifies
+  bottom-up after its dependencies, and qualified calls discharge
+  preconditions, inherit post-state, and chain `Post => Pre` through nesting.
+  Explicit `interface` declarations are proved against the merged
+  implementation (requires contravariant, ensures covariant); clause
+  implication covers scalar contracts, while richer state relies on the
+  signature match. Cycles still error. Remaining gaps are dynamic dispatch
+  across module boundaries and package distribution.
+- Imported source bodies are verified after module merging (dependency-ordered,
+  cycle-checked). Direct qualified calls discharge the callee's preconditions
+  and track its static effects; supported let-bound call results can
+  contribute postconditions to later obligations, so a callee's `ensures`
+  can prove a later callee's `requires` across a module boundary. Explicit
+  `interface` seams declare the same contracts as a trusted boundary
+  ([issue #265](https://github.com/w4ffl35/curlee/issues/265)).
 - Functions with signatures outside the verification model, such as `String`
   parameters, reject contract annotations. Clause-free hosted String functions
   remain accepted by the typechecker and supported runtime paths.
@@ -112,10 +180,42 @@ implied.
   [issue #338](https://github.com/w4ffl35/curlee/issues/338). Do not rely on an
   accepted proof involving integer overflow as evidence of the corresponding
   runtime property.
-- Planned typestate and relational/equivalence verification are tracked in
-  [issues #263](https://github.com/w4ffl35/curlee/issues/263) and
-  [#264](https://github.com/w4ffl35/curlee/issues/264). They are not current
-  language features.
+- Relational equivalence is limited to straight-line total bodies over
+  Int/Bool ([issue #264](https://github.com/w4ffl35/curlee/issues/264)).
+  Loop-bearing and non-total bodies fail closed; relational queries run
+  under a bounded solver timeout and report `Unknown` diagnosably.
+- State-tracked values (`File<Open>`) have no runtime representation in
+  the MVP: they verify under `curlee check` but are not storable for
+  `curlee run` / `curlee build` ([issue #263](https://github.com/w4ffl35/curlee/issues/263)).
+
+## Decidable fragment
+
+The predicate boundary below is enforced by
+[`predicate_lowering.cpp`](../src/verification/predicate_lowering.cpp).
+Anything outside it fails closed with a diagnostic; it is never assumed
+proven. The independent corpus in [`tests/external_proofs/`](../tests/external_proofs/)
+pins each boundary with a rejection fixture (issue #244).
+
+- Integer arithmetic is linear: `+` and `-` are free; `*` requires a
+  literal factor (a product with a `/`/`%` factor is also admitted).
+  Any other product is rejected with
+  "non-linear multiplication is not supported".
+- `/` and `%` truncate toward zero, matching the VM and codegen.
+- Boolean connectives are `!`, `&&` and `||`, with comparisons over
+  integer, unsigned and Boolean operands.
+- `forall v in lo..hi` ranges over the half-open interval `[lo, hi)`; it
+  is bounded, not unrestricted first-order quantification.
+- Calls in predicates are ghost functions only. A ghost function whose
+  body is a single `return <expr>;` over integers, Booleans and literals
+  is expanded in place; any other ghost call stays an uninterpreted
+  function symbol that proves nothing about its arguments.
+- Array reads in contracts require a proof of `0 <= index < length`
+  wherever the read is evaluated. Reads are rejected in `fuel` bounds,
+  `where` refinements and `ghost let`. Scalar statics cannot appear in
+  contracts, and neither struct/enum values nor arrays of structs can be
+  read.
+- Uncontracted `while` loops verify at most one unrolled pass; proved
+  loops need declared `invariant` and `decreases` clauses.
 
 ## Source and historical record
 

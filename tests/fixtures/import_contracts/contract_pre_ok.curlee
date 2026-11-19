@@ -1,0 +1,6 @@
+// Positive: the caller's facts prove the imported precondition.
+import contract_pre_dep;
+
+fn main() -> Int {
+  return contract_pre_dep.get(3);
+}

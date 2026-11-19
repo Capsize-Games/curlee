@@ -122,7 +122,7 @@ static void check_types_and_decls()
     expect_ok("fn f(a: &[U8]) -> Int { return len(a); }\nfn main() -> Int { let m: [U8; 2] = [1; 2]; return f(&m); }", "t slice u8");
     expect_ok("struct P { x: Int; }\nfn f(a: &[P]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "t677 slice struct ok");
     expect_diag("fn f(a: &mut [Int]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t665 mut slice");
-    expect_diag("fn f(a: &[F32]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t684 slice float");
+    expect_ok("fn f(a: &[F32]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "t684 slice float");
     expect_diag("fn f(a: &[Foo]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t684 slice unknown");
     expect_diag("struct B { s: String; }\nfn f(a: &[B]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t684 slice bad struct");
     expect_ok("fn f(a: &[Int; 2]) -> Int { return a[0]; }\nfn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&m); }", "t ref array");

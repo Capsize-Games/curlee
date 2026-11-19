@@ -410,6 +410,87 @@ int main()
             "fn main() -> Int { let u: [U64; 4] = [0; 4]; u[0] = 5; "
             "let v: U64 = u[0]; return 0; }",
             "U64 array element read type checks");
+        // F32/F64 elements are supported (issue #310): the annotation
+        // contextually types float repeat and list literals, and reads
+        // produce the declared float element type.
+        (void)type_check_should_succeed(
+            "fn main() -> Int { let q: [F64; 4] = [1.5; 4]; q[1] = 2.5; "
+            "let x: F64 = q[0] + q[1]; return 0; }",
+            "F64 array repeat + read/write type checks");
+        (void)type_check_should_succeed(
+            "fn main() -> Int { let r: [F32; 2] = [0.25, 0.5]; "
+            "r[0] = 1.5; let y: F32 = r[0] + r[1]; return 0; }",
+            "F32 array list + read/write type checks");
+        // A read-only float slice parameter type-checks.
+        (void)type_check_should_succeed(
+            "fn first(a: &[F64]) -> F64 { return a[0]; }\n"
+            "fn main() -> Int { let q: [F64; 2] = [1.5; 2]; "
+            "let x: F64 = first(&q); return 0; }",
+            "float slice parameter type checks");
+    }
+
+    {
+        // Float arrays: mixing widths is a hard error (an explicit
+        // conversion keeps its own width against the hinted literal).
+        const auto diags = type_check_should_fail(
+            "fn main() -> Int { let q: [F64; 2] = [1.5, f32(2)]; "
+            "return q[0]; }",
+            "F32/F64 list mixing");
+        if (!has_diag_containing(diags, "array literal element type mismatch"))
+        {
+            fail("expected float list width mismatch diagnostic");
+        }
+    }
+
+    {
+        const auto diags = type_check_should_fail(
+            "fn main() -> Int { let q: [F32; 2] = [1.5; 2]; q[0] = f64(2); "
+            "return q[0]; }",
+            "F64 store into F32 array");
+        if (!has_diag_containing(
+                diags, "array element type mismatch in assignment"))
+        {
+            fail("expected float store width mismatch diagnostic");
+        }
+    }
+
+    {
+        const auto diags = type_check_should_fail(
+            "fn main() -> Int { let q: [F64; 2] = [1; 2]; return q[0]; }",
+            "Int list into F64 array");
+        if (!has_diag_containing(diags, "array type mismatch in let: "
+                                        "expected [F64; 2], got [Int; 2]"))
+        {
+            fail("expected Int-into-float array mismatch diagnostic");
+        }
+    }
+
+    {
+        // A bare array literal statement checks without an element hint
+        // (the annotation-less path) and is accepted.
+        (void)type_check_should_succeed(
+            "fn main() -> Int { [1, 2]; return 0; }",
+            "unhinted array literal statement type checks");
+    }
+
+    {
+        // A `const` float array accepts plain, grouped and negated float
+        // elements as compile-time constants (issue #310).
+        (void)type_check_should_succeed(
+            "const q: [F64; 2] = [(1.5), -2.5];\n"
+            "fn main() -> Int { return 0; }",
+            "const float array type checks");
+        // A complement is not a compile-time constant: the negated-literal
+        // rule only accepts unary minus.
+        const auto complement_diags = type_check_should_fail(
+            "static x: Int = ~5;\n"
+            "fn main() -> Int { return 0; }",
+            "complement static initializer");
+        if (!has_diag_containing(complement_diags,
+                                 "must be a compile-time literal"))
+        {
+            fail("expected non-literal static initializer diagnostic");
+        }
     }
 
     {
@@ -1567,7 +1648,8 @@ int main()
     }
 
     {
-        // python_ffi.call requires unsafe, and is stubbed to 0 arguments.
+        // python_ffi.* is de-scoped from v1: calls are rejected as an
+        // unknown module qualifier, outside unsafe and inside it.
         const std::string source_requires_unsafe = "fn main() -> Unit { python_ffi.call(); }";
         {
             const auto diags =
@@ -1575,7 +1657,7 @@ int main()
             bool saw = false;
             for (const auto& d : diags)
             {
-                if (d.message.find("python_ffi.call requires an unsafe context") !=
+                if (d.message.find("unknown module qualifier in call: 'python_ffi'") !=
                     std::string::npos)
                 {
                     saw = true;
@@ -1583,7 +1665,7 @@ int main()
             }
             if (!saw)
             {
-                fail("expected python_ffi.call requires unsafe diagnostic");
+                fail("expected python_ffi unknown qualifier diagnostic");
             }
         }
 
@@ -1593,14 +1675,15 @@ int main()
             bool saw = false;
             for (const auto& d : diags)
             {
-                if (d.message.find("python_ffi.call is stubbed") != std::string::npos)
+                if (d.message.find("unknown module qualifier in call: 'python_ffi'") !=
+                    std::string::npos)
                 {
                     saw = true;
                 }
             }
             if (!saw)
             {
-                fail("expected python_ffi.call stubbed-args diagnostic");
+                fail("expected python_ffi unknown qualifier diagnostic");
             }
         }
     }
@@ -2205,9 +2288,16 @@ int main()
         {
             fail("expected array equality to respect the length");
         }
-        if (!is_array_element_kind(TypeKind::Int) || !is_array_element_kind(TypeKind::U8) ||
-            !is_array_element_kind(TypeKind::U16) || !is_array_element_kind(TypeKind::U32) ||
-            !is_array_element_kind(TypeKind::U64) || is_array_element_kind(TypeKind::Bool))
+        const bool kinds_ok =
+            is_array_element_kind(TypeKind::Int) &&
+            is_array_element_kind(TypeKind::U8) &&
+            is_array_element_kind(TypeKind::U16) &&
+            is_array_element_kind(TypeKind::U32) &&
+            is_array_element_kind(TypeKind::U64) &&
+            is_array_element_kind(TypeKind::F32) &&
+            is_array_element_kind(TypeKind::F64) &&
+            !is_array_element_kind(TypeKind::Bool);
+        if (!kinds_ok)
         {
             fail("expected is_array_element_kind to be exact");
         }
@@ -2270,10 +2360,14 @@ int main()
         {
             fail("expected is_float_kind to be exact");
         }
-        if (is_array_element_kind(TypeKind::F32) || is_array_element_kind(TypeKind::F64) ||
-            is_phys_element_kind(TypeKind::F32) || is_phys_element_kind(TypeKind::F64))
+        const bool float_array_only =
+            is_array_element_kind(TypeKind::F32) &&
+            is_array_element_kind(TypeKind::F64) &&
+            !is_phys_element_kind(TypeKind::F32) &&
+            !is_phys_element_kind(TypeKind::F64);
+        if (!float_array_only)
         {
-            fail("expected float kinds to be neither array nor Phys element kinds");
+            fail("expected F32/F64 to be array element kinds only");
         }
     }
 
@@ -2745,6 +2839,877 @@ int main()
         if (!saw_addr)
         {
             fail("expected constant-literal diagnostic from direct AST");
+        }
+    }
+
+    // Relational equivalence declarations (issue #264): structural
+    // checking of both sides and the `forall` clause.
+    {
+        // Matching signatures with a full `forall` clause check clean.
+        type_check_should_succeed("fn a(x: Int) -> Int {\n"
+                                  "  return x;\n"
+                                  "}\n"
+                                  "fn b(x: Int) -> Int {\n"
+                                  "  return x;\n"
+                                  "}\n"
+                                  "equiv a == b forall x where x >= 0;\n",
+                                  "matching equiv decl");
+    }
+    {
+        // An unknown side is rejected.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == missing forall x;\n",
+            "equiv with unknown rhs");
+        if (!has_diag_containing(diags, "unknown function 'missing'"))
+        {
+            fail("expected unknown-function diagnostic for equiv");
+        }
+    }
+    {
+        // Mismatched signatures are rejected.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Int, y: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall x;\n",
+            "equiv with mismatched params");
+        if (!has_diag_containing(diags, "identical parameter"))
+        {
+            fail("expected signature-mismatch diagnostic for equiv");
+        }
+    }
+    {
+        // A `forall` clause is required when the sides take parameters.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b;\n",
+            "equiv without forall");
+        if (!has_diag_containing(diags, "requires a 'forall' clause"))
+        {
+            fail("expected missing-forall diagnostic for equiv");
+        }
+    }
+    {
+        // The `forall` clause must bind every parameter exactly once.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int, y: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Int, y: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall x, x;\n",
+            "equiv with duplicate bound var");
+        if (!has_diag_containing(diags, "duplicate bound variable"))
+        {
+            fail("expected duplicate-bound-var diagnostic for equiv");
+        }
+    }
+    {
+        // Nullary functions need no `forall` clause.
+        type_check_should_succeed("fn a() -> Int {\n"
+                                  "  return 0;\n"
+                                  "}\n"
+                                  "fn b() -> Int {\n"
+                                  "  return 0;\n"
+                                  "}\n"
+                                  "equiv a == b;\n",
+                                  "nullary equiv decl");
+    }
+
+    // Typestate declarations (issue #263 M4): `File<Open>` and
+    // `File<Closed>` are distinct types; use in the wrong state, unknown
+    // states, and missing state arguments are compile-time errors.
+    {
+        const auto info = type_check_should_succeed(
+            "state File { Open, Closed }\n"
+            "fn open() -> File<Closed> {\n"
+            "  return open_raw();\n"
+            "}\n"
+            "extern fn open_raw() -> File<Closed>;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "state-tracked declarations");
+        (void)info;
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "fn read(f: File<Open>) -> Int {\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  let h: File<Closed> = open_raw();\n"
+            "  return read(h);\n"
+            "}\n"
+            "extern fn open_raw() -> File<Closed>;\n",
+            "use in the wrong state");
+        if (!has_diag_containing(diags, "use in wrong state"))
+        {
+            fail("expected a use-in-wrong-state diagnostic");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "fn read(f: File<Broken>) -> Int {\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "unknown state argument");
+        if (!has_diag_containing(diags, "unknown state 'Broken'"))
+        {
+            fail("expected an unknown-state diagnostic");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "fn read(f: File) -> Int {\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "missing state argument");
+        if (!has_diag_containing(diags, "requires a state argument"))
+        {
+            fail("expected a missing-state-argument diagnostic");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state Token { Live }\n"
+            "state Token { Live }\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "duplicate state declaration");
+        if (!has_diag_containing(diags, "duplicate type name 'Token'"))
+        {
+            fail("expected a duplicate-type-name diagnostic for states");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state A { Open }\n"
+            "state B { Open }\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "duplicate state name across declarations");
+        if (!has_diag_containing(diags, "duplicate state name 'Open'"))
+        {
+            fail("expected a duplicate-state-name diagnostic");
+        }
+    }
+    // State transitions flow through lets and returns (issue #263 M4).
+    {
+        type_check_should_succeed(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "extern fn close(f: File<Open>) -> File<Closed>;\n"
+            "extern fn read(f: File<Open>) -> Int;\n"
+            "fn main() -> Int {\n"
+            "  let f: File<Open> = open_raw();\n"
+            "  let n: Int = read(f);\n"
+            "  let g: File<Closed> = close(f);\n"
+            "  return n;\n"
+            "}\n",
+            "open/read/close chain");
+    }
+    // A transition assignment inside a nested block does not escape the
+    // flow pass: a later unconditional use still sees the pre-branch
+    // state and fails closed (branches are conservative). The rebinding
+    // itself type-checks (the main pass rebinds the outer name), so the
+    // failure is the flow pass's use-in-wrong-state, not a mismatch.
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "extern fn close(f: File<Open>) -> File<Closed>;\n"
+            "extern fn is_closed(f: File<Closed>) -> Bool;\n"
+            "fn main() -> Int {\n"
+            "  let f: File<Open> = open_raw();\n"
+            "  if (true) {\n"
+            "    f = close(f);\n"
+            "  }\n"
+            "  let b: Bool = is_closed(f);\n"
+            "  if (b) { return 1; }\n"
+            "  return 0;\n"
+            "}\n",
+            "nested-block transition stays inside");
+        if (!has_diag_containing(diags, "use-in-wrong-state"))
+        {
+            fail("expected use-in-wrong-state for the conditional transition");
+        }
+    }
+    // `@linear` flow coverage: every statement shape is walked by the
+    // linearity flow pass once a linear binding exists, so one tracked
+    // function exercises the whole flow_walk/flow_collect dispatch
+    // (blocks, branches, loops, match arms, unsafe regions, ghost
+    // snapshots and indexed stores).
+    {
+        type_check_should_succeed(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "enum E { A; B; }\n"
+            "fn f(t: @linear Int, c: Bool, v: Int) -> Int {\n"
+            "  sink(t);\n"
+            "  let x: Int = v;\n"
+            "  x = x + 1;\n"
+            "  if (c) {\n"
+            "    x = x + 1;\n"
+            "  } else {\n"
+            "    x = x + 2;\n"
+            "  }\n"
+            "  while (x < 100) {\n"
+            "    x = x + 1;\n"
+            "    if (x > 50) {\n"
+            "      break;\n"
+            "    }\n"
+            "    continue;\n"
+            "  }\n"
+            "  match (E::A) {\n"
+            "    E::A => { x = x + 1; }\n"
+            "    E::B => { x = x + 2; }\n"
+            "  }\n"
+            "  {\n"
+            "    x = x + 3;\n"
+            "  }\n"
+            "  unsafe {\n"
+            "    x = x + 4;\n"
+            "  }\n"
+            "  let q: [Int; 2] = [0; 2];\n"
+            "  q[0] = x;\n"
+            "  ghost let g: Int = x;\n"
+            "  return x;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "linear flow walks every statement shape");
+    }
+    // `@linear` (issue #263 M4): a parameter so annotated must be
+    // consumed exactly once on every path through the annotated body.
+    {
+        type_check_should_succeed(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn id(t: @linear Int) -> Int {\n"
+            "  return t;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return id(1);\n"
+            "}\n",
+            "linear consumed exactly once");
+        const auto diags = type_check_should_fail(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn twice(t: @linear Int) -> Unit {\n"
+            "  sink(t);\n"
+            "  sink(t);\n"
+            "  return;\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n",
+            "linear double use");
+        if (!has_diag_containing(diags, "used 2 times"))
+        {
+            fail("expected a linear double-use diagnostic");
+        }
+        const auto unused = type_check_should_fail(
+            "fn dropped(t: @linear Int) -> Int {\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "linear never consumed");
+        if (!has_diag_containing(unused, "never consumed"))
+        {
+            fail("expected a linear never-consumed diagnostic");
+        }
+        const auto downgrade = type_check_should_fail(
+            "extern fn plain(t: Int) -> Unit;\n"
+            "fn leak(t: @linear Int) -> Unit {\n"
+            "  plain(t);\n"
+            "  return;\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n",
+            "linear passed to non-linear parameter");
+        if (!has_diag_containing(downgrade, "passed to non-linear parameter"))
+        {
+            fail("expected a linear downgrade diagnostic");
+        }
+    }
+    // Equivalence declarations (issue #264 M5): signature compatibility.
+    {
+        type_check_should_succeed(
+            "fn new_sum(v: Int) -> Int {\n"
+            "  return v;\n"
+            "}\n"
+            "fn old_sum(v: Int) -> Int {\n"
+            "  return v;\n"
+            "}\n"
+            "equiv new_sum == old_sum forall v: Int;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "compatible equiv");
+        const auto diags = type_check_should_fail(
+            "fn new_sum(v: Int) -> Int {\n"
+            "  return v;\n"
+            "}\n"
+            "fn old_sum(v: Int) -> Bool {\n"
+            "  return v == 0;\n"
+            "}\n"
+            "equiv new_sum == old_sum forall v: Int;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv result mismatch");
+        if (!has_diag_containing(diags, "same return type"))
+        {
+            fail("expected an equiv return-type diagnostic");
+        }
+        const auto unknown = type_check_should_fail(
+            "fn new_sum(v: Int) -> Int {\n"
+            "  return v;\n"
+            "}\n"
+            "equiv new_sum == missing forall v: Int;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv unknown side");
+        if (!has_diag_containing(unknown, "unknown function 'missing'"))
+        {
+            fail("expected an equiv unknown-function diagnostic");
+        }
+    }
+    // Interface seams (issue #265 M6): methods resolve and type-check.
+    {
+        type_check_should_succeed(
+            "interface vec.vec {\n"
+            "fn get_int(v: Int, i: Int) -> Int [ requires i >= 0; ];\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return get_int(1, 0);\n"
+            "}\n",
+            "interface seam call");
+        // The parser already rejects duplicates inside one seam ("duplicate
+        // interface entry"); the type checker catches the same method name
+        // resurfacing across seams.
+        const auto diags = type_check_should_fail(
+            "interface vec.a {\n"
+            "fn get_int(v: Int, i: Int) -> Int;\n"
+            "}\n"
+            "interface vec.b {\n"
+            "fn get_int(v: Int, i: Int) -> Int;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "duplicate interface method");
+        if (!has_diag_containing(diags, "duplicate interface method 'get_int'"))
+        {
+            fail("expected a duplicate-interface-method diagnostic");
+        }
+    }
+
+    // State-machine restrictions (issue #263): builtins cannot be
+    // redeclared as interface methods, state-tracked types cannot nest
+    // inside structs/enums/arrays, and mismatches name both states.
+    {
+        const auto diags = type_check_should_fail(
+            "interface m {\n"
+            "  fn print(x: Int) -> Int;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "builtin interface method");
+        if (!has_diag_containing(diags, "cannot declare builtin function 'print'"))
+        {
+            fail("expected builtin-function diagnostic for interface entry");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "struct Holder { f: File<Open>; }\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "state-tracked struct field");
+        if (!has_diag_containing(diags, "state-tracked types cannot appear as struct fields"))
+        {
+            fail("expected state-tracked struct field diagnostic");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "enum E { A(File<Open>); }\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "state-tracked enum payload");
+        if (!has_diag_containing(diags, "state-tracked types cannot appear as enum variant payloads"))
+        {
+            fail("expected state-tracked enum payload diagnostic");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "fn main() -> Int {\n"
+            "  let f: File<Closed> = open_raw();\n"
+            "  return 0;\n"
+            "}\n",
+            "state mismatch names states");
+        if (!has_diag_containing(diags, "('File<Closed>' vs 'File<Open>')"))
+        {
+            fail("expected both states in the mismatch diagnostic");
+        }
+    }
+    {
+        const auto diags = type_check_should_fail(
+            "enum E { A; }\n"
+            "fn f(x: E<Open>) -> Int {\n"
+            "  return 0;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "state argument on stateless enum");
+        if (!has_diag_containing(diags, "declares no states"))
+        {
+            fail("expected declares-no-states diagnostic");
+        }
+    }
+    {
+        // A struct-to-struct mismatch with no states takes the bare
+        // detail arm (issue #263 M4): no state names are rendered.
+        const auto diags = type_check_should_fail(
+            "struct A { x: Int; }\n"
+            "struct B { x: Int; }\n"
+            "fn main() -> Int {\n"
+            "  let a: A = B{x: 1};\n"
+            "  return 0;\n"
+            "}\n",
+            "plain struct mismatch");
+        if (!has_diag_containing(diags, "expected A, got B"))
+        {
+            fail("expected a plain struct mismatch diagnostic");
+        }
+    }
+    {
+        // A state argument on a non-nominal type is rejected (issue #263).
+        const auto diags = type_check_should_fail(
+            "fn main() -> Int {\n"
+            "  let x: Int<Open> = 0;\n"
+            "  return x;\n"
+            "}\n",
+            "state argument on Int");
+        if (!has_diag_containing(diags, "declares no states"))
+        {
+            fail("expected declares-no-states diagnostic for Int<Open>");
+        }
+    }
+    {
+        // `equiv` with an unknown left side is rejected (issue #264).
+        const auto diags = type_check_should_fail(
+            "fn b(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall x;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv unknown lhs");
+        if (!has_diag_containing(diags, "unknown function 'a' in equiv declaration"))
+        {
+            fail("expected an unknown-lhs equiv diagnostic");
+        }
+    }
+    {
+        // `equiv` with an unknown right side is rejected (issue #264).
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall x;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv unknown rhs");
+        if (!has_diag_containing(diags, "unknown function 'b' in equiv declaration"))
+        {
+            fail("expected an unknown-rhs equiv diagnostic");
+        }
+    }
+    {
+        // `equiv` sides with different arities are rejected (issue #264).
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int, y: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall x;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv arity mismatch");
+        if (!has_diag_containing(diags, "must match both functions' parameter lists exactly"))
+        {
+            fail("expected an equiv arity diagnostic");
+        }
+    }
+    {
+        // `equiv` with the wrong number of bound variables is rejected.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall x, y;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv bound count mismatch");
+        if (!has_diag_containing(diags, "must match both functions' parameter lists exactly"))
+        {
+            fail("expected an equiv bound-count diagnostic");
+        }
+    }
+    {
+        // `equiv` with an unresolvable bound type is rejected (issue #266).
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall v: Nope;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv bad bound type");
+        if (!has_diag_containing(diags, "unknown type 'Nope'"))
+        {
+            fail("expected an unknown bound type diagnostic");
+        }
+    }
+    {
+        // `equiv` bound type matching the left side only is rejected.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Bool) -> Bool {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall v: Int;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv bound mismatch rhs");
+        if (!has_diag_containing(diags, "must match both functions' parameter types"))
+        {
+            fail("expected an equiv bound-type diagnostic");
+        }
+    }
+    {
+        // `equiv` bound type matching the right side only is rejected.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Bool) -> Bool {\n"
+            "  return x;\n"
+            "}\n"
+            "equiv a == b forall v: Bool;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv bound mismatch lhs");
+        if (!has_diag_containing(diags, "must match both functions' parameter types"))
+        {
+            fail("expected an equiv bound-type diagnostic");
+        }
+    }
+    {
+        // `equiv` sides with different return types are rejected.
+        const auto diags = type_check_should_fail(
+            "fn a(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn b(x: Int) -> Bool {\n"
+            "  return true;\n"
+            "}\n"
+            "equiv a == b forall x;\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "equiv result mismatch");
+        if (!has_diag_containing(diags, "must have the same return type"))
+        {
+            fail("expected an equiv result diagnostic");
+        }
+    }
+    {
+        // A call on a call result has no name to resolve (issue #263 M4):
+        // the flow pass walks the callee, then treats the outer call as
+        // unknown without adding diagnostics of its own.
+        type_check_should_fail(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn f(x: Int) -> Int {\n"
+            "  return x;\n"
+            "}\n"
+            "fn g(t: @linear Int, x: Int) -> Int {\n"
+            "  sink(t);\n"
+            "  return f(1)(x);\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "call on a call result");
+    }
+    {
+        // A member-qualified call resolves by member name (issue #265 M6):
+        // the flow pass follows the transition for the named function.
+        type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "fn close(f: File<Open>) -> File<Closed> {\n"
+            "  return f;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  let f: File<Open> = open_raw();\n"
+            "  let g: File<Closed> = m.close(f);\n"
+            "  return 0;\n"
+            "}\n",
+            "member-qualified call");
+    }
+    {
+        // A call on an unknown named function still walks its arguments
+        // (issue #263 M4): the linear use inside counts toward consumption.
+        const auto diags = type_check_should_fail(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn g(t: @linear Int) -> Unit {\n"
+            "  sink(t);\n"
+            "  unknown_fn(t);\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n",
+            "unknown callee walks arguments");
+        if (!has_diag_containing(diags, "unknown function"))
+        {
+            fail("expected an unknown-function diagnostic");
+        }
+    }
+    {
+        // A nested call producing the wrong state fails closed (issue
+        // #263 M4): the inner result cannot satisfy the outer requirement.
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "extern fn is_closed(f: File<Closed>) -> Bool;\n"
+            "fn main() -> Int {\n"
+            "  let b: Bool = is_closed(open_raw());\n"
+            "  if (b) { return 1; }\n"
+            "  return 0;\n"
+            "}\n",
+            "nested call wrong state");
+        if (!has_diag_containing(diags, "this call produces 'Open'"))
+        {
+            fail("expected a nested-call state diagnostic");
+        }
+    }
+    {
+        // A nested call producing no state cannot satisfy a stateful
+        // parameter (issue #263 M4): bind it to a name first.
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn make(x: Int) -> Int;\n"
+            "extern fn close(f: File<Open>) -> File<Closed>;\n"
+            "fn main() -> Int {\n"
+            "  let g: File<Closed> = close(make(0));\n"
+            "  return 0;\n"
+            "}\n",
+            "nested call no state");
+        if (!has_diag_containing(diags, "cannot prove the state of this call's result"))
+        {
+            fail("expected a nested-call unprovable diagnostic");
+        }
+    }
+    {
+        // A linear value consumed on only one branch leaks on the other
+        // (issue #263 M4).
+        const auto diags = type_check_should_fail(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn g(t: @linear Int, c: Bool) -> Unit {\n"
+            "  if (c) {\n"
+            "    sink(t);\n"
+            "  }\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n",
+            "linear consumed on some paths");
+        if (!has_diag_containing(diags, "consumed on some paths but not others"))
+        {
+            fail("expected a partial-consumption diagnostic");
+        }
+    }
+    {
+        // A move inside one branch merges cleanly (issue #263 M4): each
+        // path consumes the value exactly once.
+        type_check_should_succeed(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn g(t: @linear Int, c: Bool) -> Unit {\n"
+            "  if (c) {\n"
+            "    let y: Int = t;\n"
+            "    sink(y);\n"
+            "  } else {\n"
+            "    sink(t);\n"
+            "  }\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n",
+            "move inside one branch");
+    }
+    {
+        // A plain move consumes the source (issue #263 M4).
+        type_check_should_succeed(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn g(t: @linear Int) -> Unit {\n"
+            "  let y: Int = t;\n"
+            "  sink(y);\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n",
+            "linear move then consume");
+    }
+    {
+        // A use inside a loop body cannot be exactly-once (issue #263 M4).
+        const auto diags = type_check_should_fail(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "fn g(t: @linear Int) -> Unit {\n"
+            "  let i: Int = 0;\n"
+            "  while (i < 10) {\n"
+            "    sink(t);\n"
+            "    i = i + 1;\n"
+            "  }\n"
+            "}\n"
+            "fn main() -> Unit {\n"
+            "  return;\n"
+            "}\n",
+            "linear use inside loop");
+        if (!has_diag_containing(diags, "used inside a loop is not supported"))
+        {
+            fail("expected a loop-use diagnostic");
+        }
+    }
+    {
+        // A `for` loop scans every shape in its body (issue #263 M4): the
+        // step block and the match/if/index arms all run through the
+        // loop-body linearity scan without flagging non-linear names.
+        type_check_should_succeed(
+            "extern fn sink(t: @linear Int) -> Unit;\n"
+            "enum E { A; B; }\n"
+            "fn g(t: @linear Int, v: Int) -> Int {\n"
+            "  sink(t);\n"
+            "  let q: [Int; 2] = [0; 2];\n"
+            "  for (i in 0..v) {\n"
+            "    match (E::A) {\n"
+            "      E::A => { q[0] = i; }\n"
+            "      E::B => { q[1] = i; }\n"
+            "    }\n"
+            "    if (i > 50) {\n"
+            "      q[0] = q[0] + 1;\n"
+            "    } else {\n"
+            "      q[1] = q[1] + 1;\n"
+            "    }\n"
+            "  }\n"
+            "  return q[0];\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n",
+            "for loop scans every shape");
+    }
+    {
+        // Rebinding from a tracked name copies its state (issue #263 M4).
+        type_check_should_succeed(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "extern fn close(f: File<Open>) -> File<Closed>;\n"
+            "fn main() -> Int {\n"
+            "  let f: File<Open> = open_raw();\n"
+            "  let h: File<Open> = f;\n"
+            "  let g: File<Closed> = close(h);\n"
+            "  return 0;\n"
+            "}\n",
+            "rebind copies tracked state");
+    }
+    {
+        // Rebinding from an untracked name with a stateful annotation
+        // trusts the annotation (issue #263 M4): the value did not come
+        // from a tracked binding, so the declared state seeds the flow.
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "fn main() -> Int {\n"
+            "  let u: Int = 0;\n"
+            "  let f2: File<Open> = u;\n"
+            "  return 0;\n"
+            "}\n",
+            "rebind from untracked name");
+        if (!has_diag_containing(diags, "mismatch"))
+        {
+            fail("expected a mismatch diagnostic for the untracked rebind");
+        }
+    }
+    {
+        // A stateful-annotated binding from a stateless call trusts the
+        // annotation in the flow pass (the main pass reports the
+        // mismatch separately, issue #263 M4).
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn make_int() -> Int;\n"
+            "fn main() -> Int {\n"
+            "  let h: File<Open> = make_int();\n"
+            "  return 0;\n"
+            "}\n",
+            "stateful let from stateless call");
+        if (!has_diag_containing(diags, "mismatch"))
+        {
+            fail("expected a mismatch diagnostic for the stateless call");
         }
     }
 

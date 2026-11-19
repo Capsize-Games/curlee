@@ -130,5 +130,11 @@ If Curlee later adopts a separate nondeterminism gate, this page must be updated
 ## Implementation status
 
 - Public language-level Python interop is intentionally de-scoped from v1.
+- Issue #241 completed the de-scope: the `python_ffi.call` stub surface
+  (type-checker acceptance, emitter lowering, `std/python.curlee`, host
+  helper) is removed. Every layer now rejects `python_ffi.*` source usage
+  with a deterministic diagnostic. The runner protocol (`handshake`/`echo`),
+  the `PythonCall` opcode, and the `python.ffi`/`python.sandbox` capability
+  gates remain as tested plumbing for a future issue-gated re-introduction.
 - Any future re-introduction must be issue-gated with explicit acceptance criteria for safety,
   determinism boundaries, diagnostics, and tests.

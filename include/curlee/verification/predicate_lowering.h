@@ -176,13 +176,20 @@ struct ArrayMeta
     // std::nullopt for every other array (including a mutable `static`).
     std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
     // For a `const` array with a list literal whose elements are all
-    // compile-time constants only: the exact per-element values, in
-    // order. A read at a compile-time-constant index uses the exact
-    // value directly instead of the weaker min/max fact above. Ingested
-    // arrays and repeat-literal consts do not set this (their per-slot
-    // values are already handled by check_narrowing_store, this ticket's
-    // ingest_bounds reuse, or check_array_let's own per-slot facts for a
-    // local `let`); std::nullopt otherwise.
+    // compile-time constants only, or for an immutable
+    // `ingest(...)`-initialised `static` array (issue #312): the exact
+    // per-element values, in order. A read at a compile-time-constant
+    // index uses the exact value directly instead of the weaker min/max
+    // fact above. An ingested array qualifies only because every store
+    // into it is rejected (the type checker's immutable_globals_ gate
+    // and the verifier's immutable-store rejection), so the decoded
+    // payload is constant for every function that verifies. Repeat
+    // literals do not set this (their per-slot values are already
+    // handled by check_narrowing_store, or check_array_let's own
+    // per-slot facts for a local `let`); std::nullopt otherwise.
+    // Float element kinds never qualify: predicates only model Int
+    // elements (issue #305 phase F3 covers float contracts, not
+    // float array contents).
     std::optional<std::vector<std::int64_t>> const_values;
     // The element struct's name, set only when elem_kind == Struct — how a
     // struct-element array's field reads/writes find the field's own
@@ -327,6 +334,14 @@ struct LoweringContext
     // function applications. Null when the context is not wired to a verifier
     // (predicate calls are then rejected with a diagnostic).
     const GhostFnTable* ghost_fns = nullptr;
+
+    // Typestate tracking (issues #263 M4). `state_vars` maps a state-tracked
+    // binding to its current state-code symbol (an Int constant the verifier
+    // rebinds at transitions); `state_codes` maps a declared state name
+    // (`Open`) to its integer code, so `state(f) == Open` lowers to an Int
+    // equality. Both are empty when the function uses no states.
+    std::unordered_map<std::string_view, z3::expr> state_vars;
+    std::unordered_map<std::string_view, z3::expr> state_codes;
 };
 
 /** @brief Result of lowering: either a z3::expr or a diagnostic on error. */
@@ -363,7 +378,9 @@ using ClauseLoweringResult = std::variant<FloatClauseObligation, curlee::diag::D
  *
  * Exact `Int`/`Bool` sub-clauses lower exactly as `lower_predicate` does; float
  * comparisons lower to their §4.3 step-5 margin form and a `==`/`!=` on a
- * computed float is a span-precise hard error.
+ * computed float is a span-precise hard error, unless the issue #309 opt-in
+ * exact path (`CURLEE_VERIFY_FP=1`, see `fp_exact_enabled`) relaxes it to an
+ * exact, margin-free obligation.
  */
 [[nodiscard]] ClauseLoweringResult lower_predicate_obligation(const curlee::parser::Pred& pred,
                                                               const LoweringContext& ctx);
@@ -404,7 +421,9 @@ using FloatFactResult = std::variant<BranchFacts, curlee::diag::Diagnostic>;
  *
  * Legal only when both operands are exact terms (a parameter or a representable
  * literal, `e == 0`), in which case the result is decided at lowering time. A
- * computed operand has no margin argument and is a span-precise hard error.
+ * computed operand has no margin argument and is a span-precise hard error,
+ * unless the issue #309 opt-in exact path (`CURLEE_VERIFY_FP=1`, see
+ * `fp_exact_enabled`) relaxes it to an exact, margin-free obligation.
  */
 [[nodiscard]] FloatFactResult float_equality_facts(const LoweringContext& ctx,
                                                    curlee::lexer::TokenKind op,

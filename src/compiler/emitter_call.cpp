@@ -388,24 +388,7 @@ namespace curlee::compiler
         }
         return false;
     }
-    bool Emitter::try_emit_python_ffi_call(const CallExpr& expr, Span span)
-    {
-        const auto* callee_member = std::get_if<MemberExpr>(
-            &expr.callee->node);
-        if (callee_member == nullptr || callee_member->base == nullptr)
-        {
-            return false;
-        }
-        const auto* base_name =
-            std::get_if<curlee::parser::NameExpr>(&callee_member->base->node);
-        if (base_name != nullptr && base_name->name == "python_ffi" &&
-            callee_member->member == "call")
-        {
-            chunk_.emit(OpCode::PythonCall, span);
-            return true;
-        }
-        return false;
-    }
+
     void Emitter::emit_scoped_enum_call(const CallExpr& expr,
         const ScopedNameExpr& callee,
                                        Span span)
@@ -550,11 +533,8 @@ namespace curlee::compiler
             return;
         }
 
-        // Builtin: print(<expr>)
-        if (try_emit_python_ffi_call(expr, span))
-        {
-            return;
-        }
+        // python_ffi.* is not part of the Curlee v1 surface: it falls
+        // through to the unknown-qualifier diagnostic in resolve_call_target.
         const auto target = resolve_call_target(expr, span);
         if (!target.has_value())
         {

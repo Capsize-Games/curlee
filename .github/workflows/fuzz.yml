@@ -51,7 +51,7 @@ jobs:
         run: cmake --preset linux-debug -DCURLEE_ENABLE_FUZZING=ON
 
       - name: Build fuzz targets
-        run: cmake --build --preset linux-debug --target curlee_lexer_fuzz curlee_parser_fuzz curlee_bundle_fuzz
+        run: cmake --build --preset linux-debug --target curlee_lexer_fuzz curlee_parser_fuzz curlee_bundle_fuzz curlee_chunk_codec_fuzz curlee_vm_fuzz curlee_emitter_fuzz
 
       - name: Run bounded fuzzing
         # ASan reserves large virtual shadow ranges. Only this step gets the
@@ -60,7 +60,7 @@ jobs:
         env:
           ARTIFACT_DIR: ${{ runner.temp }}/curlee-fuzz-artifacts/
         run: |
-          mkdir -p "$ARTIFACT_DIR/lexer" "$ARTIFACT_DIR/parser" "$ARTIFACT_DIR/bundle"
+          mkdir -p "$ARTIFACT_DIR/lexer" "$ARTIFACT_DIR/parser" "$ARTIFACT_DIR/bundle" "$ARTIFACT_DIR/chunk_codec" "$ARTIFACT_DIR/vm" "$ARTIFACT_DIR/emitter"
 
           # Fixed seeds + fixed time budget => reduces nondeterministic flakes.
           timeout 120s ./build/linux-debug/curlee_lexer_fuzz \
@@ -78,3 +78,21 @@ jobs:
             -seed=1 -max_total_time=30 -max_len=4096 \
             -rss_limit_mb=512 -malloc_limit_mb=128 \
             -artifact_prefix="$ARTIFACT_DIR/bundle/"
+
+          # Encoded chunks are untrusted input too: fuzz the chunk decoder,
+          # then the decoded-chunk -> VM chain with a small fuel budget,
+          # then the bytecode emitter over arbitrary source text.
+          timeout 120s ./build/linux-debug/curlee_chunk_codec_fuzz \
+            -seed=1 -max_total_time=30 -max_len=4096 \
+            -rss_limit_mb=512 -malloc_limit_mb=128 \
+            -artifact_prefix="$ARTIFACT_DIR/chunk_codec/"
+
+          timeout 120s ./build/linux-debug/curlee_vm_fuzz \
+            -seed=1 -max_total_time=30 -max_len=4096 \
+            -rss_limit_mb=512 -malloc_limit_mb=128 \
+            -artifact_prefix="$ARTIFACT_DIR/vm/"
+
+          timeout 120s ./build/linux-debug/curlee_emitter_fuzz \
+            -seed=1 -max_total_time=30 -max_len=4096 \
+            -rss_limit_mb=512 -malloc_limit_mb=128 \
+            -artifact_prefix="$ARTIFACT_DIR/emitter/"

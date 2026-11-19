@@ -182,7 +182,7 @@ static void check_codegen_static_const_and_link()
                                              "}\n",
                                              "link i386 float");
     const auto link_result = curlee::codegen::codegen_freestanding_c(
-        parsed_link.program, nullptr, true, true);
+        parsed_link.program, nullptr, true, nullptr);
     using Diags = std::vector<curlee::diag::Diagnostic>;
     if (!std::holds_alternative<Diags>(link_result))
     {

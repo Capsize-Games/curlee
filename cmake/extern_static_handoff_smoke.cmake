@@ -77,7 +77,7 @@ endif()
 #    hosted driver.
 execute_process(
   COMMAND "${curlee_cc}" -ffreestanding -fno-builtin -nostdlib -std=c11
-    -mno-sse -mno-sse2 -c "${_c_file}" -o "${curlee_workdir}/handoff.o"
+    -msse2 -ffp-contract=off -c "${_c_file}" -o "${curlee_workdir}/handoff.o"
   RESULT_VARIABLE _cc_rc
   OUTPUT_VARIABLE _cc_out
   ERROR_VARIABLE _cc_err

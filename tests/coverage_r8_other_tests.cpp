@@ -58,9 +58,12 @@ static void check_type_h()
     check(Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8, .element_name = "X"} == Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8, .element_name = "X"}, "L105 phys eq");
     check(to_string(static_cast<TypeKind>(99)) == "<unknown>", "L181 unknown");
     check(to_string(TypeKind::Int) == "Int", "L181 valid");
-    const Type arr_named{TypeKind::Array, "", TypeKind::U8, "U8", 4};
+    const Type arr_named{.kind = TypeKind::Array,
+                         .element_kind = TypeKind::U8,
+                         .element_name = "U8",
+                         .array_len = std::uint64_t{4}};
     check(to_display_string(arr_named) == "[U8; 4]", "L215 named+len");
-    const Type arr_kind{TypeKind::Array, "", TypeKind::U16};
+    const Type arr_kind{.kind = TypeKind::Array, .element_kind = TypeKind::U16};
     check(to_display_string(arr_kind) == "[U16; <unknown>]", "L215/223 kind");
     Type slice = arr_named;
     slice.is_slice = true;

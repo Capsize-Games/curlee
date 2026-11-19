@@ -80,6 +80,129 @@ int main()
         }
     }
 
+    // Timeout control (issue #264): the default is disabled, setting a
+    // bound records it, and a bounded check still decides easy queries.
+    {
+        Solver s;
+        if (s.timeout_ms() != 0)
+        {
+            fail("expected the solver timeout to default to disabled");
+        }
+        s.set_timeout_ms(60000);
+        if (s.timeout_ms() != 60000)
+        {
+            fail("expected the solver timeout to record the bound");
+        }
+        auto& ctx = s.context();
+        z3::expr x = ctx.int_const("x");
+        s.add(x > 0);
+        s.add(x < 2);
+        if (s.check() != CheckResult::Sat)
+        {
+            fail("expected a bounded check to stay decidable");
+        }
+        s.set_timeout_ms(0);
+        if (s.timeout_ms() != 0)
+        {
+            fail("expected the solver timeout to disable again");
+        }
+    }
+
+    // Assumptions with an unsat core (issue #264): the tracked subset
+    // driving Unsat is extractable, and the core is empty otherwise.
+    {
+        Solver s;
+        auto& ctx = s.context();
+        z3::expr x = ctx.int_const("x");
+        z3::expr assume_eq = (x == 1);
+        s.add(x == 2);
+        s.assume(assume_eq);
+        if (s.check_with_assumptions() != CheckResult::Unsat)
+        {
+            fail("expected Unsat under a conflicting assumption");
+        }
+        const auto core = s.unsat_core();
+        if (core.empty())
+        {
+            fail("expected a non-empty unsat core");
+        }
+        bool names_assumption = false;
+        for (const auto& entry : core)
+        {
+            if (entry.find("x") != std::string::npos)
+            {
+                names_assumption = true;
+            }
+        }
+        if (!names_assumption)
+        {
+            fail("expected the unsat core to name the assumption");
+        }
+        s.clear_assumptions();
+        if (s.check() != CheckResult::Sat)
+        {
+            fail("expected Sat without the conflicting assumption");
+        }
+        if (!s.unsat_core().empty())
+        {
+            fail("expected no core without a tracked Unsat");
+        }
+    }
+
+    // A reason string is readable after a check (issue #264): the
+    // query stays decidable here, so only the API shape is asserted
+    // and no Unknown is forced.
+    {
+        Solver s;
+        s.set_timeout_ms(60000);
+        auto& ctx = s.context();
+        z3::expr x = ctx.int_const("x");
+        s.add(x > 0);
+        if (s.check() != CheckResult::Sat)
+        {
+            fail("expected Sat before reading the reason");
+        }
+        (void)s.reason_unknown();
+    }
+
+    // The const unsat_core() overload after a Sat check is empty
+    // (issue #266): the not-Unsat arm returns before touching the solver.
+    {
+        Solver s;
+        auto& ctx = s.context();
+        z3::expr y = ctx.int_const("y");
+        s.add(y == 1);
+        if (s.check() != CheckResult::Sat)
+        {
+            fail("expected Sat for the const-core probe");
+        }
+        const Solver& view = s;
+        if (!view.unsat_core().empty())
+        {
+            fail("expected no core after Sat through const access");
+        }
+    }
+
+    // The const overload with enable_unsat_core reports the tracked core
+    // (issue #266): the enabled arm proceeds past the gate.
+    {
+        Solver s;
+        auto& ctx = s.context();
+        z3::expr z = ctx.int_const("z");
+        s.enable_unsat_core();
+        s.assume(z == 1);
+        s.assume(z == 2);
+        if (s.check_with_assumptions() != CheckResult::Unsat)
+        {
+            fail("expected Unsat for the const enabled-core probe");
+        }
+        const Solver& view = s;
+        if (view.unsat_core().empty())
+        {
+            fail("expected the tracked core through const access when enabled");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

@@ -1,0 +1,5 @@
+// Dep module for the cross-module precondition cases (issue #265).
+// Only calls that prove `x >= 0` from the caller's facts verify.
+fn get(x: Int) -> Int [ requires x >= 0; ] {
+  return x;
+}

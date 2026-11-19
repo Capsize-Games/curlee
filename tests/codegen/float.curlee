@@ -8,8 +8,9 @@
 //
 // This fixture deliberately uses float parameters and a float return so the
 // mapping is pinned for signatures too; compiling it requires the target's SSE
-// register classes (the kernel boot flag set `-mno-sse` cannot express float
-// returns — see the F2 notes in plans/issues/10-float-type-verification.md).
+// register classes (the pre-#314 kernel boot flag set `-mno-sse` could not
+// express float returns — see the F2 notes in
+// plans/issues/10-float-type-verification.md).
 fn scale(v : F64) -> F64
 {
     return 3.0 * v;

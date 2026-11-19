@@ -1,0 +1,11 @@
+// Issue #263 (M4): exactly-once `@linear` consumption (positive).
+//
+// Mirrors examples/linear_capability.curlee: the token is consumed exactly
+// once, so type checking succeeds.
+fn consume(tok: @linear Int) -> Int {
+  return tok;
+}
+
+fn main() -> Int {
+  return consume(1);
+}

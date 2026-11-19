@@ -399,6 +399,131 @@ static void check_cli_bad_args_check_invalid_define_value()
         expect_contains(err, kDefineUsage + "BAD", "stderr");
     }
 }
+
+// build: missing value after --opt-level (issue #291).
+static void check_cli_bad_args_build_missing_value_after_opt_level()
+{
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "--opt-level"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for missing --opt-level value");
+        }
+        expect_contains(err, "error: expected level after --opt-level",
+                        "stderr");
+    }
+}
+
+// build: empty --opt-level= (issue #291).
+static void check_cli_bad_args_build_empty_opt_level()
+{
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "--opt-level="}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for empty --opt-level=");
+        }
+        expect_contains(err, "error: expected level after --opt-level=",
+                        "stderr");
+    }
+}
+
+// build: unsupported --opt-level values are rejected (issue #291).
+static void check_cli_bad_args_build_unsupported_opt_level()
+{
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--opt-level", "9", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for bad --opt-level value");
+        }
+        expect_contains(err, "error: unsupported opt level: 9", "stderr");
+    }
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--opt-level=O2", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for bad --opt-level= value");
+        }
+        expect_contains(err, "error: unsupported opt level: O2", "stderr");
+    }
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "-O9", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for bad -O value");
+        }
+        expect_contains(err, "error: unsupported opt level: 9", "stderr");
+    }
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "-O", "x.curlee"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for bare -O");
+        }
+        expect_contains(err, "error: expected level after -O", "stderr");
+    }
+}
+
+// build: every documented --opt-level and the -O alias parse (issue #291).
+// No entry file is given, so parsing succeeds and the missing-entry usage
+// error (not an opt-level error) proves the level was accepted.
+static void check_cli_bad_args_build_valid_opt_levels()
+{
+    const char* levels[] = {"0", "1", "2", "3", "s", "z"};
+    for (const char* level : levels)
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--opt-level", level}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for valid --opt-level w/o entry");
+        }
+        expect_contains(err, "error: expected curlee build", "stderr");
+    }
+    {
+        std::string out;
+        std::string err;
+        const int rc =
+            run_cli_capture({"curlee", "build", "-O2"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for valid -O2 w/o entry");
+        }
+        expect_contains(err, "error: expected curlee build", "stderr");
+    }
+    {
+        std::string out;
+        std::string err;
+        const int rc = run_cli_capture(
+            {"curlee", "build", "--opt-level=s"}, out, err);
+        if (rc != 2)
+        {
+            fail("expected usage exit code for valid --opt-level= w/o entry");
+        }
+        expect_contains(err, "error: expected curlee build", "stderr");
+    }
+}
 int run_cli_bad_args_added_tests()
 {
     check_cli_bad_args_build_empty_output();
@@ -424,6 +549,10 @@ int run_cli_bad_args_added_tests()
     check_cli_bad_args_check_bare_define();
     check_cli_bad_args_check_valid_define_with_a_missing_file();
     check_cli_bad_args_check_invalid_define_value();
+    check_cli_bad_args_build_missing_value_after_opt_level();
+    check_cli_bad_args_build_empty_opt_level();
+    check_cli_bad_args_build_unsupported_opt_level();
+    check_cli_bad_args_build_valid_opt_levels();
     std::cout << "OK\n";
     return 0;
 }

@@ -88,6 +88,10 @@ replace that boundary with a release-enabled check and add a regression test.
   See `docs/quality-checks.md`.
 - Keep the coverage gate green (CI enforces 100% over the non-excluded
   surface). Avoid `GCOVR_EXCL_LINE` markers where a real test is possible.
+  The marker total is ratcheted (`exclusion_total` in
+  `scripts/quality/coverage_baseline.json`) and must not grow;
+  `scripts/coverage.sh` records the count in
+  `build/coverage/exclusion-markers.json`.
 
 ## Commit and PR process
 

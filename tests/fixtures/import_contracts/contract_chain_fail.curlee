@@ -1,0 +1,6 @@
+// Negative: the callee's ensures (4) cannot prove the next requires.
+import contract_chain_dep;
+
+fn main() -> Int {
+  return contract_chain_dep.use(contract_chain_dep.make(3));
+}

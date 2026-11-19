@@ -27,7 +27,6 @@ examples/llm-few-shot/23_struct_array.curlee::main
 stdlib/v1/std/fs.curlee::read_text
 stdlib/v1/std/fs.curlee::write_text
 stdlib/v1/std/io.curlee::read_line
-stdlib/v1/std/python.curlee::call0
 stdlib/v1/std/tty.curlee::clear
 stdlib/v1/std/tty.curlee::flush
 stdlib/v1/std/tty.curlee::write_at

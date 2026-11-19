@@ -1,0 +1,11 @@
+// Issue #263 (M4): double use of a `@linear` value is a type error.
+//
+// `tok` is consumed twice; linearity demands exactly once.
+fn consume(tok: @linear Int) -> Int {
+  print(tok);
+  return tok;
+}
+
+fn main() -> Int {
+  return consume(1);
+}

@@ -2,8 +2,8 @@
 // F1 (issue #305): out-of-scope float constructs are span-precise hard errors.
 // There are no implicit numeric conversions (Int <-> F32/F64 and F32 <-> F64
 // must be written as f32()/f64()), `%` and the bitwise operators are not
-// defined on floats, `Float` is not a type name, and float array element kinds
-// are not in the MVP allowlist.
+// defined on floats, and `Float` is not a type name. Float arrays (issue
+// #310) are in scope; the `[Int; 2] = [0.5; 2]` mix stays a hard error.
 fn main() -> Int
 {
     let a : F64 = 1.5;

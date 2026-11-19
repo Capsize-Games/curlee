@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import argparse
+import json
 import re
 import subprocess
 from collections import Counter
@@ -117,6 +119,47 @@ def unpaired_marker_errors(path: str, text: str) -> list[str]:
     return errors
 
 
+def count_markers(text: str) -> Counter[str]:
+    """All exclusion markers found in one source text."""
+    return Counter(MARKER.findall(text))
+
+
+def merge_counts(
+    markers: Counter[str],
+    files: Counter[str],
+    name: str,
+    found: Counter[str],
+) -> None:
+    """Fold one file's marker counts into the running totals."""
+    markers.update(found)
+    if found:
+        files[name] += sum(found.values())
+
+
+def report_payload(
+    markers: Counter[str],
+    files: Counter[str],
+) -> dict[str, object]:
+    """JSON-serializable marker report for the coverage report dir."""
+    return {
+        "total": sum(markers.values()),
+        "by_marker": dict(sorted(markers.items())),
+        "by_file": {path: files[path] for path in sorted(files)},
+    }
+
+
+def write_report(
+    path: str | Path,
+    markers: Counter[str],
+    files: Counter[str],
+) -> None:
+    """Write the marker count next to the coverage summary (issue #249)."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(report_payload(markers, files), indent=2)
+    target.write_text(text + "\n", encoding="utf-8")
+
+
 def inventory() -> tuple[Counter[str], Counter[str], list[str]]:
     markers: Counter[str] = Counter()
     files: Counter[str] = Counter()
@@ -133,22 +176,32 @@ def inventory() -> tuple[Counter[str], Counter[str], list[str]]:
         if path.suffix not in SOURCE_SUFFIXES:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
-        found = MARKER.findall(text)
-        markers.update(found)
+        found = count_markers(text)
+        merge_counts(markers, files, name, found)
         if found:
-            files[name] += len(found)
             errors.extend(unpaired_marker_errors(name, text))
             errors.extend(plain_marker_errors(name, text))
     return markers, files, errors
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(
+        description="Report coverage exclusion markers."
+    )
+    parser.add_argument(
+        "--json-out",
+        default="",
+        help="Write the marker count report to this path.",
+    )
+    args = parser.parse_args()
     markers, files, errors = inventory()
     print(f"Coverage exclusion markers: {sum(markers.values())} across {len(files)} files")
     for marker, count in sorted(markers.items()):
         print(f"  {marker}: {count}")
     for path, count in sorted(files.items()):
         print(f"  {path}: {count}")
+    if args.json_out:
+        write_report(args.json_out, markers, files)
     if errors:
         for error in errors:
             print(f"{error}")

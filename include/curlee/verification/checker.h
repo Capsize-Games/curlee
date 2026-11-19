@@ -61,6 +61,11 @@ using VerificationResult = std::variant<Verified, std::vector<curlee::diag::Diag
  * @param out_unproven_narrowing_stores When non-null, filled the same way as
  *   `out_unproven_array_accesses`, for the narrowing-store obligation (see
  *   `UnprovenNarrowingStore`).
+ * @param enforce_interfaces When true (the default), explicit `interface`
+ *   declarations are proved against the merged implementation. Pass false
+ *   when verifying a single imported module bottom-up (issue #265): its
+ *   interfaces name functions that only become visible after merging, so
+ *   conformance is deferred to the merged verification.
  */
 [[nodiscard]] VerificationResult verify(
     const curlee::parser::Program& program,
@@ -68,6 +73,7 @@ using VerificationResult = std::variant<Verified, std::vector<curlee::diag::Diag
     std::vector<curlee::diag::Diagnostic>* out_notes = nullptr,
     std::vector<curlee::source::Span>* out_unproven_array_accesses = nullptr,
     std::vector<UnprovenNarrowingStore>* out_unproven_narrowing_stores =
-        nullptr);
+        nullptr,
+    bool enforce_interfaces = true);
 
 } // namespace curlee::verification

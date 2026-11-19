@@ -9,9 +9,12 @@
 //   1. Detect the boot protocol (see below) and, when entered in 32-bit
 //      protected mode, switch to 64-bit long mode.
 //   2. Zero the .bss section (symbols __bss_start / __bss_end from linker.ld).
-//   3. Set the stack pointer to __stack_top (a static .bss-reserved region).
-//   4. Call curlee_main (the codegen entry point; see codegen.cpp).
-//   5. On return, disable interrupts and halt forever (deterministic exit).
+//   3. Enable SSE (clear CR0.EM, set CR0.MP, CR4.OSFXSR, CR4.OSXMMEXCPT)
+//      so the kernel's SSE2 codegen (float kernels, `{0}` zero-fills)
+//      runs the way the x86_64 SysV ABI assumes (issue #314).
+//   4. Set the stack pointer to __stack_top (a static .bss-reserved region).
+//   5. Call curlee_main (the codegen entry point; see codegen.cpp).
+//   6. On return, disable interrupts and halt forever (deterministic exit).
 //
 // Entry modes (the SAME 64-bit kernel must boot through either):
 //   - QEMU PVH loader: the PVH boot protocol permits entering directly in
@@ -161,7 +164,18 @@ _start:
     jmp 1b
 2:
 .L64:
-    // Common 64-bit path: set stack, call the entry point, halt forever.
+    // Common 64-bit path: enable SSE, set stack, call the entry point,
+    // halt forever. The x86_64 SysV ABI assumes SSE/SSE2 are usable on
+    // entry; the CPU boots with them disabled, so the stub enables them
+    // (issue #314): CR0.EM (bit 2) clear, CR0.MP (bit 1) set, CR4.OSFXSR
+    // (bit 9) and CR4.OSXMMEXCPT (bit 10) set.
+    mov %cr0, %rax
+    and $-5, %rax                 // clear CR0.EM (~4 sign-extended to 64 bits)
+    or $0x2, %rax                 // set CR0.MP
+    mov %rax, %cr0
+    mov %cr4, %rax
+    or $0x600, %rax               // CR4.OSFXSR | CR4.OSXMMEXCPT
+    mov %rax, %cr4
     movabs $__stack_top, %rsp
     xor %rbp, %rbp
     call curlee_main

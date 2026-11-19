@@ -10,6 +10,7 @@ requirements are in [platform support](platform-support.md).
 | --- | --- | --- |
 | Functions, assignment, conditionals and loops | VM and freestanding C | `tests/run/`, `tests/codegen/` |
 | Imports, aliases and shared declarations | One merged program; duplicate names and cycles are rejected | [Modules](modules.md), `tests/cli_check_import_*` |
+| Cross-module contracts and explicit interfaces | Retained imported contracts; `Post => Pre` chaining; bottom-up verification; `interface` conformance (scalar clauses) | [Modules](modules.md), `tests/fixtures/import_contracts/`, `tests/cli_check_import_contract_tests.cpp` |
 | Integer and Boolean expressions | Arithmetic, bitwise operations and comparisons | `tests/codegen/bitwise.curlee`, `scripts/verify_trunc_divmod.sh` |
 | Fixed-size integer arrays | Local and module bindings, indexed reads/writes; reference parameters have separate alias rules | [Contracts](contract-language.md), `scripts/verify_ref_array.sh` |
 | Scalar constants and array list literals | Compile-time constants; a list-initialized `static` remains mutable | `tests/cli_check_const_*`, `tests/cli_check_static_list_tests.cpp` |
@@ -17,6 +18,7 @@ requirements are in [platform support](platform-support.md).
 | Integer `.npy` ingestion | Build-time loading into fixed-size module arrays | `tests/ingest_robustness_tests.cpp`, [ingestion design](../plans/issues/11-constant-array-ingestion.md) |
 | Physical memory, port I/O and extern functions | Freestanding trust boundaries; require the documented capabilities and unsafe context | `tests/audit/`, [execution](Running-Programs.md) |
 | Hosted I/O and containers | Supported VM builtins and standard-library wrappers; unavailable to freestanding C | `stdlib/v1/std/`, `tests/vm_tests.cpp` |
+| Typestates and `@linear` parameters | `state` machines, `File<Open>` arguments, signature-declared transitions, exactly-once consumption; states erase to opaque handles in freestanding C | [Syntax](Language-Syntax.md), `tests/fixtures/check_state_*.curlee`, `tests/fixtures/check_linear_*.curlee` |
 
 The table identifies tested feature families; it does not promise every
 combination is supported. Fixed-size arrays do not imply dynamically sized
@@ -28,7 +30,9 @@ The [verification scope](Verification-Scope.md) describes the implemented
 model and known gaps. Contracts include `requires`, `ensures`, refinements,
 bounded `forall`, frame clauses, array reads and static-array invariants.
 [Loop contracts](loop-contracts.md) and [fuel contracts](fuel-contracts.md)
-describe their separate obligations and limits.
+describe their separate obligations and limits. Relational `equiv`
+declarations are proved by product construction within the straight-line
+fragment; loop-bearing equivalence fails closed.
 
 A successful proof concerns the declared property under that model. It does
 not establish hardware behavior, external function bodies, integer overflow

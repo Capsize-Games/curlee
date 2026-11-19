@@ -333,11 +333,127 @@ void check_pred_member_needs_field_name()
     }
 }
 
+void check_interface_cases()
+{
+    // A well-formed interface records the module path and its body-less
+    // entries, and dumps back to the same declaration shape.
+    {
+        // The AST borrows the source text: keep it alive while the
+        // program's views (path segments, names) are compared below.
+        const std::string src =
+            "interface m.mod {\n"
+            "  fn get(x: Int) -> Int [ requires x >= 0; ensures result >= 0; ];\n"
+            "  fn put(x: Int) -> Int;\n"
+            "}\n"
+            "fn main() -> Int {\n"
+            "  return 0;\n"
+            "}\n";
+        curlee::parser::Program program = parse_ok(src, "interface declaration");
+        if (program.interfaces.size() != 1)
+        {
+            fail("expected one interface declaration");
+        }
+        const curlee::parser::InterfaceDecl& iface = program.interfaces[0];
+        if (iface.path.size() != 2 || iface.path[0] != "m" || iface.path[1] != "mod")
+        {
+            fail("expected interface path m.mod");
+        }
+        if (iface.entries.size() != 2)
+        {
+            fail("expected two interface entries");
+        }
+        if (iface.entries[0].name != "get" || !iface.entries[0].is_extern ||
+            !iface.entries[0].body.stmts.empty())
+        {
+            fail("expected a body-less get entry");
+        }
+        if (iface.entries[0].requires_clauses.size() != 1 ||
+            iface.entries[0].ensures.size() != 1)
+        {
+            fail("expected recorded requires/ensures on the get entry");
+        }
+        const std::string dumped = curlee::parser::dump(program);
+        if (dumped.find("interface m.mod {") == std::string::npos ||
+            dumped.find("fn get(x: Int) -> Int") == std::string::npos ||
+            dumped.find("fn put(x: Int) -> Int") == std::string::npos)
+        {
+            fail("expected interface dump round-trip");
+        }
+    }
+
+    // An interface before the imports violates the imports-first rule.
+    if (!parse_fails_with("interface m { fn f() -> Int; }\nimport m;\n",
+                           "import declarations must appear before"))
+    {
+        fail("expected interface before import to fail");
+    }
+    if (!parse_fails_with("interface { fn f() -> Int; }\n", "expected module name"))
+    {
+        fail("expected interface without a name to fail");
+    }
+    if (!parse_fails_with("interface m. { fn f() -> Int; }\n",
+                           "expected identifier after '.' in interface path"))
+    {
+        fail("expected dangling interface path dot to fail");
+    }
+    if (!parse_fails_with("interface m fn f() -> Int;\n",
+                           "expected '{' after interface path"))
+    {
+        fail("expected interface without '{' to fail");
+    }
+    if (!parse_fails_with("interface m { let x = 1; }\n",
+                           "expected 'fn' entry in interface block"))
+    {
+        fail("expected non-fn interface entry to fail");
+    }
+    if (!parse_fails_with("interface m { fn f() -> Int }\n",
+                           "expected ';' after interface entry"))
+    {
+        fail("expected interface entry without ';' to fail");
+    }
+    if (!parse_fails_with("interface m { extern fn f() -> Int; }\n",
+                           "expected 'fn'"))
+    {
+        fail("expected extern fn in an interface to fail");
+    }
+    if (!parse_fails_with("interface m { fn f() -> Int;\n", "expected '}'"))
+    {
+        fail("expected unterminated interface block to fail");
+    }
+    if (!parse_fails_with(
+            "interface m { fn f() -> Int [ ghost let g = 1; ]; }\n",
+            "cannot declare 'ghost let'"))
+    {
+        fail("expected ghost let in an interface entry to fail");
+    }
+    if (!parse_fails_with("interface m { fn f() -> Int [ fuel 10; ]; }\n",
+                           "cannot declare a 'fuel' bound"))
+    {
+        fail("expected fuel in an interface entry to fail");
+    }
+    if (!parse_fails_with("interface m { fn f() -> Int [ modifies a; ]; }\n",
+                           "cannot declare a 'modifies' clause"))
+    {
+        fail("expected modifies in an interface entry to fail");
+    }
+    if (!parse_fails_with("interface m { fn f() -> Int [ strict_overflow; ]; }\n",
+                           "cannot use 'strict_overflow'"))
+    {
+        fail("expected strict_overflow in an interface entry to fail");
+    }
+    if (!parse_fails_with("interface m { fn f() -> Int; fn f() -> Int; }\n",
+                           "duplicate interface entry 'f'"))
+    {
+        fail("expected duplicate interface entries to fail");
+    }
+}
+
 void run_parser_added_cases_3()
 {
     check_ghost_let_errors();
     check_statement_expr_errors();
     check_phys_port_errors();
+    check_interface_cases();
 }
 
 static void expect_induction_error(const std::string& src, const char* what)

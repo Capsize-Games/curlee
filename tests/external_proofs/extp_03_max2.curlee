@@ -1,0 +1,20 @@
+// Pattern: maximum of two inputs (a standard contract-composition example
+// in verification textbooks). Both branches discharge both postconditions
+// with linear facts only.
+// expect: pass
+
+fn max2(x: Int, y: Int) -> Int
+  [ ensures result >= x && result >= y;
+    ensures result == x || result == y; ]
+{
+  if (x < y) {
+    return y;
+  }
+  return x;
+}
+
+fn main() -> Int {
+  let a: Int = max2(3, 7);
+  let b: Int = max2(9, 2);
+  return a + b;
+}

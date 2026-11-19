@@ -1,0 +1,9 @@
+// Issue #263 (M4): a `@linear` value that is never consumed is a type
+// error. The body drops `tok` without using it.
+fn consume(tok: @linear Int) -> Unit {
+  return;
+}
+
+fn main() -> Unit {
+  return;
+}

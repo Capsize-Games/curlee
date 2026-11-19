@@ -53,6 +53,16 @@ enum class TokenKind
     KwDecreases,
     KwFuel,
 
+    // Zero-external-test roadmap milestones M4-M6 (issues #263-#265):
+    // `state` declares a typestate-tracked nominal type, `equiv` a
+    // relational equivalence obligation, `interface` an explicit
+    // cross-module contract seam. Reserved words (like `ghost`/`fuel`
+    // before them); member-access positions still accept them as field
+    // names (see the parser's member-access allowance).
+    KwState,
+    KwEquiv,
+    KwInterface,
+
     KwUnsafe,
     KwCap,
     KwImport,
@@ -79,6 +89,10 @@ enum class TokenKind
     Comma,
     Colon,
     ColonColon,
+    // `@` introduces a parameter annotation (`@linear`, issue #263 M4).
+    // A standalone punctuation token (like `~`/`%` before it); `@` outside
+    // a parameter annotation is a parse error, never silently ignored.
+    At,
     Dot,
     // `..`, the half-open range operator in `for (i in a..b) { ... }`. The
     // lexer must not commit to a float literal's fractional part when the
@@ -113,6 +127,7 @@ enum class TokenKind
 
     AndAnd,
     OrOr,
+
 };
 
 /** @brief Representation of a token with kind, lexeme and source span. */
@@ -179,6 +194,12 @@ struct Token
         return "kw_decreases";
     case TokenKind::KwFuel:
         return "kw_fuel";
+    case TokenKind::KwState:
+        return "kw_state";
+    case TokenKind::KwEquiv:
+        return "kw_equiv";
+    case TokenKind::KwInterface:
+        return "kw_interface";
 
     case TokenKind::KwUnsafe:
         return "kw_unsafe";
@@ -227,6 +248,8 @@ struct Token
         return "colon";
     case TokenKind::ColonColon:
         return "colon_colon";
+    case TokenKind::At:
+        return "at";
     case TokenKind::Dot:
         return "dot";
     case TokenKind::DotDot:

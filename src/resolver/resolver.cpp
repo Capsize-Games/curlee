@@ -108,6 +108,8 @@ class Resolver
     {
     }
 
+    [[nodiscard]] ModuleRegistry take_registry() { return std::move(registry_); }
+
     [[nodiscard]] ResolveResult run(const curlee::parser::Program& program)
     {
         // Root scope: imports, functions, and all top-level declarations live here.
@@ -124,6 +126,22 @@ class Resolver
         for (const auto& f : program.functions)
         {
             declare(f.name, f.span, "duplicate function");
+        }
+        // Interface methods (issue #265 M6) are callable through the seam,
+        // but the seam describes the same-named merged implementation: the
+        // function declaration already holds the name, so entries are not
+        // re-declared here. A use of the name resolves to the function;
+        // entry-vs-entry clashes are reported by the type checker, which
+        // sees every seam.
+        // State names (issue #263 M4) need no declaration: `state(f)` and
+        // bare state names (`Open`) in contracts resolve to the verifier's
+        // state lattice, not to a value binding.
+        for (const auto& s : program.states)
+        {
+            for (const auto& st : s.states)
+            {
+                state_names_.insert(st);
+            }
         }
 
         statics_by_name_.clear();
@@ -145,6 +163,27 @@ class Resolver
         {
             resolve_function(f);
         }
+        // Interface method contracts resolve like function contracts (the
+        // methods are trusted seams with empty bodies, resolved here so
+        // contract names bind in the method's own parameter scope).
+        for (const auto& iface : program.interfaces)
+        {
+            for (const auto& m : iface.entries)
+            {
+                resolve_function(m);
+            }
+        }
+        // Equivalence sides must name declared functions (issue #264 M5);
+        // recording the uses keeps navigation consistent with calls.
+        for (const auto& e : program.equivs)
+        {
+            use_name(e.lhs, e.span);
+            use_name(e.rhs, e.span);
+        }
+
+        // Explicit imported-module contract interfaces (issue #265): each
+        // entry resolves exactly like a body-less signature.
+        resolve_interfaces(program);
 
         if (!diagnostics_.empty())
         {
@@ -176,14 +215,32 @@ class Resolver
     std::unordered_map<std::string_view, const curlee::parser::StaticVarDecl*>
         statics_by_name_;
 
+    // Declared state names (`Open`, ...), collected from this program's
+    // own `state` declarations before bodies resolve (issue #263 M4).
+    std::unordered_set<std::string_view> state_names_;
+
     struct ModuleInfo
     {
         // Exported symbol names defined in the imported module.
         std::unordered_map<std::string_view, Def> exports;
+        // Retained definitions (issue #265 M6): the full function ASTs —
+        // signatures, contracts and bodies — of the imported module's own
+        // functions, so post-state composition can reason about imported
+        // contracts without re-parsing. Points into imported_programs_.
+        std::vector<const curlee::parser::Function*> functions;
     };
 
+    // Retained imported-module contracts (issue #265): owns every imported
+    // source and program so the `Function` pointers handed to the registry
+    // stay valid for the resolver's lifetime.
+    ModuleRegistry registry_;
     // Own imported module contents so parsed AST string_views remain valid.
     std::vector<curlee::source::SourceFile> imported_files_;
+    // Retained parsed modules backing ModuleInfo::functions (issue #265 M6).
+    // Populated by reference to the registry-owned program (see run());
+    // the pointers are never read after this pass, so registry growth
+    // cannot dangle a live use.
+    std::vector<curlee::parser::Program> imported_programs_;
     // module path (e.g. "foo.bar") -> module info
     std::unordered_map<std::string, ModuleInfo> modules_by_path_;
     // alias name (e.g. "baz") -> module path key in modules_by_path_
@@ -202,6 +259,9 @@ class Resolver
 
     void resolve_imports(const curlee::parser::Program& program)
     {
+        // One retained program per import at most: reserve so stored
+        // programs never move after ModuleInfo points into them.
+        imported_programs_.reserve(program.imports.size());
         for (const auto& imp : program.imports)
         {
             const std::string import_name = join_path(imp.path);
@@ -249,9 +309,12 @@ class Resolver
 
             source::SourceFile loaded_file = std::get<source::SourceFile>(loaded);
 
-            // Record the module and parse its exports.
-            imported_files_.push_back(std::move(loaded_file));
-            const auto& src = imported_files_.back().contents;
+            // Record the module and parse its exports. The source and the
+            // parsed program are retained in the registry so downstream
+            // passes can read full contracts, under the same ownership model
+            // as the previously retained sources.
+            registry_.sources.push_back(std::move(loaded_file));
+            const auto& src = registry_.sources.back().contents;
 
             const auto lexed = curlee::lexer::lex(src);
             if (!std::holds_alternative<std::vector<curlee::lexer::Token>>(lexed))
@@ -278,6 +341,17 @@ class Resolver
 
             auto mod_prog = std::get<curlee::parser::Program>(std::move(parsed));
 
+            // Retain the whole module AST (issue #265): exported `Function`
+            // nodes — signature plus requires/ensures/fuel — stay available
+            // by fully-qualified name after this pass.
+            registry_.programs.push_back(std::move(mod_prog));
+            const curlee::parser::Program& retained = registry_.programs.back();
+            // ModuleInfo keeps the full function ASTs behind pointers into
+            // the registry-owned program (issue #265 M6). The pointers are
+            // write-only bookkeeping for this pass; nothing reads them after
+            // modules_by_path_ is built.
+            const auto& stored = retained;
+
             ModuleInfo info;
             auto export_symbol = [&](std::string_view name, Span span)
             {
@@ -286,15 +360,32 @@ class Resolver
                 info.exports.emplace(name, Def{.id = id, .span = span});
             };
 
-            for (const auto& f : mod_prog.functions)
+            for (const auto& f : retained.functions)
             {
                 export_symbol(f.name, f.span);
+                registry_.functions.emplace(import_name + "." + std::string(f.name), &f);
             }
-            for (const auto& s : mod_prog.structs)
+            for (const auto& s : retained.structs)
             {
                 export_symbol(s.name, s.span);
             }
-            for (const auto& e : mod_prog.enums)
+            for (const auto& e : retained.enums)
+            {
+                export_symbol(e.name, e.span);
+            }
+            // Seam-side index (issue #265 M6): the same exports keyed for
+            // ModuleInfo. export_symbol is idempotent for navigation (the
+            // exports map keeps the first entry), so re-exporting is safe.
+            for (const auto& f : stored.functions)
+            {
+                export_symbol(f.name, f.span);
+                info.functions.push_back(&f);
+            }
+            for (const auto& s : stored.structs)
+            {
+                export_symbol(s.name, s.span);
+            }
+            for (const auto& e : stored.enums)
             {
                 export_symbol(e.name, e.span);
             }
@@ -478,6 +569,47 @@ class Resolver
         }
 
         pop_scope();
+    }
+
+    // Explicit imported-module contract interfaces (issue #265). The path
+    // must name an imported module (full path or single-segment alias); each
+    // entry resolves like an `extern fn` signature. Duplicate entries are
+    // rejected by the parser; a `main` entry is rejected here, where the
+    // import table that makes it meaningless is known.
+    void resolve_interfaces(const curlee::parser::Program& program)
+    {
+        for (const auto& iface : program.interfaces)
+        {
+            const std::string import_name = join_path(iface.path);
+            bool known = modules_by_path_.contains(import_name);
+            if (!known && iface.path.size() == 1)
+            {
+                known = module_aliases_.contains(iface.path[0]);
+            }
+            if (!known)
+            {
+                Diagnostic d;
+                d.severity = Severity::Error;
+                d.message = "unknown module in interface declaration: '" + import_name + "'";
+                d.span = iface.span;
+                diagnostics_.push_back(std::move(d));
+                continue;
+            }
+
+            for (const auto& e : iface.entries)
+            {
+                if (e.name == "main")
+                {
+                    Diagnostic d;
+                    d.severity = Severity::Error;
+                    d.message = "interface entries cannot declare 'main'";
+                    d.span = e.span;
+                    diagnostics_.push_back(std::move(d));
+                    continue;
+                }
+                resolve_function(e);
+            }
+        }
     }
 
     void resolve_stmt(const Stmt& s)
@@ -926,6 +1058,12 @@ class Resolver
             report_foreign_state(p.name, span);
             return;
         }
+        // Declared state names (`Open`) resolve to the verifier's state
+        // lattice, not to a value binding (issue #263 M4).
+        if (state_names_.contains(p.name))
+        {
+            return;
+        }
         use_name(p.name, span);
     }
 
@@ -963,8 +1101,11 @@ class Resolver
     void resolve_pred_node(const curlee::parser::PredCall& p, Span span)
     {
         // `len` is a pure contract builtin and does not need a declaration.
-        // Other names, including effectful builtins, must resolve as ghost fns.
-        if (p.callee != "len")
+        // `state(f)` (issue #263 M4) is the typestate predicate/lattice
+        // accessor: `state` names no function, so only its argument
+        // resolves. Other names, including effectful builtins, must
+        // resolve as ghost fns.
+        if (p.callee != "len" && p.callee != "state")
         {
             use_name(p.callee, span);
         }
@@ -984,8 +1125,44 @@ class Resolver
 
     void resolve_pred_node(const curlee::parser::PredUnary& p, Span) { resolve_pred(*p.rhs); }
 
+    // True when `p` is the `state(f)` typestate predicate (issue #263):
+    // a call of exactly one variable argument. The state literal on the
+    // other side of `==`/`!=` names a state, not a variable.
+    [[nodiscard]] static bool
+    is_state_predicate_call(const curlee::parser::Pred& p)
+    {
+        const auto* call =
+            std::get_if<curlee::parser::PredCall>(&p.node);
+        if (call == nullptr || call->callee != "state" ||
+            call->args.size() != 1)
+        {
+            return false;
+        }
+        return std::get_if<curlee::parser::PredName>(&call->args[0].node) !=
+               nullptr;
+    }
+
     void resolve_pred_node(const curlee::parser::PredBinary& p, Span)
     {
+        const bool is_eq =
+            p.op == curlee::lexer::TokenKind::EqualEqual ||
+            p.op == curlee::lexer::TokenKind::BangEqual;
+        const bool lhs_state = is_state_predicate_call(*p.lhs);
+        const bool rhs_state = is_state_predicate_call(*p.rhs);
+        // `state(f) == Open`: the literal side names a state of the
+        // machine, not a variable in scope — resolve only the call side.
+        if (is_eq && lhs_state &&
+            std::get_if<curlee::parser::PredName>(&p.rhs->node) != nullptr)
+        {
+            resolve_pred(*p.lhs);
+            return;
+        }
+        if (is_eq && rhs_state &&
+            std::get_if<curlee::parser::PredName>(&p.lhs->node) != nullptr)
+        {
+            resolve_pred(*p.rhs);
+            return;
+        }
         resolve_pred(*p.lhs);
         resolve_pred(*p.rhs);
     }
@@ -1066,13 +1243,36 @@ ResolveResult resolve(const curlee::parser::Program& program,
                       std::vector<std::filesystem::path> stdlib_roots,
                       std::span<const BuildDefine> defines)
 {
+    auto with_registry =
+        resolve_with_registry(program, source, std::move(entry_dir),
+                              std::move(stdlib_roots), defines);
+    if (std::holds_alternative<std::vector<Diagnostic>>(with_registry))
+    {
+        return std::get<std::vector<Diagnostic>>(std::move(with_registry));
+    }
+    return std::move(std::get<ResolvedModules>(std::move(with_registry)).resolution);
+}
+
+ResolveModulesResult resolve_with_registry(
+    const curlee::parser::Program& program, const curlee::source::SourceFile& source,
+    std::optional<std::filesystem::path> entry_dir,
+    std::vector<std::filesystem::path> stdlib_roots, std::span<const BuildDefine> defines)
+{
     std::optional<std::filesystem::path> base;
     if (!source.path.empty())
     {
         base = std::filesystem::path(source.path).parent_path();
     }
     Resolver r(std::move(base), std::move(entry_dir), std::move(stdlib_roots), defines);
-    return r.run(program);
+    ResolveResult resolved = r.run(program);
+    if (std::holds_alternative<std::vector<Diagnostic>>(resolved))
+    {
+        return std::get<std::vector<Diagnostic>>(std::move(resolved));
+    }
+    ResolvedModules out;
+    out.resolution = std::move(std::get<Resolution>(std::move(resolved)));
+    out.registry = r.take_registry();
+    return out;
 }
 
 bool is_builtin_call_name(std::string_view name)

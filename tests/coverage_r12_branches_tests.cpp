@@ -33,22 +33,6 @@ static void check_helpers_direct()
     using curlee::parser::MemberExpr;
     using curlee::parser::NameExpr;
     using curlee::types::TypeKind;
-    CallExpr no_callee;
-    expect(!cd::is_python_ffi_call(no_callee), "ffi null callee");
-    CallExpr name_callee;
-    name_callee.callee = mk_ptr(NameExpr{.name = "f"});
-    expect(!cd::is_python_ffi_call(name_callee), "ffi name callee");
-    auto ffi_call = [](const char* base, const char* member) {
-        CallExpr c;
-        MemberExpr m;
-        m.base = mk_ptr(NameExpr{.name = base});
-        m.member = member;
-        c.callee = mk_ptr(std::move(m));
-        return cd::is_python_ffi_call(c);
-    };
-    expect(ffi_call("python_ffi", "call"), "ffi python_ffi.call");
-    expect(!ffi_call("python_ffi", "other"), "ffi wrong member");
-    expect(!ffi_call("other", "call"), "ffi wrong base");
     expect(cd::direct_call_name(nullptr) == std::nullopt,
            "direct name null");
     auto nm = mk_expr(NameExpr{.name = "inc"});

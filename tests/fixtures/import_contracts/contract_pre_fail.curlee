@@ -1,0 +1,6 @@
+// Negative: the caller's facts do not prove the imported precondition.
+import contract_pre_dep;
+
+fn main() -> Int {
+  return contract_pre_dep.get(-5);
+}

@@ -990,5 +990,99 @@ int main()
         }
     }
 
+    // `equiv` declaration parsing (issue #264).
+    {
+        auto toks = make_tokens({
+            {TokenKind::KwEquiv, "equiv"},
+            {TokenKind::Identifier, "a"},
+            {TokenKind::EqualEqual, "=="},
+            {TokenKind::Identifier, "b"},
+            {TokenKind::Identifier, "forall"},
+            {TokenKind::Identifier, "x"},
+            {TokenKind::Comma, ","},
+            {TokenKind::Identifier, "y"},
+            {TokenKind::KwWhere, "where"},
+            {TokenKind::Identifier, "x"},
+            {TokenKind::GreaterEqual, ">="},
+            {TokenKind::IntLiteral, "0"},
+            {TokenKind::Semicolon, ";"},
+            {TokenKind::Eof, ""},
+        });
+        curlee::parser::Parser p(toks);
+        auto r = p.parse_equiv_decl();
+        if (std::holds_alternative<Diagnostic>(r))
+        {
+            fail("expected the equiv declaration to parse");
+        }
+        const auto& e = std::get<curlee::parser::EquivDecl>(r);
+        if (e.lhs != "a" || e.rhs != "b")
+        {
+            fail("expected equiv sides a and b");
+        }
+        if (e.bound_vars.size() != 2 || e.bound_vars[0].name != "x" ||
+            e.bound_vars[1].name != "y")
+        {
+            fail("expected bound variables x and y");
+        }
+        if (!e.guard.has_value())
+        {
+            fail("expected a where guard");
+        }
+    }
+
+    // A missing separator is a diagnostic.
+    {
+        auto toks = make_tokens({
+            {TokenKind::KwEquiv, "equiv"},
+            {TokenKind::Identifier, "a"},
+            {TokenKind::Identifier, "b"},
+            {TokenKind::Semicolon, ";"},
+            {TokenKind::Eof, ""},
+        });
+        curlee::parser::Parser p(toks);
+        expect_diag(p.parse_equiv_decl());
+    }
+
+    // A missing function name after `==` is a diagnostic.
+    {
+        auto toks = make_tokens({
+            {TokenKind::KwEquiv, "equiv"},
+            {TokenKind::Identifier, "a"},
+            {TokenKind::EqualEqual, "=="},
+            {TokenKind::Semicolon, ";"},
+            {TokenKind::Eof, ""},
+        });
+        curlee::parser::Parser p(toks);
+        expect_diag(p.parse_equiv_decl());
+    }
+
+    // A missing closing `;` is a diagnostic.
+    {
+        auto toks = make_tokens({
+            {TokenKind::KwEquiv, "equiv"},
+            {TokenKind::Identifier, "a"},
+            {TokenKind::EqualEqual, "=="},
+            {TokenKind::Identifier, "b"},
+            {TokenKind::Eof, ""},
+        });
+        curlee::parser::Parser p(toks);
+        expect_diag(p.parse_equiv_decl());
+    }
+
+    // A `forall` with no bound variable is a diagnostic.
+    {
+        auto toks = make_tokens({
+            {TokenKind::KwEquiv, "equiv"},
+            {TokenKind::Identifier, "a"},
+            {TokenKind::EqualEqual, "=="},
+            {TokenKind::Identifier, "b"},
+            {TokenKind::Identifier, "forall"},
+            {TokenKind::Semicolon, ";"},
+            {TokenKind::Eof, ""},
+        });
+        curlee::parser::Parser p(toks);
+        expect_diag(p.parse_equiv_decl());
+    }
+
     return 0;
 }

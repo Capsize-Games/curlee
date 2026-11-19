@@ -1,0 +1,10 @@
+// Negative: the implementation delivers less than the interface guarantees.
+import contract_iface_dep;
+
+interface contract_iface_dep {
+  fn get(x: Int) -> Int [ ensures result == x + 1; ];
+}
+
+fn main() -> Int {
+  return contract_iface_dep.get(2);
+}

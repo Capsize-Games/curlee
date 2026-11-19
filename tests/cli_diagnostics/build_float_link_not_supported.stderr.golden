@@ -1,4 +1,0 @@
-tests/fixtures/build_float_link_not_supported.curlee:11:13: error: F32/F64 are not supported by curlee build --link on x86_64: the kernel is compiled with the boot flag set -mno-sse -mno-sse2 (the boot stub never sets CR4.OSFXSR), which forces x87 and evaluates float/double at 80-bit excess precision, so the single-rounding model does not hold and the kernel would not agree with the verified VM; supported path: --target freestanding-c compiled by the consumer with SSE2 and -ffp-contract=off
-  |
-  |     let a : F32 = -69002024.0;
-  |             ^^^

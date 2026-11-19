@@ -513,7 +513,32 @@ static void check_codegen_call_errors()
     check_codegen_slice_identifier_walk();
 }
 
+static void check_codegen_state_machines()
+{
+    // Typestate machines (issue #263) code-generate as opaque
+    // placeholder structs: a forward typedef, a complete empty struct,
+    // and by-value use in signatures and locals.
+    const std::string source =
+        "state File { Open, Closed }\n"
+        "extern fn open() -> File<Open>;\n"
+        "extern fn close(f: File<Open>) -> File<Closed>;\n"
+        "fn main() -> Int {\n"
+        "  let f: File<Open> = open();\n"
+        "  let g: File<Closed> = close(f);\n"
+        "  return 0;\n"
+        "}\n";
+    expect_codegen_contains(source, "typedef struct curlee_File curlee_File;",
+                            "state machine forward typedef");
+    expect_codegen_contains(source, "} curlee_File;",
+                            "state machine placeholder struct");
+    expect_codegen_contains(source, "extern curlee_File close(curlee_File f);",
+                            "state machine handle in signature");
+    expect_codegen_contains(source, "curlee_File f = open();",
+                            "state machine local binding");
+}
+
 void run_codegen_case_group_4()
 {
     check_codegen_call_errors();
+    check_codegen_state_machines();
 }

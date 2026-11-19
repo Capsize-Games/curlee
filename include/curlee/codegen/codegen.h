@@ -17,7 +17,8 @@
  * `curlee::parser::Program`. It is the second execution target of the compiler
  * (after the bytecode VM) and is intended for freestanding/kernel environments:
  * the emitted C only depends on the freestanding `<stdint.h>` header and is
- * compiled with `gcc -ffreestanding -fno-builtin -nostdlib -c`.
+ * compiled with `gcc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin
+ * -nostdlib -c` (the `curlee build --link` default; see `--opt-level`).
  *
  * The verification gate is identical to the `run` path: callers are expected
  * to run the full lex -> parse -> resolve -> type-check -> verify pipeline
@@ -111,14 +112,10 @@ struct UnprovenNarrowingStore
  * @param freestanding_i386 True for the `--arch i386` freestanding target. F32/
  *   F64 are rejected there with the §5.5 reasoned diagnostic (x87 excess
  *   precision breaks the single-rounding model and `runtime/libgcc32_helpers.c`
- *   ships no soft-float helpers); only x86_64 emits float C.
- * @param freestanding_link True for the x86_64 `curlee build --link` kernel
- *   target, which compiles the emitted C with the boot flag set
- *   `-mno-sse -mno-sse2` (the boot stub never sets `CR4.OSFXSR`). That forces
- *   x87/80-bit excess precision, so F32/F64 are rejected with a reasoned
- *   span-precise diagnostic instead of emitting a kernel that disagrees with
- *   the verified VM (issue #314; the `--target freestanding-c` path leaves this
- *   false and still emits float C for a consumer that compiles with SSE2).
+ *   ships no soft-float helpers); only x86_64 emits float C. The x86_64
+ *   `curlee build --link` kernel target also emits float C: since issue #314
+ *   the boot stub enables SSE (`CR4.OSFXSR`) and the kernel compiles with
+ *   SSE2 plus `-ffp-contract=off`, so it agrees with the verified VM.
  * @param unproven_array_accesses Spans of array accesses the verifier could
  *   not prove sound for every loop iteration
  *   (curlee::verification::verify's matching out-parameter, matched here by
@@ -137,7 +134,7 @@ struct UnprovenNarrowingStore
 [[nodiscard]] CodegenResult codegen_freestanding_c(
     const curlee::parser::Program& program,
     const curlee::types::TypeInfo* type_info = nullptr,
-    bool freestanding_i386 = false, bool freestanding_link = false,
+    bool freestanding_i386 = false,
     const std::vector<curlee::source::Span>* unproven_array_accesses = nullptr,
     const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores =
         nullptr);

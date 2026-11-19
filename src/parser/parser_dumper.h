@@ -21,14 +21,21 @@ class Dumper
 
     // Top-level sections, in emission order.
     void dump_imports(const Program& p);
+    void dump_interfaces(const Program& p);
+    void dump_interface_entry(const Function& f);
     void dump_struct_decls(const Program& p);
     void dump_enum_decls(const Program& p);
+    void dump_state_decls(const Program& p);
+    void dump_state_decl(const StateDecl& s);
     void dump_static_decls(const Program& p);
     void dump_functions(const Program& p);
+    void dump_equiv_decls(const Program& p);
+    void dump_equiv_decl(const EquivDecl& e);
 
     void dump_type(const TypeName& t);
     void dump_struct_decl(const StructDecl& s);
     void dump_enum_decl(const EnumDecl& e);
+    void dump_interface_decl(const InterfaceDecl& i);
     void dump_static_decl(const StaticVarDecl& s);
 
     void dump_function(const Function& f);

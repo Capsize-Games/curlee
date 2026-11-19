@@ -12,24 +12,6 @@
 namespace curlee::verification::checker_detail
 {
 
-inline bool is_python_ffi_call(const curlee::parser::CallExpr& call)
-{
-    if (call.callee == nullptr)
-    {
-        return false;
-    }
-    const auto* member =
-        std::get_if<curlee::parser::MemberExpr>(&call.callee->node);
-    if (member == nullptr || member->base == nullptr)
-    {
-        return false;
-    }
-    const auto* base_name =
-        std::get_if<curlee::parser::NameExpr>(&member->base->node);
-    return base_name != nullptr && base_name->name == "python_ffi" &&
-           member->member == "call";
-}
-
 inline std::optional<std::string_view> direct_call_name(
     const curlee::parser::Expr* callee)
 {

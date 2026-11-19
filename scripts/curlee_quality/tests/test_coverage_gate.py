@@ -3,14 +3,22 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from coverage_gate import missing_metrics, read_state
-from coverage_exclusions import plain_marker_errors, unpaired_marker_errors
+from coverage_gate import missing_metrics, read_state, read_total
+from coverage_exclusions import (
+    count_markers,
+    merge_counts,
+    plain_marker_errors,
+    report_payload,
+    unpaired_marker_errors,
+    write_report,
+)
 
 SCRIPT = Path(__file__).resolve().parents[2] / "coverage_gate.py"
 METRICS = ("line", "function", "branch")
@@ -201,3 +209,143 @@ def test_plain_line_markers_rejected_in_unlisted_file() -> None:
         )
         != []
     )
+
+
+def test_count_markers_finds_every_marker_kind() -> None:
+    text = (
+        "a(); // GCOVR_EXCL_LINE: reason\n"
+        "b(); // GCOVR_EXCL_BR_LINE: reason\n"
+        "// GCOVR_EXCL_START\n"
+        "c();\n"
+        "// GCOVR_EXCL_STOP\n"
+    )
+
+    found = count_markers(text)
+
+    assert found["GCOVR_EXCL_LINE"] == 1
+    assert found["GCOVR_EXCL_BR_LINE"] == 1
+    assert found["GCOVR_EXCL_START"] == 1
+    assert found["GCOVR_EXCL_STOP"] == 1
+    assert sum(found.values()) == 4
+
+
+def test_merge_counts_totals_occurrences_per_file() -> None:
+    markers: Counter[str] = Counter()
+    files: Counter[str] = Counter()
+
+    merge_counts(
+        markers,
+        files,
+        "a.cpp",
+        count_markers(
+            "x(); // GCOVR_EXCL_LINE\ny(); // GCOVR_EXCL_LINE\n"
+        ),
+    )
+
+    assert markers["GCOVR_EXCL_LINE"] == 2
+    assert files["a.cpp"] == 2
+
+
+def test_report_payload_totals_markers_and_files() -> None:
+    payload = report_payload(
+        Counter({"GCOVR_EXCL_LINE": 2, "GCOVR_EXCL_STOP": 1}),
+        Counter({"b.cpp": 1, "a.cpp": 2}),
+    )
+
+    assert payload["total"] == 3
+    assert payload["by_marker"] == {
+        "GCOVR_EXCL_LINE": 2,
+        "GCOVR_EXCL_STOP": 1,
+    }
+    assert payload["by_file"] == {"a.cpp": 2, "b.cpp": 1}
+
+
+def test_write_report_round_trips_json(tmp_path: Path) -> None:
+    target = tmp_path / "nested" / "exclusion-markers.json"
+
+    write_report(
+        target,
+        Counter({"GCOVR_EXCL_LINE": 2}),
+        Counter({"a.cpp": 2}),
+    )
+
+    data = json.loads(target.read_text(encoding="utf-8"))
+    assert data["total"] == 2
+    assert data["by_marker"] == {"GCOVR_EXCL_LINE": 2}
+    assert data["by_file"] == {"a.cpp": 2}
+
+
+def test_read_total_accepts_non_negative_int(tmp_path: Path) -> None:
+    path = tmp_path / "markers.json"
+    path.write_text(json.dumps({"total": 7}), encoding="utf-8")
+
+    assert read_total(path, "total") == 7
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["{}", "[]", "not json", '{"total": true}', '{"total": -1}'],
+)
+def test_read_total_rejects_missing_or_bad_values(
+    tmp_path: Path,
+    body: str,
+) -> None:
+    path = tmp_path / "markers.json"
+    path.write_text(body, encoding="utf-8")
+
+    assert read_total(path, "total") is None
+
+
+def test_read_total_rejects_missing_file(tmp_path: Path) -> None:
+    assert read_total(tmp_path / "absent.json", "total") is None
+
+
+def write_markers(tmp_path: Path, total: int) -> None:
+    (tmp_path / "exclusion-markers.json").write_text(
+        json.dumps({"total": total}), encoding="utf-8"
+    )
+
+
+def test_gate_rejects_growing_marker_total(tmp_path: Path) -> None:
+    baseline = coverage_summary()
+    baseline["exclusion_total"] = 5
+    write_markers(tmp_path, 6)
+
+    result = run_gate(tmp_path, coverage_summary(), baseline)
+
+    assert result.returncode == 1
+    assert "exclusion markers rose 5 -> 6" in result.stdout
+
+
+def test_gate_accepts_shrinking_marker_total(tmp_path: Path) -> None:
+    baseline = coverage_summary()
+    baseline["exclusion_total"] = 6
+    write_markers(tmp_path, 5)
+
+    result = run_gate(tmp_path, coverage_summary(), baseline)
+
+    assert result.returncode == 0
+    assert "no additional uncovered code" in result.stdout
+
+
+def test_gate_skips_marker_ratchet_without_marker_data(
+    tmp_path: Path,
+) -> None:
+    result = run_gate(tmp_path, coverage_summary(), coverage_summary())
+
+    assert result.returncode == 0
+    assert "exclusion markers" not in result.stdout
+
+
+def test_update_baseline_pins_marker_total(tmp_path: Path) -> None:
+    write_markers(tmp_path, 9)
+
+    result = run_gate(
+        tmp_path, coverage_summary(), None, "--update-baseline"
+    )
+
+    assert result.returncode == 0
+    pinned = json.loads(
+        (tmp_path / "baseline.json").read_text(encoding="utf-8")
+    )
+    assert pinned["exclusion_total"] == 9

@@ -131,6 +131,58 @@ This keeps runtime behavior aligned with v1 source policy where `python_ffi.*` i
 
 ---
 
+## Distribution (v1: local filesystem registry)
+
+Bundles are exchanged through a local filesystem registry — a plain
+directory tree. There is no network transport, publisher identity, or
+signing service (see [bundle distribution](bundle-distribution.md)).
+
+### Naming scheme
+
+A distributed bundle is identified by `name@version`:
+
+- `name`: 1–64 chars, letters/digits plus `._-`, leading
+  alphanumeric (for example `demo/hello` is not a valid name; use
+  `demo.hello`). The character set excludes `/`, so a name can never
+  escape its registry directory.
+- `version`: strict `MAJOR.MINOR.PATCH` with numeric parts
+  (for example `1.0.0`).
+
+### Registry layout
+
+```
+<registry>/<name>/<version>.bundle
+```
+
+Versions are immutable: publishing an existing `name@version` fails
+unless `--force` is given.
+
+### Commands
+
+```sh
+curlee bundle publish --registry <dir> --name <name> --version <x.y.z> [--force] <file.bundle>
+curlee bundle install --registry <dir> --name <name> --version <x.y.z> <out.bundle>
+```
+
+Behavior:
+
+- `publish` verifies the bundle (same integrity checks as `verify`)
+  before storing it, and refuses to overwrite an existing version
+  without `--force`.
+- `install` fails when the entry is absent, verifies the stored
+  bundle before copying it, and creates the output parent directory.
+- Both commands print a warning that integrity was verified but
+  publisher authenticity was not established.
+
+### Authenticity
+
+`hash_bytes` detects integrity changes; it does not authenticate a
+publisher. Treat every installed bundle as untrusted input: verify it
+(`curlee bundle verify`) and grant only the capabilities it needs at
+`curlee run --bundle` time.
+
+---
+
 ## Notes
 
 - The bundle reader validates `version`, `bytecode_hash`, and `bytecode` before executing.

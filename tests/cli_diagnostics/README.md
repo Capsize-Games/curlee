@@ -43,6 +43,17 @@ These are intentionally separate from `tests/diagnostics/` (renderer unit tests)
   mismatch, non-repeat array initializer, the unsigned-scalar `let`-mirror rule, and
   constant out-of-bounds on a global array); `run_static_array_vm.stdout.golden` asserts
   `curlee run` executes module-level arrays (issue #300), returning 42.
+- Relational equivalence (issue #264, M5): `check_equiv_straightline_ok.golden`
+  (empty on success) covers the product-construction proof of equivalent
+  straight-line bodies; `check_equiv_off_by_one.golden` covers the planted
+  behavioral difference with a span-precise counterexample model;
+  `check_equiv_ensures_ghost_fn_ok.golden` (empty on success) and
+  `check_equiv_ensures_ghost_fn_fail.golden` cover the relational
+  `ensures result == old_sum(v);` clause proving and failing;
+  `check_equiv_stateful_transfer_ok.golden` (empty on success) covers two
+  stateful transfer versions proven equivalent over `&mut` arrays;
+  `check_equiv_loop_unsupported.golden` covers the fail-closed loop
+  rejection until loop invariants land (issue #261).
 - Tests run with working directory set to the repo root so relative paths are stable.
 
 ## Ownership conventions

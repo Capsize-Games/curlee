@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+fn copy_fwd(src: &[Int; 4], dst: &mut [Int; 4]) -> Unit {
+  dst[0] = src[0];
+  dst[1] = src[1];
+  dst[2] = src[2];
+  dst[3] = src[3];
+}
+
+fn copy_rev(src: &[Int; 4], dst: &mut [Int; 4]) -> Unit {
+  dst[3] = src[3];
+  dst[2] = src[2];
+  dst[1] = src[1];
+  dst[0] = src[0];
+}
+
+equiv copy_fwd == copy_rev forall src, dst;

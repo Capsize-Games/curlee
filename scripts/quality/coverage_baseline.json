@@ -2,6 +2,7 @@
   "branch_covered": 18307,
   "branch_percent": 100.0,
   "branch_total": 18307,
+  "exclusion_total": 5912,
   "function_covered": 2145,
   "function_percent": 100.0,
   "function_total": 2145,

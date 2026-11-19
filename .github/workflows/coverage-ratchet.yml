@@ -53,4 +53,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: coverage-summary
-          path: build/coverage/coverage-summary.json
+          path: |
+            build/coverage/coverage-summary.json
+            build/coverage/exclusion-markers.json

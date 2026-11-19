@@ -1,0 +1,9 @@
+// Dep module for the chained Post_A => Pre_B cases (issue #265).
+// `make` publishes a post-state; `use` demands a pre-state.
+fn make(x: Int) -> Int [ ensures result == x + 1; ] {
+  return x + 1;
+}
+
+fn use(y: Int) -> Int [ requires y >= 10; ] {
+  return y;
+}

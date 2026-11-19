@@ -1,0 +1,13 @@
+// Pattern: lookup in a fixed constant table with an exact-value
+// postcondition (the shape of published constant-table benchmarks,
+// e.g. opcode/rate tables). Const arrays have exact known values.
+// expect: pass
+
+const RATE: [Int; 4] = [2, 4, 8, 16];
+
+fn double_step() -> Int
+  [ ensures result == 8;
+    ensures RATE[2] == 8; ]
+{
+  return RATE[2];
+}

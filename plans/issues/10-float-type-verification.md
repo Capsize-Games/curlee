@@ -18,10 +18,11 @@ and [`plans/issues/09-bitwise-ops.md`](plans/issues/09-bitwise-ops.md:1).
 >   opcodes ([`bytecode.h`](include/curlee/vm/bytecode.h:95)), a shortest-round-trip
 >   decimal formatter ([`float_format.h`](include/curlee/base/float_format.h:37)),
 >   chunk constant kinds 4/5 (v2-gated), and x86_64 freestanding `float`/`double`
->   emission. **i386 freestanding keeps the §5.5 hard error, and `curlee build
->   --link` fails closed on any float program** (the boot flag set
+>   emission, including `curlee build --link` (issue #314: the boot stub now
+>   enables SSE, so the kernel compiles with SSE2 and agrees with the VM).
+>   **i386 freestanding keeps the §5.5 hard error** (the boot flag set
 >   `-mno-sse -mno-sse2` forces x87 and would make the kernel disagree with the
->   verified VM); tracker issue #314 carries the lift.
+>   verified VM).
 > - **F3 (verification)** — float contracts via the §4.3 linear real model with an
 >   error budget; [`check_float_contract_linear.curlee`](tests/fixtures/check_float_contract_linear.curlee:1)
 >   verifies end to end. Four false proofs found by the F3 verification were
@@ -299,11 +300,11 @@ the issue explicitly demands.
   `runtime/` finds no `__addsf3`/`__mulsf3`/`__divsf3`/`__floatdidf`/`__fixdfdi`
   family symbol.
 - The i386 freestanding path is compiled with **SSE explicitly disabled**:
-  `-mno-sse -mno-sse2` in the CI flow and in `curlee build --link`, for the
-  documented reason that the boot stub never sets `CR4.OSFXSR`
-  ([`freestanding_ci.sh`](scripts/freestanding_ci.sh:64),
-  [`freestanding_ci.sh`](scripts/freestanding_ci.sh:60)). On i386 that leaves
-  x87 for any float code.
+  `-mno-sse -mno-sse2` in the CI flow and in `curlee build --link --arch i386`,
+  for the documented reason that the 32-bit boot path never sets `CR4.OSFXSR`.
+  On i386 that leaves x87 for any float code. (The x86_64 `--link` path used
+  to share this flag set; since issue #314 the 64-bit boot stub enables SSE
+  and the kernel compiles with SSE2 plus `-ffp-contract=off`.)
 - Consequence for this decision: on i386, (a) x87 evaluates `float`/`double` in
   80-bit excess precision unless forced otherwise, which breaks any clean
   single-rounding error model, and (b) `int64_t ↔ double` conversions call
@@ -946,11 +947,13 @@ The rejection is pinned by
 [`check_float_reject_nonlinear_product.curlee`](tests/fixtures/check_float_reject_nonlinear_product.curlee:1).
 
 **Exceptions to "shipped".** The surface is implemented on the hosted VM and the
-x86_64 freestanding C target. Named as exceptions, not omissions: i386
-freestanding and `curlee build --link` reject `F32`/`F64` (§5.5; #314); computed
-float equality is a hard error; `F32`/`F64` are not array element kinds (§5.3;
-#310); and the weighted-sum contract is out of fragment (§4.6; #312). See the §11
-F2/F3 logs for the full list.
+x86_64 freestanding C target, including `curlee build --link` (issue #314:
+the boot stub enables SSE, so float kernels agree with the VM — pinned by
+the float-kernel qemu boot step in `scripts/freestanding_ci.sh`). Named as
+exceptions, not omissions: i386 freestanding rejects `F32`/`F64` (§5.5);
+computed float equality is a hard error; `F32`/`F64` are not array element
+kinds (§5.3; #310); and the weighted-sum contract is out of fragment (§4.6;
+#312). See the §11 F2/F3 logs for the full list.
 
 The literal syntax and type names are recorded as shipped surface in the wiki
 ([`wiki/Language-Syntax.md`](wiki/Language-Syntax.md:1) and
@@ -1564,12 +1567,13 @@ numbers are as reported by the F2 session.
 
 | Defect | Cause | Fix | Pinning artefact |
 |---|---|---|---|
-| `curlee build --link` produced a kernel that would **disagree with the verified VM** on any float program — a false guarantee, since it built successfully | The x86_64 `--link` target compiles the emitted C with the boot flag set `-mno-sse -mno-sse2` (the boot stub never sets `CR4.OSFXSR`), forcing x87 / 80-bit excess precision, while the VM and `--target freestanding-c` use SSE single/double rounding, so the single-rounding model of §4.3 does not hold | **Fail closed**: `--link` now rejects any `F32`/`F64` with a span-precise diagnostic, exactly as i386 does ([`codegen.cpp`](src/codegen/codegen.cpp:756)); `cmd_build` passes the link flag into codegen ([`cli_impl.ipp`](src/cli/cli_impl.ipp:2035)) | [`build_float_link_not_supported.curlee`](tests/fixtures/build_float_link_not_supported.curlee:1) + `tests/cli_diagnostics/build_float_link_not_supported.stderr.golden`. The lift is tracker issue **#314** (SSE on the boot path); until it lands, `--link` fails closed by design |
+| `curlee build --link` produced a kernel that would **disagree with the verified VM** on any float program — a false guarantee, since it built successfully | The x86_64 `--link` target compiled the emitted C with the boot flag set `-mno-sse -mno-sse2` (the boot stub never set `CR4.OSFXSR`), forcing x87 / 80-bit excess precision, while the VM and `--target freestanding-c` use SSE single/double rounding, so the single-rounding model of §4.3 did not hold | **Fail closed first, then lift (issue #314)**: `--link` rejected any `F32`/`F64` with a span-precise diagnostic until the boot path enabled SSE (`crt0.S` now sets `CR4.OSFXSR`; the kernel compiles with SSE2 plus `-ffp-contract=off`); the float-kernel qemu boot step in `scripts/freestanding_ci.sh` asserts the kernel bits (`e254d850`) match the VM | The old fail-closed pin (`build_float_link_not_supported` fixture + golden) is removed; the lift is pinned by [`float_link_boot.curlee`](tests/codegen/float_link_boot.curlee:1) + [`float_crt0.S`](tests/freestanding/float_crt0.S:1) |
 
 **Standing limitations (F2):**
 
 - **i386 freestanding** rejects `F32`/`F64` (F5, §5.5).
-- **`curlee build --link`** rejects `F32`/`F64` on x86_64 until **#314** lands.
+- **`curlee build --link`** accepts `F32`/`F64` on x86_64 since **#314** (SSE
+  on the boot path); `--arch i386` still rejects them.
 - **`F32`/`F64` are not array element kinds** — `[F32; N]` is a hard error
   (§5.3); tracker issue **#310**.
 
@@ -1739,7 +1743,7 @@ renumbered or deleted; this table corrects their status and adds the F2/F3 issue
 | **#310** | Float array element kinds (`[F32; N]` / `[F64; N]`) | **Open.** `F32`/`F64` are not in the array element allowlist (§5.3); #306 phase I-B depends on it. |
 | **#312** | Verifier-visible immutable `ingest`-initialised constants | **Open.** Closes the §4.6 weighted-sum limit (together with #310). |
 | **#313** | Bare `return q[i];` in a function without an `ensures` clause is not bounds-checked | **Open, pre-existing at `HEAD`.** The §12.1 entry above; reproducer in §11. |
-| **#314** | SSE on the boot path (lifting the `-mno-sse -mno-sse2` boot flag set) | **Open.** This is why `curlee build --link` fails closed on `F32`/`F64` until it lands (the §11 F2 log). |
+| **#314** | SSE on the boot path (lifting the `-mno-sse -mno-sse2` boot flag set for x86_64) | **Implemented in the worktree, awaiting CI** (issue left open; no close/commit per task constraints). `crt0.S` sets `CR4.OSFXSR`, `--link` compiles x86_64 kernels with SSE2 plus `-ffp-contract=off`, and the float-kernel qemu boot step asserts VM agreement. |
 | **#315** | Bare-relative-filename + `import` SIGABRT in the CLI | **Open, pre-existing.** Not float-related; recorded here because it surfaced during the same verification work. |
 
 **Ingestion (the sibling doc's I-A phase)** was implemented under tracker issue

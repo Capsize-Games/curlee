@@ -147,7 +147,7 @@
         },
         {
           "name": "support.function.contract.curlee",
-          "match": "\\b(?:old)\\b(?=\\s*\\()"
+          "match": "\\b(?:old|state)\\b(?=\\s*\\()"
         },
         {
           "name": "variable.language.result.curlee",
@@ -163,7 +163,7 @@
         },
         {
           "name": "keyword.declaration.curlee",
-          "match": "\\b(?:fn|extern|let|struct|enum|static|const|import|as|ghost)\\b"
+          "match": "\\b(?:fn|extern|let|struct|enum|state|equiv|interface|static|const|import|as|ghost)\\b"
         },
         {
           "name": "storage.modifier.curlee",

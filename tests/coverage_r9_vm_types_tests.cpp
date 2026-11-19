@@ -50,7 +50,8 @@ static void check_types()
     expect(ty::is_array_element_kind(TypeKind::U64), "arr U64");
     expect(!ty::is_array_element_kind(TypeKind::Bool), "arr Bool false");
     expect(!ty::is_array_element_kind(TypeKind::String), "arr Str false");
-    expect(!ty::is_array_element_kind(TypeKind::F32), "arr F32 false");
+    expect(ty::is_array_element_kind(TypeKind::F32), "arr F32");
+    expect(ty::is_array_element_kind(TypeKind::F64), "arr F64");
     // to_display_string: array slice / sized / unknown-len, named/unnamed.
     ty::Type slice{TypeKind::Array};
     slice.element_kind = TypeKind::Int; slice.is_slice = true;

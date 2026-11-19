@@ -1,0 +1,7 @@
+// Negative: a middle module's violated interface fails the merged build.
+import contract_mid_mid_bad;
+import contract_mid_leaf;
+
+fn main() -> Int {
+  return 0;
+}

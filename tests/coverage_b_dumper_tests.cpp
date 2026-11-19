@@ -187,6 +187,79 @@ static void check_index_assign()
     }
 }
 
+static void check_program_separators()
+{
+    // Imports alone take the no-items separator arm: no blank line
+    // follows the import block.
+    {
+        const std::string out = dump_or_fail("import foo.bar;\n", "imports only");
+        expect_contains(out, "import foo.bar;", "imports-only dump");
+    }
+    // Interfaces alone take the no-items arm of the interface
+    // separator: entries dump with and without a return type.
+    {
+        const std::string out = dump_or_fail(
+            "interface vec.vec {\n"
+            "  fn get_int(v: Int, i: Int) -> Int;\n"
+            "  fn reset();\n"
+            "}\n",
+            "interfaces only");
+        expect_contains(out, "fn get_int", "interface entry");
+        expect_contains(out, "fn reset() ;", "return-less entry");
+    }
+    // Structs alone skip the enum/state separator.
+    {
+        const std::string out =
+            dump_or_fail("struct P { x: Int; }\n", "structs only");
+        expect_contains(out, "struct P", "structs-only dump");
+    }
+    // Enums alone skip the enum/state separator arm.
+    {
+        const std::string out =
+            dump_or_fail("enum Opt { None; }\n", "enums only");
+        expect_contains(out, "enum Opt", "enums-only dump");
+    }
+    // States alone skip the enums arm of the separator.
+    {
+        const std::string out =
+            dump_or_fail("state File { Open, Closed }\n", "states only");
+        expect_contains(out, "state File", "states-only dump");
+    }
+    // Enums plus states take the separator body between them.
+    {
+        const std::string out = dump_or_fail(
+            "enum Opt { None; }\n"
+            "state File { Open, Closed }\n",
+            "enums and states");
+        expect_contains(out, "enum Opt", "enums part");
+        expect_contains(out, "state File", "states part");
+    }
+    // Statics plus functions without any type declarations take the
+    // statics arm of the code separator.
+    {
+        const std::string out = dump_or_fail(
+            "static counter: Int = 0;\n"
+            "fn main() -> Int { return 0; }\n",
+            "statics and code");
+        expect_contains(out, "static counter", "statics part");
+        expect_contains(out, "fn main", "code part");
+    }
+    // Equivalences alone mark the program as having items.
+    {
+        const std::string out =
+            dump_or_fail("equiv a == b;\n", "equivs only");
+        expect_contains(out, "equiv a == b;", "bare equiv dump");
+    }
+    // Multiple bound variables take the comma arm; the guard dumps.
+    {
+        const std::string out = dump_or_fail(
+            "equiv a == b forall x: Int, y: Bool where x >= 0;\n",
+            "multi-bound equiv");
+        expect_contains(out, "forall x: Int, y: Bool", "bound var list");
+        expect_contains(out, "where", "equiv guard");
+    }
+}
+
 int main()
 {
     check_decls();
@@ -196,6 +269,7 @@ int main()
     check_loops_and_match();
     check_ref_types();
     check_index_assign();
+    check_program_separators();
     std::cout << "OK\n";
     return 0;
 }

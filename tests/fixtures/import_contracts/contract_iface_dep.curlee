@@ -1,0 +1,4 @@
+// Dep module for the explicit interface cases (issue #265).
+fn get(x: Int) -> Int [ requires x >= 0; ensures result >= x; ] {
+  return x;
+}

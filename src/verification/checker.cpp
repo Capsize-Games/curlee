@@ -8,12 +8,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <curlee/lexer/token.h>
+#include <curlee/parser/ast_helpers.h>
 #include <curlee/parser/ast_walk.h>
 #include <curlee/types/type.h>
 #include <curlee/verification/checker.h>
+#include <curlee/verification/contract_table.h>
+#include <curlee/verification/contract_table_milestones.h>
 #include <curlee/verification/cost_model.h>
 #include <curlee/verification/ghost_unfold.h>
 #include <curlee/verification/predicate_lowering.h>
+#include <curlee/verification/total_expr_pred.h>
 #include <curlee/verification/solver.h>
 #include <curlee/verification/static_effects.h>
 #include <functional>
@@ -40,7 +44,6 @@ using checker_detail::has_range_fact;
 using checker_detail::is_phys_address_literal;
 using checker_detail::is_plain_decimal_literal;
 using checker_detail::is_widening_unsigned;
-using checker_detail::is_python_ffi_call;
 using checker_detail::mul_decimal_small;
 using checker_detail::parse_array_length_lexeme;
 using checker_detail::range_fact_kind_for_tag;
@@ -73,6 +76,7 @@ using curlee::parser::PredMember;
 using curlee::parser::RuntimePhysReadExpr;
 using curlee::parser::RuntimePhysWriteExpr;
 using curlee::parser::Stmt;
+using curlee::parser::StateDecl;
 using curlee::parser::StructDecl;
 using curlee::parser::StructLiteralExpr;
 using curlee::parser::UnsafeStmt;
@@ -362,20 +366,10 @@ std::optional<std::string> int_literal_to_decimal(std::string_view lexeme)
     return value;
 }
 
-// A `&[T; N]` / `&mut [T; N]` parameter's array shape (this ticket). Kept as
-// a parallel, per-parameter optional vector on FunctionSig (below) rather
-// than widening `params` itself, since `params` is compared against with
-// plain `== TypeKind::Int`-style checks throughout this file; only a ref
-// parameter's slot in `param_array_info` is set.
-struct ArrayRefInfo
-{
-    TypeKind elem_kind = TypeKind::Int;
-    std::uint64_t len = 0;
-    bool is_slice = false;
-    bool is_mut = false;
-    // The element struct's name, set only when elem_kind == Struct.
-    std::string_view struct_name{};
-};
+// Callee contract interfaces (issue #265) live in contract_table.h; the
+// historical `FunctionSig` name below aliases `ContractInterface` so the
+// call-site reasoning code is unchanged (`ArrayRefInfo` is used directly
+// from the header under its existing name).
 
 // Runs a callable when it goes out of scope, on every path out of the
 // enclosing function.
@@ -394,27 +388,7 @@ class ScopeExit
     std::function<void()> on_exit_;
 };
 
-struct FunctionSig
-{
-    const Function* decl = nullptr;
-    std::vector<TypeKind> params;
-    std::vector<std::optional<ArrayRefInfo>> param_array_info;
-    TypeKind result = TypeKind::Unit;
-
-    // True when a parameter or the result is F32/F64 (issue #305). The function
-    // is still registered and its body lowered so obligations that do not depend
-    // on a float value (array bounds, integer call-site requires) are checked;
-    // only its own requires/ensures are rejected (collect_signatures) and
-    // skipped here. A predicate that references a float value fails closed.
-    bool float_signature = false;
-
-    // Pointers to the callee's contract-block ghost snapshots (name + source
-    // expression), used at call sites to re-lower each snapshot's pre-state
-    // value in the caller's context so inherited ensures can reference it.
-    // Non-owning: the GhostLetStmt nodes live in the Program, which outlives
-    // the verifier.
-    std::vector<const curlee::parser::GhostLetStmt*> ghost_lets;
-};
+using FunctionSig = ContractInterface;
 
 // Static metadata for a module-level mutable binding (issue #287): the scalar
 // kind, or the array element kind + length for `[T; N]` statics. A scalar
@@ -453,10 +427,20 @@ struct ScopeState
     std::unordered_map<std::string_view, z3::expr> bool_vars;
     // Phys<T> pointer variables, mapped to their element kind name (e.g. "U32").
     std::unordered_map<std::string_view, std::string_view> phys_vars;
+    // Typestate bindings (issue #263): stateful value name -> current state
+    // (e.g. "f" -> "Open"). Tracked through `let` bindings, parameters and
+    // call-site transitions; `state(f)` contract predicates are discharged
+    // against this table instead of the solver.
+    std::unordered_map<std::string_view, std::string_view> state_vars;
     // Fixed-size array bindings: name -> array-sort Z3 term.
     std::unordered_map<std::string_view, z3::expr> array_vars;
     // Array element-kind/length metadata (shadowing-safe, restored with scope).
     std::unordered_map<std::string_view, ArrayMeta> array_meta;
+    // State-tracked bindings in this scope: name -> current state-code
+    // symbol (issue #263 M4). Saved/restored with the scope so branches
+    // and shadowing see the right symbol; transitions rebind the name to
+    // a fresh symbol constrained to the target code.
+    std::unordered_map<std::string_view, z3::expr> state_sym_vars;
     // Names bound from a Phys read() result (opaque values that cannot be contracted).
     std::unordered_set<std::string_view> opaque_read_vars;
     // Names whose type is F32/F64 in the current scope (issue #305). After F3
@@ -526,8 +510,12 @@ class Verifier
         lower_ctx_.array_meta = &array_meta_;
     }
 
-    VerificationResult run(const curlee::parser::Program& program) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    VerificationResult run(const curlee::parser::Program& program, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                           bool enforce_interfaces)
     {
+        collect_states(program);
+        contract_table_ = build_milestone_contract_table(program);
+        collect_state_decls(program);
         collect_structs(program);
         collect_globals(program);
         collect_signatures(program);
@@ -542,8 +530,27 @@ class Verifier
             check_function(f);
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
+        check_equiv_decls(program);
 
         // GCOVR_EXCL_STOP
+        // Explicit imported-module contract interfaces (issue #265): proved
+        // after every implementation, so entry obligations can rely on them.
+        // A single imported module verified bottom-up passes false: its
+        // interfaces name functions that only become visible after merging.
+        if (enforce_interfaces)
+        {
+            check_interfaces(program);
+        }
+
+        // Relational equivalence obligations (issue #264 M5): discharged
+        // after every function verified (both sides must already hold their
+        // own contracts before they can be compared). Cross-checked through
+        // the milestone contract table so imported or seam-declared sides
+        // resolve exactly like local ones.
+        for (const auto& e : program.equivs)
+        {
+            check_equiv(e);
+        }
         // Note-severity diagnostics are non-fatal: they document trust transfers
         // (e.g. extern boundaries) without failing
         // warnings fail as before.
@@ -591,7 +598,10 @@ class Verifier
     std::vector<Diagnostic> notes_;
     std::vector<z3::expr> facts_;
     std::vector<ScopeState> scopes_;
-    std::unordered_map<std::string_view, FunctionSig> functions_;
+    // Callee contract interfaces (issue #265): subsumes the former
+    // `std::unordered_map<std::string_view, FunctionSig>` with identical
+    // unqualified-key behavior for the merged-program view.
+    ContractTable functions_;
 
     // Struct declarations, by name, so a struct-typed parameter/return/local
     // can bind one Z3 symbol per scalar field (see bind_struct_fields) and a
@@ -617,6 +627,14 @@ class Verifier
 
     // Phys<T> pointer variables (name -> element kind name), scoped like int/bool vars.
     std::unordered_map<std::string_view, std::string_view> phys_vars_;
+    // Typestate bindings (issue #263, name -> current state), scoped like
+    // phys_vars_ (restored by push/pop for shadowing). Seeded from stateful
+    // parameter/let types, updated at call-site transitions.
+    std::unordered_map<std::string_view, std::string_view> state_vars_;
+    // Declared typestate machines (issue #263, machine -> states), populated
+    // in run() before signatures are collected. (Unified issue #263/#266
+    // shape; the declaration lives with the #266 milestone members below.
+    // The per-#263 vector view is `it->second->states`.)
     // Fixed-size array metadata (name -> element kind + length), scoped like
     // the other variable tables (restored by push/pop for shadowing).
     std::unordered_map<std::string_view, ArrayMeta> array_meta_;
@@ -651,6 +669,19 @@ class Verifier
             binding_id, solver_.context().int_const(const_name.c_str()));
         return inserted_it->second;
     }
+    // Uniform contract index over local and imported functions (issue #265
+    // M6): entry-program functions plus explicit `interface` seams, keyed
+    // by flat or qualified name. Rebuilt in run() from the merged Program.
+    // (Issue #266's milestone cross-check uses its own snapshot table below.)
+    MilestoneContractTable contract_table_;
+    // Typestate declarations by type name (issue #263 M4), collected in
+    // run() before function checking. Non-owning: the Program outlives the
+    // verifier.
+    std::unordered_map<std::string_view, const curlee::parser::StateDecl*> state_decls_;
+    // Declared state names to integer codes (issue #263 M4). State names
+    // are globally unique (enforced by the type checker), so one code per
+    // name suffices for the whole program.
+    std::unordered_map<std::string_view, z3::expr> state_code_exprs_;
     // Names bound from a Phys read() result; contracts referencing these cannot be proven.
     std::unordered_set<std::string_view> opaque_read_vars_;
     // Names bound from a port_in* read result; contracts referencing these get the
@@ -829,6 +860,7 @@ class Verifier
         state.int_vars = lower_ctx_.int_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.bool_vars = lower_ctx_.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.phys_vars = phys_vars_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        state.state_vars = state_vars_;
         state.array_vars = lower_ctx_.array_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.array_meta = array_meta_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.opaque_read_vars = opaque_read_vars_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -836,6 +868,7 @@ class Verifier
         state.opaque_global_vars = opaque_global_vars_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.float_vars = lower_ctx_.float_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.float_terms = lower_ctx_.float_terms;
+        state.state_sym_vars = lower_ctx_.state_vars;
         state.struct_field_vars = lower_ctx_.struct_field_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.array_field_vars = lower_ctx_.array_field_vars;
         state.facts_size = facts_.size();
@@ -852,6 +885,7 @@ class Verifier
         lower_ctx_.int_vars = state.int_vars;
         lower_ctx_.bool_vars = state.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         phys_vars_ = state.phys_vars;
+        state_vars_ = state.state_vars;
         lower_ctx_.array_vars = state.array_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         array_meta_ = state.array_meta;
         opaque_read_vars_ = state.opaque_read_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -859,6 +893,7 @@ class Verifier
         opaque_global_vars_ = state.opaque_global_vars;
         lower_ctx_.float_vars = state.float_vars;
         lower_ctx_.float_terms = state.float_terms;
+        lower_ctx_.state_vars = state.state_sym_vars;
         lower_ctx_.struct_field_vars = state.struct_field_vars;
         lower_ctx_.array_field_vars = state.array_field_vars;
         if (facts_.size() > state.facts_size)
@@ -910,8 +945,12 @@ class Verifier
   // Struct/enum names (type_check.cpp already validated the
             // declaration itself): accepted as a signature type here, with
      // the field- or fully-opaque modeling collect_structs/
-            // bind_struct_fields set up for below.
-            if (struct_decls_.contains(name.name)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            // bind_struct_fields set up for below. State-tracked nominals
+            // (issue #263 M4) are Struct-kind signatures too: they carry no
+            // fields (bind_struct_fields finds no StructDecl and binds
+            // nothing) and are reasoned about through the state lattice.
+            if (struct_decls_.contains(name.name) || // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                state_decls_.contains(name.name))
             {
                 return TypeKind::Struct;
             }
@@ -1245,66 +1284,85 @@ class Verifier
         ghost_fns_.emplace(f.name, std::move(ghost_sig));
     }
 
+    // Register one function-like declaration's signature (and its fuel
+    // entry and ghost table entry): shared by plain functions and
+    // interface methods (issue #265 M6), which are trusted seams with the
+    // same shape.
+    void register_signature(const Function& f, const GhostBodyTable& unfoldable)
+    {
+        if (!f.return_type.has_value())
+        {
+            reject_unsupported_signature_contract(f, diags_);
+            return;
+        }
+
+        auto result = supported_type(*f.return_type);
+        if (!result.has_value())
+        {
+            reject_unsupported_signature_contract(f, diags_); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+            return;
+        }
+
+        FunctionSig sig;
+        sig.decl = &f;
+        sig.result = *result;
+        const bool ok = collect_param_types(f, sig);
+
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // A float-bearing signature is accepted (see supported_type). Its own
+        // clauses cannot be modelled yet, so every requires/ensures is
+        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP
+        // rejected with its own span. The function is
+        // registered: dropping it from functions_ would skip its whole body
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // and silently discard every obligation that does NOT depend on a
+        // float value (array bounds, integer call-site requires). check_function
+        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_STOP
+        // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+        // skips the already-rejected clauses and lowers the body; a predicate
+        // that references a float value fails closed (see float_vars_).
+        // GCOVR_EXCL_STOP
+        if (ok && signature_involves_float(sig)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        {
+            sig.float_signature = true;
+            reject_mixed_float_contracts(f, sig);
+        }
+
+        if (ok)
+        {
+            for (const auto& g : f.ghost_lets) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            {
+                sig.ghost_lets.push_back(&g);
+            }
+            functions_.emplace(f.name, std::move(sig));
+        }
+
+        register_fuel_entry(f);
+        if (f.is_ghost && ok)
+        {
+            register_ghost_fn(f, *result, unfoldable); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        }
+    }
+
     void collect_signatures(const curlee::parser::Program& program)
     {
         const GhostBodyTable unfoldable = unfoldable_ghost_bodies(program);
         for (const auto& f : program.functions)
         {
-            if (!f.return_type.has_value())
+            register_signature(f, unfoldable);
+        }
+        // Interface methods (issue #265 M6) are trusted seams with the same
+        // shape: register their signatures so calls through the seam check
+        // requires and inherit ensures exactly like extern calls.
+        for (const auto& iface : program.interfaces)
+        {
+            for (const auto& m : iface.entries)
             {
-                reject_unsupported_signature_contract(f, diags_);
-                continue; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
-            }
-
-            auto result = supported_type(*f.return_type);
-            if (!result.has_value())
-            {
-                reject_unsupported_signature_contract(f, diags_); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                continue;
-            }
-
-            FunctionSig sig;
-            sig.decl = &f;
-            sig.result = *result;
-            const bool ok = collect_param_types(f, sig);
-
-            // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-            // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-            // A float-bearing signature is accepted (see supported_type). Its own
-            // clauses cannot be modelled yet, so every requires/ensures is
-            // GCOVR_EXCL_STOP
-            // GCOVR_EXCL_STOP
-            // rejected with its own span. The function is
-            // registered: dropping it from functions_ would skip its whole body
-            // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-            // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-            // and silently discard every obligation that does NOT depend on a
-            // float value (array bounds, integer call-site requires). check_function
-            // GCOVR_EXCL_STOP
-            // GCOVR_EXCL_STOP
-            // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-            // skips the already-rejected clauses and lowers the body; a predicate
-            // that references a float value fails closed (see float_vars_).
-            // GCOVR_EXCL_STOP
-            if (ok && signature_involves_float(sig)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-            {
-                sig.float_signature = true;
-                reject_mixed_float_contracts(f, sig);
-            }
-
-            if (ok)
-            {
-                for (const auto& g : f.ghost_lets) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                {
-                    sig.ghost_lets.push_back(&g);
-                }
-                functions_.emplace(f.name, std::move(sig));
-            }
-
-            register_fuel_entry(f);
-            if (f.is_ghost && ok)
-            {
-                register_ghost_fn(f, *result, unfoldable); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                register_signature(m, unfoldable);
             }
         }
     }
@@ -1339,6 +1397,32 @@ class Verifier
             max_v = std::max(max_v, v); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
         return std::make_pair(min_v, max_v);
+    }
+
+    // Decodes an ingested array's exact per-element values (issue #312).
+    // Same payload and same reinterpret cast as ingest_min_max, so every
+    // value here agrees with the min/max range already assumed for the
+    // binding. Seeding ArrayMeta::const_values with these makes an
+    // immutable ingest-initialised static array verifier-visible constant
+    // data: a constant-index read assumes the exact equality instead of
+    // the weaker range fact. Returns std::nullopt when the initializer is
+    // not an ingested array literal, mirroring ingest_min_max.
+    static std::optional<std::vector<std::int64_t>>
+    ingest_exact_values(const curlee::parser::Expr& initializer)
+    {
+        const auto* lit =
+            std::get_if<curlee::parser::ArrayLiteralExpr>(&initializer.node);
+        if (lit == nullptr || !lit->is_ingest || lit->ingest_elements.empty()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        {
+            return std::nullopt;
+        }
+        std::vector<std::int64_t> values;
+        values.reserve(lit->ingest_elements.size());
+        for (const std::uint64_t raw : lit->ingest_elements)
+        {
+            values.push_back(static_cast<std::int64_t>(raw));
+        }
+        return values;
     }
 
     // Decodes a `const` array's list-literal elements to
@@ -1455,6 +1539,83 @@ class Verifier
         }
     }
 
+    // Typestate machines (issue #263): `state File { Open, Closed }`.
+    // Rebuilt per run like struct_decls_; the type checker owns duplicate
+    // and unknown-state validation, so this only records the declarations.
+    void collect_states(const curlee::parser::Program& program)
+    {
+        state_decls_.clear();
+        for (const auto& s : program.states)
+        {
+            state_decls_.emplace(s.name, &s);
+        }
+    }
+
+    // Collect typestate declarations (issue #263 M4): the per-type state
+    // lists and one integer code per (globally unique) state name. Codes
+    // are indices within the declaring type; the type checker guarantees
+    // state names do not collide across types, so a bare name (`Open`)
+    // identifies its code program-wide.
+    void collect_state_decls(const curlee::parser::Program& program)
+    {
+        state_decls_.clear();
+        state_code_exprs_.clear();
+        for (const auto& s : program.states)
+        {
+            state_decls_.emplace(s.name, &s);
+            for (std::size_t i = 0; i < s.states.size(); ++i)
+            {
+                state_code_exprs_.emplace(
+                    s.states[i],
+                    solver_.context().int_val(static_cast<int>(i)));
+            }
+        }
+        lower_ctx_.state_codes = state_code_exprs_;
+    }
+
+    // The declared state of a type reference (`File<Open>` -> `Open`), or
+    // empty when the reference is not state-tracked or names no known
+    // state (the type checker reports those; the verifier stays silent).
+    std::string_view state_of_typename(const curlee::parser::TypeName& t)
+    {
+        if (!t.type_arg.has_value())
+        {
+            return {};
+        }
+        const auto it = state_decls_.find(t.name);
+        if (it == state_decls_.end())
+        {
+            return {};
+        }
+        for (const auto& s : it->second->states)
+        {
+            if (s == *t.type_arg)
+            {
+                return s;
+            }
+        }
+        return {};
+    }
+
+    // Bind a state-tracked parameter's current-state symbol at function
+    // entry (issue #263 M4): a fresh Int constant constrained to the
+    // declared entry state's code. `state(param)` in contracts lowers to
+    // this symbol; call-site transitions rebind it.
+    void bind_param_state(const curlee::parser::Function::Param& param)
+    {
+        const std::string_view state = state_of_typename(param.type);
+        if (state.empty())
+        {
+            return;
+        }
+        // The code table holds every declared state (populated with the
+        // state declarations above), so the lookup is total.
+        const std::string sym_name = "state__" + std::string(param.name);
+        z3::expr sym = solver_.context().int_const(sym_name.c_str());
+        lower_ctx_.state_vars.insert_or_assign(param.name, sym);
+        facts_.push_back(sym == state_code_exprs_.at(state));
+    }
+
     // Collect module-level mutable state (issue #287) into
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // scalar kind or array element-kind/length. The type checker validates the
@@ -1486,11 +1647,18 @@ class Verifier
       // mutually exclusive by construction (a `const` array
      // is never `ingest(...)`). A list-initialised `static`
       // is mutable (issue #318): only `const` arrays decode
-     // their list literal here, so a `static` stays mutable
-           // with no per-element facts, like a repeat fill.
+     // their list literal here. An `ingest(...)`-initialised
+      // `static` is immutable too (issue #312: the type
+     // checker rejects element stores and `&mut` passing via
+      // immutable_globals_, and the verifier rejects element
+     // stores the same way), so it decodes its exact
+      // per-element values here and becomes verifier-visible
+     // constant data. Any other `static` stays mutable with
+           // no per-element facts, like a repeat fill.
                     // GCOVR_EXCL_STOP
                     const auto const_vals = g.is_const
-                        ? const_list_values(g.value) : ConstValues{};
+                        ? const_list_values(g.value)
+                        : ingest_exact_values(g.value);
                     const auto bounds = const_vals.has_value()
                         ? std::optional(min_max_of(*const_vals))
                         : ingest_min_max(g.value); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -1577,9 +1745,10 @@ class Verifier
     // A FRESH array-sort Z3 symbol per source-level array binding (issue #278).
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    // The MVP element kinds (Int/U8/U16/U32/U64) all lower
-    // so every array is `(Array Int Int)`; `select` gives the element value and
-    // `store` the updated array. A struct array's Bool field is the one
+    // Integer element kinds (Int/U8/U16/U32/U64) lower to Int, so those
+    // arrays are `(Array Int Int)`; float elements (F32/F64, issue #310)
+    // lower to Real, `(Array Int Real)`. `select` gives the element value
+    // and `store` the updated array. A struct array's Bool field is the one
     // exception, `(Array Int Bool)`, chosen by `elem_kind`. Naming follows
     // fresh_symbol (`name@<counter>`) so
     // solver constants.
@@ -1591,7 +1760,10 @@ class Verifier
             std::string(name) + "@" + std::to_string(binding_id);
         auto& ctx = solver_.context();
         const z3::sort elem_sort = // GCOVR_EXCL_LINE: runs L1643 x1560
-            elem_kind == TypeKind::Bool ? ctx.bool_sort() : ctx.int_sort();
+            elem_kind == TypeKind::Bool ? ctx.bool_sort()
+            : curlee::types::is_float_kind(elem_kind)
+                ? ctx.real_sort()
+                : ctx.int_sort();
         return ctx.constant(sym_name.c_str(), // GCOVR_EXCL_LINE: tail L1645
                             ctx.array_sort(ctx.int_sort(), elem_sort));
     }
@@ -1599,9 +1771,24 @@ class Verifier
     // A fresh array-sort symbol for a REBIND of an
     // join points): the binding identity is unchanged, so the symbol is named
     // from the per-function counter alone (no binding-id pairing needed).
+    // Kind-aware (issue #310): a float array is `(Array Int Real)`, so the
+    // binding's own element sort is restored instead of defaulting to Int
+    // (a sort mismatch throws in Z3). The meta is always present: every
+    // array_vars insert pairs with an array_meta_ insert of the same
+    // binding, and scope push/pop save and restore both together.
     z3::expr fresh_array_symbol(std::string_view name)
     {
-        return fresh_array_symbol_with_id(name, fresh_counter_++); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        // Miss arm unreachable: every array_vars insert pairs with an
+        // array_meta_ insert of the same binding (paired-insert invariant).
+        // GCOVR_EXCL_START
+        const auto it = array_meta_.find(name);
+        if (it == array_meta_.end())
+        {
+            return fresh_array_symbol_with_id(name, fresh_counter_++);
+        }
+        // GCOVR_EXCL_STOP
+        return fresh_array_symbol_with_id(name, fresh_counter_++,
+                                          it->second.elem_kind);
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
@@ -1625,7 +1812,7 @@ class Verifier
     {
         const std::uint64_t binding_id = fresh_counter_++;
         lower_ctx_.array_vars.insert_or_assign(
-            name, fresh_array_symbol_with_id(name, binding_id));
+            name, fresh_array_symbol_with_id(name, binding_id, elem_kind));
         array_meta_.insert_or_assign(name, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                      ArrayMeta{.elem_kind = elem_kind, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                                .len = len, // GCOVR_EXCL_LINE: non-code line
@@ -1633,6 +1820,26 @@ class Verifier
                                                .ingest_bounds = ingest_bounds, // GCOVR_EXCL_LINE: non-code line
               .const_values = const_values, // GCOVR_EXCL_LINE: same stmt L1678
                                                .global = global}); // GCOVR_EXCL_LINE: non-code line
+    }
+
+    // A float array element read (issue #310): the ideal value is the
+    // select itself; the error is a fresh symbolic variable, so reads
+    // over-approximate. Sound by construction, and fail-closed where the
+    // error matters (division floors, tight margins).
+    ExprValue float_array_read_value(const z3::expr& arr,
+                                     const z3::expr& idx,
+                                     TypeKind elem_kind)
+    {
+        auto& ctx = solver_.context();
+        const z3::expr elem_val = z3::select(arr, idx);
+        const std::string err_name =
+            "arr_read_err_" + std::to_string(fresh_counter_++);
+        z3::expr err = ctx.real_const(err_name.c_str());
+        facts_.push_back(err >= 0);
+        FloatTerm term{elem_val, err, elem_kind, /*exact=*/false, {}};
+        record_float_term(lower_ctx_, term);
+        return ExprValue{ctx.bool_val(true), elem_kind, false, term,
+                         std::nullopt};
     }
 
     void declare_slice_array_var(std::string_view name, TypeKind elem_kind)
@@ -2320,6 +2527,263 @@ class Verifier
     {
         return pred_walk_find(pred, [&](std::string_view name)
                               { return opaque_read_vars_.count(name) != 0; });
+    }
+
+    // A `state(f)` typestate predicate (issue #263): the tracked value and
+    // the expected state, with `negated` for `!=`. Anything else is not a
+    // state predicate.
+    struct StatePredicate
+    {
+        std::string_view var;
+        std::string_view state;
+        bool negated = false;
+    };
+
+    // The variable named by `state(f)`, or std::nullopt when `p` is not a
+    // `state(...)` call over a single variable.
+    [[nodiscard]] static std::optional<std::string_view>
+    state_call_target(const curlee::parser::Pred& p)
+    {
+        const auto* call = std::get_if<curlee::parser::PredCall>(&p.node);
+        if (call == nullptr || call->callee != "state" || call->args.size() != 1)
+        {
+            return std::nullopt;
+        }
+        const auto* name = std::get_if<curlee::parser::PredName>(&call->args[0].node);
+        if (name == nullptr)
+        {
+            return std::nullopt;
+        }
+        return name->name;
+    }
+
+    // `state(f) == Open` or `Open != state(f)` (either side order, `==` or
+    // `!=`). The non-call side must be a bare state literal; anything else
+    // (a second call, a compound predicate) is not a state predicate and
+    // falls through to normal lowering, which fails closed on it.
+    [[nodiscard]] static std::optional<StatePredicate>
+    match_state_predicate(const curlee::parser::Pred& p)
+    {
+        const auto* bin = std::get_if<curlee::parser::PredBinary>(&p.node);
+        if (bin == nullptr)
+        {
+            return std::nullopt;
+        }
+        const bool eq = bin->op == curlee::lexer::TokenKind::EqualEqual;
+        const bool ne = bin->op == curlee::lexer::TokenKind::BangEqual;
+        if (!eq && !ne)
+        {
+            return std::nullopt;
+        }
+        if (const auto var = state_call_target(*bin->lhs); var.has_value())
+        {
+            const auto* lit = std::get_if<curlee::parser::PredName>(&bin->rhs->node);
+            if (lit == nullptr)
+            {
+                return std::nullopt;
+            }
+            return StatePredicate{.var = *var, .state = lit->name, .negated = ne};
+        }
+        if (const auto var = state_call_target(*bin->rhs); var.has_value())
+        {
+            const auto* lit = std::get_if<curlee::parser::PredName>(&bin->lhs->node);
+            if (lit == nullptr)
+            {
+                return std::nullopt;
+            }
+            return StatePredicate{.var = *var, .state = lit->name, .negated = ne};
+        }
+        return std::nullopt;
+    }
+
+    // The declared state of a stateful type (`File<Open>`), or std::nullopt.
+    // Consults only the declared `state` machines; the type checker owns
+    // unknown-type and unknown-state diagnostics, so this stays silent.
+    [[nodiscard]] std::optional<std::string_view>
+    declared_state_of(const curlee::parser::TypeName& t) const
+    {
+        if (t.state_args.size() != 1)
+        {
+            return std::nullopt;
+        }
+        const auto it = state_decls_.find(t.name);
+        if (it == state_decls_.end())
+        {
+            return std::nullopt;
+        }
+        for (const auto s : it->second->states)
+        {
+            if (s == t.state_args[0])
+            {
+                return t.state_args[0];
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Discharge one state predicate against the current state_vars_ table:
+    // true when handled (proven silently, or diagnosed). Proven predicates
+    // never reach the solver — the flow-sensitive table IS the proof, kept
+    // in lockstep with the type checker's typestate pass by the same
+    // transition rule (a stateful call result moves its arguments).
+    bool discharge_state_predicate(const curlee::parser::Pred& pred,
+                                   curlee::source::Span span)
+    {
+        const auto sp = match_state_predicate(pred);
+        if (!sp.has_value())
+        {
+            return false;
+        }
+        const auto it = state_vars_.find(sp->var);
+        if (it == state_vars_.end())
+        {
+            diags_.push_back(
+                error_at(span, "state predicate refers to '" + std::string(sp->var) +
+                                   "', which is not a stateful value in scope"));
+            return true;
+        }
+        const bool holds = sp->negated ? it->second != sp->state : it->second == sp->state;
+        if (!holds)
+        {
+            diags_.push_back(error_at(
+                span, "state predicate 'state(" + std::string(sp->var) + ") " +
+                          (sp->negated ? "!= '" : "== '") + std::string(sp->state) +
+                          "' is not satisfied ('" + std::string(sp->var) + "' is '" +
+                          std::string(it->second) + "')"));
+        }
+        return true;
+    }
+
+    // Discharge a callee `requires`/`ensures` state predicate at a call
+    // site: `p` names the callee parameter, so it resolves through the
+    // caller argument against the tracked (post-transition, for ensures)
+    // caller states. False when the clause is not a dischargeable state
+    // predicate here (not a state shape, unmapped parameter, non-name
+    // argument, or an untracked caller value) — those fall through to
+    // normal lowering.
+    bool discharge_call_state_predicate(const curlee::parser::Pred& pred,
+                                        const curlee::parser::CallExpr& call,
+                                        const FunctionSig& sig,
+                                        std::string_view clause)
+    {
+        const auto sp = match_state_predicate(pred);
+        if (!sp.has_value() || sig.decl == nullptr)
+        {
+            return false;
+        }
+        std::size_t idx = sig.decl->params.size();
+        for (std::size_t i = 0; i < sig.decl->params.size(); ++i)
+        {
+            if (sig.decl->params[i].name == sp->var)
+            {
+                idx = i;
+                break;
+            }
+        }
+        if (idx >= sig.decl->params.size() || idx >= call.args.size())
+        {
+            return false;
+        }
+        const auto* arg = std::get_if<curlee::parser::NameExpr>(&call.args[idx].node);
+        if (arg == nullptr)
+        {
+            return false;
+        }
+        const auto it = state_vars_.find(arg->name);
+        if (it == state_vars_.end())
+        {
+            return false;
+        }
+        const bool holds = sp->negated ? it->second != sp->state : it->second == sp->state;
+        if (!holds)
+        {
+            diags_.push_back(error_at(
+                pred.span, std::string(clause) + " clause not satisfied (state of '" +
+                               std::string(arg->name) + "' is '" + std::string(it->second) +
+                               "', expected '" + std::string(sp->state) + "')"));
+        }
+        return true;
+    }
+
+    // Return-point typestate transition (issue #263): when a function whose
+    // return type carries a state returns, its stateful parameters move
+    // into the result state and `result` binds it, so `ensures` clauses see
+    // the declared post-state. Only runs when `ensures` exist (see
+    // check_return), so it never perturbs functions without contracts.
+    void bind_return_transition(const curlee::parser::Function& func)
+    {
+        if (!func.return_type.has_value())
+        {
+            return;
+        }
+        const auto target = declared_state_of(*func.return_type);
+        if (!target.has_value())
+        {
+            return;
+        }
+        bool any_stateful_param = false;
+        for (const auto& param : func.params)
+        {
+            if (declared_state_of(param.type).has_value())
+            {
+                any_stateful_param = true;
+                break;
+            }
+        }
+        if (!any_stateful_param)
+        {
+            return;
+        }
+        for (const auto& param : func.params)
+        {
+            if (declared_state_of(param.type).has_value())
+            {
+                state_vars_.insert_or_assign(param.name, *target);
+            }
+        }
+        state_vars_.insert_or_assign("result", *target);
+    }
+
+    // Call-site typestate transition (issue #263): a call that takes a
+    // stateful argument and returns into a state moves the argument
+    // bindings there (`close(f)` makes `f` `Closed`). Mirrors the type
+    // checker's transition rule so both tables agree.
+    void apply_state_transition(const curlee::parser::CallExpr& call,
+                                const FunctionSig& sig)
+    {
+        if (sig.decl == nullptr || !sig.decl->return_type.has_value())
+        {
+            return;
+        }
+        const auto target = declared_state_of(*sig.decl->return_type);
+        if (!target.has_value())
+        {
+            return;
+        }
+        bool any_stateful_param = false;
+        for (const auto& param : sig.decl->params)
+        {
+            if (declared_state_of(param.type).has_value())
+            {
+                any_stateful_param = true;
+                break;
+            }
+        }
+        if (!any_stateful_param)
+        {
+            return;
+        }
+        for (std::size_t i = 0; i < sig.decl->params.size() && i < call.args.size(); ++i)
+        {
+            if (!declared_state_of(sig.decl->params[i].type).has_value())
+            {
+                continue;
+            }
+            if (const auto* arg = std::get_if<curlee::parser::NameExpr>(&call.args[i].node))
+            {
+                state_vars_.insert_or_assign(arg->name, *target);
+            }
+        }
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
@@ -4461,6 +4925,13 @@ class Verifier
                     // GCOVR_EXCL_STOP
                     // surfaces as Int or Bool in the solver fragment.
                     const TypeKind elem_kind = meta_it->second.elem_kind; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
+                    // Float elements (issue #310) read through the (r, e)
+                    // carrier; every other kind keeps the Int/Bool select.
+                    if (curlee::types::is_float_kind(elem_kind))
+                    {
+                        return float_array_read_value(*arr, idx.expr,
+                                                      elem_kind);
+                    }
                     const TypeKind lowered_kind =
                         is_widening_unsigned(elem_kind) ? TypeKind::Int : elem_kind;
                     const z3::expr elem_val = z3::select(*arr, idx.expr);
@@ -5309,6 +5780,22 @@ class Verifier
         // GCOVR_EXCL_STOP
             arg_exprs.push_back(solver_.context().bool_val(true));
             return true;
+        }
+        // A nested call argument is evaluated by the call machinery (its
+        // requires proved, its ensures assumed) instead of being lowered
+        // as a raw expression: lowering a call reports the spurious
+        // "calls are not supported" message. Unmodelled callees yield no
+        // result symbol and fall through to lowering, preserving the
+        // existing diagnostic for them.
+        if (is_handled_direct_call(arg))
+        {
+            std::optional<z3::expr> call_result;
+            check_expr_for_calls(arg, &call_result);
+            if (call_result.has_value())
+            {
+                arg_exprs.push_back(*call_result);
+                return true;
+            }
         }
         auto lowered = lower_expr(arg); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         if (std::holds_alternative<Diagnostic>(lowered))
@@ -6223,6 +6710,10 @@ class Verifier
         std::vector<z3::expr> call_facts;
         LoweringContext call_ctx(solver_.context());
         call_ctx.ghost_fns = &ghost_fns_;
+        // A callee `requires` may mention `state(param)` or a state name:
+        // mirror the caller's tracked symbols and the global state codes.
+        call_ctx.state_vars = lower_ctx_.state_vars;
+        call_ctx.state_codes = lower_ctx_.state_codes;
 
         for (std::size_t i = 0; i < sig.decl->params.size(); ++i)
         {
@@ -6246,6 +6737,21 @@ class Verifier
             {
                 call_ctx.struct_field_vars.emplace(param.name, *struct_args[i]); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
             }
+            // A state-tracked parameter in `requires` (`state(f)`)
+            // resolves to the caller's tracked symbol for the argument
+            // passed in that position (issue #263 M4).
+            if (!state_of_typename(param.type).empty() && i < call.args.size())
+            {
+                if (const auto* aname = std::get_if<curlee::parser::NameExpr>(
+                        &call.args[i].node))
+                {
+                    if (const auto sit = lower_ctx_.state_vars.find(aname->name);
+                        sit != lower_ctx_.state_vars.end())
+                    {
+                        call_ctx.state_vars.insert_or_assign(param.name, sit->second);
+                    }
+                }
+            }
         }
 
         // The callee's `requires` may read the statics and the array
@@ -6266,6 +6772,12 @@ class Verifier
         for (const auto& req : sig.decl->requires_clauses)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         {
+            // Typestate contracts (issue #263) are discharged against the
+            // tracked caller states, never lowered to the solver.
+            if (discharge_call_state_predicate(req, call, sig, "requires"))
+            {
+                continue;
+            }
             // A requires clause mentioning an opaque read
         // GCOVR_EXCL_STOP
             // reject unconditionally before lowering.
@@ -6288,6 +6800,10 @@ class Verifier
             check_obligation(req, call_ctx, std::get<z3::expr>(lowered), req.span, call_facts,
                              "requires clause not satisfied"); // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
         }
+
+        // Typestate transition (issue #263): move stateful arguments into
+        // the call's result state before post-state facts are inherited.
+        apply_state_transition(call, sig);
 
         // Post-state inheritance: once the call's requires
         // callee's `ensures` clauses become facts in the
@@ -6333,6 +6849,10 @@ class Verifier
             std::unordered_map<std::string_view, ArrayMeta> post_arrays;
             LoweringContext post_ctx(solver_.context());
             post_ctx.ghost_fns = &ghost_fns_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+            // Inherited `ensures` may mention `state(param)` or state
+            // names: mirror the tracked symbols and the global codes.
+            post_ctx.state_vars = lower_ctx_.state_vars;
+            post_ctx.state_codes = lower_ctx_.state_codes;
             bind_contract_arrays(call, sig, post_ctx, post_arrays); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
             post_ctx.old_array_vars = call_ctx.array_vars; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
             for (std::size_t i = 0; i < sig.decl->params.size() && i < arg_exprs.size(); ++i) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -6352,6 +6872,23 @@ class Verifier
                                                        *struct_args[i]);
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
+                }
+                // An inherited `ensures` mentioning `state(param)` resolves
+                // to the caller's tracked symbol for the argument passed in
+                // that position (entry-state semantics, issue #263 M4).
+                if (!state_of_typename(param.type).empty() && i < call.args.size())
+                {
+                    if (const auto* aname = std::get_if<curlee::parser::NameExpr>(
+                            &call.args[i].node))
+                    {
+                        if (const auto sit =
+                                lower_ctx_.state_vars.find(aname->name);
+                            sit != lower_ctx_.state_vars.end())
+                        {
+                            post_ctx.state_vars.insert_or_assign(param.name,
+                                                                sit->second);
+                        }
+                    }
                 }
             }
                 // GCOVR_EXCL_STOP
@@ -6403,6 +6940,14 @@ class Verifier
 
             for (const auto& ens : sig.decl->ensures) // GCOVR_EXCL_BR_LINE: r14b shadowed arm; reachable arms driven in coverage_r14b_b, other arm guarded by parser/typechecker/solver invariant
             {
+                // Typestate postconditions (issue #263): `state(p)` over a
+                // callee parameter discharges against the tracked
+                // post-transition caller states (see apply_state_transition
+                // above), never lowered to the solver.
+                if (discharge_call_state_predicate(ens, call, sig, "ensures"))
+                {
+                    continue;
+                }
                 if (pred_mentions_opaque_read(ens))
                 {
                     const bool is_port = pred_mentions_port_opaque_read(ens); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -6424,20 +6969,376 @@ class Verifier
                 facts_.push_back(std::get<z3::expr>(lowered_ens));
             }
         }
+
+        // State transitions (issue #263 M4): a call that takes
+        // `Base<S1>` and returns `Base<S2>` (same base, S1 != S2) moves
+        // each plain-name argument from S1 to S2 in the caller's lattice.
+        // Runs whether or not the callee declares `ensures`.
+        apply_state_transitions(call, sig);
     }
 
-    // Scan a call expression's own requires/ensures
-    // `python_ffi` call, handled elsewhere) plus each
-    // call's fresh result symbol wins; nested call results
-    // (they cannot be bound to this expression).
+    void apply_state_transitions(const CallExpr& call, const FunctionSig& sig)
+    {
+        const Function* decl = sig.decl;
+        if (decl == nullptr || !decl->return_type.has_value())
+        {
+            return;
+        }
+        const std::string_view ret_state = state_of_typename(*decl->return_type);
+        if (ret_state.empty())
+        {
+            return;
+        }
+        const std::size_t n = std::min(call.args.size(), decl->params.size());
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const std::string_view param_state =
+                state_of_typename(decl->params[i].type);
+            if (param_state.empty() || param_state == ret_state ||
+                decl->params[i].type.name != decl->return_type->name)
+            {
+                continue;
+            }
+            const auto* aname =
+                std::get_if<curlee::parser::NameExpr>(&call.args[i].node);
+            if (aname == nullptr)
+            {
+                continue;
+            }
+            const auto sit = lower_ctx_.state_vars.find(aname->name);
+            if (sit == lower_ctx_.state_vars.end())
+            {
+                continue;
+            }
+            const auto code = state_code_exprs_.find(ret_state);
+            if (code == state_code_exprs_.end())
+            {
+                continue;
+            }
+            // Rebind to a fresh symbol constrained to the target code: the
+            // old symbol keeps describing the pre-call state for facts
+            // already pushed, so history is never rewritten.
+            const std::string sym_name = "state__" + std::string(aname->name) +
+                                         "@" + std::to_string(fresh_counter_++);
+            z3::expr sym = solver_.context().int_const(sym_name.c_str());
+            lower_ctx_.state_vars.insert_or_assign(aname->name, sym);
+            facts_.push_back(sym == code->second);
+        }
+    }
+
+    // The final `return <expr>;` value of a straight-line body, or null
+    // when the body is not straight-line (issue #264 M5). Leading `let`
+    // bindings are lowered into `ctx` (extending `params` so the return
+    // expression converts): each must be a total Int/Bool expression over
+    // the parameters and earlier bindings. Anything else — a branch, a
+    // loop, a call with unmodelled effects — ends the fragment.
+    const curlee::parser::Expr*
+    lower_equiv_lets(const Function& f, LoweringContext& ctx, NameSet& params,
+                     const NameSet& ghosts)
+    {
+        for (std::size_t i = 0; i < f.body.stmts.size(); ++i)
+        {
+            const auto& stmt = f.body.stmts[i];
+            if (i + 1 == f.body.stmts.size())
+            {
+                const auto* ret = std::get_if<ReturnStmt>(&stmt.node);
+                if (ret == nullptr || !ret->value.has_value())
+                {
+                    return nullptr;
+                }
+                return &*ret->value;
+            }
+            const auto* let = std::get_if<LetStmt>(&stmt.node);
+            if (let == nullptr)
+            {
+                return nullptr;
+            }
+            const auto pred = total_expr_to_pred(let->value, params, ghosts);
+            if (!pred.has_value())
+            {
+                return nullptr;
+            }
+            // Bool bindings lower as Bool proofs, all other bindings as
+            // Int terms; either failure leaves the relational fragment.
+            auto lowered = let->type.name == "Bool"
+                               ? lower_predicate(*pred, ctx)
+                               : lower_predicate_int(*pred, ctx);
+            const auto* zterm = std::get_if<z3::expr>(&lowered);
+            if (zterm == nullptr)
+            {
+                return nullptr;
+            }
+            if (zterm->is_bool())
+            {
+                ctx.bool_vars.emplace(let->name, *zterm);
+            }
+            else
+            {
+                ctx.int_vars.emplace(let->name, *zterm);
+            }
+            params.insert(let->name);
+        }
+        return nullptr;
+    }
+
+    // Relational equivalence via product construction (issue #264 M5):
+    // `equiv new_sum == old_sum forall v: Vec<Int> where ...` proves the
+    // two sides agree on every admitted input, replacing a regression
+    // test. Both bodies must be straight-line total expressions (the
+    // loop-bearing fragment stays fail-closed, matching the M5 restriction
+    // until relational loop reasoning exists): each side lowers in its own
+    // context with disjoint input symbols tied by a shared-input axiom,
+    // and `r_A != r_B` must be unsatisfiable. A SAT answer is the
+    // compile-time regression failure, with the differing input as a
+    // span-precise counterexample model.
+    void check_equiv(const curlee::parser::EquivDecl& decl)
+    {
+        // Sides resolve through the uniform contract table (issue #265 M6),
+        // so an imported or seam-declared function works exactly like a
+        // local one; the signatures below come from functions_ as usual.
+        const auto tl = contract_table_.find(std::string(decl.lhs));
+        if (tl == contract_table_.end() || tl->second.decl == nullptr)
+        {
+            diags_.push_back(error_at(decl.span, "unknown function '" +
+                                                     std::string(decl.lhs) +
+                                                     "' in equiv declaration"));
+            return;
+        }
+        const auto tr = contract_table_.find(std::string(decl.rhs));
+        if (tr == contract_table_.end() || tr->second.decl == nullptr)
+        {
+            diags_.push_back(error_at(decl.span, "unknown function '" +
+                                                     std::string(decl.rhs) +
+                                                     "' in equiv declaration"));
+            return;
+        }
+        const auto l = functions_.find(tl->second.decl->name);
+        const auto r = functions_.find(tr->second.decl->name);
+        if (l == functions_.end() || r == functions_.end())
+        {
+            diags_.push_back(error_at(decl.span, "equiv functions must have supported "
+                                                 "signatures (missing return types or "
+                                                 "unsupported parameter types)"));
+            return;
+        }
+        const FunctionSig& ls = l->second;
+        const FunctionSig& rs = r->second;
+        if (ls.params.size() != rs.params.size() ||
+            decl.bound_vars.size() != ls.params.size())
+        {
+            diags_.push_back(error_at(decl.span, "equiv bound variables must match both "
+                                                 "functions' parameter lists exactly"));
+            return;
+        }
+        // This product construction owns the Int/Bool total fragment;
+        // array, struct, stateful and other signatures belong to the
+        // milestone validator (check_equiv_decl), which reports its own
+        // diagnostics there — erroring here as well would double-report
+        // every out-of-fragment equivalence.
+        for (const auto k : ls.params)
+        {
+            if (k != TypeKind::Int && k != TypeKind::Bool)
+            {
+                return;
+            }
+        }
+        for (const auto k : rs.params)
+        {
+            if (k != TypeKind::Int && k != TypeKind::Bool)
+            {
+                return;
+            }
+        }
+        if (ls.result != rs.result ||
+            (ls.result != TypeKind::Int && ls.result != TypeKind::Bool))
+        {
+            return;
+        }
+        if (ls.decl == nullptr || rs.decl == nullptr)
+        {
+            return;
+        }
+        // Each side converts against its own parameter names (the two
+        // sides may name their parameters differently; the bound names
+        // above reunite them in the lowering contexts).
+        NameSet params_l;
+        for (const auto& p : ls.decl->params)
+        {
+            params_l.insert(p.name);
+        }
+        NameSet params_r;
+        for (const auto& p : rs.decl->params)
+        {
+            params_r.insert(p.name);
+        }
+        NameSet ghosts;
+        for (const auto& [name, sig] : ghost_fns_)
+        {
+            (void)sig;
+            ghosts.insert(name);
+        }
+
+        LoweringContext ctxA(solver_.context());
+        LoweringContext ctxB(solver_.context());
+        ctxA.ghost_fns = &ghost_fns_;
+        ctxB.ghost_fns = &ghost_fns_;
+        ctxA.state_codes = lower_ctx_.state_codes;
+        ctxB.state_codes = lower_ctx_.state_codes;
+        std::vector<z3::expr> extra_facts;
+        std::vector<z3::expr> model_vars;
+        for (std::size_t i = 0; i < decl.bound_vars.size(); ++i)
+        {
+            const std::string an = "equiv_A_" + std::string(decl.bound_vars[i].name);
+            const std::string bn = "equiv_B_" + std::string(decl.bound_vars[i].name);
+            z3::expr xa = ls.params[i] == TypeKind::Bool
+                              ? solver_.context().bool_const(an.c_str())
+                              : solver_.context().int_const(an.c_str());
+            z3::expr xb = ls.params[i] == TypeKind::Bool
+                              ? solver_.context().bool_const(bn.c_str())
+                              : solver_.context().int_const(bn.c_str());
+            // Each side's own parameter names (bodies reference these) and
+            // the shared bound names (the guard references these) denote
+            // the same per-side input.
+            const std::string_view lname = ls.decl->params[i].name;
+            const std::string_view rname = rs.decl->params[i].name;
+            if (ls.params[i] == TypeKind::Bool)
+            {
+                ctxA.bool_vars.emplace(decl.bound_vars[i].name, xa);
+                ctxA.bool_vars.emplace(lname, xa);
+                ctxB.bool_vars.emplace(decl.bound_vars[i].name, xb);
+                ctxB.bool_vars.emplace(rname, xb);
+            }
+            else
+            {
+                ctxA.int_vars.emplace(decl.bound_vars[i].name, xa);
+                ctxA.int_vars.emplace(lname, xa);
+                ctxB.int_vars.emplace(decl.bound_vars[i].name, xb);
+                ctxB.int_vars.emplace(rname, xb);
+            }
+            // Shared inputs: both sides see the same values.
+            extra_facts.push_back(xa == xb);
+            model_vars.push_back(xa);
+            model_vars.push_back(xb);
+        }
+        // Straight-line bodies: leading `let`s lower into their side's
+        // context, then each side's final return expression converts.
+        const curlee::parser::Expr* le = lower_equiv_lets(*ls.decl, ctxA, params_l, ghosts);
+        const curlee::parser::Expr* re = lower_equiv_lets(*rs.decl, ctxB, params_r, ghosts);
+        if (le == nullptr || re == nullptr)
+        {
+            diags_.push_back(error_at(decl.span, "equivalence requires straight-line "
+                                                 "single-return bodies (loop-bearing "
+                                                 "equivalence is outside the relational "
+                                                 "fragment)"));
+            return;
+        }
+        const auto lp = total_expr_to_pred(*le, params_l, ghosts);
+        const auto rp = total_expr_to_pred(*re, params_r, ghosts);
+        if (!lp.has_value() || !rp.has_value())
+        {
+            diags_.push_back(error_at(decl.span, "equivalence requires total expression "
+                                                 "bodies (literals, parameters, arithmetic, "
+                                                 "comparisons and ghost calls only)"));
+            return;
+        }
+        if (decl.guard.has_value())
+        {
+            auto lowered_a = lower_predicate(*decl.guard, ctxA);
+            if (std::holds_alternative<Diagnostic>(lowered_a))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered_a)));
+                return;
+            }
+            z3::expr guard_a = std::get<z3::expr>(std::move(lowered_a));
+            auto lowered_b = lower_predicate(*decl.guard, ctxB);
+            if (std::holds_alternative<Diagnostic>(lowered_b))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered_b)));
+                return;
+            }
+            z3::expr guard_b = std::get<z3::expr>(std::move(lowered_b));
+            if (!guard_a.is_bool() || !guard_b.is_bool())
+            {
+                diags_.push_back(error_at(decl.guard->span, "equiv where guard must be a "
+                                                            "Bool predicate"));
+                return;
+            }
+            extra_facts.push_back(guard_a);
+            extra_facts.push_back(guard_b);
+        }
+        // Int sides lower as Int terms, Bool sides as Bool proofs; the
+        // kinds were checked equal above.
+        auto lowered_ra = ls.result == TypeKind::Bool
+                              ? lower_predicate(*lp, ctxA)
+                              : lower_predicate_int(*lp, ctxA);
+        if (std::holds_alternative<Diagnostic>(lowered_ra))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered_ra)));
+            return;
+        }
+        auto lowered_rb = ls.result == TypeKind::Bool
+                              ? lower_predicate(*rp, ctxB)
+                              : lower_predicate_int(*rp, ctxB);
+        if (std::holds_alternative<Diagnostic>(lowered_rb))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered_rb)));
+            return;
+        }
+        z3::expr ra = std::get<z3::expr>(std::move(lowered_ra));
+        z3::expr rb = std::get<z3::expr>(std::move(lowered_rb));
+        if (ra.is_bool() != rb.is_bool())
+        {
+            diags_.push_back(error_at(decl.span, "equiv sides lower to different types"));
+            return;
+        }
+
+        // Relational queries are QF_UF-shaped: bound the slip so a
+        // pathological query reports Unknown instead of hanging the build.
+        solver_.set_timeout_ms(5000);
+        const ScopeExit clear_timeout([this] { solver_.clear_timeout(); });
+        solver_.push();
+        for (const auto& fact : extra_facts)
+        {
+            solver_.add(fact);
+        }
+        solver_.add(!(ra == rb));
+        const auto res = solver_.check();
+        if (res == CheckResult::Sat)
+        {
+            Diagnostic d =
+                error_at(decl.span, "equivalence '" + std::string(decl.lhs) + " == " +
+                                        std::string(decl.rhs) + "' does not hold");
+            Related goal;
+            goal.message = "goal: " + std::string(decl.lhs) + " == " +
+                           std::string(decl.rhs) + " for all bound inputs";
+            goal.span = std::nullopt;
+            d.notes.push_back(std::move(goal));
+            add_model_note(d, model_vars);
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        else if (res == CheckResult::Unknown)
+        {
+            Diagnostic d =
+                error_at(decl.span, "equivalence '" + std::string(decl.lhs) + " == " +
+                                        std::string(decl.rhs) +
+                                        "' could not be proven (solver returned unknown)");
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        solver_.pop();
+    }
+
+    // Scan a call expression's own requires/ensures obligations; the
+    // call's fresh result symbol wins; nested call results are evaluated
+    // for their own obligations first (they cannot be bound to this
+    // expression). (`python_ffi` is de-scoped from v1 per issue #241, so
+    // no call needs skipping here.)
     void check_call_expr_for_calls(const CallExpr& call, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
              std::optional<z3::expr>* out_result)
     {
         std::optional<z3::expr> call_result;
-        if (!is_python_ffi_call(call))
-        {
-            check_call(call, &call_result); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-        }
+        check_call(call, &call_result); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
         for (const auto& arg : call.args) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             check_expr_for_calls(arg, nullptr); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -6711,6 +7612,13 @@ class Verifier
             drain_pending_float_obligations(span);
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
+        // Typestate exit (issue #263): a `return` in a function whose
+        // return type carries a state publishes the transition the
+        // signature declares — stateful parameters move into the result
+        // state, and `result` binds it — so the `ensures` clauses checked
+        // below see the post-state. The body itself is trusted to perform
+        // the transition, exactly like an `extern` boundary.
+        bind_return_transition(*func);
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
         // A struct-typed return is intercepted before the generic Int/Bool/
@@ -6803,6 +7711,12 @@ class Verifier
     {
         for (const auto& ens : ensures)
         {
+            // Typestate exit predicates (issue #263) are checked against the
+            // tracked exit states, never proved in the solver.
+            if (discharge_state_predicate(ens, ens.span))
+            {
+                continue;
+            }
             auto lowered_pred =
                 lower_clause(ens, ensure_ctx, ReadUse::Check, // GCOVR_EXCL_LINE: non-code line
                              /*int_valued=*/false, ensure_facts);
@@ -6851,6 +7765,21 @@ class Verifier
         if (fields.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             ensure_ctx.result_struct_fields = std::move(*fields);
+        }
+        // A state-tracked return (`-> File<Closed>`) exposes
+        // `state(result)` in ensures (issue #263 M4): when the returned
+        // expression is a tracked name, `result` aliases its
+        // current-state symbol for the ensures lowering below.
+        if (!state_of_typename(*func->return_type).empty())
+        {
+            if (const auto* name = std::get_if<NameExpr>(&s.value->node))
+            {
+                if (const auto sit = lower_ctx_.state_vars.find(name->name);
+                    sit != lower_ctx_.state_vars.end())
+                {
+                    ensure_ctx.state_vars.insert_or_assign("result", sit->second);
+                }
+            }
         }
 
         check_ensures_clauses(func->ensures, ensure_ctx, {});
@@ -7149,15 +8078,22 @@ class Verifier
             return; // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
         }
         auto value = std::get<ExprValue>(std::move(lowered_value)); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        if (!value.is_literal || value.kind != TypeKind::Int) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        // A float repeat value contributes its ideal value (issue #310):
+        // the carrier invariant sets `fterm` exactly for F32/F64 values,
+        // so presence alone selects the float path. Reads re-attach a
+        // fresh symbolic error, so the fact stays sound.
+        const bool float_fact = value.fterm.has_value();
+        if (!float_fact && (!value.is_literal || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                            value.kind != TypeKind::Int))
         {
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
+        const z3::expr ideal = float_fact ? value.fterm->r : value.expr;
         auto& ctx = solver_.context();
         for (std::uint64_t k = 0; k < len; ++k)
         {
             const z3::expr idx = ctx.int_val(std::to_string(k).c_str());
-            facts_.push_back(z3::select(arr_term, idx) == value.expr);
+            facts_.push_back(z3::select(arr_term, idx) == ideal);
         }
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -7180,12 +8116,17 @@ class Verifier
                 continue;
             }
             auto value = std::get<ExprValue>(std::move(lowered)); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            if (!value.is_literal || value.kind != TypeKind::Int) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            // Float elements contribute their ideal value (issue #310),
+            // exactly like the repeat path above.
+            const bool float_fact = value.fterm.has_value();
+            if (!float_fact && (!value.is_literal || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                                value.kind != TypeKind::Int))
             {
                 continue;
             }
+            const z3::expr ideal = float_fact ? value.fterm->r : value.expr;
             const z3::expr idx = ctx.int_val(std::to_string(k).c_str());
-            facts_.push_back(z3::select(arr_term, idx) == value.expr);
+            facts_.push_back(z3::select(arr_term, idx) == ideal);
         }
     }
 
@@ -7281,6 +8222,13 @@ class Verifier
         opaque_global_vars_.erase(s.name);
         opaque_read_vars_.erase(s.name);
 
+        // Typestate bindings (issue #263): `let f: File<Open> = ...` tracks
+        // `f` in state `Open` until a call-site transition moves it.
+        if (const auto st = declared_state_of(s.type); st.has_value())
+        {
+            state_vars_.insert_or_assign(s.name, *st);
+        }
+
         // Fixed-size arrays (issue #278): model as Z3
         if (s.type.is_array())
         {
@@ -7351,6 +8299,22 @@ class Verifier
                 {
                     lower_ctx_.struct_field_vars.erase(s.name);
                 }
+            }
+            // A state-tracked `let` (`let f: File<Open> = ...`) binds the
+            // declared state's code (issue #263 M4). The annotation is
+            // trusted — the type checker's flow pass already proved the
+            // initializer produces this state — so `state(f)` in later
+            // contracts lowers to a symbol constrained to that code.
+            // Transitions (call sites) rebind the symbol; assignments drop
+            // it (fail closed).
+            if (const std::string_view st = state_of_typename(s.type); !st.empty())
+            {
+                // The code table holds every declared state (populated with
+                // the state declarations above), so the lookup is total.
+                const std::string sym_name = "state__" + std::string(s.name);
+                z3::expr sym = solver_.context().int_const(sym_name.c_str());
+                lower_ctx_.state_vars.insert_or_assign(s.name, sym);
+                facts_.push_back(sym == state_code_exprs_.at(st));
             }
             return;
         }
@@ -7623,6 +8587,12 @@ class Verifier
         }
         check_return(s, span, expected_return);
         check_exit_invariants(span);
+        // A return leaves the current statement sequence like break and
+        // continue do: later statements in the same block never run on
+        // this path, so the join must not treat this path as falling
+        // through (an early return's branch facts would otherwise leak
+        // into, or be diluted by, the continuation).
+        control_diverged_ = true;
     }
 
     void check_stmt_node(const ExprStmt& s, Span, TypeKind)
@@ -7745,7 +8715,54 @@ class Verifier
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
         retrack_struct_assignment(s); // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
+        retrack_state_name_assignment(s);
+        retrack_state_assignment(s);
         (void)span; // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
+    }
+
+    // `f = <stateful value>;` on a tracked typestate binding (issue #263):
+    // re-derive the tracked state from the new value — a tracked name
+    // (alias transfer) or a call returning into a state — mirroring the
+    // type checker's assignment rule so both tables agree. Anything else
+    // leaves the target untouched: the type checker rejects state-dropping
+    // stores, so an untracked RHS cannot reach the verifier on a program
+    // that passed type checking.
+    void retrack_state_name_assignment(const AssignStmt& s)
+    {
+        if (!state_vars_.contains(s.name))
+        {
+            return;
+        }
+        if (const auto* src = std::get_if<curlee::parser::NameExpr>(&s.value.node))
+        {
+            const auto it = state_vars_.find(src->name);
+            if (it != state_vars_.end() && it->first != s.name)
+            {
+                state_vars_.insert_or_assign(s.name, it->second);
+            }
+            return;
+        }
+        const auto* call = std::get_if<curlee::parser::CallExpr>(&s.value.node);
+        if (call == nullptr)
+        {
+            return;
+        }
+        const auto* callee = std::get_if<curlee::parser::NameExpr>(&call->callee->node);
+        if (callee == nullptr)
+        {
+            return;
+        }
+        const auto sig_it = functions_.find(callee->name);
+        if (sig_it == functions_.end() || sig_it->second.decl == nullptr ||
+            !sig_it->second.decl->return_type.has_value())
+        {
+            return;
+        }
+        if (const auto st = declared_state_of(*sig_it->second.decl->return_type);
+            st.has_value())
+        {
+            state_vars_.insert_or_assign(s.name, *st);
+        }
     }
 
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -7754,6 +8771,68 @@ class Verifier
     // GCOVR_EXCL_STOP
     // through it (a literal, or another tracked name), and dropped
     // otherwise — never left pointing at the
+    // The declared return state of a call, or empty when the callee is
+    // unknown or its result is not state-tracked (issue #263 M4).
+    std::string_view call_result_state(const CallExpr& call)
+    {
+        const auto name = direct_call_name(call.callee.get());
+        if (!name.has_value())
+        {
+            return {};
+        }
+        const auto it = functions_.find(*name);
+        if (it == functions_.end() || it->second.decl == nullptr ||
+            !it->second.decl->return_type.has_value())
+        {
+            return {};
+        }
+        return state_of_typename(*it->second.decl->return_type);
+    }
+
+    // Rebind a state-tracked assignment target to the right-hand side's
+    // state (issue #263 M4): a tracked name aliases its symbol, a call
+    // rebinds to a fresh symbol constrained to the declared return state,
+    // and anything else drops the symbol (fail closed — `state(x)` on it
+    // becomes a span-precise diagnostic instead of a stale fact).
+    void retrack_state_assignment(const AssignStmt& s)
+    {
+        if (!lower_ctx_.state_vars.contains(s.name))
+        {
+            return;
+        }
+        if (const auto* rhs_name = std::get_if<NameExpr>(&s.value.node))
+        {
+            if (const auto sit = lower_ctx_.state_vars.find(rhs_name->name);
+                sit != lower_ctx_.state_vars.end())
+            {
+                lower_ctx_.state_vars.insert_or_assign(s.name, sit->second);
+            }
+            else
+            {
+                lower_ctx_.state_vars.erase(s.name);
+            }
+            return;
+        }
+        if (const auto* rhs_call = std::get_if<CallExpr>(&s.value.node))
+        {
+            const std::string_view rs = call_result_state(*rhs_call);
+            if (!rs.empty())
+            {
+                // The code table holds every declared state, so the
+                // lookup is total.
+                const std::string sym_name =
+                    "state__" + std::string(s.name) + "@" +
+                    std::to_string(fresh_counter_++);
+                z3::expr sym =
+                    solver_.context().int_const(sym_name.c_str());
+                lower_ctx_.state_vars.insert_or_assign(s.name, sym);
+                facts_.push_back(sym == state_code_exprs_.at(rs));
+                return;
+            }
+        }
+        lower_ctx_.state_vars.erase(s.name);
+    }
+
     void retrack_struct_assignment(const AssignStmt& s)
     {
         if (!lower_ctx_.struct_field_vars.contains(s.name)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -7799,6 +8878,29 @@ class Verifier
     }
 
     // GCOVR_EXCL_STOP
+    // Lower an `arr[i] = v;` store of a float value (issue #310): the
+    // ideal value joins the array term; the stored error is intentionally
+    // forgotten (reads attach a fresh symbolic error, a sound
+    // over-approximation). A float value the carrier cannot model fails
+    // closed, like every other unmodeled float use.
+    void store_float_array_element(const IndexAssignStmt& s, Span span,
+                                   const z3::expr& arr, const z3::expr& idx,
+                                   const ExprValue& val)
+    {
+        // The carrier invariant (every lowered float value carries its
+        // `fterm`) makes the missing-carrier arm unreachable; the type
+        // checker already guarantees the width match.
+        if (!val.fterm.has_value()) // GCOVR_EXCL_BR_LINE: r14 shadowed arm; other arm guarded by parser/typechecker/solver invariant
+        {
+            diags_.push_back(error_at(
+                span, "verification cannot model this float array store"));
+            return;
+        }
+        lower_ctx_.array_vars.insert_or_assign(s.name,
+                                               z3::store(arr, idx,
+                                                         val.fterm->r));
+    }
+
     // Lower an `arr[i] = v;` store's index and value,
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // (and, for an unsigned element, the narrowing) obligation, then rebind
@@ -7828,6 +8930,14 @@ class Verifier
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
         auto val = std::get<ExprValue>(std::move(val_res));
+        // Float arrays (issue #310) store the ideal value; the width match
+        // is the type checker's (float stores carry the carrier, so an
+        // unmodeled one fails closed inside the helper).
+        if (curlee::types::is_float_kind(meta.elem_kind))
+        {
+            store_float_array_element(s, span, arr, idx.expr, val);
+            return;
+        }
         if (val.kind != TypeKind::Int && val.kind != TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             return;
@@ -9904,10 +11014,13 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         lower_ctx_.result_struct_fields.clear();
         lower_ctx_.array_field_vars.clear();
         phys_vars_.clear();
+        state_vars_.clear();
         array_meta_.clear();
         addr_of_consts_.clear();
         lower_ctx_.float_vars.clear();
         lower_ctx_.float_terms.clear();
+        lower_ctx_.state_vars.clear();
+        lower_ctx_.state_codes = state_code_exprs_;
         pending_float_obligations_.clear();
         lower_ctx_.float_extra_obligations = &pending_float_obligations_;
         opaque_read_vars_.clear();
@@ -9975,6 +11088,15 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             // provable like any other parameter.
             opaque_global_vars_.erase(param.name);
             opaque_read_vars_.erase(param.name);
+
+            // Typestate parameters (issue #263): `f: File<Open>` enters in
+            // state `Open` before any branch below can `continue` past it
+            // (struct-typed stateful values take the bind_struct_fields
+            // path, which binds no fields for a machine with no struct).
+            if (const auto entry = declared_state_of(param.type); entry.has_value())
+            {
+                state_vars_.insert_or_assign(param.name, *entry);
+            }
 
             // `&[T; N]` / `&mut [T; N]` (this ticket): bind the parameter as
             // an ordinary array via declare_array_var, exactly like a local
@@ -10063,6 +11185,9 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             if (param_kind == TypeKind::Struct)
             {
                 bind_struct_fields(param.name, param.type.name);
+                // A state-tracked parameter (`f: File<Open>`) additionally
+                // binds its current-state symbol (issue #263 M4).
+                bind_param_state(param);
                 continue;
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }
@@ -10140,6 +11265,12 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // diagnostic and is not silently dropped.
         for (const auto& req : f.requires_clauses)
         {
+            // Typestate entry predicates (issue #263) are checked against
+            // the parameter states, never assumed into the solver.
+            if (discharge_state_predicate(req, req.span))
+            {
+                continue;
+            }
             add_fact(req, /*allow_reads=*/true);
         }
 
@@ -10181,6 +11312,238 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
 
         pop_scope();
         current_function_.reset();
+    }
+
+    // Explicit imported-module contract interfaces (issue #265): prove every
+    // entry against the merged implementation, so boundary correctness holds
+    // by construction instead of by integration test. Requires are
+    // contravariant (the implementation must accept whatever the interface
+    // promises to callers) and ensures are covariant (the implementation
+    // must deliver whatever the interface guarantees).
+    void check_interfaces(const curlee::parser::Program& program)
+    {
+        // Interface obligations are self-contained: ambient facts from the
+        // checked functions describe other functions' locals and must not
+        // leak into these proofs.
+        facts_.clear();
+        for (const auto& iface : program.interfaces)
+        {
+            for (const auto& entry : iface.entries)
+            {
+                check_interface_entry(iface, entry);
+            }
+        }
+    }
+
+    void check_interface_entry(const curlee::parser::InterfaceDecl& iface,
+                               const curlee::parser::Function& entry)
+    {
+        const std::string path =
+            curlee::parser::ast_detail::join_path(iface.path);
+        const auto impl_it = functions_.find(entry.name);
+        // A seam entry registers its own signature when no implementation
+        // exists yet (collect_signatures); the entry is not its own
+        // implementation — only a merged function body proves it.
+        if (impl_it == functions_.end() || impl_it->second.decl == &entry)
+        {
+            diags_.push_back(error_at(entry.span, "interface '" + path +
+                                                  "' requires function '" +
+                                                  std::string(entry.name) +
+                                                  "' but no such function is available"));
+            return;
+        }
+        const FunctionSig& impl = impl_it->second;
+        // A float-bearing implementation already reports its own clause
+        // diagnostics; re-proving interface clauses against it only echoes.
+        if (impl.float_signature)
+        {
+            return;
+        }
+
+        FunctionSig entry_sig;
+        entry_sig.decl = &entry;
+        if (!collect_param_types(entry, entry_sig))
+        {
+            return;
+        }
+        if (!entry.return_type.has_value())
+        {
+            diags_.push_back(error_at(entry.span, "interface entry '" +
+                                                      std::string(entry.name) +
+                                                      "' must declare a return type"));
+            return;
+        }
+        auto entry_result = supported_type(*entry.return_type);
+        if (!entry_result.has_value())
+        {
+            return;
+        }
+        if (entry_sig.params.size() != impl.params.size())
+        {
+            diags_.push_back(error_at(entry.span, "interface entry '" +
+                                                      std::string(entry.name) +
+                                                      "' declares a different number of "
+                                                      "parameters than the implementation"));
+            return;
+        }
+        if (entry_sig.params != impl.params)
+        {
+            diags_.push_back(error_at(entry.span, "interface entry '" +
+                                                      std::string(entry.name) +
+                                                      "' declares different parameter types "
+                                                      "than the implementation"));
+            return;
+        }
+        if (*entry_result != impl.result)
+        {
+            diags_.push_back(error_at(entry.span, "interface entry '" +
+                                                      std::string(entry.name) +
+                                                      "' declares a different return type "
+                                                      "than the implementation"));
+            return;
+        }
+
+        // Clause implications are proved only for scalar contracts (the same
+        // MVP boundary as call-site reasoning): richer state needs the #263
+        // vocabulary. The signature match above is still enforced.
+        for (const auto kind : entry_sig.params)
+        {
+            if (kind != TypeKind::Int && kind != TypeKind::Bool)
+            {
+                return;
+            }
+        }
+        if (*entry_result != TypeKind::Int && *entry_result != TypeKind::Bool &&
+            *entry_result != TypeKind::Unit)
+        {
+            return;
+        }
+
+        // Bind both sides' parameter names to one fresh symbol per position,
+        // then prove contravariance (requires) and covariance (ensures) with
+        // the standard obligation path.
+        LoweringContext ictx(solver_.context());
+        ictx.ghost_fns = &ghost_fns_;
+        // The clause lowering dereferences the array metadata map for every
+        // clause, so it must point at a live map even though this scalar
+        // context binds no arrays: array reads then fail closed with a
+        // diagnostic instead of crashing (richer state needs the #263
+        // vocabulary).
+        const std::unordered_map<std::string_view, ArrayMeta> no_arrays;
+        ictx.array_meta = &no_arrays;
+        for (std::size_t i = 0; i < impl.params.size(); ++i)
+        {
+            const std::string sym_name = "iface::" + path + "::" +
+                                         std::string(entry.name) + "::" +
+                                         std::string(impl.decl->params[i].name);
+            if (impl.params[i] == TypeKind::Int)
+            {
+                auto sym = solver_.context().int_const(sym_name.c_str());
+                ictx.int_vars.emplace(impl.decl->params[i].name, sym);
+                ictx.int_vars.emplace(entry.params[i].name, sym);
+            }
+            else
+            {
+                auto sym = solver_.context().bool_const(sym_name.c_str());
+                ictx.bool_vars.emplace(impl.decl->params[i].name, sym);
+                ictx.bool_vars.emplace(entry.params[i].name, sym);
+            }
+        }
+        if (impl.result == TypeKind::Int)
+        {
+            ictx.result_int =
+                solver_.context().int_const(("iface::" + path + "::result").c_str());
+        }
+        else if (impl.result == TypeKind::Bool)
+        {
+            ictx.result_bool =
+                solver_.context().bool_const(("iface::" + path + "::result").c_str());
+        }
+        lower_callee_snapshots(impl, ictx);
+        ictx.old_int_vars = ictx.int_vars;
+        ictx.old_bool_vars = ictx.bool_vars;
+
+        // Requires are contravariant: whatever the interface advertises must
+        // be acceptable to the implementation, so the entry clauses are the
+        // facts and each implementation clause (plus refinement) is the goal.
+        std::vector<z3::expr> entry_requires;
+        for (const auto& req : entry.requires_clauses)
+        {
+            auto lowered = lower_clause(req, ictx, ReadUse::Trust);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                return;
+            }
+            entry_requires.push_back(std::get<z3::expr>(std::move(lowered)));
+        }
+        for (const auto& param : entry.params)
+        {
+            if (!param.refinement.has_value())
+            {
+                continue;
+            }
+            auto lowered = lower_clause(*param.refinement, ictx, ReadUse::Trust);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                return;
+            }
+            entry_requires.push_back(std::get<z3::expr>(std::move(lowered)));
+        }
+        for (const auto& req : impl.decl->requires_clauses)
+        {
+            auto lowered = lower_clause(req, ictx, ReadUse::Trust);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                return;
+            }
+            check_obligation(req, ictx, std::get<z3::expr>(std::move(lowered)),
+                             req.span, entry_requires,
+                             "implementation requires more than the interface advertises");
+        }
+        for (const auto& param : impl.decl->params)
+        {
+            if (!param.refinement.has_value())
+            {
+                continue;
+            }
+            auto lowered = lower_clause(*param.refinement, ictx, ReadUse::Trust);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                return;
+            }
+            check_obligation(*param.refinement, ictx,
+                             std::get<z3::expr>(std::move(lowered)),
+                             param.refinement->span, entry_requires,
+                             "implementation requires more than the interface advertises");
+        }
+
+        std::vector<z3::expr> impl_ensures;
+        for (const auto& ens : impl.decl->ensures)
+        {
+            auto lowered = lower_clause(ens, ictx, ReadUse::Trust);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                return;
+            }
+            impl_ensures.push_back(std::get<z3::expr>(std::move(lowered)));
+        }
+        for (const auto& ens : entry.ensures)
+        {
+            auto lowered = lower_clause(ens, ictx, ReadUse::Trust);
+            if (std::holds_alternative<Diagnostic>(lowered))
+            {
+                diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                return;
+            }
+            check_obligation(ens, ictx, std::get<z3::expr>(std::move(lowered)),
+                             ens.span, impl_ensures,
+                             "interface ensures clause not satisfied by implementation");
+        }
     }
 
     // Check a function's static fuel (WCET) obligation: symbolic cost of the
@@ -10354,6 +11717,816 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         (void)sig;
     }
 
+    // ---- Relational equivalence (issue #264, M5) ----
+    //
+    // An `equiv lhs == rhs forall xs [where guard];` declaration is
+    // discharged by product construction: both bodies are symbolically
+    // executed with paired fresh input symbols (`x_A` on the left,
+    // `x_B` on the right) plus a shared-input axiom, and the solver
+    // is asked for an input where the observable outputs differ. SAT
+    // is a compile-time regression-test failure with a counterexample
+    // model; Unsat proves equivalence; Unknown is a diagnosable error,
+    // never a silent pass.
+
+    // Timeout for one equivalence obligation, in milliseconds. The
+    // product query is the largest this verifier builds, so it gets
+    // an explicit bound instead of hanging a `curlee check`.
+    static constexpr unsigned kEquivTimeoutMs = 30000;
+
+    [[nodiscard]] const curlee::parser::Function*
+    find_equiv_fn(const curlee::parser::Program& program,
+                  std::string_view name)
+    {
+        for (const auto& f : program.functions)
+        {
+            if (f.name == name)
+            {
+                return &f;
+            }
+        }
+        return nullptr;
+    }
+
+    // True for the scalar kinds an equivalence side can bind: plain
+    // Int/Bool and the widened unsigned kinds (declare_var models
+    // every one of these as an Int-sort symbol).
+    [[nodiscard]] static bool equiv_scalar_kind(TypeKind kind)
+    {
+        return kind == TypeKind::Int || kind == TypeKind::Bool ||
+               is_widening_unsigned(kind);
+    }
+
+    // Fail-closed scan of one equivalence side: straight-line bodies
+    // only. Returns the diagnostic message when the body (or a
+    // contract-block ghost snapshot initializer) leaves the fragment,
+    // or std::nullopt when the side may be executed. Loops name the
+    // M2 follow-up (issue #261) explicitly.
+    [[nodiscard]] std::optional<std::string>
+    equiv_body_issue(const curlee::parser::Function& f)
+    {
+        std::optional<std::string> found;
+        auto visit = [&](const curlee::parser::Expr& e)
+        {
+            if (found.has_value())
+            {
+                return;
+            }
+            const auto& node = e.node;
+            if (std::holds_alternative<curlee::parser::CallExpr>(node))
+            {
+                found = "uses a function call, which is outside the "
+                        "straight-line equivalence fragment";
+                return;
+            }
+            if (std::holds_alternative<curlee::parser::AddrOfExpr>(node) ||
+                std::holds_alternative<curlee::parser::PhysExpr>(node) ||
+                std::holds_alternative<curlee::parser::PhysReadExpr>(node) ||
+                std::holds_alternative<curlee::parser::PhysWriteExpr>(
+                    node) ||
+                std::holds_alternative<curlee::parser::PortIOExpr>(node) ||
+                std::holds_alternative<
+                    curlee::parser::RuntimePhysReadExpr>(node) ||
+                std::holds_alternative<
+                    curlee::parser::RuntimePhysWriteExpr>(node))
+            {
+                found = "uses address-of, physical memory, or port I/O, "
+                        "which is outside the equivalence fragment";
+                return;
+            }
+            if (const auto* name =
+                    std::get_if<curlee::parser::NameExpr>(&node);
+                name != nullptr)
+            {
+                if (globals_.contains(name->name))
+                {
+                    found = "reads module-level state '" +
+                            std::string(name->name) +
+                            "', which is outside the equivalence fragment";
+                }
+            }
+        };
+        std::function<std::optional<std::string>(
+            const curlee::parser::Block&)>
+            walk;
+        walk = [&](const curlee::parser::Block& b)
+            -> std::optional<std::string>
+        {
+            for (const auto& s : b.stmts)
+            {
+                const auto& node = s.node;
+                if (std::holds_alternative<curlee::parser::WhileStmt>(
+                        node))
+                {
+                    return "uses a loop, which is outside the "
+                           "straight-line equivalence fragment "
+                           "(loop equivalence needs invariants; see "
+                           "issue #261)";
+                }
+                if (std::holds_alternative<curlee::parser::IfStmt>(node) ||
+                    std::holds_alternative<curlee::parser::MatchStmt>(
+                        node) ||
+                    std::holds_alternative<curlee::parser::BreakStmt>(
+                        node) ||
+                    std::holds_alternative<curlee::parser::ContinueStmt>(
+                        node))
+                {
+                    return "uses control flow outside the straight-line "
+                           "equivalence fragment";
+                }
+                if (std::holds_alternative<curlee::parser::BlockStmt>(
+                        node) ||
+                    std::holds_alternative<curlee::parser::UnsafeStmt>(
+                        node))
+                {
+                    return "uses a nested block, which is outside the "
+                           "straight-line equivalence fragment";
+                }
+                const curlee::parser::Expr* expr = nullptr;
+                if (const auto* let =
+                        std::get_if<curlee::parser::LetStmt>(&node);
+                    let != nullptr)
+                {
+                    expr = &let->value;
+                }
+                else if (const auto* ghost =
+                             std::get_if<curlee::parser::GhostLetStmt>(
+                                 &node);
+                         ghost != nullptr)
+                {
+                    expr = &ghost->value;
+                }
+                else if (const auto* assign =
+                             std::get_if<curlee::parser::AssignStmt>(
+                                 &node);
+                         assign != nullptr)
+                {
+                    expr = &assign->value;
+                }
+                else if (const auto* ret =
+                             std::get_if<curlee::parser::ReturnStmt>(
+                                 &node);
+                         ret != nullptr && ret->value.has_value())
+                {
+                    expr = &(*ret->value);
+                }
+                else if (const auto* es =
+                             std::get_if<curlee::parser::ExprStmt>(&node);
+                         es != nullptr)
+                {
+                    expr = &es->expr;
+                }
+                else if (const auto* idx =
+                             std::get_if<curlee::parser::IndexAssignStmt>(
+                                 &node);
+                         idx != nullptr)
+                {
+                    curlee::parser::for_each_subexpr(idx->index, visit);
+                    if (found.has_value())
+                    {
+                        return found;
+                    }
+                    expr = &idx->value;
+                }
+                if (expr != nullptr)
+                {
+                    curlee::parser::for_each_subexpr(*expr, visit);
+                    if (found.has_value())
+                    {
+                        return found;
+                    }
+                }
+            }
+            return std::nullopt;
+        };
+        if (auto issue = walk(f.body); issue.has_value())
+        {
+            return issue;
+        }
+        for (const auto& g : f.ghost_lets)
+        {
+            curlee::parser::for_each_subexpr(g.value, visit);
+            if (found.has_value())
+            {
+                return found;
+            }
+        }
+        return std::nullopt;
+    }
+
+    // Captured observable state of one equivalence side: the lowered
+    // return term (for non-Unit functions), the scalar input symbols
+    // in parameter order (for the shared-input axiom and the model),
+    // the entry terms of every array parameter in array-parameter
+    // order (equated across sides by the shared-input axiom), and the
+    // final terms of every `&mut` array parameter (for stateful
+    // functions).
+    struct EquivSide
+    {
+        std::optional<z3::expr> ret;
+        std::vector<z3::expr> input_syms;
+        std::vector<z3::expr> entry_arrays;
+        std::vector<z3::expr> final_arrays;
+        std::vector<std::string_view> mut_array_names;
+        bool returned = false;
+    };
+
+    // Bind one side's parameters to fresh solver symbols, exactly as
+    // check_function does (range facts, refinements, fixed-size array
+    // bindings). Only fragment-compatible signatures reach here: the
+    // caller rejects every other shape fail-closed first.
+    void bind_equiv_side_params(const curlee::parser::Function& f,
+                                const FunctionSig& sig)
+    {
+        for (std::size_t i = 0; i < f.params.size(); ++i)
+        {
+            const auto& param = f.params[i];
+            const TypeKind kind = sig.params[i];
+            if (kind == TypeKind::Array)
+            {
+                const auto& info = sig.param_array_info[i];
+                declare_array_var(param.name, info->elem_kind,
+                                  info->len);
+                continue;
+            }
+            declare_var(param.name, kind);
+            if (has_range_fact(kind))
+            {
+                if (const auto it =
+                        lower_ctx_.int_vars.find(param.name);
+                    it != lower_ctx_.int_vars.end())
+                {
+                    push_range_fact(it->second, kind);
+                }
+            }
+            if (param.refinement.has_value())
+            {
+                add_fact(*param.refinement);
+            }
+        }
+    }
+
+    // Execute one side's straight-line statements with check_stmt and
+    // capture the return term. Returns false when no return was
+    // observed (the caller reports it fail-closed).
+    bool exec_equiv_side_block(const curlee::parser::Block& b,
+                               const FunctionSig& sig, EquivSide& side)
+    {
+        for (const auto& s : b.stmts)
+        {
+            const auto& node = s.node;
+            if (std::holds_alternative<curlee::parser::BlockStmt>(node) ||
+                std::holds_alternative<curlee::parser::UnsafeStmt>(node))
+            {
+                return false;
+            }
+            if (const auto* ret =
+                    std::get_if<curlee::parser::ReturnStmt>(&node);
+                ret != nullptr)
+            {
+                if (ret->value.has_value())
+                {
+                    auto lowered = lower_expr(*ret->value);
+                    if (!std::holds_alternative<ExprValue>(lowered))
+                    {
+                        return false;
+                    }
+                    side.ret =
+                        std::get<ExprValue>(std::move(lowered)).expr;
+                }
+                side.returned = true;
+                return true;
+            }
+            if (std::holds_alternative<curlee::parser::LetStmt>(node) ||
+                std::holds_alternative<curlee::parser::GhostLetStmt>(
+                    node) ||
+                std::holds_alternative<curlee::parser::AssignStmt>(node) ||
+                std::holds_alternative<curlee::parser::IndexAssignStmt>(
+                    node) ||
+                std::holds_alternative<curlee::parser::ExprStmt>(node))
+            {
+                check_stmt(s, sig.result);
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    // Lower the `where` guard on one side's bindings and assume it.
+    // Bound variables are positional (entry `i` is parameter `i` of
+    // the side); only scalar parameters may appear in the guard, so a
+    // guard over an array bound variable fails closed here instead of
+    // proving nothing. Returns the inner diagnostic text on failure.
+    [[nodiscard]] std::optional<std::string>
+    lower_equiv_guard(const curlee::parser::EquivDecl& e,
+                      const curlee::parser::Function& f,
+                      const FunctionSig& sig)
+    {
+        if (!e.guard.has_value())
+        {
+            return std::nullopt;
+        }
+        if (e.bound_vars.size() != f.params.size())
+        {
+            return std::string("the 'forall' clause must name every "
+                               "parameter");
+        }
+        LoweringContext guard_ctx = lower_ctx_;
+        for (std::size_t i = 0; i < f.params.size(); ++i)
+        {
+            const TypeKind kind = sig.params[i];
+            if (!equiv_scalar_kind(kind))
+            {
+                continue;
+            }
+            const std::string_view bound = e.bound_vars[i].name;
+            const std::string_view param = f.params[i].name;
+            // Bound by run_equiv_side before the guard lowers, so both
+            // lookups are total.
+            if (kind == TypeKind::Bool)
+            {
+                guard_ctx.bool_vars.insert_or_assign(
+                    bound, lower_ctx_.bool_vars.at(param));
+            }
+            else
+            {
+                guard_ctx.int_vars.insert_or_assign(
+                    bound, lower_ctx_.int_vars.at(param));
+            }
+        }
+        auto lowered = lower_predicate(*e.guard, guard_ctx);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            return std::get<Diagnostic>(std::move(lowered)).message;
+        }
+        facts_.push_back(std::get<z3::expr>(std::move(lowered)));
+        return std::nullopt;
+    }
+
+    // Execute one equivalence side against the member scratch state
+    // (which the caller clears before each side) and capture its
+    // observable outputs. Returns false with `fail` set when the side
+    // cannot be lowered; body diagnostics stay in diags_ for the
+    // caller to discard (check_function already reported them).
+    bool run_equiv_side(const curlee::parser::Function& f,
+                        const FunctionSig& sig,
+                        const curlee::parser::EquivDecl& e, EquivSide& side,
+                        std::string& fail)
+    {
+        bind_equiv_side_params(f, sig);
+        for (std::size_t i = 0; i < f.params.size(); ++i)
+        {
+            const TypeKind kind = sig.params[i];
+            const std::string_view param = f.params[i].name;
+            if (kind == TypeKind::Array)
+            {
+                // Every array parameter gets a shared-input axiom
+                // (entry symbols equated across sides); only `&mut`
+                // parameters are compared at the end. The binding
+                // above is total, so the lookup cannot miss.
+                side.entry_arrays.push_back(lower_ctx_.array_vars.at(param));
+                const auto& info = sig.param_array_info[i];
+                if (info.has_value() && info->is_mut)
+                {
+                    side.mut_array_names.push_back(param);
+                }
+                continue;
+            }
+            if (kind == TypeKind::Bool)
+            {
+                // Bound above; the lookup cannot miss.
+                side.input_syms.push_back(lower_ctx_.bool_vars.at(param));
+            }
+            else
+            {
+                // Bound above; the lookup cannot miss.
+                side.input_syms.push_back(lower_ctx_.int_vars.at(param));
+            }
+        }
+        lower_ctx_.old_array_vars = lower_ctx_.array_vars;
+        lower_ctx_.old_int_vars = lower_ctx_.int_vars;
+        lower_ctx_.old_bool_vars = lower_ctx_.bool_vars;
+        for (const auto& g : f.ghost_lets)
+        {
+            (void)lower_ghost_let(g, lower_ctx_);
+        }
+        for (const auto& req : f.requires_clauses)
+        {
+            add_fact(req, /*allow_reads=*/true);
+        }
+        if (auto guard_issue = lower_equiv_guard(e, f, sig);
+            guard_issue.has_value())
+        {
+            fail = "cannot use the 'where' guard: " + *guard_issue;
+            return false;
+        }
+        if (!exec_equiv_side_block(f.body, sig, side))
+        {
+            fail = "could not lower the body of '" +
+                   std::string(f.name) + "' for equivalence";
+            return false;
+        }
+        for (const auto name : side.mut_array_names)
+        {
+            // Bodies cannot drop array bindings (only calls do, and
+            // calls are outside the fragment), so the lookup is total.
+            side.final_arrays.push_back(lower_ctx_.array_vars.at(name));
+        }
+        return true;
+    }
+
+    // Clear the member scratch maps before one equivalence side, so
+    // the other side's bindings never leak across. facts_ is owned by
+    // the caller (it accumulates both sides plus the axioms).
+    void clear_equiv_scratch()
+    {
+        lower_ctx_.result_int.reset();
+        lower_ctx_.result_bool.reset();
+        lower_ctx_.result_float.reset();
+        lower_ctx_.int_vars.clear();
+        lower_ctx_.bool_vars.clear();
+        lower_ctx_.array_vars.clear();
+        lower_ctx_.old_array_vars.clear();
+        lower_ctx_.old_int_vars.clear();
+        lower_ctx_.old_bool_vars.clear();
+        lower_ctx_.array_reads = nullptr;
+        lower_ctx_.read_guard.reset();
+        lower_ctx_.struct_field_vars.clear();
+        lower_ctx_.result_struct_fields.clear();
+        lower_ctx_.array_field_vars.clear();
+        lower_ctx_.float_vars.clear();
+        lower_ctx_.float_terms.clear();
+        lower_ctx_.float_term_log = nullptr;
+        phys_vars_.clear();
+        array_meta_.clear();
+        opaque_read_vars_.clear();
+        opaque_port_read_vars_.clear();
+        opaque_global_vars_.clear();
+        scopes_.clear();
+        current_function_.reset();
+        strict_overflow_active_ = false;
+        pending_float_obligations_.clear();
+        loop_entry_ctxs_.clear();
+        control_diverged_ = false;
+        loop_stack_.clear();
+    }
+
+    // True when both array-parameter shapes match exactly.
+    [[nodiscard]] static bool equiv_array_info_equal(
+        const std::optional<ArrayRefInfo>& a,
+        const std::optional<ArrayRefInfo>& b)
+    {
+        if (!a.has_value() || !b.has_value())
+        {
+            return a.has_value() == b.has_value();
+        }
+        return a->elem_kind == b->elem_kind && a->len == b->len &&
+               a->is_slice == b->is_slice && a->is_mut == b->is_mut &&
+               a->struct_name == b->struct_name;
+    }
+
+    void check_equiv_decl(const curlee::parser::EquivDecl& e,
+                          const curlee::parser::Program& program)
+    {
+        const std::string lhs_name(e.lhs);
+        const std::string rhs_name(e.rhs);
+        const auto* lhs = find_equiv_fn(program, e.lhs);
+        if (lhs == nullptr)
+        {
+            diags_.push_back(error_at(e.lhs_span, "equivalence refers to "
+                                                  "unknown function '" +
+                                                  lhs_name + "'"));
+            return;
+        }
+        const auto* rhs = find_equiv_fn(program, e.rhs);
+        if (rhs == nullptr)
+        {
+            diags_.push_back(error_at(e.span, "equivalence refers to "
+                                              "unknown function '" +
+                                              rhs_name + "'"));
+            return;
+        }
+        const auto lhs_sig = functions_.find(e.lhs);
+        const auto rhs_sig = functions_.find(e.rhs);
+        if (lhs_sig == functions_.end() || rhs_sig == functions_.end())
+        {
+            diags_.push_back(error_at(e.span, "equivalence refers to a "
+                                              "function without a checked "
+                                              "signature"));
+            return;
+        }
+        const FunctionSig& l_sig = lhs_sig->second;
+        const FunctionSig& r_sig = rhs_sig->second;
+        bool sig_equal =
+            l_sig.params.size() == r_sig.params.size() &&
+            l_sig.result == r_sig.result;
+        for (std::size_t i = 0; sig_equal && i < l_sig.params.size(); ++i)
+        {
+            sig_equal = l_sig.params[i] == r_sig.params[i] &&
+                        equiv_array_info_equal(l_sig.param_array_info[i],
+                                               r_sig.param_array_info[i]);
+        }
+        if (!sig_equal)
+        {
+            diags_.push_back(error_at(e.span, "functions '" + lhs_name +
+                                              "' and '" + rhs_name +
+                                              "' in an equivalence "
+                                              "declaration must have "
+                                              "identical parameter and "
+                                              "return types"));
+            return;
+        }
+        if (lhs->is_extern || rhs->is_extern)
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence: an extern "
+                                                  "function body is "
+                                                  "assumed, not verified"));
+            return;
+        }
+        if (l_sig.float_signature)
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence over "
+                                                  "floating-point "
+                                                  "signatures"));
+            return;
+        }
+        for (const auto kind : l_sig.params)
+        {
+            if (kind != TypeKind::Array && !equiv_scalar_kind(kind))
+            {
+                diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                      "equivalence over "
+                                                      "this parameter "
+                                                      "type"));
+                return;
+            }
+        }
+        for (std::size_t i = 0; i < l_sig.params.size(); ++i)
+        {
+            if (l_sig.params[i] != TypeKind::Array)
+            {
+                continue;
+            }
+            const auto& info = l_sig.param_array_info[i];
+            const bool array_ok =
+                info.has_value() && !info->is_slice &&
+                (info->elem_kind == TypeKind::Int ||
+                 info->elem_kind == TypeKind::Bool ||
+                 is_widening_unsigned(info->elem_kind));
+            if (!array_ok)
+            {
+                diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                      "equivalence over "
+                                                      "this array "
+                                                      "parameter type"));
+                return;
+            }
+        }
+        if (l_sig.result != TypeKind::Unit &&
+            !equiv_scalar_kind(l_sig.result))
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence over this "
+                                                  "return type"));
+            return;
+        }
+        if (auto issue = equiv_body_issue(*lhs); issue.has_value())
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence of '" +
+                                                  lhs_name + "' and '" +
+                                                  rhs_name + "': '" +
+                                                  lhs_name + "' " + *issue));
+            return;
+        }
+        if (auto issue = equiv_body_issue(*rhs); issue.has_value())
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence of '" +
+                                                  lhs_name + "' and '" +
+                                                  rhs_name + "': '" +
+                                                  rhs_name + "' " + *issue));
+            return;
+        }
+
+        // Scratch-state discipline: check_equiv_decls runs after the
+        // per-function loop in run(), and nothing after it reads the
+        // scratch maps, facts_, or counters. Save facts_ for the
+        // obligation, truncate any side-effect collectors, and leave
+        // the scratch maps for the next declaration to clear.
+        auto saved_facts = std::move(facts_);
+        facts_.clear();
+        const std::size_t diags_start = diags_.size();
+        const std::size_t unproven_start = unproven_array_accesses_.size();
+        const std::size_t narrowing_start = unproven_narrowing_stores_.size();
+        const unsigned saved_timeout = solver_.timeout_ms();
+        solver_.set_timeout_ms(kEquivTimeoutMs);
+        // Restart fresh-symbol naming so counterexample models use
+        // short, stable names (`x@0`) independent of how many symbols
+        // earlier functions allocated.
+        const std::size_t saved_fresh = fresh_counter_;
+        fresh_counter_ = 0;
+
+        EquivSide side_a;
+        EquivSide side_b;
+        std::string fail;
+        clear_equiv_scratch();
+        current_function_ = l_sig;
+        strict_overflow_active_ = lhs->strict_overflow;
+        const bool ok_a = run_equiv_side(*lhs, l_sig, e, side_a, fail);
+        clear_equiv_scratch();
+        current_function_ = r_sig;
+        strict_overflow_active_ = rhs->strict_overflow;
+        const bool ok_b = ok_a && run_equiv_side(*rhs, r_sig, e, side_b,
+                                                 fail);
+
+        const bool body_clean = diags_.size() == diags_start;
+        if (!body_clean)
+        {
+            // The side execution re-reported body problems that
+            // check_function already diagnosed: drop the duplicates
+            // and skip the relational obligation for this pair.
+            diags_.erase(diags_.begin() +
+                             static_cast<std::ptrdiff_t>(diags_start),
+                         diags_.end());
+            unproven_array_accesses_.erase(
+                unproven_array_accesses_.begin() +
+                    static_cast<std::ptrdiff_t>(unproven_start),
+                unproven_array_accesses_.end());
+            unproven_narrowing_stores_.erase(
+                unproven_narrowing_stores_.begin() +
+                    static_cast<std::ptrdiff_t>(narrowing_start),
+                unproven_narrowing_stores_.end());
+            facts_ = std::move(saved_facts);
+            solver_.set_timeout_ms(saved_timeout);
+            fresh_counter_ = saved_fresh;
+            return;
+        }
+        if (!ok_a || !ok_b)
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence of '" +
+                                                  lhs_name + "' and '" +
+                                                  rhs_name + "': " + fail));
+            facts_ = std::move(saved_facts);
+            solver_.set_timeout_ms(saved_timeout);
+            fresh_counter_ = saved_fresh;
+            return;
+        }
+        const bool has_ret = l_sig.result != TypeKind::Unit;
+        if (has_ret && (!side_a.returned || !side_a.ret.has_value() ||
+                        !side_b.returned || !side_b.ret.has_value()))
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence of '" +
+                                                  lhs_name + "' and '" +
+                                                  rhs_name +
+                                                  "': could not determine "
+                                                  "a return value"));
+            facts_ = std::move(saved_facts);
+            solver_.set_timeout_ms(saved_timeout);
+            fresh_counter_ = saved_fresh;
+            return;
+        }
+        if (!has_ret && side_a.final_arrays.empty())
+        {
+            diags_.push_back(error_at(e.lhs_span, "cannot check "
+                                                  "equivalence of '" +
+                                                  lhs_name + "' and '" +
+                                                  rhs_name +
+                                                  "': no observable output "
+                                                  "to compare"));
+            facts_ = std::move(saved_facts);
+            solver_.set_timeout_ms(saved_timeout);
+            fresh_counter_ = saved_fresh;
+            return;
+        }
+        for (std::size_t i = 0; i < side_a.input_syms.size(); ++i)
+        {
+            facts_.push_back(side_a.input_syms[i] ==
+                             side_b.input_syms[i]);
+        }
+        for (std::size_t i = 0; i < side_a.entry_arrays.size(); ++i)
+        {
+            facts_.push_back(side_a.entry_arrays[i] ==
+                             side_b.entry_arrays[i]);
+        }
+
+        std::optional<z3::expr> differ;
+        if (has_ret)
+        {
+            differ = *side_a.ret != *side_b.ret;
+        }
+        for (std::size_t i = 0; i < side_a.final_arrays.size(); ++i)
+        {
+            const z3::expr array_differ =
+                side_a.final_arrays[i] != side_b.final_arrays[i];
+            if (differ.has_value())
+            {
+                differ = *differ || array_differ;
+            }
+            else
+            {
+                differ = array_differ;
+            }
+        }
+
+        std::string goal = "goal: for equal inputs, ";
+        if (has_ret)
+        {
+            goal += "the return values match";
+        }
+        if (has_ret && !side_a.mut_array_names.empty())
+        {
+            goal += " and ";
+        }
+        if (!side_a.mut_array_names.empty())
+        {
+            goal += "the final contents of ";
+            for (std::size_t i = 0; i < side_a.mut_array_names.size();
+                 ++i)
+            {
+                if (i > 0)
+                {
+                    goal += ", ";
+                }
+                goal += "'";
+                goal += side_a.mut_array_names[i];
+                goal += "'";
+            }
+            goal += " match";
+        }
+
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        solver_.assume(*differ);
+        const auto res = solver_.check_with_assumptions();
+        solver_.clear_assumptions();
+        if (res == CheckResult::Sat)
+        {
+            Diagnostic d =
+                error_at(e.lhs_span, "equivalence check failed: '" +
+                                     lhs_name + "' and '" + rhs_name +
+                                     "' differ on some input");
+            Related goal_note;
+            goal_note.message = goal;
+            goal_note.span = std::nullopt;
+            d.notes.push_back(std::move(goal_note));
+            add_model_note(d, side_a.input_syms);
+            Related hint;
+            hint.message = "hint: align the bodies of '" + lhs_name +
+                           "' and '" + rhs_name +
+                           "' or narrow the 'where' guard to exclude the "
+                           "differing input";
+            hint.span = std::nullopt;
+            d.notes.push_back(std::move(hint));
+            diags_.push_back(std::move(d));
+        }
+        else if (res == CheckResult::Unknown)
+        {
+            Diagnostic d =
+                error_at(e.lhs_span, "equivalence of '" + lhs_name +
+                                     "' and '" + rhs_name +
+                                     "' could not be proved (solver "
+                                     "returned unknown: " +
+                                     solver_.reason_unknown() + ")");
+            Related hint;
+            hint.message =
+                "hint: simplify the bodies or add a 'where' guard; the "
+                "product query ran with a " +
+                std::to_string(kEquivTimeoutMs) + " ms solver timeout";
+            hint.span = std::nullopt;
+            d.notes.push_back(std::move(hint));
+            diags_.push_back(std::move(d));
+        }
+        solver_.pop();
+
+        unproven_array_accesses_.erase(
+            unproven_array_accesses_.begin() +
+                static_cast<std::ptrdiff_t>(unproven_start),
+            unproven_array_accesses_.end());
+        unproven_narrowing_stores_.erase(
+            unproven_narrowing_stores_.begin() +
+                static_cast<std::ptrdiff_t>(narrowing_start),
+            unproven_narrowing_stores_.end());
+        facts_ = std::move(saved_facts);
+        solver_.set_timeout_ms(saved_timeout);
+        fresh_counter_ = saved_fresh;
+    }
+
+    void check_equiv_decls(const curlee::parser::Program& program)
+    {
+        for (const auto& e : program.equivs)
+        {
+            check_equiv_decl(e, program);
+        }
+    }
+
     std::optional<FunctionSig> current_function_;
 
     // Whether the function currently being checked is marked
@@ -10378,10 +12551,11 @@ VerificationResult verify(const curlee::parser::Program& program,
                           std::vector<curlee::source::Span>*
                               out_unproven_array_accesses,
                           std::vector<UnprovenNarrowingStore>*
-                              out_unproven_narrowing_stores)
+                              out_unproven_narrowing_stores,
+                          bool enforce_interfaces)
 {
     Verifier verifier(type_info);
-    auto result = verifier.run(program);
+    auto result = verifier.run(program, enforce_interfaces);
     // Surface the (non-fatal) Note diagnostics to the
     // render them while still exiting 0.
     if (out_notes != nullptr)

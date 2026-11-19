@@ -26,15 +26,13 @@ if(NOT DEFINED curlee_workdir)
   message(FATAL_ERROR "curlee_workdir not set")
 endif()
 
-# Extra target flags for the compile step. Defaults to the kernel boot flag set
-# (-mno-sse -mno-sse2: the boot stub never enables SSE). Float-bearing programs
-# override this: the x86_64 SysV ABI returns float/double in SSE registers, so
-# `-mno-sse` cannot express a float-typed signature at all. The float smoke
-# passes -ffp-contract=off instead, which pins the non-contracted IEEE
+# Extra target flags for the compile step. Defaults to the `curlee build
+# --link` kernel flag set (-msse2 -ffp-contract=off: the boot stub enables
+# SSE since issue #314). -ffp-contract=off pins the non-contracted IEEE
 # arithmetic the VM's float opcodes compute (gcc's C default is
 # -ffp-contract=fast, which may fuse `a * b + c` into an FMA).
 if(NOT DEFINED curlee_extra_flags)
-  set(curlee_extra_flags "-mno-sse;-mno-sse2")
+  set(curlee_extra_flags "-msse2;-ffp-contract=off")
 endif()
 
 get_filename_component(_base "${curlee_fixture}" NAME_WE)
@@ -56,11 +54,10 @@ file(WRITE "${_out_file}" "${_c_source}")
 
 # 2. Compile the emitted C freestanding under strict C11. `-pedantic` turns
 #    GNU extensions (empty unions, empty structs, void members) into errors so
-#    any extension-dependent emission is a hard failure. -mno-sse -mno-sse2
-#    mirror the `curlee build --link` flags: the boot stub never enables SSE
-#    (CR4.OSFXSR), and the emitted scalar C never needs it — but gcc would
-#    otherwise emit SSE for 16-byte-aligned `{0}` array zero-fills (issue
-#    #278), which would #UD at boot.
+#    any extension-dependent emission is a hard failure. -msse2
+#    -ffp-contract=off mirror the `curlee build --link` flags: the boot stub
+#    enables SSE (CR4.OSFXSR, issue #314), so SSE2 (e.g. 16-byte-aligned
+#    `{0}` array zero-fills from issue #278) runs at boot.
 execute_process(
   COMMAND "${curlee_cc}" -ffreestanding -fno-builtin -nostdlib -std=c11
     ${curlee_extra_flags} -Wall -Werror -pedantic -c "${_out_file}" -o "${_out_file}.o"

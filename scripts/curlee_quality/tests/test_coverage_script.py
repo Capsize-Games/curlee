@@ -55,6 +55,45 @@ def test_complete_coverage_passes(run_coverage):
     assert run_coverage(summary()).returncode == 0
 
 
+def test_coverage_script_records_exclusion_markers(tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name in ("awk", "cat", "dirname", "mkdir", "rm", "tee"):
+        (bin_dir / name).symlink_to(shutil.which(name))
+    for name, body in {
+        "cmake": "exit 0\n",
+        "ctest": "exit 0\n",
+        "genhtml": "exit 0\n",
+        "find": "exit 0\n",
+        "lcov": (
+            'if [ "$1" = "--summary" ]; '
+            'then printf "%s\\n" "$LCOV_SUMMARY"; fi\n'
+        ),
+        "python3": 'for arg in "$@"; do echo "$arg"; done >> "$ARGV_LOG"\n',
+    }.items():
+        tool = bin_dir / name
+        tool.write_text("#!/bin/sh\n" + body)
+        tool.chmod(0o755)
+    script = Path(__file__).resolve().parents[2] / "coverage.sh"
+    out_dir = tmp_path / "out"
+    env = {
+        "PATH": str(bin_dir),
+        "LCOV_SUMMARY": summary(),
+        "ARGV_LOG": str(tmp_path / "argv.log"),
+    }
+    subprocess.run(
+        ["/bin/bash", str(script), "--out", str(out_dir)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    logged = (tmp_path / "argv.log").read_text(encoding="utf-8").split()
+    assert "--json-out" in logged
+    assert str(out_dir / "exclusion-markers.json") in logged
+
+
 @pytest.mark.parametrize("metric", ["lines", "functions", "branches"])
 def test_missing_metric_fails(run_coverage, metric):
     result = run_coverage(summary(missing=metric))

@@ -1,0 +1,17 @@
+tests/fixtures/check_equiv_off_by_one.curlee:10:7: error: equivalence check failed: 'buggy_sum' and 'legacy_sum' differ on some input
+  |
+  | equiv buggy_sum == legacy_sum forall x where x == 3;
+  |       ^^^^^^^^^
+note: goal: for equal inputs, the return values match
+note: model:
+x@0 = 3
+note: hint: align the bodies of 'buggy_sum' and 'legacy_sum' or narrow the 'where' guard to exclude the differing input
+tests/fixtures/check_equiv_off_by_one.curlee:10:1: error: equivalence 'buggy_sum == legacy_sum' does not hold
+  |
+  | equiv buggy_sum == legacy_sum forall x where x == 3;
+  | ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+note: goal: buggy_sum == legacy_sum for all bound inputs
+note: model:
+equiv_A_x = 3
+equiv_B_x = 3
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

@@ -43,7 +43,13 @@ template <class F> void subexprs_of(const CallExpr& n, F& visit) // GCOVR_EXCL_L
 
 template <class F> void subexprs_of(const MemberExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
-    for_each_subexpr(*n.base, visit);
+    // A null base is invalid AST (the type checker reports "invalid member
+    // access"); skipping it here keeps robustness probes diagnostic-only
+    // instead of crashing the walk.
+    if (n.base != nullptr)
+    {
+        for_each_subexpr(*n.base, visit);
+    }
 }
 
 template <class F> void subexprs_of(const GroupExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
@@ -103,8 +109,17 @@ template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit) // GCO
 
 template <class F> void subexprs_of(const IndexExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
-    for_each_subexpr(*n.base, visit);
-    for_each_subexpr(*n.index, visit);
+    // Null sides are invalid AST (the type checker reports "invalid
+    // array index expression"); skipping them here keeps robustness
+    // probes diagnostic-only instead of crashing the walk.
+    if (n.base != nullptr)
+    {
+        for_each_subexpr(*n.base, visit);
+    }
+    if (n.index != nullptr)
+    {
+        for_each_subexpr(*n.index, visit);
+    }
 }
 
 template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)

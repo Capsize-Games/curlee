@@ -223,6 +223,7 @@ class Emitter
                                      const curlee::parser::TypeName& type,
                                      const ArrayLiteralExpr& arr,
                                             std::uint16_t slot);
+    void emit_list_fill_constant(std::string_view elem_name, Span span);
 
     void emit_expr(const Expr& expr);
     static std::optional<long long> int_literal_value(std::string_view lexeme);
@@ -270,7 +271,6 @@ class Emitter
         const CallExpr& expr, Span span);
     bool try_emit_builtin_call(std::string_view callee, const CallExpr& expr,
         Span span);
-    bool try_emit_python_ffi_call(const CallExpr& expr, Span span);
     void emit_scoped_enum_call(const CallExpr& expr,
         const ScopedNameExpr& callee, Span span);
     bool emit_print_call(const CallExpr& expr, Span span);

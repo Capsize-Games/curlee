@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+fn legacy_sum(x: Int) -> Int {
+  return x + 1;
+}
+
+fn buggy_sum(x: Int) -> Int {
+  return x + 2;
+}
+
+equiv buggy_sum == legacy_sum forall x where x == 3;

@@ -1,0 +1,5 @@
+// Dep module with an internal contract violation (issue #265).
+// The bottom-up pass reports this against the dep, before the importer.
+fn bad() -> Int [ ensures result == 1; ] {
+  return 0;
+}

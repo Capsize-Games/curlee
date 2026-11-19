@@ -102,6 +102,38 @@ inline bool is_negated_int_literal_expr(const Expr& e)
     return plain_int_literal(*un->rhs) != nullptr;
 }
 
+// The underlying FloatExpr of a plain float literal, unwrapping grouping
+// parens (`1.5` or `(1.5)`), or nullptr when the expression is not such a
+// literal. Used for `const` float array elements (issue #310), mirroring
+// plain_int_literal. Group/unary operands are always present by the
+// parser invariant (the type checker dereferences them unchecked too).
+inline const curlee::parser::FloatExpr* plain_float_literal(const Expr& e)
+{
+    if (const auto* lit = std::get_if<curlee::parser::FloatExpr>(&e.node);
+        lit != nullptr)
+    {
+        return lit;
+    }
+    if (const auto* group = std::get_if<curlee::parser::GroupExpr>(&e.node);
+        group != nullptr)
+    {
+        return plain_float_literal(*group->inner);
+    }
+    return nullptr;
+}
+
+// True if the expression is a negated float literal (`-1.5` or `-(1.5)`),
+// mirroring is_negated_int_literal_expr for `const` float array elements.
+inline bool is_negated_float_literal_expr(const Expr& e)
+{
+    const auto* un = std::get_if<curlee::parser::UnaryExpr>(&e.node);
+    if (un == nullptr || un->op != curlee::lexer::TokenKind::Minus)
+    {
+        return false;
+    }
+    return plain_float_literal(*un->rhs) != nullptr;
+}
+
 // Issue #277: parse a plain Int literal lexeme (decimal or 0x-hex, with
 // optional '_' separators) into its numeric magnitude. Returns
 // std::nullopt when the lexeme is not a valid literal or overflows

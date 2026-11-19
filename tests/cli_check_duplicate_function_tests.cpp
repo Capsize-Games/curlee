@@ -241,5 +241,113 @@ int main()
 
     check_define_imported_const_collision();
 
+    // check: an entry-level state declaration seeds the merge set (the
+    // seen_states loop body runs) and the merged program still checks.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_entry_state_" + std::to_string(pid));
+        write_file(dir / "entry.curlee",
+                   "import m;\nstate File { Open, Closed }\n\n"
+                   "fn main() -> Int {\n  return 0;\n}\n");
+        write_file(dir / "m.curlee", "fn helper() -> Int {\n  return 1;\n}\n");
+
+        const auto run = run_cli_capture(
+            {"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 0)
+        {
+            fail("expected check to pass with an entry-level state declaration:\n" + run.err);
+        }
+        expect_empty(run.out, "stdout");
+    }
+
+    // check: an entry-level multi-segment interface path builds a dotted
+    // key while merging.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_iface_path_" + std::to_string(pid));
+        write_file(dir / "entry.curlee",
+                   "import foo.bar;\ninterface foo.bar {\n  fn get() -> Int;\n}\n\n"
+                   "fn main() -> Int {\n  return 0;\n}\n");
+        write_file(dir / "foo" / "bar.curlee",
+                   "fn get() -> Int {\n  return 7;\n}\n");
+
+        const auto run = run_cli_capture(
+            {"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 0)
+        {
+            fail("expected check to pass with a dotted interface path:\n" + run.err);
+        }
+        expect_empty(run.out, "stdout");
+    }
+
+    // check: duplicate state machine across imported modules.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_dup_state_" + std::to_string(pid));
+        write_file(dir / "entry.curlee",
+                   "import s1;\nimport s2;\n\nfn main() -> Int {\n  return 0;\n}\n");
+        write_file(dir / "s1.curlee",
+                   "state File { Open, Closed }\nfn helper1() -> Int {\n  return 1;\n}\n");
+        write_file(dir / "s2.curlee",
+                   "state File { Open, Closed }\nfn helper2() -> Int {\n  return 2;\n}\n");
+
+        const auto run = run_cli_capture(
+            {"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 1)
+        {
+            fail("expected error exit code for duplicate imported state");
+        }
+        expect_empty(run.out, "stdout");
+        expect_contains(run.err, "duplicate state across modules: 'File'", "stderr");
+    }
+
+    // check: duplicate interface across imported modules.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_dup_iface_" + std::to_string(pid));
+        write_file(dir / "entry.curlee",
+                   "import a;\nimport b;\ninterface b {\n  fn f() -> Int;\n}\n\n"
+                   "fn main() -> Int {\n  return 0;\n}\n");
+        write_file(dir / "a.curlee",
+                   "import b;\ninterface b {\n  fn f() -> Int;\n}\n"
+                   "fn helper() -> Int {\n  return 1;\n}\n");
+        write_file(dir / "b.curlee", "fn f() -> Int {\n  return 2;\n}\n");
+
+        const auto run = run_cli_capture(
+            {"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 1)
+        {
+            fail("expected error exit code for duplicate imported interface");
+        }
+        expect_empty(run.out, "stdout");
+        expect_contains(run.err, "duplicate interface across modules: 'b'", "stderr");
+    }
+
+    // check: an imported module's equiv declarations merge into the entry
+    // program and verify there.
+    {
+        const auto pid = static_cast<unsigned long>(::getpid());
+        const fs::path dir =
+            fs::temp_directory_path() / ("curlee_cli_merge_equiv_" + std::to_string(pid));
+        write_file(dir / "entry.curlee",
+                   "import m;\n\nfn main() -> Int {\n  return 0;\n}\n");
+        write_file(dir / "m.curlee",
+                   "fn old_sum(v: Int) -> Int {\n  return v;\n}\n"
+                   "fn new_sum(v: Int) -> Int {\n  return v + 0;\n}\n"
+                   "equiv new_sum == old_sum forall v: Int;\n");
+
+        const auto run = run_cli_capture(
+            {"curlee", "check", (dir / "entry.curlee").string()});
+        if (run.rc != 0)
+        {
+            fail("expected check to pass with a merged equiv declaration:\n" + run.err);
+        }
+        expect_empty(run.out, "stdout");
+    }
+
     return 0;
 }

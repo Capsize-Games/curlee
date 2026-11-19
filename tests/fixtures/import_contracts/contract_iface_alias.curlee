@@ -1,0 +1,10 @@
+// Positive: the interface may name the module through its import alias.
+import contract_iface_dep as d;
+
+interface d {
+  fn get(x: Int) -> Int [ requires x >= 0; ensures result >= x; ];
+}
+
+fn main() -> Int {
+  return d.get(2);
+}

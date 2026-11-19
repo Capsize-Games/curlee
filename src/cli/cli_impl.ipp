@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <curlee/bundle/bundle.h>
+#include <curlee/bundle/registry.h>
 #include <curlee/cli/cli.h>
 #include <curlee/cli/dependency_id.h>
 #include <curlee/codegen/codegen.h>
@@ -44,6 +45,7 @@ using cli_detail::DiagOutputFormat;
 using cli_detail::ProfileOutputFormat;
 using cli_detail::parse_diag_output_format;
 using cli_detail::parse_profile_output_format;
+using cli_detail::is_valid_opt_level;
 using cli_detail::parse_size;
 using cli_detail::parse_u64;
 
@@ -109,7 +111,7 @@ void print_usage(std::ostream& out)
            "[--bundle <file.bundle>] [--cap <capability>]... <file.curlee>\n";
     out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
     out << "  curlee build [--target freestanding-c] [--link] [--arch <x86_64|i386>] "
-           "[--define NAME=VALUE]... [-o out] <entry.curlee>\n";
+           "[--opt-level <0|1|2|3|s|z>] [--define NAME=VALUE]... [-o out] <entry.curlee>\n";
     out << "    --target freestanding-c: emit freestanding C for the verified program\n";
     out << "      (the only supported target; no hosted builtins: no print, no String,\n";
     out << "      no Vec. The verification gate applies: no proof, no build).\n";
@@ -134,6 +136,8 @@ void print_usage(std::ostream& out)
            "<entry.curlee> <out.bundle>\n";
     out << "  curlee bundle verify <file.bundle>\n";
     out << "  curlee bundle info <file.bundle>\n";
+    out << "  curlee bundle publish --registry <dir> --name <name> --version <x.y.z> [--force] <file.bundle>\n";
+    out << "  curlee bundle install --registry <dir> --name <name> --version <x.y.z> <out.bundle>\n";
     out << "  curlee deps lock [--root <dir>] [--stdlib-root <dir>] <entry.curlee> <deps.lock>\n";
     out << "  curlee deps verify [--root <dir>] [--stdlib-root <dir>] <entry.curlee> <deps.lock>\n";
 }
@@ -170,7 +174,8 @@ void print_build_usage(std::ostream& out)
     out << "                      preprocessor — no #ifdef, no text substitution, no defaults\n";
     out << "                      (an undefined name is a plain identifier / resolve error).\n";
     out << "  --link              additionally compile the emitted C with\n";
-    out << "                      `cc -ffreestanding -fno-builtin -nostdlib -c`, assemble\n";
+    out << "                      `cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin\n";
+    out << "                      -nostdlib -c` (issue #291), assemble\n";
     out << "                      the runtime boot stub (runtime/crt0.S for x86_64,\n";
     out << "                      runtime/crt0_i386.S for i386), and link with\n";
     out << "                      runtime/linker.ld into a bootable kernel ELF. Requires -o.\n";
@@ -181,6 +186,12 @@ void print_build_usage(std::ostream& out)
     out << "                      helpers (runtime/libgcc32_helpers.c) are compiled and\n";
     out << "                      linked automatically — downstream projects never provide\n";
     out << "                      their own libgcc32.c (issue #288).\n";
+    out << "  --opt-level <level> optimization level for the --link C compiles:\n";
+    out << "                      0, 1, 2, 3, s, or z (default: 2, so kernels no\n";
+    out << "                      longer build at the implicit -O0). `-O<level>`\n";
+    out << "                      is an alias (`-O2`). Every level is compiled\n";
+    out << "                      with `-fno-strict-aliasing`; volatile MMIO and\n";
+    out << "                      port-I/O accesses stay ordered (issue #291).\n";
     out << "  -o <path>           output path (default: out.c). `-o -` writes the C to stdout.\n";
     out << "  --root <dir>        resolve the entry file relative to <dir>.\n";
     out << "  --stdlib-root <dir> additional stdlib search root (repeatable).\n\n";
@@ -690,8 +701,9 @@ bool write_dependency_lockfile(const std::string& path, const DependencyLockfile
 bool is_v1_forbidden_capability(std::string_view cap)
 {
     // v1 capability surface decision (issue #257): only the Python-interop
-    // capabilities are v1-forbidden (python_ffi is stubbed, so python.ffi and
-    // python.sandbox are rejected at compile/check/bundle time).
+    // capabilities are v1-forbidden (python_ffi is de-scoped from v1 per
+    // issue #241, so python.ffi and python.sandbox are rejected at
+    // compile/check/bundle time).
     //
     // `phys.mem` is intentionally NOT v1-forbidden: it is a real freestanding
     // capability (Phys<T> read()/write() MMIO access, used by the
@@ -847,7 +859,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   std::string* out_c_source = nullptr,
                   const std::vector<curlee::parser::BuildDefine>& defines = {},
                   bool freestanding_i386 = false,
-                  bool freestanding_link = false, bool strict_loops = false)
+                  bool strict_loops = false)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -1276,6 +1288,40 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                 return false;
             }
 
+            // Dependency-ordered verification (issue #265): this module's
+            // dependencies are already verified (depth-first post-order), so
+            // verify this module's own functions now, before any importer.
+            // Cross-module call obligations stay skipped here (unknown
+            // callees) and interface conformance is deferred to the merged
+            // verification below, where every implementation is visible; a
+            // module that fails on its own therefore fails with its own
+            // file's spans before its importers run.
+            const auto& mod_type_info = std::get<types::TypeInfo>(typed);
+            const auto mod_verified = verification::verify(
+                mod_program, mod_type_info, nullptr, nullptr, nullptr,
+                /*enforce_interfaces=*/false);
+            if (std::holds_alternative<std::vector<diag::Diagnostic>>(mod_verified))
+            {
+                // Same tolerance as the merged verification below: types the
+                // verifier does not model (e.g. String in the stdlib) are
+                // advisory here, not fatal to the importing command.
+                std::vector<diag::Diagnostic> mod_filtered;
+                for (const auto& d : std::get<std::vector<diag::Diagnostic>>(mod_verified))
+                {
+                    if (d.message.rfind("verification does not support type '", 0) == 0)
+                    {
+                        continue;
+                    }
+                    mod_filtered.push_back(d);
+                }
+                if (!mod_filtered.empty())
+                {
+                    render_diags(mod_filtered, stable_file);
+                    visiting.erase(key);
+                    return false;
+                }
+            }
+
             // Store the module program so we can merge functions into the main program for
             // downstream type checking / verification / emission.
             imported_programs.push_back(std::move(mod_program));
@@ -1401,6 +1447,25 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             {
                 seen_enums.insert(std::string(decl.name));
             }
+            std::unordered_set<std::string> seen_states;
+            for (const auto& decl : program.states)
+            {
+                seen_states.insert(std::string(decl.name));
+            }
+            std::unordered_set<std::string> seen_interfaces;
+            for (const auto& decl : program.interfaces)
+            {
+                std::string path_key;
+                for (std::size_t i = 0; i < decl.path.size(); ++i)
+                {
+                    path_key += std::string(decl.path[i]);
+                    if (i + 1 < decl.path.size())
+                    {
+                        path_key += ".";
+                    }
+                }
+                seen_interfaces.insert(path_key);
+            }
             std::unordered_set<std::string> seen_statics;
             for (const auto& decl : program.statics)
             {
@@ -1470,6 +1535,52 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         return false;
                     }
                     program.statics.push_back(std::move(decl));
+                }
+                for (auto& decl : mod_program.states)
+                {
+                    const std::string name(decl.name);
+                    if (!seen_states.insert(name).second)
+                    {
+                        diag::Diagnostic d;
+                        d.severity = diag::Severity::Error;
+                        d.message = "duplicate state across modules: '" + name + "'";
+                        d.span = decl.span;
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                            .span = std::nullopt});
+                        emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
+                        return false;
+                    }
+                    program.states.push_back(std::move(decl));
+                }
+                for (auto& decl : mod_program.interfaces)
+                {
+                    std::string path_key;
+                    for (std::size_t i = 0; i < decl.path.size(); ++i)
+                    {
+                        path_key += std::string(decl.path[i]);
+                        if (i + 1 < decl.path.size())
+                        {
+                            path_key += ".";
+                        }
+                    }
+                    if (!seen_interfaces.insert(path_key).second)
+                    {
+                        diag::Diagnostic d;
+                        d.severity = diag::Severity::Error;
+                        d.message = "duplicate interface across modules: '" + path_key + "'";
+                        d.span = decl.span;
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                            .span = std::nullopt});
+                        emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
+                        return false;
+                    }
+                    program.interfaces.push_back(std::move(decl));
+                }
+                // Relational obligations merge like functions (idempotent:
+                // re-checking an equiv is harmless, so no dedup needed).
+                for (auto& decl : mod_program.equivs)
+                {
+                    program.equivs.push_back(std::move(decl));
                 }
                 for (auto& f : mod_program.functions)
                 {
@@ -1660,9 +1771,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
         // The type info is required for the float literal widths (issue #305
         // phase F2): an F32 literal must carry the `f` suffix. The i386 flag
-        // makes the freestanding target reject F32/F64 with the §5.5 reason; the
-        // link flag does the same for the x86_64 kernel target, which compiles
-        // the emitted C with the -mno-sse boot flag set (issue #314).
+        // makes the freestanding target reject F32/F64 with the §5.5 reason.
+        // The x86_64 kernel target (including `--link`) emits float C since
+        // issue #314 enabled SSE on the boot path.
         //
         // codegen.h deliberately does not depend on checker.h (see its own
         // UnprovenNarrowingStore), so the verifier's list is translated here.
@@ -1675,7 +1786,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         }
         const auto emitted = curlee::codegen::codegen_freestanding_c(
             program, last_type_info.has_value() ? &*last_type_info : nullptr,
-            freestanding_i386, freestanding_link, &unproven_array_accesses,
+            freestanding_i386, &unproven_array_accesses,
             &codegen_narrowing_stores); // GCOVR_EXCL_BR_LINE: unwind-only
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
@@ -2072,6 +2183,154 @@ int cmd_bundle_build(const std::string& entry_path_arg, const std::string& bundl
     return kExitOk;
 }
 
+struct BundleDistroRequest
+{
+    std::string registry;
+    std::string name;
+    std::string version;
+    std::string file;
+    bool force = false;
+    bool has_registry = false;
+    bool has_name = false;
+    bool has_version = false;
+};
+
+bool parse_bundle_distro_args(
+    const std::vector<std::string_view>& args,
+    std::string_view sub, bool allow_force, BundleDistroRequest& out)
+{
+    out = BundleDistroRequest{};
+    std::vector<std::string> positional;
+    for (std::size_t i = 1; i < args.size();)
+    {
+        const std::string_view a = args[i];
+        if (a == "--registry" || a == "--name" || a == "--version")
+        {
+            if (i + 1 >= args.size())
+            {
+                std::cerr << "error: expected value after " << a
+                          << "\n\n";
+                print_usage(std::cerr);
+                return false;
+            }
+            const std::string value = std::string(args[i + 1]);
+            if (a == "--registry")
+            {
+                out.registry = value;
+                out.has_registry = true;
+            }
+            else if (a == "--name")
+            {
+                out.name = value;
+                out.has_name = true;
+            }
+            else
+            {
+                out.version = value;
+                out.has_version = true;
+            }
+            i += 2;
+            continue;
+        }
+        if (a.starts_with("--registry=") || a.starts_with("--name=") ||
+            a.starts_with("--version="))
+        {
+            const std::size_t eq = a.find('=');
+            const std::string_view opt = a.substr(0, eq);
+            const std::string value = std::string(a.substr(eq + 1));
+            if (value.empty())
+            {
+                std::cerr << "error: expected value after " << opt
+                          << "\n\n";
+                print_usage(std::cerr);
+                return false;
+            }
+            if (opt == "--registry")
+            {
+                out.registry = value;
+                out.has_registry = true;
+            }
+            else if (opt == "--name")
+            {
+                out.name = value;
+                out.has_name = true;
+            }
+            else
+            {
+                out.version = value;
+                out.has_version = true;
+            }
+            ++i;
+            continue;
+        }
+        if (allow_force && a == "--force")
+        {
+            out.force = true;
+            ++i;
+            continue;
+        }
+        if (a.starts_with('-'))
+        {
+            std::cerr << "error: unknown option: " << a << "\n\n";
+            print_usage(std::cerr);
+            return false;
+        }
+        positional.push_back(std::string(a));
+        ++i;
+    }
+    if (!out.has_registry || !out.has_name || !out.has_version ||
+        positional.size() != 1)
+    {
+        std::cerr << "error: expected curlee bundle " << sub
+                  << " [options] <file>\n\n";
+        print_usage(std::cerr);
+        return false;
+    }
+    out.file = positional[0];
+    return true;
+}
+
+int cmd_bundle_publish(const std::string& registry,
+                       const std::string& name,
+                       const std::string& version,
+                       const std::string& bundle_path, bool force)
+{
+    const auto err = curlee::bundle::publish_bundle(registry, name,
+                                                    version, bundle_path,
+                                                    force);
+    if (!err.message.empty())
+    {
+        std::cerr << "error: bundle publish failed: " << err.message
+                  << "\n";
+        return kExitError;
+    }
+    std::cout << "curlee bundle publish: published " << name << "@"
+              << version << "\n";
+    std::cerr << "warning: bundle integrity verified; publisher "
+                 "authenticity not established\n";
+    return kExitOk;
+}
+
+int cmd_bundle_install(const std::string& registry,
+                       const std::string& name,
+                       const std::string& version,
+                       const std::string& out_path)
+{
+    const auto err = curlee::bundle::install_bundle(registry, name,
+                                                    version, out_path);
+    if (!err.message.empty())
+    {
+        std::cerr << "error: bundle install failed: " << err.message
+                  << "\n";
+        return kExitError;
+    }
+    std::cout << "curlee bundle install: installed " << name << "@"
+              << version << " to " << out_path << "\n";
+    std::cerr << "warning: bundle integrity verified; publisher "
+                 "authenticity not established\n";
+    return kExitOk;
+}
+
 int cmd_collect_dependency_snapshot(const std::string& entry_path_arg,
                                     const std::vector<std::filesystem::path>& stdlib_roots,
                                     const std::optional<std::filesystem::path>& input_root,
@@ -2304,9 +2563,9 @@ int cmd_fmt(const std::string& path, bool check)
 // Runs the full check pipeline (including verification) and either emits
 // freestanding C (default) or, with --link, produces a bootable kernel ELF:
 //
-//   verify -> codegen to C -> cc -ffreestanding -fno-builtin -nostdlib -c ->
-//   assemble crt0.S (x86_64) or crt0_i386.S (i386) ->
-//   ld -nostdlib -T runtime/linker.ld -> kernel.elf
+//   verify -> codegen to C -> cc -O2 -fno-strict-aliasing -ffreestanding
+//   -fno-builtin -nostdlib -c -> assemble crt0.S (x86_64) or crt0_i386.S
+//   (i386) -> ld -nostdlib -T runtime/linker.ld -> kernel.elf
 //
 // On the 32-bit target (--arch i386) the emitted C is compiled with -m32 and,
 // when it uses 64-bit integer types (int64_t/uint64_t, which GCC lowers to
@@ -2314,23 +2573,25 @@ int cmd_fmt(const std::string& path, bool check)
 // compiled and linked automatically (issue #288). The 64-bit PVH target has
 // native int64_t arithmetic and never links the helpers.
 //
+// The optimization level comes from --opt-level (default: 2, so kernels no
+// longer build at the implicit -O0) and applies to every --link C compile
+// below (generated kernel C, rt.c, libgcc32_helpers.c); -fno-strict-aliasing
+// guards the volatile-pointer-cast MMIO patterns at every level (issue #291).
+//
 // On verification or codegen failure prints diagnostics and exits non-zero
 // without writing an output file.
 int cmd_build(const std::string& entry_path, const std::string& output_path,
               const std::vector<std::filesystem::path>& stdlib_roots, bool to_stdout, bool link,
               const std::string& arch, DiagOutputFormat diag_format,
-              const std::vector<curlee::parser::BuildDefine>& defines)
+              const std::vector<curlee::parser::BuildDefine>& defines,
+              const std::string& opt_level)
 {
     const bool is_i386 = (arch == "i386");
     std::string c_source;
     const int rc =
         cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
                       diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
-                      defines, /*freestanding_i386=*/is_i386,
-                      // Issue #314: the x86_64 --link kernel target compiles the
-                      // emitted C with -mno-sse -mno-sse2, so codegen fails closed
-                      // on F32/F64 (span-precise) before any artifact is written.
-                      /*freestanding_link=*/link);
+                      defines, /*freestanding_i386=*/is_i386);
     if (rc != kExitOk)
     {
         return rc;
@@ -2540,6 +2801,11 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     const std::string ld = std::getenv("LD") != nullptr ? std::getenv("LD") : "ld";
     const fs::path rt_dir = runtime_file("rt.h").parent_path();
 
+    // Issue #291: the level was validated by the --opt-level/-O parsing
+    // above (default "2"), so "-O" + level is always a real GCC flag.
+    const std::string opt_flags =
+        "-O" + opt_level + " -fno-strict-aliasing ";
+
     // Architecture-specific flags: -m32 for i386 (plus -fno-pie -fno-pic, so
     // no .got.plt/PIC thunks land in the kernel image — the kernel is not
     // position-independent, and a writable .got.plt in the .text segment would
@@ -2548,22 +2814,22 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " "; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
     const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : ""; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
 
-    // 1. Compile the generated kernel C freestanding. The kernel is compiled
-    //    with -mno-sse -mno-sse2: the boot stub (crt0.S) never enables SSE
-    //    (CR4.OSFXSR), and the emitted C is pure scalar code that never needs
-    //    it — but gcc would otherwise use SSE instructions for 16-byte
-    //    aligned `{0}` zero-fills of array locals (issue #278), which #UD
-    //    without OSFXSR. Real kernels (e.g. Linux) compile with -mno-sse too.
-    //
-    //    Because these flags are in force, an F32/F64 program is rejected by
-    //    codegen before this point (issue #314): with no SSE register class the
-    //    compiler silently falls back to x87 (__FLT_EVAL_METHOD__ == 2) and
-    //    computes different bits from the verified VM. Enabling SSE in the boot
-    //    path is issue #314's scope; until then this command fails closed.
+    // Float codegen flags (issue #314): the boot stub (crt0.S) enables SSE
+    // (CR4.OSFXSR), so the x86_64 kernel compiles with SSE2 plus
+    // -ffp-contract=off and agrees bit-for-bit with the verified VM
+    // (-ffp-contract=off pins the non-contracted IEEE arithmetic the VM's
+    // float opcodes compute; gcc's default -ffp-contract=fast may fuse
+    // `a * b + c` into an FMA). i386 keeps -mno-sse -mno-sse2 (x87 excess
+    // precision there still invalidates the single-rounding model, so
+    // codegen rejects F32/F64 for i386 before this point).
+    const std::string float_cc_flags = // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+        is_i386 ? " -mno-sse -mno-sse2 " : " -msse2 -ffp-contract=off ";
+
+    // 1. Compile the generated kernel C freestanding.
     {
-        const std::string cmd = shell_quote(cc) +
-                                " -ffreestanding -fno-builtin -nostdlib -std=c11 "
-                                "-mno-sse -mno-sse2 " +
+        const std::string cmd = shell_quote(cc) + " " + opt_flags +
+                                "-ffreestanding -fno-builtin -nostdlib -std=c11 " +
+                                float_cc_flags +
                                 arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
                                 shell_quote(kernel_c.string()) + " -o " +
                                 shell_quote(kernel_o.string());
@@ -2576,9 +2842,9 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // 2. Compile the freestanding runtime (rt.c) when present.
     if (fs::exists(rt_c)) // GCOVR_EXCL_BR_LINE: untestable; ships in-repo
     {
-        const std::string cmd = shell_quote(cc) +
-                                " -ffreestanding -fno-builtin -nostdlib -std=c11 "
-                                "-mno-sse -mno-sse2 " +
+        const std::string cmd = shell_quote(cc) + " " + opt_flags +
+                                "-ffreestanding -fno-builtin -nostdlib -std=c11 " +
+                                float_cc_flags +
                                 arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " +
                                 shell_quote(rt_c.string()) + " -o " + shell_quote(rt_o.string());
         if (!run_shell(cmd))
@@ -2599,8 +2865,8 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         {
             return fail("libgcc32 helpers not found: " + libgcc32_c.string()); // GCOVR_EXCL_LINE
         }
-        const std::string cmd = shell_quote(cc) + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
-                                " -ffreestanding -fno-builtin -nostdlib -std=c11 "
+        const std::string cmd = shell_quote(cc) + " " + opt_flags + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                "-ffreestanding -fno-builtin -nostdlib -std=c11 "
                                 "-mno-sse -mno-sse2 " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
                                 arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
                                 shell_quote(libgcc32_c.string()) + " -o " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
@@ -2770,6 +3036,7 @@ int run(int argc, char** argv)
         std::string target = "freestanding-c";
         std::string output = "out.c";
         std::string arch = "x86_64";
+        std::string opt_level = "2";
         bool to_stdout = false;
         bool link = false;
         bool output_explicit = false;
@@ -2862,6 +3129,72 @@ int run(int argc, char** argv)
                     return kExitUsage;
                 }
                 arch = std::string(value);
+                ++i;
+                continue;
+            }
+
+            // `--opt-level <level>` selects the --link C optimization level
+            // (issue #291): 0, 1, 2, 3, s, or z (default: 2). `-O<level>`
+            // is a GCC-style alias (`curlee build --link -O2 ...`).
+            if (a == "--opt-level")
+            {
+                if (i + 1 >= args.size())
+                {
+                    std::cerr << "error: expected level after --opt-level\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                if (!is_valid_opt_level(args[i + 1]))
+                {
+                    std::cerr << "error: unsupported opt level: " << args[i + 1]
+                              << " (supported: 0, 1, 2, 3, s, z)\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                opt_level = std::string(args[i + 1]);
+                i += 2;
+                continue;
+            }
+
+            if (a.starts_with("--opt-level="))
+            {
+                const auto value =
+                    a.substr(std::string_view("--opt-level=").size());
+                if (value.empty())
+                {
+                    std::cerr << "error: expected level after --opt-level=\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                if (!is_valid_opt_level(value))
+                {
+                    std::cerr << "error: unsupported opt level: " << value
+                              << " (supported: 0, 1, 2, 3, s, z)\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                opt_level = std::string(value);
+                ++i;
+                continue;
+            }
+
+            if (a.starts_with("-O"))
+            {
+                const auto value = a.substr(std::string_view("-O").size());
+                if (value.empty())
+                {
+                    std::cerr << "error: expected level after -O\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                if (!is_valid_opt_level(value))
+                {
+                    std::cerr << "error: unsupported opt level: " << value
+                              << " (supported: 0, 1, 2, 3, s, z)\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                opt_level = std::string(value);
                 ++i;
                 continue;
             }
@@ -3043,7 +3376,7 @@ int run(int argc, char** argv)
         auto entry_path = cli_detail::rooted_entry_path(root, positional[0]);
 
         return cmd_build(entry_path, output, stdlib_roots, to_stdout, link, arch, diag_format,
-                         defines);
+                         defines, opt_level);
     }
 
     if (cmd == "fmt")
@@ -3069,7 +3402,7 @@ int run(int argc, char** argv)
     {
         if (args.empty())
         {
-            std::cerr << "error: expected curlee bundle <build|verify|info> ...\n\n";
+            std::cerr << "error: expected curlee bundle <build|verify|info|publish|install> ...\n\n";
             print_usage(std::cerr);
             return kExitUsage;
         }
@@ -3190,6 +3523,24 @@ int run(int argc, char** argv)
 
             return cmd_bundle_build(positional[0], positional[1], caps, stdlib_roots, root,
                                     diag_format);
+        }
+
+        if (sub == "publish" || sub == "install")
+        {
+            BundleDistroRequest req;
+            const bool allow_force = sub == "publish";
+            if (!parse_bundle_distro_args(args, sub, allow_force, req))
+            {
+                return kExitUsage;
+            }
+            if (allow_force)
+            {
+                return cmd_bundle_publish(req.registry, req.name,
+                                          req.version, req.file,
+                                          req.force);
+            }
+            return cmd_bundle_install(req.registry, req.name,
+                                      req.version, req.file);
         }
 
         if (args.size() != 2)
@@ -3783,8 +4134,7 @@ int run(int argc, char** argv)
         return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel, std::nullopt, false,
                              diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
                              nullptr, nullptr, defines,
-                             /*freestanding_i386=*/false,
-                             /*freestanding_link=*/false, strict_loops);
+                             /*freestanding_i386=*/false, strict_loops);
     }
 
     if (args.size() != 1)

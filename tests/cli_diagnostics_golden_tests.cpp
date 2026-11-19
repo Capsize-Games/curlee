@@ -650,49 +650,6 @@ static bool run_check_if_condition_type_error_case(const fs::path& golden_path)
     return true;
 }
 
-static bool run_check_python_ffi_requires_unsafe_case(const fs::path& golden_path)
-{
-    std::ostringstream captured_out;
-    std::ostringstream captured_err;
-
-    auto* old_cout = std::cout.rdbuf(captured_out.rdbuf());
-    auto* old_cerr = std::cerr.rdbuf(captured_err.rdbuf());
-
-    const std::string rel_path = "tests/fixtures/check_python_ffi_requires_unsafe.curlee";
-
-    std::vector<std::string> argv_storage = {"curlee", "check", rel_path};
-    std::vector<char*> argv;
-    argv.reserve(argv_storage.size());
-    for (auto& s : argv_storage)
-    {
-        argv.push_back(s.data());
-    }
-
-    const int rc = curlee::cli::run(static_cast<int>(argv.size()), argv.data());
-
-    std::cout.rdbuf(old_cout);
-    std::cerr.rdbuf(old_cerr);
-
-    const std::string got = captured_err.str();
-    const std::string expected = slurp(golden_path);
-
-    if (rc == 0)
-    {
-        std::cerr << "expected non-zero exit code for python-ffi-requires-unsafe\n";
-        return false;
-    }
-
-    if (got != expected)
-    {
-        std::cerr << "GOLDEN MISMATCH: " << golden_path.filename().string() << "\n";
-        std::cerr << "--- expected ---\n" << expected;
-        std::cerr << "--- got ---\n" << got;
-        return false;
-    }
-
-    return true;
-}
-
 static bool run_check_struct_ok_case(const fs::path& golden_path)
 {
     std::ostringstream captured_out;
@@ -1032,6 +989,18 @@ int main(int argc, char** argv)
     const fs::path rel_run_assign = fs::path("tests/fixtures/run_assign.curlee");
     // Fixed-size arrays (issue #278) diagnostics.
     const fs::path rel_array_ring = fs::path("tests/fixtures/check_array_ring.curlee");
+    const fs::path rel_equiv_ok =
+        fs::path("tests/fixtures/check_equiv_straightline_ok.curlee");
+    const fs::path rel_equiv_off_by_one =
+        fs::path("tests/fixtures/check_equiv_off_by_one.curlee");
+    const fs::path rel_equiv_ghost_ok =
+        fs::path("tests/fixtures/check_equiv_ensures_ghost_fn_ok.curlee");
+    const fs::path rel_equiv_ghost_fail =
+        fs::path("tests/fixtures/check_equiv_ensures_ghost_fn_fail.curlee");
+    const fs::path rel_equiv_transfer_ok =
+        fs::path("tests/fixtures/check_equiv_stateful_transfer_ok.curlee");
+    const fs::path rel_equiv_loop =
+        fs::path("tests/fixtures/check_equiv_loop_unsupported.curlee");
     const fs::path rel_array_oob_const =
         fs::path("tests/fixtures/check_array_oob_const.curlee");
     const fs::path rel_array_oob_neg = fs::path("tests/fixtures/check_array_oob_neg.curlee");
@@ -1096,6 +1065,8 @@ int main(int argc, char** argv)
     // while the i386 freestanding target rejects F32/F64 (§5.5).
     const fs::path rel_float_ok = fs::path("tests/fixtures/check_float_ok.curlee");
     const fs::path rel_run_float_value = fs::path("tests/fixtures/run_float_value.curlee");
+    const fs::path rel_run_float_array_value =
+        fs::path("tests/fixtures/run_float_array_value.curlee");
     const fs::path rel_float_reject_ops =
         fs::path("tests/fixtures/check_float_reject_ops.curlee");
     const fs::path rel_float_reject_contract =
@@ -1109,14 +1080,6 @@ int main(int argc, char** argv)
     const fs::path rel_float_reject_ghost =
         fs::path("tests/fixtures/check_float_reject_ghost.curlee");
     const fs::path rel_build_float_local = fs::path("tests/fixtures/build_float_local.curlee");
-    // F2 follow-up (issue #305, found by the F2 verification review): the
-    // x86_64 `build --link` kernel target compiles the emitted C with
-    // -mno-sse -mno-sse2, which silently falls back to x87 for a float program
-    // that needs no SSE register class (all-Int signatures) and computes
-    // different bits from the verified VM. The link target now rejects F32/F64
-    // (issue #314 tracks enabling SSE on the boot path).
-    const fs::path rel_build_float_link_not_supported =
-        fs::path("tests/fixtures/build_float_link_not_supported.curlee");
     // Regression (issue #305 review): a float-bearing signature must not skip the
     // function body. Body-level obligations that do not depend on a float value
     // (array bounds, integer call-site requires) are still checked.
@@ -1177,6 +1140,8 @@ int main(int argc, char** argv)
         fs::path("tests/fixtures/check_float_reject_nonlinear_product.curlee");
     const fs::path rel_float_reject_computed_equality =
         fs::path("tests/fixtures/check_float_reject_computed_equality.curlee");
+    const fs::path rel_float_computed_inequality =
+        fs::path("tests/fixtures/check_float_computed_inequality.curlee");
     const fs::path rel_float_div_no_floor =
         fs::path("tests/fixtures/check_float_div_no_floor.curlee");
     const fs::path rel_float_cond_branch_fact =
@@ -1257,21 +1222,9 @@ int main(int argc, char** argv)
     const fs::path run_struct_not_runnable_golden = dir / "run_struct_not_runnable.golden";
     const fs::path run_success_out_golden = dir / "run_success.stdout.golden";
     const fs::path run_success_err_golden = dir / "run_success.stderr.golden";
-    const fs::path check_python_ffi_requires_unsafe_golden =
-        dir / "check_python_ffi_requires_unsafe.golden";
-
     EnvVarGuard stdlib_root_guard("CURLEE_STDLIB_ROOT");
     ::setenv("CURLEE_STDLIB_ROOT", stdlib_v1_root.string().c_str(), 1);
 
-    const fs::path run_python_ffi_sandbox_required_out_golden =
-        dir / "run_python_ffi_sandbox_required.stdout.golden";
-    const fs::path run_python_ffi_sandbox_required_err_golden =
-        dir / "run_python_ffi_sandbox_required.stderr.golden";
-
-    const fs::path run_python_ffi_sandboxed_out_golden =
-        dir / "run_python_ffi_sandboxed.stdout.golden";
-    const fs::path run_python_ffi_sandboxed_err_golden =
-        dir / "run_python_ffi_sandboxed.stderr.golden";
     const fs::path run_graphics_window_init_failed_out_golden =
         dir / "run_graphics_window_init_failed.stdout.golden";
     const fs::path run_graphics_window_init_failed_err_golden =
@@ -1969,6 +1922,58 @@ int main(int argc, char** argv)
         {
             return 1;
         }
+
+        // Relational equivalence (issue #264, M5): `equiv` declarations
+        // verify by product construction; a planted behavioral
+        // difference fails with a span-precise counterexample; the
+        // `ensures result == old_sum(v)` relational clause proves when
+        // bodies agree and fails when they differ; two stateful
+        // transfer versions are proven equivalent; loops fail closed
+        // until loop invariants land (issue #261).
+        if (!run_stderr_case("check-equiv-straightline-ok",
+                             {"curlee", "check", rel_equiv_ok.string()},
+                             dir / "check_equiv_straightline_ok.golden",
+                             true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-equiv-off-by-one",
+                             {"curlee", "check",
+                              rel_equiv_off_by_one.string()},
+                             dir / "check_equiv_off_by_one.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-equiv-ensures-ghost-fn-ok",
+                             {"curlee", "check", rel_equiv_ghost_ok.string()},
+                             dir / "check_equiv_ensures_ghost_fn_ok.golden",
+                             true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-equiv-ensures-ghost-fn-fail",
+                             {"curlee", "check",
+                              rel_equiv_ghost_fail.string()},
+                             dir / "check_equiv_ensures_ghost_fn_fail.golden",
+                             false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-equiv-stateful-transfer-ok",
+                             {"curlee", "check",
+                              rel_equiv_transfer_ok.string()},
+                             dir / "check_equiv_stateful_transfer_ok.golden",
+                             true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-equiv-loop-unsupported",
+                             {"curlee", "check", rel_equiv_loop.string()},
+                             dir / "check_equiv_loop_unsupported.golden",
+                             false))
+        {
+            return 1;
+        }
         // Acceptance #2: a constant out-of-bounds index is rejected (read and
         // write), never silently compiled to C.
         if (!run_stderr_case("check-array-oob-const",
@@ -2455,6 +2460,17 @@ int main(int argc, char** argv)
         {
             return 1;
         }
+        // Issue #310: float array elements execute in the VM — `main`
+        // returns an F64 computed from F32/F64 array reads, so `curlee run`
+        // prints the computed value (the observable execution proof).
+        if (!run_stdio_case("run-float-array-value",
+                            {"curlee", "run",
+                             rel_run_float_array_value.string()},
+                            dir / "run_float_array_value.stdout.golden",
+                            dir / "run_float_array_value.stderr.golden", true))
+        {
+            return 1;
+        }
         // F2: a float program emits freestanding C on x86_64 (the golden pins
         // `float`/`double`, the `f`-suffixed F32 literal and the C casts).
         if (!run_stdio_case("build-float-value",
@@ -2483,19 +2499,13 @@ int main(int argc, char** argv)
         {
             return 1;
         }
-        // F2 follow-up: the x86_64 `--link` kernel target also compiles without
-        // SSE (the boot stub never sets CR4.OSFXSR), so x87/80-bit excess
-        // precision would make a float kernel disagree with the verified VM.
-        // `--link` now fails closed with a span-precise diagnostic and never
-        // invokes cc or writes an artifact (issue #314 lifts this once SSE is
-        // enabled on the boot path).
-        if (!run_stderr_case("build-float-link-not-supported",
-                             {"curlee", "build", "--link", "-o", "curlee_link_float_reject.elf",
-                              rel_build_float_link_not_supported.string()},
-                             dir / "build_float_link_not_supported.stderr.golden", false))
-        {
-            return 1;
-        }
+        // Issue #314: the x86_64 `--link` kernel target enables SSE on the
+        // boot path (crt0.S sets CR4.OSFXSR) and compiles with SSE2 plus
+        // -ffp-contract=off, so float kernels build and agree with the VM.
+        // The i386 rejection above is unchanged; the removed
+        // build_float_link_not_supported golden pinned the old fail-closed
+        // behavior, now replaced by the float-kernel qemu boot step in
+        // scripts/freestanding_ci.sh.
         if (!run_stderr_case("check-float-reject-ops",
                              {"curlee", "check", rel_float_reject_ops.string()},
                              dir / "check_float_reject_ops.golden", false))
@@ -2647,6 +2657,33 @@ int main(int argc, char** argv)
                              dir / "check_float_reject_computed_equality.golden", false))
         {
             return 1;
+        }
+        // Issue #309 opt-in exact path: the same computed-float equality
+        // fixture verifies with `CURLEE_VERIFY_FP=1` (exact obligation, no
+        // hard error). The guard restores the environment afterwards so the
+        // remaining default-path cases stay byte-for-byte identical.
+        {
+            EnvVarGuard fp_exact_guard("CURLEE_VERIFY_FP");
+            ::setenv("CURLEE_VERIFY_FP", "1", 1);
+            if (!run_stderr_case("check-float-exact-fp-optin",
+                                 {"curlee", "check",
+                                  rel_float_reject_computed_equality.string()},
+                                 dir / "check_float_exact_fp_optin.golden",
+                                 true))
+            {
+                return 1;
+            }
+            // The negated exact obligation (`!=` on a computed float)
+            // verifies under the same opt-in: the `!exact` arm discharges
+            // instead of erroring.
+            if (!run_stderr_case("check-float-exact-fp-optin-neq",
+                                 {"curlee", "check",
+                                  rel_float_computed_inequality.string()},
+                                 dir / "check_float_exact_fp_optin_neq.golden",
+                                 true))
+            {
+                return 1;
+            }
         }
         // A divisor with no positive floor: a verification failure carrying the
         // floor, magnitude and ensures diagnostics for the same call.

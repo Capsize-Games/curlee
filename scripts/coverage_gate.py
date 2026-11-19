@@ -33,6 +33,20 @@ def counts(data: dict, metric: str) -> tuple[int, int] | None:
     return None
 
 
+def read_total(path: Path, key: str) -> int | None:
+    """Non-negative int `key` from a JSON object file, if present."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    total = data.get(key)
+    if type(total) is not int or total < 0:
+        return None
+    return total
+
+
 def read_state(path: Path) -> dict[str, dict[str, float]]:
     if not path.exists():
         return {}
@@ -72,12 +86,18 @@ def run_coverage(preset: str, out_dir: str) -> int:
     return subprocess.run(command, cwd=ROOT, check=False).returncode
 
 
-def write_baseline(path: Path, state: dict[str, dict[str, float]]) -> None:
+def write_baseline(
+    path: Path,
+    state: dict[str, dict[str, float]],
+    exclusion_total: int | None = None,
+) -> None:
     payload: dict[str, object] = {}
     for metric, values in state.items():
         payload[f"{metric}_total"] = values["total"]
         payload[f"{metric}_covered"] = values["covered"]
         payload[f"{metric}_percent"] = values["percent"]
+    if exclusion_total is not None:
+        payload["exclusion_total"] = exclusion_total
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, indent=2, sort_keys=True) + "\n"
     path.write_text(text, encoding="utf-8")
@@ -113,6 +133,15 @@ def show(
         now_text = str(int(now["uncovered"])) if now else "n/a"
         pct = f"{now['percent']:.1f}" if now else "n/a"
         print(f"{metric:<9}{was_text:>13}{now_text:>12}{pct:>9}")
+
+
+def show_markers(base: int | None, now: int | None) -> None:
+    """Print the exclusion-marker ratchet state when either side exists."""
+    if base is None and now is None:
+        return
+    base_text = str(base) if base is not None else "n/a"
+    now_text = str(now) if now is not None else "n/a"
+    print(f"exclusion markers: base {base_text} now {now_text}")
 
 
 def parse_args() -> argparse.Namespace:
@@ -180,9 +209,22 @@ def main() -> int:
         print(f"coverage-gate: report is missing metrics: {', '.join(missing)}")
         return 1
 
+    markers_path = report_path.parent / "exclusion-markers.json"
+    current_markers = read_total(markers_path, "total")
+    baseline_markers = (
+        read_total(baseline_path, "exclusion_total")
+        if baseline_path.exists()
+        else None
+    )
+
     if args.update_baseline:
-        write_baseline(baseline_path, current)
+        if current_markers is not None:
+            pinned = current_markers
+        else:
+            pinned = baseline_markers
+        write_baseline(baseline_path, current, pinned)
         show(metrics, {}, current)
+        show_markers(baseline_markers, current_markers)
         print(f"coverage-gate: baseline updated at {baseline_path}")
         return 0
 
@@ -196,10 +238,22 @@ def main() -> int:
         print(f"coverage-gate: baseline is missing metrics: {', '.join(missing)}")
         return 1
     show(metrics, baseline, current)
+    show_markers(baseline_markers, current_markers)
     found = regressions(baseline, current, metrics)
     for metric, was, now in found:
         print(f"coverage-gate: {metric} uncovered rose {was} -> {now}")
-    if found:
+    markers_grew = (
+        baseline_markers is not None
+        and current_markers is not None
+        and current_markers > baseline_markers
+    )
+    if markers_grew:
+        print(
+            "coverage-gate: exclusion markers rose "
+            f"{baseline_markers} -> {current_markers}; remove markers, "
+            "do not add them"
+        )
+    if found or markers_grew:
         print("coverage-gate: more code is uncovered; add tests")
         return 1
     print("coverage-gate: no additional uncovered code")

@@ -64,9 +64,12 @@ Because a new language has little training data, Curlee should generate a growin
 
 ---
 
-## 6) Interop strategy: “Don’t replace Python; shield it”
+## 6) Interop strategy: “Don’t replace Python; shield it” (post-v1)
 
-Curlee should not compete with Python’s ecosystem head-on.
+Curlee should not compete with Python’s ecosystem head-on. Language-level
+Python interop is de-scoped from v1 (issue #241; see
+[Python Interop (Future)](Python-Interop-%28Future%29.md)) — the pattern
+below is the post-v1 direction, not the current surface.
 
 - Provide a `python_ffi` boundary as explicit `unsafe`.
 - Encourage a pattern where Curlee:

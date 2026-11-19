@@ -557,15 +557,64 @@ The four directives are not independent. Implementation order matters:
    — see `docs/fuel-contracts.md`).
 4. **M4 — Typestates / linear types** (directive 1): state-aware `Type`,
    state-transition analysis, `@linear` consumption pass.
+   **Status (issue #263): implemented.** `KwState`/`At` tokens, `StateDecl`
+   (`Type::state`, state-aware `operator==`), the flow-sensitive typestate
+   pass (use-in-wrong-state, unprovable-state, and transition diagnostics),
+   `@linear` exactly-once analysis (double-use, never-consumed,
+   path-divergence, non-linear-downgrade, and loop-use diagnostics), the
+   verifier state lattice (`state(f)` lowering, entry facts, call-site
+   transition axioms, `let`/assignment rebinding, `state(result)` in
+   ensures), and unit + verifier tests. `state`/`equiv`/`interface` are
+   reserved words (member-access positions still accept them as field
+   names); `File<Open>`-style references erase before codegen — stateful
+   values have no runtime representation in the MVP.
 5. **M5 — Equivalence checking** (directive 2): `equiv` declarations, product
    construction, uninterpreted ghost functions.
+   **Status (issue #264): implemented.** `KwEquiv` token, `EquivDecl`
+   (`forall` bound variables, optional `where` guard), type-checker
+   signature compatibility (bound types, result types, no extern sides),
+   verifier product construction over `total_expr_to_pred` bodies
+   (disjoint input symbols, shared-input axiom, guard on both sides,
+   `r_A != r_B` obligation with counterexample model), fail-closed rules
+   (loop-bearing and non-total bodies), and the `Solver` timeout
+   (`set_timeout_ms`/`clear_timeout`, 5s bound on relational queries) plus
+   unsat-core extraction (`enable_unsat_core`/`unsat_core`).
 6. **M6 — Module contract table + composition** (directive 4): retained
    imports, `ContractInterface`, chained obligations, dependency-ordered
    verification.
+   **Status (issue #265): implemented.** `KwInterface` token,
+   `InterfaceDecl` (signature-only trusted methods, enforced like `extern`
+   contracts), `ContractInterface`/`ContractTable`
+   ([`contract_table.h`](include/curlee/verification/contract_table.h),
+   the uniform local+imported index consumed by equiv side resolution),
+   resolver retention (`ModuleInfo::functions` over the CLI-merged
+   Program), merged `states`/`equivs`/`interfaces` in the CLI import pass
+   (with duplicate detection), and module-qualified call resolution through
+   the existing requires/inheritance machinery. Chained `Post_A ⇒ Pre_B`
+   obligations discharge through inherited ensures checked against later
+   requires at the call site (covered by CLI composition tests).
 
 Each milestone keeps the "no proof, no run" gate: a program that uses a new
 feature but fails its new obligations is rejected with a counterexample
 diagnostic, exactly like today's `requires`/`ensures` failures.
+
+## 7. Milestone checklist (epic issue #266)
+
+- [x] #260 M1 ghost code + post-state inheritance (foundation; closed)
+- [x] #261 M2 loop invariants/decreases (foundation; closed)
+- [x] #262 M3 static fuel bounds / WCET (closed)
+- [x] #263 M4 typestates/affine types (this roadmap revision)
+- [x] #264 M5 equivalence checking (this roadmap revision)
+- [x] #265 M6 cross-module composition (this roadmap revision)
+
+**Epic definition of done:** all six milestones meet their acceptance
+criteria (unit + pipeline tests in the deliverable); this roadmap is kept
+in sync (each milestone links its roadmap section above); the "no proof,
+no run" gate holds (every new construct fails closed outside the decidable
+fragment with span-precise diagnostics); the existing suite stays green
+(backward compatibility is an acceptance criterion in every milestone —
+`state`/`equiv`/`interface` are new reserved words with member-position
+allowance, and all other programs compile unchanged).
 
 ## 6. Verification-Fragment Expansion Notes
 
@@ -583,6 +632,7 @@ ceiling:
 Any obligation escaping the supported fragment must *fail the build* (per the
 existing philosophy in [`checker.cpp`](src/verification/checker.cpp:369):
 "verification does not support type …"), never silently pass. The `Solver`
-wrapper should add `solver_.set("timeout", …)` and unsat-core extraction for
-the larger `QF_UF` queries in M5/M6 so that `Unknown` results remain
-diagnosable.
+wrapper gained `set_timeout_ms`/`clear_timeout` and unsat-core extraction
+(`enable_unsat_core`/`unsat_core`, issue #264) for the larger `QF_UF`
+queries in M5/M6, so that `Unknown` results remain diagnosable; the
+relational check enables a 5s bound and always restores the default.

@@ -1,0 +1,21 @@
+// Issue #263 (M4): use-in-wrong-state is a compile-time type error.
+//
+// A `File<Closed>` value passed to `read(f: File<Open>)` is rejected
+// before Z3 (state-aware type equality plus the typestate pass), not as
+// an unproven verification obligation.
+state File { Open, Closed }
+
+extern fn open() -> File<Open>;
+
+fn read(f: File<Open>) -> Int {
+  return 0;
+}
+
+fn close(f: File<Open>) -> File<Closed> {
+  return f;
+}
+
+fn main() -> Int {
+  let g: File<Closed> = close(open());
+  return read(g);
+}

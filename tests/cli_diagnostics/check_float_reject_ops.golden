@@ -18,11 +18,7 @@ tests/fixtures/check_float_reject_ops.curlee:15:13: error: unknown type 'Float'
   |
   |     let g : Float = 1.0;
   |             ^^^^^
-tests/fixtures/check_float_reject_ops.curlee:21:13: error: array element type 'F32' is not supported (float arrays are out of scope)
-  |
-  |     let q : [F32; 4] = [0.5; 4];
-  |             ^^^^^^^^
-tests/fixtures/check_float_reject_ops.curlee:22:24: error: array literal element type F64 is not supported (float arrays are out of scope)
+tests/fixtures/check_float_reject_ops.curlee:22:5: error: array type mismatch in let: expected [Int; 2], got [F64; 2]
   |
   |     let r : [Int; 2] = [0.5; 2];
-  |                        ^^^^^^^^
+  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^

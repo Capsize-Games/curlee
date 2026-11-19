@@ -1,0 +1,6 @@
+// Positive: the callee's ensures (21) proves the next requires (>= 10).
+import contract_chain_dep;
+
+fn main() -> Int {
+  return contract_chain_dep.use(contract_chain_dep.make(20));
+}

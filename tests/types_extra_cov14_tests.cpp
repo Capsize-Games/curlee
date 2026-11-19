@@ -99,7 +99,7 @@ static void check_decls_types()
     expect_ok("fn f(a: &[Int]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "slice int");
     expect_ok("fn f(a: &[U8]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "slice u8");
     expect_diag("fn f(a: &mut [Int]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "mut slice");
-    expect_diag("fn f(a: &[F32]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "slice float");
+    expect_ok("fn f(a: &[F32]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "slice float");
     expect_diag("fn f(a: &[Foo]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "slice unknown");
     expect_diag("fn f(a: &[String]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "slice string");
     expect_ok("fn f(a: &[Int; 2]) -> Int { return a[0]; }\nfn main() -> Int { return 0; }", "ref array");

@@ -223,7 +223,17 @@ void assign_expr_ids_program(curlee::parser::Program& program)
     for (auto& function : program.functions)
     {
         assign_expr_ids_block(function.body, next_id);
+        // Contract-block snapshots hold ordinary initializer expressions too
+        // (issues #260, #265): without fresh ids a merged-in module's
+        // snapshot would collide with an entry-module expression id.
+        for (auto& ghost : function.ghost_lets)
+        {
+            assign_expr_ids(ghost.value, next_id);
+        }
     }
+    // Interface methods cannot declare snapshots (the parser rejects
+    // `ghost let` in entries), so there are no interface ghost values to
+    // number here.
 }
 
 class Parser
@@ -317,6 +327,30 @@ class Parser
                 continue;
             }
 
+            // Typestate declaration (issues #263 M4, #266):
+            // `state File { Open, Closed }`. `state` is a reserved word
+            // (like `equiv`/`interface`); the `state(f)` contract predicate
+            // is matched explicitly by the predicate parser.
+            if (check(TokenKind::KwState))
+            {
+                if (!seen_non_import)
+                {
+                    first_non_import_span = peek().span;
+                }
+                seen_non_import = true;
+
+                auto s = parse_state_decl();
+                if (std::holds_alternative<curlee::diag::Diagnostic>(s))
+                {
+                    diagnostics_.push_back(std::get<curlee::diag::Diagnostic>(std::move(s)));
+                    synchronize_top_level();
+                    continue;
+                }
+                program.states.push_back(std::get<StateDecl>(std::move(s)));
+                continue;
+            }
+
+
             // Module-level mutable state (issue #287): `static name: Type = expr;`.
             // A `static` at the top level declares a file-scope mutable binding
             // (scalar or [T; N] array) initialized once, persisting across calls.
@@ -394,6 +428,50 @@ class Parser
                 continue;
             }
 
+            // Relational equivalence claim (issue #264, M5):
+            // `equiv lhs == rhs [forall xs [where guard]];`.
+            if (check(TokenKind::KwEquiv))
+            {
+                if (!seen_non_import)
+                {
+                    first_non_import_span = peek().span;
+                }
+                seen_non_import = true;
+
+                auto e = parse_equiv_decl();
+                if (std::holds_alternative<curlee::diag::Diagnostic>(e))
+                {
+                    diagnostics_.push_back(
+                        std::get<curlee::diag::Diagnostic>(std::move(e)));
+                    synchronize_top_level();
+                    continue;
+                }
+                program.equivs.push_back(std::get<EquivDecl>(std::move(e)));
+                continue;
+            }
+
+            // Explicit imported-module contract interface (issue #265):
+            // `interface path.to.mod { fn ...; }`. Like any other
+            // declaration, it must follow the imports.
+            if (check(TokenKind::KwInterface))
+            {
+                if (!seen_non_import)
+                {
+                    first_non_import_span = peek().span;
+                }
+                seen_non_import = true;
+
+                auto i = parse_interface();
+                if (std::holds_alternative<curlee::diag::Diagnostic>(i))
+                {
+                    diagnostics_.push_back(std::get<curlee::diag::Diagnostic>(std::move(i)));
+                    synchronize_top_level();
+                    continue;
+                }
+                program.interfaces.push_back(std::get<InterfaceDecl>(std::move(i)));
+                continue;
+            }
+
             if (check(TokenKind::KwFn) || check(TokenKind::KwExtern) || check(TokenKind::KwGhost))
             {
                 if (!seen_non_import)
@@ -428,8 +506,9 @@ class Parser
             }
 
             diagnostics_.push_back(error_at(
-                peek(), "expected 'import', 'struct', 'enum', 'static', "
-                        "'const', 'fn', 'extern fn', or 'extern static'"));
+                peek(), "expected 'import', 'struct', 'enum', 'state', 'static', "
+                        "'const', 'fn', 'extern fn', 'extern static', 'equiv', or "
+                        "'interface'"));
             advance();
         }
 
@@ -511,6 +590,17 @@ class Parser
 
     [[nodiscard]] bool check(TokenKind kind) const { return peek().kind == kind; }
 
+    // True when the current token may serve as a member/field name after
+    // `.`. The roadmap keywords (issues #263-#265) are reserved words, but a
+    // struct field or member legitimately named `state` (and symmetrically
+    // `equiv`/`interface`) keeps working in member position — the same
+    // reason `phys` segments are accepted inside capability names.
+    [[nodiscard]] bool check_member_name() const
+    {
+        return check(TokenKind::Identifier) || check(TokenKind::KwState) ||
+               check(TokenKind::KwEquiv) || check(TokenKind::KwInterface);
+    }
+
     const Token& advance()
     {
         if (!is_at_end()) // GCOVR_EXCL_BR_LINE: r8 shadowed; advance() EOF arm, callers guarded by is_at_end/check/consume
@@ -556,7 +646,8 @@ class Parser
     {
         // Skip tokens until we reach the start of the next top-level item or EOF.
         while (!is_at_end() && !check(TokenKind::KwFn) && !check(TokenKind::KwImport) &&
-               !check(TokenKind::KwStruct) && !check(TokenKind::KwEnum))
+               !check(TokenKind::KwStruct) && !check(TokenKind::KwEnum) &&
+               !check(TokenKind::KwEquiv))
         {
             advance();
         }
@@ -902,7 +993,8 @@ class Parser
                             .is_capability = false,
                             .name = t.lexeme,
                             .type_arg = arg.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs
-                            .array_len = std::nullopt};
+                            .array_len = std::nullopt,
+                            .state_args = {arg.lexeme}};
         }
         return TypeName{.span = t.span,
                         .is_capability = false, // GCOVR_EXCL_LINE: stmt fragment; cont execs
@@ -960,6 +1052,102 @@ class Parser
             .span = span_cover(kw.span, semi.span), // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
             .path = std::move(path), // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
             .alias = alias, // GCOVR_EXCL_LINE: stmt fragment; cont execs
+        };
+    }
+
+    // Explicit imported-module contract interface (issue #265):
+    // `interface std.vec { fn get_int(v: Vec, i: Int) -> Int [ requires ...; ]; }`.
+    // Entries are body-less declarations parsed like `extern fn` signatures
+    // (no `extern` keyword, terminating `;` instead of a body). Only
+    // signatures plus `requires`/`ensures` (and parameter refinements) are
+    // meaningful here: ghost snapshots, fuel, modifies and strict_overflow
+    // belong to the implementation and are rejected.
+    [[nodiscard]] std::variant<InterfaceDecl, curlee::diag::Diagnostic> parse_interface()
+    {
+        // The caller matched `interface`, so it is consumed directly: there
+        // is no failure arm to cover.
+        const Token kw = advance();
+
+        if (!check(TokenKind::Identifier))
+        {
+            return error_at(peek(), "expected module name after 'interface'");
+        }
+
+        std::vector<std::string_view> path;
+        const Token first = advance();
+        path.push_back(first.lexeme);
+
+        while (match(TokenKind::Dot))
+        {
+            if (!check(TokenKind::Identifier))
+            {
+                return error_at(peek(), "expected identifier after '.' in interface path");
+            }
+            const Token seg = advance();
+            path.push_back(seg.lexeme);
+        }
+
+        if (auto err = consume(TokenKind::LBrace, "expected '{' after interface path");
+            err.has_value())
+        {
+            return *err;
+        }
+
+        std::vector<Function> entries;
+        std::unordered_map<std::string_view, curlee::source::Span> seen;
+        while (!check(TokenKind::RBrace) && !is_at_end())
+        {
+            if (!check(TokenKind::KwFn))
+            {
+                return error_at(peek(), "expected 'fn' entry in interface block");
+            }
+            auto entry_res = parse_function(/*is_extern=*/false, /*is_ghost=*/false,
+                                            /*is_interface_entry=*/true);
+            if (std::holds_alternative<curlee::diag::Diagnostic>(entry_res))
+            {
+                return std::get<curlee::diag::Diagnostic>(std::move(entry_res));
+            }
+            Function entry = std::get<Function>(std::move(entry_res));
+
+            if (!entry.ghost_lets.empty())
+            {
+                return error_at_span(entry.span, "interface entries cannot declare 'ghost let' "
+                                             "snapshots; use 'old(...)' in 'ensures' clauses");
+            }
+            if (entry.fuel_bound.has_value())
+            {
+                return error_at_span(entry.span, "interface entries cannot declare a 'fuel' bound");
+            }
+            if (entry.modifies.has_value())
+            {
+                return error_at_span(entry.span, "interface entries cannot declare a 'modifies' clause");
+            }
+            if (entry.strict_overflow)
+            {
+                return error_at_span(entry.span, "interface entries cannot use 'strict_overflow'");
+            }
+
+            if (auto it = seen.find(entry.name); it != seen.end())
+            {
+                auto d = error_at_span(entry.span, "duplicate interface entry '" +
+                                                  std::string(entry.name) + "'");
+                set_notes1(d, "previous entry is here", it->second);
+                return d;
+            }
+            seen.emplace(entry.name, entry.span);
+            entries.push_back(std::move(entry));
+        }
+
+        if (auto err = consume(TokenKind::RBrace, "expected '}' to end interface block");
+            err.has_value())
+        {
+            return *err;
+        }
+
+        return InterfaceDecl{
+            .span = span_cover(kw.span, previous().span),
+            .path = std::move(path),
+            .entries = std::move(entries),
         };
     }
 
@@ -1122,6 +1310,68 @@ class Parser
                         .name = name.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs
                         .variants = std::move(variants)};
     }
+
+    // Typestate declaration (issues #263 M4, #266): `state File { Open, Closed }`.
+    // `state` is a reserved word. The `<State>` argument on a use
+    // (`File<Open>`) is parsed by the existing generic-argument path into
+    // `TypeName::type_arg`; the type checker resolves it against this
+    // declaration. State names must be identifiers; duplicates and empty
+    // declarations are rejected here, unknown-state uses at the type checker.
+    [[nodiscard]] std::variant<StateDecl, curlee::diag::Diagnostic> parse_state_decl()
+    {
+        // The caller matched `state`, so it is consumed directly: there is
+        // no failure arm to cover.
+        const Token kw = advance();
+
+        if (!check(TokenKind::Identifier))
+        {
+            return error_at(peek(), "expected state type name after 'state'");
+        }
+        const Token name = advance();
+
+        if (auto err = consume(TokenKind::LBrace, "expected '{' after state type name");
+            err.has_value())
+        {
+            return *err;
+        }
+        std::vector<std::string_view> states;
+        std::unordered_map<std::string_view, curlee::source::Span> seen;
+        while (!check(TokenKind::RBrace) && !is_at_end())
+        {
+            if (!check(TokenKind::Identifier))
+            {
+                return error_at(peek(), "expected state name in state declaration");
+            }
+            const Token state_name = advance();
+            if (auto it = seen.find(state_name.lexeme); it != seen.end())
+            {
+                auto d = error_at(state_name, "duplicate state name in state declaration");
+                set_notes1(d, "previous state declaration is here", it->second);
+                return d;
+            }
+            seen.emplace(state_name.lexeme, state_name.span);
+            states.push_back(state_name.lexeme);
+            if (!match(TokenKind::Comma))
+            {
+                break;
+            }
+        }
+        if (states.empty())
+        {
+            return error_at(peek(), "state declaration requires at least one state");
+        }
+
+        if (auto err = consume(TokenKind::RBrace, "expected '}' after state declaration");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token rbrace = previous();
+        return StateDecl{.span = span_cover(kw.span, rbrace.span),
+                         .name = name.lexeme,
+                         .states = std::move(states)};
+    }
+
 
     // Module-level mutable state declaration (issue #287):
     // True when the current token starts the contextual `ingest` form: the
@@ -1616,6 +1866,21 @@ class Parser
             return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
 
+        // `@linear` consumption marker (issue #263 M4): `f(tok: @linear Token)`.
+        // `@` was a lex error before, so no existing program is affected.
+        // `linear` stays a contextual identifier (matched only here), so a
+        // value named `linear` remains legal everywhere else.
+        bool is_linear = false;
+        if (match(TokenKind::At))
+        {
+            if (!check(TokenKind::Identifier) || peek().lexeme != "linear")
+            {
+                return error_at(peek(), "expected 'linear' after '@' in parameter");
+            }
+            advance();
+            is_linear = true;
+        }
+
         auto type_res = parse_param_type();
         if (std::holds_alternative<curlee::diag::Diagnostic>(type_res))
         {
@@ -1640,7 +1905,8 @@ class Parser
         return Function::Param{.span = span,
                                .name = name.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs
                                .type = std::move(type), // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
-                               .refinement = std::move(refinement)};
+                               .refinement = std::move(refinement),
+                               .is_linear = is_linear};
     }
 
     [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred() // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
@@ -1981,13 +2247,11 @@ class Parser
     std::variant<Pred, curlee::diag::Diagnostic>
     parse_pred_member_access(Pred pred)
     {
-        if (auto err = consume(TokenKind::Identifier,
-                               "expected field name after '.'"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-            err.has_value())
+        if (!check_member_name())
         {
-            return *err;
+            return error_at(peek(), "expected field name after '.'");
         }
-        const Token field = previous(); // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
+        const Token field = advance();
         Pred access;
         access.span = span_cover(pred.span, field.span); // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
         access.node = PredMember{ // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -2185,6 +2449,46 @@ class Parser
             return pred;
         }
 
+        // `state(f)`: the current typestate code of binding `f` (issue #263 M4).
+        // `state` is a reserved word, so it cannot arrive as an Identifier;
+        // it parses to the same PredCall shape a ghost call would, and the
+        // verifier lowers it to the binding's tracked state symbol.
+        if (check(TokenKind::KwState) && check_next(TokenKind::LParen))
+        {
+            const Token name = advance();
+            advance(); // consume '('
+            std::vector<Pred> args;
+            if (!check(TokenKind::RParen))
+            {
+                while (true)
+                {
+                    auto arg_res = parse_pred();
+                    if (std::holds_alternative<curlee::diag::Diagnostic>(arg_res))
+                    {
+                        return std::get<curlee::diag::Diagnostic>(std::move(arg_res));
+                    }
+                    args.push_back(std::get<Pred>(std::move(arg_res)));
+
+                    if (match(TokenKind::Comma))
+                    {
+                        continue;
+                    }
+                    break;
+                }
+            }
+            if (auto err = consume(TokenKind::RParen, "expected ')' after state argument");
+                err.has_value())
+            {
+                return *err;
+            }
+            const Token rparen = previous();
+
+            Pred pred;
+            pred.span = span_cover(name.span, rparen.span);
+            pred.node = PredCall{.callee = name.lexeme, .args = std::move(args)};
+            return pred;
+        }
+
         if (match(TokenKind::Identifier))
         {
             const Token name = previous();
@@ -2341,9 +2645,116 @@ class Parser
         return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
     }
 
-    [[nodiscard]] std::variant<Function, curlee::diag::Diagnostic>
-    parse_function(bool is_extern = false, bool is_ghost = false)
+    // Parse `equiv lhs == rhs [forall x, y [where guard]];` (issue
+    // #264, M5). The `==` separator may also be written `≡` (both lex
+    // as EqualEqual). `forall` is contextual: it is only special in
+    // this position, so existing uses of `forall` as an identifier are
+    // unaffected. Returns the declaration or a diagnostic.
+    [[nodiscard]] std::variant<EquivDecl, curlee::diag::Diagnostic>
+    parse_equiv_decl()
     {
+        const Token equiv_tok = advance();
+        if (!check(TokenKind::Identifier))
+        {
+            return error_at(peek(), "expected function name after 'equiv'");
+        }
+        const Token lhs_tok = advance();
+        if (auto err = consume(TokenKind::EqualEqual,
+                               "expected '==' or '≡' between equivalence "
+                               "function names");
+            err.has_value())
+        {
+            return *err;
+        }
+        if (!check(TokenKind::Identifier))
+        {
+            return error_at(peek(), "expected function name after '=='");
+        }
+        const Token rhs_tok = advance();
+
+        std::vector<EquivBoundVar> bound_vars;
+        std::optional<Pred> guard;
+        // A bound-variable list must open with `forall` (a bare `v: Int`
+        // is never valid here); only `;` ends a forall-free declaration.
+        if (!check(TokenKind::Semicolon) &&
+            !(check(TokenKind::Identifier) && peek().lexeme == "forall"))
+        {
+            return error_at(peek(), "expected 'forall'");
+        }
+        if (check(TokenKind::Identifier) && peek().lexeme == "forall")
+        {
+            advance();
+            if (!check(TokenKind::Identifier))
+            {
+                return error_at(peek(), "expected a bound variable after "
+                                        "'forall'");
+            }
+            while (true)
+            {
+                if (!check(TokenKind::Identifier))
+                {
+                    return error_at(peek(), "expected a bound variable name");
+                }
+                const Token var_name = advance();
+                // Optional `: Type` annotation (issue #266): `forall v: Int`.
+                // Bare `v` (issue #264) binds positionally with no annotation.
+                std::optional<TypeName> var_type;
+                if (match(TokenKind::Colon))
+                {
+                    auto type_res = parse_type();
+                    if (std::holds_alternative<curlee::diag::Diagnostic>(
+                            type_res))
+                    {
+                        return std::get<curlee::diag::Diagnostic>(
+                            std::move(type_res));
+                    }
+                    var_type = std::get<TypeName>(std::move(type_res));
+                }
+                bound_vars.push_back(EquivBoundVar{.span = var_name.span,
+                                                   .name = var_name.lexeme,
+                                                   .type = std::move(var_type)});
+                if (!match(TokenKind::Comma))
+                {
+                    break;
+                }
+            }
+            if (match(TokenKind::KwWhere))
+            {
+                auto guard_res = parse_pred();
+                if (std::holds_alternative<curlee::diag::Diagnostic>(
+                        guard_res))
+                {
+                    return std::get<curlee::diag::Diagnostic>(
+                        std::move(guard_res));
+                }
+                guard = std::get<Pred>(std::move(guard_res));
+            }
+        }
+
+        if (auto err = consume(TokenKind::Semicolon,
+                               "expected ';' after equivalence declaration");
+            err.has_value())
+        {
+            return *err;
+        }
+        EquivDecl out;
+        out.span = curlee::source::Span{equiv_tok.span.start,
+                                       previous().span.end};
+        out.lhs_span = lhs_tok.span;
+        out.lhs = lhs_tok.lexeme;
+        out.rhs = rhs_tok.lexeme;
+        out.bound_vars = std::move(bound_vars);
+        out.guard = std::move(guard);
+        return out;
+    }
+
+    [[nodiscard]] std::variant<Function, curlee::diag::Diagnostic>
+    parse_function(bool is_extern = false, bool is_ghost = false,
+                   bool is_interface_entry = false)
+    {
+        // An interface entry is a body-less declaration like `extern fn`,
+        // but spelled without the `extern` keyword: `fn name(...) [...];`.
+        const bool body_less = is_extern || is_interface_entry;
         if (is_extern)
         {
             if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value()) // GCOVR_EXCL_BR_LINE
@@ -2517,11 +2928,15 @@ class Parser
 
         // Extern functions are body-less declarations: `extern fn name(...) [contracts];`.
         // The implementation is resolved at link time by the host stub/runtime.
-        if (is_extern)
+        // Interface entries share the body-less tail (`fn name(...) [...];`).
+        if (body_less)
         {
             // The contracts block above (if present) was consumed before this point.
             // Require a terminating semicolon; a body is an error.
-            if (auto err = consume(TokenKind::Semicolon, "expected ';' after extern declaration");
+            const char* semi_msg = is_interface_entry
+                                       ? "expected ';' after interface entry"
+                                       : "expected ';' after extern declaration";
+            if (auto err = consume(TokenKind::Semicolon, semi_msg);
                 err.has_value())
             {
                 return *err;
@@ -4308,7 +4723,7 @@ class Parser
             if (match(TokenKind::Dot))
             {
                 const Token dot = previous();
-                if (!check(TokenKind::Identifier))
+                if (!check_member_name())
                 {
                     return error_at(peek(), "expected identifier after '.'");
                 }

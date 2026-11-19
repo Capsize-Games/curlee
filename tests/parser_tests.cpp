@@ -60,6 +60,85 @@ static void check_index_field_assign_parses()
     }
 }
 
+// `equiv a == b forall x where x >= 0;` parses to an EquivDecl and
+// dumps back in the same shape (issue #264); `≡` parses identically.
+static void check_equiv_decl_parses()
+{
+    const std::string src = "fn a(x: Int) -> Int {\n"
+                            "  return x;\n"
+                            "}\n"
+                            "fn b(x: Int) -> Int {\n"
+                            "  return x;\n"
+                            "}\n"
+                            "equiv a == b forall x where x >= 0;\n";
+    const auto prog = parse_ok(src, "equiv declaration");
+    if (prog.equivs.size() != 1)
+    {
+        fail("expected one equiv declaration");
+    }
+    const auto& e = prog.equivs[0];
+    if (e.lhs != "a" || e.rhs != "b")
+    {
+        fail("expected equiv sides a and b");
+    }
+    if (e.bound_vars.size() != 1 || e.bound_vars[0].name != "x")
+    {
+        fail("expected one bound variable x");
+    }
+    if (!e.guard.has_value())
+    {
+        fail("expected a where guard");
+    }
+    // Predicates dump with spelled-out operators (the same canonical
+    // form `requires`/`ensures` clauses use).
+    const std::string dumped = curlee::parser::dump(prog);
+    if (dumped.find("equiv a == b forall x where (x greater_equal 0);") ==
+        std::string::npos)
+    {
+        fail("dump missing the equiv declaration");
+    }
+
+    // `≡` is accepted as the separator.
+    const std::string uni = "fn a(x: Int) -> Int {\n"
+                            "  return x;\n"
+                            "}\n"
+                            "fn b(x: Int) -> Int {\n"
+                            "  return x;\n"
+                            "}\n"
+                            "equiv a \xe2\x89\xa1 b forall x;\n";
+    const auto prog_uni = parse_ok(uni, "equiv with U+2261");
+    if (prog_uni.equivs.size() != 1 || prog_uni.equivs[0].lhs != "a" ||
+        prog_uni.equivs[0].rhs != "b")
+    {
+        fail("expected ≡ to parse as the equiv separator");
+    }
+    if (prog_uni.equivs[0].guard.has_value())
+    {
+        fail("expected no guard without a where clause");
+    }
+    // The `≡` separator dumps back in the canonical `==` shape.
+    if (curlee::parser::dump(prog_uni).find("equiv a == b forall x;") ==
+        std::string::npos)
+    {
+        fail("expected the dumped equiv declaration to use ==");
+    }
+
+    // A bare `equiv f == g;` (no forall) parses for nullary functions.
+    const std::string nullary = "fn a() -> Int {\n"
+                                "  return 0;\n"
+                                "}\n"
+                                "fn b() -> Int {\n"
+                                "  return 0;\n"
+                                "}\n"
+                                "equiv a == b;\n";
+    const auto prog_null = parse_ok(nullary, "nullary equiv");
+    if (prog_null.equivs.size() != 1 ||
+        !prog_null.equivs[0].bound_vars.empty())
+    {
+        fail("expected a guardless, forall-less equiv declaration");
+    }
+}
+
 // True when parsing `src` fails with a diagnostic containing `needle`.
 static bool parse_fails_with(const std::string& src,
                              const std::string& needle)
@@ -94,6 +173,149 @@ static void check_index_nested_field_assign_rejected()
     }
 }
 
+// Reserved words stay usable in member position (issues #263-#265), and
+// every malformed declaration shape is rejected with its own diagnostic:
+// an equivalence out of position stops error recovery, `state(...)`
+// needs parentheses, and state/equiv declarations enumerate their errors.
+static void check_member_and_decl_error_arms()
+{
+    // `equiv` and `interface` read as member names after `.`.
+    {
+        const auto prog = parse_ok("struct S { x: Int; }\n"
+                                   "fn f(s: S) -> Int {\n"
+                                   "  return s.equiv;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return 0; }\n",
+                                   "equiv member");
+        (void)prog;
+        const auto prog2 = parse_ok("struct S { x: Int; }\n"
+                                    "fn f(s: S) -> Int {\n"
+                                    "  return s.interface;\n"
+                                    "}\n"
+                                    "fn main() -> Int { return 0; }\n",
+                                    "interface member");
+        (void)prog2;
+    }
+    // A broken declaration before an equivalence stops recovery at it:
+    // the failed `fn` reports its own error, recovery halts at `equiv`
+    // instead of skipping it, and the malformed equivalence reports its
+    // own error too.
+    {
+        const std::string src = "fn broken(\n"
+                                "equiv == b;\n";
+        if (!parse_fails_with(src, "expected parameter name"))
+        {
+            fail("expected the broken fn to be rejected");
+        }
+        if (!parse_fails_with(src, "expected function name after 'equiv'"))
+        {
+            fail("expected recovery to stop at and re-parse the equiv");
+        }
+    }
+    // A bare `state` in a predicate is not a state call.
+    if (!parse_fails_with("fn f(x: Int) -> Int [\n"
+                          "  requires state == Open;\n"
+                          "] {\n"
+                          "  return x;\n"
+                          "}\n",
+                          "expected predicate"))
+    {
+        fail("expected a bare state in a predicate to be rejected");
+    }
+    // `state()` takes no arguments and parses.
+    {
+        const auto prog = parse_ok("state File { Open, Closed }\n"
+                                   "fn f(g: File<Open>) -> Int [\n"
+                                   "  requires state() == Open;\n"
+                                   "] {\n"
+                                   "  return 0;\n"
+                                   "}\n"
+                                   "fn main() -> Int { return 0; }\n",
+                                   "empty state()");
+        (void)prog;
+    }
+    // A broken argument inside `state(...)` is rejected.
+    if (!parse_fails_with("fn f(g: File<Open>) -> Int [\n"
+                          "  requires state(+) == Open;\n"
+                          "] {\n"
+                          "  return 0;\n"
+                          "}\n",
+                          "expected predicate"))
+    {
+        fail("expected a broken state() argument to be rejected");
+    }
+    // An unterminated `state(` is rejected.
+    if (!parse_fails_with("fn f(g: File<Open>) -> Int [\n"
+                          "  requires state(g == Open;\n"
+                          "] {\n"
+                          "  return 0;\n"
+                          "}\n",
+                          "expected ')' after state argument"))
+    {
+        fail("expected an unterminated state( to be rejected");
+    }
+    // `@` needs a non-identifier after it to take the no-name arm.
+    if (!parse_fails_with("fn f(x: @5) -> Unit { return; }\n",
+                          "expected 'linear' after '@'"))
+    {
+        fail("expected @5 to be rejected as a non-linear annotation");
+    }
+    // State declaration shapes.
+    if (!parse_fails_with("state 5 { Open }\nfn main() -> Int { return 0; }\n",
+                          "expected state type name after 'state'"))
+    {
+        fail("expected a non-name state type to be rejected");
+    }
+    if (!parse_fails_with("state File Open }\nfn main() -> Int { return 0; }\n",
+                          "expected '{' after state type name"))
+    {
+        fail("expected a braceless state declaration to be rejected");
+    }
+    if (!parse_fails_with("state File { 5 }\nfn main() -> Int { return 0; }\n",
+                          "expected state name in state declaration"))
+    {
+        fail("expected a non-name state to be rejected");
+    }
+    if (!parse_fails_with("state File { Open\nfn main() -> Int { return 0; }\n",
+                          "expected '}' after state declaration"))
+    {
+        fail("expected an unterminated state declaration to be rejected");
+    }
+    if (!parse_fails_with("state File { Open,",
+                          "expected '}' after state declaration"))
+    {
+        fail("expected a trailing-comma state declaration to be rejected");
+    }
+    // Equivalence declaration shapes.
+    if (!parse_fails_with("equiv == b;\n", "expected function name after 'equiv'"))
+    {
+        fail("expected a nameless equiv lhs to be rejected");
+    }
+    if (!parse_fails_with("equiv a == b where x >= 0;\n", "expected 'forall'"))
+    {
+        fail("expected a forall-less guarded equiv to be rejected");
+    }
+    if (!parse_fails_with("equiv a == b forall ;\n",
+                          "expected a bound variable after 'forall'"))
+    {
+        fail("expected an empty forall to be rejected");
+    }
+    if (!parse_fails_with("equiv a == b forall x, ;\n",
+                          "expected a bound variable name"))
+    {
+        fail("expected a trailing-comma forall to be rejected");
+    }
+    if (!parse_fails_with("equiv a == b forall x where ;\n", "expected predicate"))
+    {
+        fail("expected an empty equiv guard to be rejected");
+    }
+    if (!parse_fails_with("equiv a == b forall x",
+                          "expected ';' after equivalence declaration"))
+    {
+        fail("expected a semicolon-less equiv to be rejected");
+    }
+}
+
 // `result.x` and `p.x` parse inside a contract clause as a PredMember
 // over a plain name, and dump back with the same spelling.
 static void check_pred_member_parses()
@@ -117,6 +339,267 @@ static void check_pred_member_parses()
     }
 }
 
+// Typestate machines and `@linear` (issue #263): `state File { Open,
+// Closed }` parses to a StateDecl, `File<Open>` carries the state argument,
+// `@linear` marks the parameter, and all three dump back in the same shape.
+static void check_state_decl_parses()
+{
+    const std::string src = "state File { Open, Closed }\n"
+                            "fn close(f: File<Open>) -> File<Closed> "
+                            "{ return f; }\n"
+                            "fn consume(tok: @linear Int) -> Unit "
+                            "{ print(tok); return; }\n";
+    const auto prog = parse_ok(src, "state declaration");
+    if (prog.states.size() != 1 || prog.states[0].name != "File")
+    {
+        fail("expected one state machine named File");
+    }
+    if (prog.states[0].states.size() != 2 ||
+        prog.states[0].states[0] != "Open" ||
+        prog.states[0].states[1] != "Closed")
+    {
+        fail("expected states Open, Closed");
+    }
+    const auto& param = prog.functions[0].params[0];
+    if (param.type.name != "File" || param.type.state_args.size() != 1 ||
+        param.type.state_args[0] != "Open")
+    {
+        fail("expected File<Open> state argument on close parameter");
+    }
+    if (!prog.functions[1].params[0].is_linear)
+    {
+        fail("expected @linear marker on consume parameter");
+    }
+    const std::string dumped = curlee::parser::dump(prog);
+    if (dumped.find("state File { Open, Closed }") == std::string::npos ||
+        dumped.find("File<Open>") == std::string::npos ||
+        dumped.find("@linear") == std::string::npos)
+    {
+        fail("dump missing state declaration, state argument, or @linear");
+    }
+    // Dump parity: the dumped program re-parses to the same shape.
+    const auto prog2 = parse_ok(dumped, "dumped state declaration");
+    if (prog2.states.size() != 1 ||
+        !prog2.functions[1].params[0].is_linear)
+    {
+        fail("dumped state program did not re-parse");
+    }
+
+    // A bare `state` that is not followed by `Name {` stays an identifier:
+    // `state(f)` predicates parse as ordinary calls.
+    const std::string pred_src = "fn f(x: Int) -> Int "
+                                 "[ requires state(x) == Open; ] "
+                                 "{ return x; }\n";
+    const auto pred_prog = parse_ok(pred_src, "state predicate");
+    const auto& req = std::get<curlee::parser::PredBinary>(
+        pred_prog.functions[0].requires_clauses[0].node);
+    const auto& call = std::get<curlee::parser::PredCall>(req.lhs->node);
+    if (call.callee != "state")
+    {
+        fail("expected state(f) to parse as a call");
+    }
+}
+
+// Typestate declaration (issue #263 M4): parses with states in order and
+// dumps back with the same spelling. Milestone-level acceptance twin of
+// check_state_decl_parses (issue #266); kept under its own name so both
+// suites run.
+static void check_state_decl_parses_milestones()
+{
+    const std::string src = "state File { Open, Closed }\n"
+                            "fn main() -> Int {\n"
+                            "  return 0;\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "state declaration");
+    if (prog.states.size() != 1)
+    {
+        fail("expected one state declaration");
+    }
+    const auto& decl = prog.states[0];
+    if (decl.name != "File" || decl.states.size() != 2 || decl.states[0] != "Open" ||
+        decl.states[1] != "Closed")
+    {
+        fail("expected state File { Open, Closed }");
+    }
+    if (curlee::parser::dump(prog).find("state File { Open, Closed }") ==
+        std::string::npos)
+    {
+        fail("dump missing state declaration");
+    }
+}
+
+// Duplicate and empty state declarations are rejected.
+static void check_state_decl_rejected()
+{
+    if (!parse_fails_with("state File { Open, Open }\nfn main() -> Int { return 0; }\n",
+                          "duplicate state name in state declaration"))
+    {
+        fail("expected duplicate state names to be rejected");
+    }
+    if (!parse_fails_with("state File { }\nfn main() -> Int { return 0; }\n",
+                          "state declaration requires at least one state"))
+    {
+        fail("expected an empty state declaration to be rejected");
+    }
+}
+
+// `File<Open>` type arguments parse through the existing generic-argument
+// path and `@linear` annotates parameters; both dump back.
+static void check_state_type_arg_and_linear_parse()
+{
+    const std::string src = "state File { Open, Closed }\n"
+                            "fn read(f: File<Open>) -> Int {\n"
+                            "  return 0;\n"
+                            "}\n"
+                            "fn consume(tok: @linear Int) -> Unit {\n"
+                            "  return;\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "state type argument and @linear");
+    const auto& read = prog.functions[0];
+    if (!read.params[0].type.type_arg.has_value() ||
+        *read.params[0].type.type_arg != "Open")
+    {
+        fail("expected File<Open> to parse its state argument");
+    }
+    if (read.params[0].is_linear)
+    {
+        fail("expected read's parameter to be non-linear");
+    }
+    if (!prog.functions[1].params[0].is_linear)
+    {
+        fail("expected @linear to mark the parameter");
+    }
+    const std::string dumped = curlee::parser::dump(prog);
+    if (dumped.find("File<Open>") == std::string::npos ||
+        dumped.find("@linear") == std::string::npos)
+    {
+        fail("dump missing File<Open> or @linear");
+    }
+    if (!parse_fails_with("fn f(x: @Int) -> Unit { return; }\n",
+                          "expected 'linear' after '@'"))
+    {
+        fail("expected a non-linear @ annotation to be rejected");
+    }
+}
+
+// Equivalence declaration (issue #264 M5): both sides, bound variables,
+// and the optional guard parse and dump back. Milestone-level twin
+// (issue #266) under its own name so both suites run.
+static void check_equiv_decl_parses_milestones()
+{
+    const std::string src = "fn new_sum(v: Int) -> Int {\n"
+                            "  return v;\n"
+                            "}\n"
+                            "fn old_sum(v: Int) -> Int {\n"
+                            "  return v;\n"
+                            "}\n"
+                            "equiv new_sum == old_sum forall v: Int where v >= 0;\n";
+    const auto prog = parse_ok(src, "equiv declaration");
+    if (prog.equivs.size() != 1)
+    {
+        fail("expected one equiv declaration");
+    }
+    const auto& e = prog.equivs[0];
+    if (e.lhs != "new_sum" || e.rhs != "old_sum" || e.bound_vars.size() != 1 ||
+        e.bound_vars[0].name != "v" || !e.guard.has_value())
+    {
+        fail("expected equiv new_sum == old_sum forall v: Int with a guard");
+    }
+    if (curlee::parser::dump(prog).find("equiv new_sum == old_sum forall v: Int") ==
+        std::string::npos)
+    {
+        fail("dump missing equiv declaration");
+    }
+    if (!parse_fails_with("fn f(v: Int) -> Int { return v; }\n"
+                          "fn g(v: Int) -> Int { return v; }\n"
+                          "equiv f == g v: Int;\n",
+                          "expected 'forall'"))
+    {
+        fail("expected an equiv without forall to be rejected");
+    }
+    if (!parse_fails_with("fn f(v: Int) -> Int { return v; }\n"
+                          "fn g(v: Int) -> Int { return v; }\n"
+                          "equiv f == g 123;\n",
+                          "expected 'forall'"))
+    {
+        fail("expected an equiv with a non-identifier bound list to be rejected");
+    }
+    // Stateful array elements never reach the type checker: only a bare
+    // element name parses, so `[File<Open>; 2]` stops here.
+    if (!parse_fails_with("state File { Open, Closed }\n"
+                          "extern fn open_raw() -> File<Open>;\n"
+                          "fn main() -> Int {\n"
+                          "  let a: [File<Open>; 2] = [open_raw(); 2];\n"
+                          "  return 0;\n"
+                          "}\n",
+                          "expected ';' after array element type"))
+    {
+        fail("expected a stateful array element type to be rejected");
+    }
+}
+
+// Interface declaration (issue #265 M6): path plus signature-only methods
+// with contracts; a method body is rejected.
+static void check_interface_decl_parses()
+{
+    const std::string src = "interface vec.vec {\n"
+                            "fn get_int(v: Int, i: Int) -> Int [ requires i >= 0; ];\n"
+                            "}\n"
+                            "fn main() -> Int {\n"
+                            "  return 0;\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "interface declaration");
+    if (prog.interfaces.size() != 1)
+    {
+        fail("expected one interface declaration");
+    }
+    const auto& iface = prog.interfaces[0];
+    if (iface.path.size() != 2 || iface.path[0] != "vec" || iface.path[1] != "vec" ||
+        iface.entries.size() != 1 || iface.entries[0].name != "get_int")
+    {
+        fail("expected interface vec.vec with method get_int");
+    }
+    if (!iface.entries[0].is_extern)
+    {
+        fail("expected interface methods to be trusted (extern-style) declarations");
+    }
+    if (iface.entries[0].requires_clauses.size() != 1)
+    {
+        fail("expected the interface method's requires clause");
+    }
+    if (curlee::parser::dump(prog).find("interface vec.vec") == std::string::npos)
+    {
+        fail("dump missing interface declaration");
+    }
+    if (!parse_fails_with("interface vec.vec {\n"
+                          "fn get_int(v: Int) -> Int { return v; }\n"
+                          "}\n",
+                          "expected ';' after interface entry"))
+    {
+        fail("expected an interface method body to be rejected");
+    }
+}
+
+// `state(f)` parses as a predicate call in contracts (issue #263 M4).
+static void check_state_predicate_parses()
+{
+    const std::string src = "state File { Open, Closed }\n"
+                            "fn read(f: File<Open>) -> Int [\n"
+                            "  requires state(f) == Open;\n"
+                            "] {\n"
+                            "  return 0;\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "state() predicate");
+    const auto& cmp = std::get<curlee::parser::PredBinary>(
+        prog.functions[0].requires_clauses[0].node);
+    const auto& call =
+        std::get<curlee::parser::PredCall>(cmp.lhs->node);
+    if (call.callee != "state" || call.args.size() != 1)
+    {
+        fail("expected state(f) as a single-argument predicate call");
+    }
+}
+
 // Array-length constant errors: too large, overflow, and bad factors.
 void run_parser_added_cases();
 void check_for_induction_assignment_cases();
@@ -127,7 +610,16 @@ int main()
 
     check_index_field_assign_parses();
     check_index_nested_field_assign_rejected();
+    check_member_and_decl_error_arms();
     check_pred_member_parses();
+    check_state_decl_parses();
+    check_state_decl_parses_milestones();
+    check_state_decl_rejected();
+    check_state_type_arg_and_linear_parse();
+    check_equiv_decl_parses();
+    check_equiv_decl_parses_milestones();
+    check_interface_decl_parses();
+    check_state_predicate_parses();
     run_parser_added_cases();
 
     auto expect_parse_error_contains = [](const std::string& src, const std::string& needle)
@@ -2500,6 +2992,8 @@ fn main() -> Unit { return; }
             fail("dump missing break/continue");
         }
     }
+
+    check_equiv_decl_parses();
 
     check_for_induction_assignment_cases(); std::cout << "OK\n";
     return 0;

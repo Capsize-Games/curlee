@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// Float-kernel qemu boot fixture (issue #314): the F32 arithmetic chain from
+// the issue (all F32 locals, `a * b + c`). The verified VM computes the F32
+// result bits 0x00000000e254d850; an x87 compile (`-mno-sse -mno-sse2`,
+// `__FLT_EVAL_METHOD__ == 2`) computes 0x00000000e254d851 instead. main
+// returns the F32 result so the boot stub (tests/freestanding/float_crt0.S)
+// reports its bits over the serial port; scripts/freestanding_ci.sh asserts
+// they match the VM's value, so the x87 divergence cannot silently return.
+fn main() -> F32
+{
+    let a : F32 = -69002024.0;
+    let b : F32 = 1.39593148e13;
+    let c : F32 = -1.83532581e19;
+    let r : F32 = a * b + c;
+    return r;
+}

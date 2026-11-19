@@ -1,0 +1,20 @@
+// Issue #263 (M4): `state(f)` predicates prove in the verifier.
+//
+// The `requires` clause is discharged against the tracked entry state at
+// the definition site and re-checked against the caller state at every
+// call site; the `ensures` clause sees the declared post-state at each
+// `return`. `curlee check` on this file must succeed.
+state File { Open, Closed }
+
+extern fn open() -> File<Open>;
+
+fn read(f: File<Open>) -> Int [
+  requires state(f) == Open;
+] {
+  return 0;
+}
+
+fn main() -> Int {
+  let f: File<Open> = open();
+  return read(f);
+}

@@ -148,11 +148,12 @@ static q: [Su; 1] = [Su{ x: 0 }; 1];
 fn main() -> Int { return 0; })SRC"),
                     "field 'x' type mismatch");
 
-        // Float arrays are out of scope: covers the element-kind gate
-        // (type_check.cpp:661-665).
+        // An Int repeat against an F32 static is a mismatch (Int never
+        // adapts to a float element: no implicit conversion).
         expect_diag(run_tc(R"SRC(static q: [F32; 2] = [0; 2];
 fn main() -> Int { return 0; })SRC"),
-                    "float arrays are out of scope");
+                    "array type mismatch in static: expected [F32; 2], "
+                    "got [Int; 2]");
 }
 
 static void check_types_cov_b11_p2()

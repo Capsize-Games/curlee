@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+//
+// Issue #343: scalar-array bounds-check correspondence. Same shape as
+// struct_array_unproven.curlee but over `[Int; 8]`: a contract-less loop
+// whose index can run past the end is accepted by plain `check`, flagged
+// by `--strict-loops`, and guarded at run time in both the VM (trap) and
+// the emitted C (`curlee_bounds_guard`).
+fn main() -> Int {
+  let q: [Int; 8] = [0; 8];
+  let i: Int = 0;
+  while (i < 100) {
+    q[i] = 1;
+    i = i + 1;
+  }
+  return q[7];
+}

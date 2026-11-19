@@ -1218,58 +1218,7 @@ int main()
     }
 
     {
-        // is_python_ffi_call: cover early returns.
-        const curlee::source::Span s{.start = 0, .end = 1};
-
-        curlee::parser::CallExpr c0;
-        c0.callee = nullptr;
-        if (curlee::verification::checker_detail::is_python_ffi_call(c0))
-        {
-            fail("expected is_python_ffi_call(null callee) false");
-        }
-
-        curlee::parser::CallExpr c1;
-        c1.callee = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "x"}));
-        if (curlee::verification::checker_detail::is_python_ffi_call(c1))
-        {
-            fail("expected is_python_ffi_call(non-member callee) false");
-        }
-
-        curlee::parser::CallExpr c2;
-        curlee::parser::MemberExpr m;
-        m.base = nullptr;
-        m.member = "call";
-        c2.callee = make_expr_ptr(make_expr(s, std::move(m)));
-        if (curlee::verification::checker_detail::is_python_ffi_call(c2))
-        {
-            fail("expected is_python_ffi_call(null base) false");
-        }
-
-        // True case.
-        curlee::parser::CallExpr c3;
-        curlee::parser::MemberExpr m3;
-        m3.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
-        m3.member = "call";
-        c3.callee = make_expr_ptr(make_expr(s, std::move(m3)));
-        if (!curlee::verification::checker_detail::is_python_ffi_call(c3))
-        {
-            fail("expected is_python_ffi_call(python_ffi.call) true");
-        }
-
-        // Base matches but member differs, to cover the second half of the &&.
-        curlee::parser::CallExpr c4;
-        curlee::parser::MemberExpr m4;
-        m4.base = make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
-        m4.member = "not_call";
-        c4.callee = make_expr_ptr(make_expr(s, std::move(m4)));
-        if (curlee::verification::checker_detail::is_python_ffi_call(c4))
-        {
-            fail("expected is_python_ffi_call(python_ffi.not_call) false");
-        }
-    }
-
-    {
-        // check_expr_for_calls: MemberExpr recursion and python_ffi.call skip path.
+        // check_expr_for_calls: MemberExpr recursion.
         const curlee::source::Span s{.start = 0, .end = 1};
 
         // MemberExpr with base present.
@@ -1284,18 +1233,6 @@ int main()
         mem_null.base = nullptr;
         mem_null.member = "y";
         v.check_expr_for_calls(make_expr(s, std::move(mem_null)));
-
-        // python_ffi.call(...) should not call check_call.
-        curlee::parser::MemberExpr ffi_member;
-        ffi_member.base =
-            make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "python_ffi"}));
-        ffi_member.member = "call";
-
-        curlee::parser::CallExpr ffi_call;
-        ffi_call.callee = make_expr_ptr(make_expr(s, std::move(ffi_member)));
-        ffi_call.args.push_back(make_expr(s, curlee::parser::IntExpr{.lexeme = "1"}));
-        auto e_call = make_expr(s, std::move(ffi_call));
-        v.check_expr_for_calls(e_call);
     }
 
     {
@@ -3527,6 +3464,203 @@ int main()
             {
                 fail("expected lower_predicate(~bool) to error");
             }
+        }
+    }
+
+    // check_equiv structural preamble, white-box: unknown sides, missing
+    // signatures, arity mismatches and out-of-fragment signatures are
+    // reported here (the public verify() path reaches this only when the
+    // type checker already passed, so these arms need direct calls).
+    {
+        const curlee::source::Span s{.start = 0, .end = 1};
+        auto int_param = [&](std::string_view name) {
+            return curlee::parser::Function::Param{
+                .span = s,
+                .name = name,
+                .type = curlee::parser::TypeName{.span = s, .name = "Int"},
+                .refinement = std::nullopt};
+        };
+        auto int_fn = [&](std::string_view name) {
+            curlee::parser::Function f;
+            f.span = s;
+            f.name = name;
+            f.params.push_back(int_param("x"));
+            f.return_type = curlee::parser::TypeName{.span = s, .name = "Int"};
+            return f;
+        };
+        auto int_sig = [&](curlee::parser::Function* decl) {
+            curlee::verification::FunctionSig sig;
+            sig.decl = decl;
+            sig.params = {curlee::types::TypeKind::Int};
+            sig.result = curlee::types::TypeKind::Int;
+            return sig;
+        };
+        auto equiv_decl = [&](std::string_view lhs, std::string_view rhs) {
+            curlee::parser::EquivDecl e;
+            e.span = s;
+            e.lhs_span = s;
+            e.lhs = lhs;
+            e.rhs = rhs;
+            e.bound_vars.push_back(
+                curlee::parser::EquivBoundVar{.span = s, .name = "x", .type = std::nullopt});
+            e.guard = std::nullopt;
+            return e;
+        };
+        // Unknown left-hand side.
+        {
+            curlee::parser::Function f = int_fn("f");
+            v.functions_.insert_or_assign("f", int_sig(&f));
+            v.contract_table_["f"] = curlee::verification::MilestoneContractInterface{
+                .decl = &f, .module = "<entry>"};
+            auto e = equiv_decl("missing", "f");
+            v.check_equiv(e);
+            if (v.diags_.empty())
+            {
+                fail("expected unknown-function diagnostic for missing lhs");
+            }
+            v.diags_.clear();
+        }
+        // Unknown right-hand side.
+        {
+            curlee::parser::Function f = int_fn("f");
+            v.functions_.insert_or_assign("f2", int_sig(&f));
+            v.contract_table_["f2"] = curlee::verification::MilestoneContractInterface{
+                .decl = &f, .module = "<entry>"};
+            auto e = equiv_decl("f2", "gone");
+            v.check_equiv(e);
+            if (v.diags_.empty())
+            {
+                fail("expected unknown-function diagnostic for missing rhs");
+            }
+            v.diags_.clear();
+        }
+        // Registered in the contract table but without a checked
+        // signature (null declaration).
+        {
+            v.contract_table_["nosig"] = curlee::verification::MilestoneContractInterface{
+                .decl = nullptr, .module = "<entry>"};
+            auto e = equiv_decl("nosig", "nosig");
+            v.check_equiv(e);
+            if (v.diags_.empty())
+            {
+                fail("expected missing-signature diagnostic");
+            }
+            v.diags_.clear();
+        }
+        // Arity mismatch between the sides.
+        {
+            curlee::parser::Function f = int_fn("one");
+            curlee::parser::Function g = int_fn("two");
+            g.params.push_back(int_param("y"));
+            v.functions_.insert_or_assign("one", int_sig(&f));
+            v.contract_table_["one"] = curlee::verification::MilestoneContractInterface{
+                .decl = &f, .module = "<entry>"};
+            curlee::verification::FunctionSig sig2;
+            sig2.decl = &g;
+            sig2.params = {curlee::types::TypeKind::Int, curlee::types::TypeKind::Int};
+            sig2.result = curlee::types::TypeKind::Int;
+            v.functions_.insert_or_assign("two", sig2);
+            v.contract_table_["two"] = curlee::verification::MilestoneContractInterface{
+                .decl = &g, .module = "<entry>"};
+            auto e = equiv_decl("one", "two");
+            v.check_equiv(e);
+            if (v.diags_.empty())
+            {
+                fail("expected arity-mismatch diagnostic");
+            }
+            v.diags_.clear();
+        }
+        // Bound-variable count mismatch.
+        {
+            curlee::parser::Function f = int_fn("b1");
+            curlee::parser::Function g = int_fn("b2");
+            v.functions_.insert_or_assign("b1", int_sig(&f));
+            v.contract_table_["b1"] = curlee::verification::MilestoneContractInterface{
+                .decl = &f, .module = "<entry>"};
+            v.functions_.insert_or_assign("b2", int_sig(&g));
+            v.contract_table_["b2"] = curlee::verification::MilestoneContractInterface{
+                .decl = &g, .module = "<entry>"};
+            curlee::parser::EquivDecl e;
+            e.span = s;
+            e.lhs_span = s;
+            e.lhs = "b1";
+            e.rhs = "b2";
+            // No bound variables for unary functions.
+            e.guard = std::nullopt;
+            v.check_equiv(e);
+            if (v.diags_.empty())
+            {
+                fail("expected bound-count diagnostic");
+            }
+            v.diags_.clear();
+        }
+        // Out-of-fragment signatures stay silent here (the milestone
+        // validator owns them): an array parameter produces no
+        // diagnostic from this product construction.
+        {
+            curlee::parser::Function f = int_fn("arr");
+            curlee::verification::FunctionSig sig;
+            sig.decl = &f;
+            sig.params = {curlee::types::TypeKind::Array};
+            sig.result = curlee::types::TypeKind::Int;
+            v.functions_.insert_or_assign("arr", sig);
+            v.contract_table_["arr"] = curlee::verification::MilestoneContractInterface{
+                .decl = &f, .module = "<entry>"};
+            auto e = equiv_decl("arr", "arr");
+            const std::size_t before = v.diags_.size();
+            v.check_equiv(e);
+            if (v.diags_.size() != before)
+            {
+                fail("expected array signatures to stay silent here");
+            }
+        }
+        // Bodies without a final valued return leave the straight-line
+        // fragment: an empty body and a bare `return;` both fail closed
+        // here (the type checker rejects these shapes first, so this is
+        // reachable only by direct construction).
+        {
+            curlee::parser::Function f = int_fn("noret");
+            f.body.stmts.clear();
+            curlee::parser::Function g = int_fn("noret2");
+            g.body.stmts.clear();
+            v.functions_.insert_or_assign("noret", int_sig(&f));
+            v.contract_table_["noret"] = curlee::verification::MilestoneContractInterface{
+                .decl = &f, .module = "<entry>"};
+            v.functions_.insert_or_assign("noret2", int_sig(&g));
+            v.contract_table_["noret2"] = curlee::verification::MilestoneContractInterface{
+                .decl = &g, .module = "<entry>"};
+            auto e = equiv_decl("noret", "noret2");
+            v.check_equiv(e);
+            if (v.diags_.empty())
+            {
+                fail("expected empty bodies to fail closed");
+            }
+            v.diags_.clear();
+        }
+        {
+            curlee::parser::Function f = int_fn("valueless");
+            curlee::parser::Function g = int_fn("valueless2");
+            curlee::parser::Stmt ret;
+            ret.span = s;
+            ret.node = curlee::parser::ReturnStmt{.value = std::nullopt};
+            f.body.stmts.push_back(std::move(ret));
+            curlee::parser::Stmt ret2;
+            ret2.span = s;
+            ret2.node = curlee::parser::ReturnStmt{.value = std::nullopt};
+            g.body.stmts.push_back(std::move(ret2));
+            v.functions_.insert_or_assign("valueless", int_sig(&f));
+            v.contract_table_["valueless"] = curlee::verification::MilestoneContractInterface{
+                .decl = &f, .module = "<entry>"};
+            v.functions_.insert_or_assign("valueless2", int_sig(&g));
+            v.contract_table_["valueless2"] = curlee::verification::MilestoneContractInterface{
+                .decl = &g, .module = "<entry>"};
+            auto e = equiv_decl("valueless", "valueless2");
+            v.check_equiv(e);
+            if (v.diags_.empty())
+            {
+                fail("expected valueless returns to fail closed");
+            }
+            v.diags_.clear();
         }
     }
 

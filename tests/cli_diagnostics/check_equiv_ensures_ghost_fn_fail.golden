@@ -1,0 +1,9 @@
+tests/fixtures/check_equiv_ensures_ghost_fn_fail.curlee:8:11: error: ensures clause not satisfied
+  |
+  |   ensures result == old_sum(v);
+  |           ^^^^^^^^^^^^^^^^^^^^
+note: goal: (result == old_sum(v))
+note: model:
+result = 4
+v@0 = 3
+note: hint: add or strengthen preconditions/refinements to satisfy this contract

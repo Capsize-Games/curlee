@@ -5,7 +5,8 @@
 # end-to-end the way the `freestanding` CI job does:
 #
 #   1. curlee build (codegen freestanding C)
-#   2. gcc -ffreestanding -fno-builtin -nostdlib -c on the generated C
+#   2. gcc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -c
+#      on the generated C (same default as `curlee build --link`, issue #291)
 #   3. curlee build --link -> kernel.elf, objdump entry + PVH note check
 #   4. qemu boot smoke (if qemu present): the kernel is linked against the
 #      smoke-only debug-exit driver so reaching curlee_halt makes qemu exit
@@ -57,11 +58,12 @@ step "1. Codegen freestanding C (kernel_hello)"
 test -s "$outdir/kernel_hello.c"
 
 step "2. Compile generated C freestanding (gcc -ffreestanding ... -c)"
-# -mno-sse -mno-sse2: the boot stub never enables SSE (CR4.OSFXSR), and the
-# emitted C is scalar-only — but gcc would otherwise emit SSE instructions
-# for 16-byte-aligned `{0}` array zero-fills (issue #278), which #UD without
-# OSFXSR. Same flags as `curlee build --link` and the codegen compile smoke.
-$cc -ffreestanding -fno-builtin -nostdlib -std=c11 -mno-sse -mno-sse2 -Iruntime -c \
+# -msse2 -ffp-contract=off: the boot stub enables SSE (CR4.OSFXSR, issue
+# #314), so SSE2 (16-byte-aligned `{0}` array zero-fills from issue #278,
+# float kernels) runs; -ffp-contract=off pins the non-contracted IEEE
+# arithmetic the VM's float opcodes compute. Same flags as
+# `curlee build --link` and the codegen compile smoke.
+$cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -std=c11 -msse2 -ffp-contract=off -Iruntime -c \
   "$outdir/kernel_hello.c" -o "$outdir/kernel_hello.o"
 
 step "3. Codegen freestanding C (phys.mem)"
@@ -69,8 +71,8 @@ step "3. Codegen freestanding C (phys.mem)"
 test -s "$outdir/phys_mem.c"
 
 # Runtime objects shared by the --define BSS check (step 4) and the qemu boot
-# smoke (step 6).
-$cc -ffreestanding -fno-builtin -nostdlib -std=c11 -mno-sse -mno-sse2 -Iruntime -c \
+# smokes (steps 6-7).
+$cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -std=c11 -msse2 -ffp-contract=off -Iruntime -c \
   runtime/rt.c -o "$outdir/rt.o"
 $cc -ffreestanding -fno-builtin -nostdlib -c \
   runtime/crt0.S -o "$outdir/crt0.o"
@@ -87,9 +89,9 @@ step "4. Per-build static array sizing (--define, issue #296): the same source
 grep -q "static uint8_t buf\[65536\] = {0};" "$outdir/define_large.c"
 grep -q "static uint8_t buf\[1\] = {0};" "$outdir/define_small.c"
 # The linked ELF .bss sizes must differ: 64 KB vs 1 B in the same runtime.
-$cc -ffreestanding -fno-builtin -nostdlib -std=c11 -mno-sse -mno-sse2 -Iruntime -c \
+$cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -std=c11 -msse2 -ffp-contract=off -Iruntime -c \
   "$outdir/define_large.c" -o "$outdir/define_large.o"
-$cc -ffreestanding -fno-builtin -nostdlib -std=c11 -mno-sse -mno-sse2 -Iruntime -c \
+$cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -std=c11 -msse2 -ffp-contract=off -Iruntime -c \
   "$outdir/define_small.c" -o "$outdir/define_small.o"
 ld -nostdlib -T runtime/linker.ld -o "$outdir/define_large.elf" \
   "$outdir/define_large.o" "$outdir/rt.o" "$outdir/crt0.o"
@@ -124,7 +126,7 @@ fi
 # Re-link the kernel with the smoke-only debug-exit driver so the boot is
 # observable: curlee_halt writes to qemu's isa-debug-exit (iobase 0xf4),
 # which exits qemu with status 3.
-$cc -ffreestanding -fno-builtin -nostdlib -std=c11 -mno-sse -mno-sse2 -Iruntime -c \
+$cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -std=c11 -msse2 -ffp-contract=off -Iruntime -c \
   tests/freestanding/debug_exit_driver.c -o "$outdir/debug_exit_driver.o"
 ld -nostdlib -T runtime/linker.ld -o "$outdir/kernel_smoke.elf" \
   "$outdir/kernel_hello.o" "$outdir/debug_exit_driver.o" "$outdir/rt.o" "$outdir/crt0.o"
@@ -159,7 +161,7 @@ step "6. qemu extern-static handoff smoke (issue #297; skips if qemu missing)"
 # (0x2A << 1) | 1 = 85 is the positive assertion.
 "$bin" build --target freestanding-c -o "$outdir/extern_static_handoff.c" \
   tests/codegen/extern_static_handoff.curlee >/dev/null
-$cc -ffreestanding -fno-builtin -nostdlib -std=c11 -mno-sse -mno-sse2 -c \
+$cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -std=c11 -msse2 -ffp-contract=off -c \
   "$outdir/extern_static_handoff.c" -o "$outdir/extern_static_handoff.o"
 $cc -ffreestanding -fno-builtin -nostdlib -c \
   tests/freestanding/handoff_crt0.S -o "$outdir/handoff_crt0.o"
@@ -183,6 +185,42 @@ elif [ "$rc" -eq 124 ]; then
 else
   log "qemu handoff FAILED (rc=$rc)"
   cat "$outdir/qemu-handoff.log" || true
+  exit 1
+fi
+
+step "7. qemu float-kernel boot (issue #314: SSE on the boot path)"
+# `curlee build --link` now accepts the F32 chain (SSE2 boot flags); the
+# kernel is then re-linked against the float-reporting stub (float_crt0.S)
+# so the F32 result bits are observable. The stub prints the %xmm0 bits as
+# 8 hex digits over COM1 and exits qemu with status 3. The expected value
+# is the verified VM's: 0x00000000e254d850 (an x87 build computes
+# 0x00000000e254d851 — the single-rounding violation this step guards).
+"$bin" build --link -o "$outdir/kernel_float.elf" tests/codegen/float_link_boot.curlee >/dev/null
+test -s "$outdir/kernel_float.elf"
+"$bin" build --target freestanding-c -o "$outdir/float_link_boot.c" \
+  tests/codegen/float_link_boot.curlee >/dev/null
+$cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -std=c11 -msse2 -ffp-contract=off -Iruntime -c \
+  "$outdir/float_link_boot.c" -o "$outdir/float_link_boot.o"
+$cc -ffreestanding -fno-builtin -nostdlib -c \
+  tests/freestanding/float_crt0.S -o "$outdir/float_crt0.o"
+ld -nostdlib -T runtime/linker.ld -o "$outdir/kernel_float_smoke.elf" \
+  "$outdir/float_link_boot.o" "$outdir/rt.o" "$outdir/float_crt0.o"
+
+set +e
+timeout 15 qemu-system-x86_64 -display none \
+  -device isa-debug-exit,iobase=0xf4,iosize=0x04 \
+  -serial file:"$outdir/qemu-float-serial.log" \
+  -no-reboot -kernel "$outdir/kernel_float_smoke.elf" >"$outdir/qemu-float.log" 2>&1
+rc=$?
+set -e
+
+serial="$(cat "$outdir/qemu-float-serial.log" 2>/dev/null || true)"
+log "qemu float rc=$rc serial=$serial (expected rc=3 serial=e254d850)"
+if [ "$rc" -eq 3 ] && [ "$serial" = "e254d850" ]; then
+  log "qemu float OK: kernel F32 bits agree with the verified VM"
+else
+  log "qemu float FAILED (rc=$rc serial=$serial)"
+  cat "$outdir/qemu-float.log" || true
   exit 1
 fi
 

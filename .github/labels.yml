@@ -1,0 +1,35 @@
+# Canonical issue-label set for w4ffl35/curlee.
+#
+# Apply these names verbatim when triaging. The triage step is
+# documented in docs/governance-plan.md ("First contribution
+# pipeline"): a ready bounded task carries its area label plus
+# `status:ready`, and `good first issue` only when the task is
+# independently reproducible and small. Keep this file and that
+# plan in agreement; tests/repo_governance_tests.cpp pins both.
+- name: area:compiler
+  description: Frontend, verification, codegen, or CLI behavior.
+  color: 0366d6
+- name: area:runtime
+  description: VM, freestanding build, or execution behavior.
+  color: 0366d6
+- name: area:stdlib
+  description: Curlee standard library or examples.
+  color: 0366d6
+- name: area:docs
+  description: Documentation, guides, or in-repo pages.
+  color: 0366d6
+- name: area:tooling
+  description: CI, coverage, quality gates, or scripts.
+  color: 0366d6
+- name: type:bug
+  description: Reproduced incorrect behavior against docs or tests.
+  color: d73a4a
+- name: type:task
+  description: Bounded change with acceptance checks.
+  color: 0075ca
+- name: status:ready
+  description: Reproduced and scoped; awaiting a contributor.
+  color: 0e8a16
+- name: good first issue
+  description: Small, reproducible first contribution.
+  color: 7057ff

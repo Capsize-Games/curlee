@@ -63,6 +63,53 @@ void check_later_payload_arm_cost()
     }
 }
 
+void check_payload_fuel_bound_acceptance()
+{
+    auto underbound = parse_and_typecheck(payload_match_program(15));
+    const auto rejected = curlee::verification::verify(
+        underbound.program, underbound.type_info);
+    if (std::holds_alternative<curlee::verification::Verified>(rejected) ||
+        !has_message(
+            std::get<std::vector<curlee::diag::Diagnostic>>(rejected),
+            "fuel bound may be exceeded"))
+    {
+        fail("fuel 15 must reject below the payload arm static bound");
+    }
+    auto bounded = parse_and_typecheck(payload_match_program(16));
+    const auto accepted = curlee::verification::verify(
+        bounded.program, bounded.type_info);
+    if (!std::holds_alternative<curlee::verification::Verified>(accepted))
+    {
+        fail("fuel 16 should cover the payload arm static bound");
+    }
+}
+
+void check_payload_bound_against_vm_profile()
+{
+    // Enum construction fails closed in the cost model, so no verified
+    // program can build the payload value: emit directly and compare
+    // against the static bound instead. main costs 5 steps (const, wrap,
+    // call, return, plus one call-frame step); choose executes 13 on the
+    // selected payload path, within its static bound of 16 (which also
+    // covers the unselected arm's 3 steps).
+    auto typed = parse_and_typecheck(payload_main_program());
+    auto emitted =
+        curlee::compiler::emit_bytecode(typed.program, &typed.type_info);
+    if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+            emitted))
+    {
+        fail("payload match fuel program did not emit");
+    }
+    curlee::vm::VM vm;
+    const auto execution = vm.run(
+        std::get<curlee::vm::Chunk>(emitted), std::size_t{18});
+    if (!execution.ok || execution.profile.steps != 18 ||
+        !(execution.value == curlee::vm::Value::int_v(7)))
+    {
+        fail("the selected payload arm should run 18 steps returning 7");
+    }
+}
+
 void check_missing_callee_fuel_fails_closed()
 {
     auto program = parse_and_typecheck(
@@ -350,6 +397,8 @@ void run_cost_model_case_group_1()
     check_later_match_arm_cost();
     check_match_bound_against_vm_profile();
     check_later_payload_arm_cost();
+    check_payload_fuel_bound_acceptance();
+    check_payload_bound_against_vm_profile();
     check_missing_callee_fuel_fails_closed();
     check_match_scrutinee_fuel_fails_closed();
     check_match_arm_fuel_fails_closed();

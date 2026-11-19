@@ -55,7 +55,18 @@ struct TypeName
     // to preserve the meaning of existing positional aggregate initializers.
     bool is_slice = false;
 
+    // Typestate arguments (`File<Open>`, issue #263): the state names in
+    // angle brackets after a nominal type. Mirrors `type_arg` (which keeps
+    // the first argument for the Vec/Phys generic machinery); the type
+    // checker consults this list only when the base name declares a `state`
+    // machine, so `Vec<Int>` and `Phys<U32>` are unaffected. Empty for
+    // every other type.
+    std::vector<std::string_view> state_args;
+
     [[nodiscard]] bool is_array() const { return array_len.has_value() || is_slice; }
+
+    // True when this names a value in a particular typestate (`File<Open>`).
+    [[nodiscard]] bool has_state() const { return !state_args.empty(); }
 };
 
 /** Forward declaration for predicate nodes. */
@@ -797,6 +808,11 @@ struct Function
         std::string_view name;
         TypeName type;
         std::optional<Pred> refinement;
+        // True for an `@linear` parameter (issue #263 M4): the value must
+        // be consumed exactly once on every control-flow path. Double-use
+        // and non-consumption are type errors. Erased after checking.
+        // Set only by `parse_param`.
+        bool is_linear = false;
     };
 
     std::vector<Param> params;
@@ -848,6 +864,24 @@ struct ImportDecl
     std::optional<std::string_view> alias;
 };
 
+/**
+ * @brief Explicit contract interface for an imported module (issue #265).
+ *
+ * `interface std.vec { fn get_int(v: Vec, i: Int) -> Int [ requires ...; ]; }`
+ * states the contracts the importer relies on. Entries are body-less
+ * `Function` declarations (parsed exactly like `extern fn` signatures, with
+ * an empty body and `is_extern` set): downstream passes treat them uniformly
+ * as signatures plus contracts. The verifier proves each entry against the
+ * merged implementation (requires-contravariance, ensures-covariance), so
+ * boundary correctness composes across modules.
+ */
+struct InterfaceDecl
+{
+    curlee::source::Span span;
+    std::vector<std::string_view> path;
+    std::vector<Function> entries;
+};
+
 /** @brief Field declaration inside a struct. */
 struct StructDeclField
 {
@@ -878,6 +912,23 @@ struct EnumDecl
     curlee::source::Span span;
     std::string_view name;
     std::vector<EnumDeclVariant> variants;
+};
+
+/**
+ * @brief Typestate declaration: `state File { Open, Closed }` (issue #263 M4).
+ *
+ * Declares a state-tracked nominal type. `File<Open>` and `File<Closed>`
+ * are distinct compile-time types: the type checker resolves the `<State>`
+ * argument (parsed into `TypeName::type_arg`) against this declaration,
+ * and use-in-the-wrong-state is a type error raised before verification.
+ * Codegen and the VM never see states (erased, like ghost code).
+ */
+struct StateDecl
+{
+    curlee::source::Span span;
+    std::string_view name;
+    std::vector<std::string_view> states;
+    std::vector<curlee::source::Span> state_spans{};
 };
 
 /**
@@ -937,17 +988,64 @@ struct StaticVarDecl
     std::vector<Pred> invariants{};
 };
 
+/**
+ * @brief Relational equivalence declaration (issue #264, M5).
+ *
+ * `equiv lhs == rhs forall x, y where guard;` (the `==` may also be
+ * written `≡`) claims the two named functions are behaviorally
+ * equivalent on every shared input: a compile-time replacement for a
+ * regression test. `bound_vars` positionally covers both parameter
+ * lists (entry `i` stands for parameter `i` of each side); `guard`
+ * (after `where`) is assumed on both sides. The verifier discharges
+ * the claim by product construction and reports a span-precise
+ * counterexample input when the bodies differ.
+ */
+/**
+ * @brief One bound variable of an `equiv` declaration.
+ *
+ * Bare `forall x` (issue #264) binds by position with no annotation;
+ * `forall v: Int` (issue #266) additionally records the admitted type,
+ * checked for consistency against both sides' signatures.
+ */
+struct EquivBoundVar
+{
+    curlee::source::Span span;
+    std::string_view name;
+    std::optional<TypeName> type;
+};
+
+struct EquivDecl
+{
+    curlee::source::Span span;
+    curlee::source::Span lhs_span;
+    std::string_view lhs;
+    std::string_view rhs;
+    std::vector<EquivBoundVar> bound_vars;
+    std::optional<Pred> guard;
+};
+
 /** @brief Full parsed program (imports, types, module state and functions). */
 struct Program
 {
     std::vector<ImportDecl> imports;
     std::vector<StructDecl> structs;
     std::vector<EnumDecl> enums;
+    // Typestate machines (`state File { Open, Closed }`, issue #263), in
+    // declaration order. Ignored by stages that do not track states.
+    std::vector<StateDecl> states;
     // Module-level mutable state (`static name: Type = expr;`), in declaration
     // order (initializers are emitted in this order in the freestanding C
     // output).
     std::vector<StaticVarDecl> statics;
     std::vector<Function> functions;
+    // Relational equivalence claims (issue #264): checked by the
+    // verifier, erased before codegen like ghost functions.
+    std::vector<EquivDecl> equivs;
+    // Explicit imported-module contract interfaces (issue #265). Kept
+    // separate from `functions` so signature collection, codegen and the
+    // verifier's per-function passes only see real definitions; the
+    // verifier's interface-conformance pass consumes these.
+    std::vector<InterfaceDecl> interfaces;
 };
 
 } // namespace curlee::parser

@@ -393,32 +393,12 @@ static void check_codegen_terminators_case_05()
 {
 
     {
-        // Linking on x86-64 rejects floats: the kernel runs with -mno-sse.
-        const std::string link_src = "fn main() -> F64 {\n"
-                                     "  return 1.5;\n"
-                                     "}\n";
-        auto program = parse_for_codegen(link_src, "float link");
-        const auto result = curlee::codegen::codegen_freestanding_c(
-            program, nullptr, false, true);
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
-                result))
-        {
-            fail("expected codegen to fail for float link");
-        }
-        bool found = false;
-        for (const auto& d :
-             std::get<std::vector<curlee::diag::Diagnostic>>(result))
-        {
-            if (d.message.find("not supported by curlee build --link") !=
-                std::string::npos)
-            {
-                found = true;
-            }
-        }
-        if (!found)
-        {
-            fail("expected link-target float diagnostic from codegen");
-        }
+        // Linking on x86-64 accepts floats since issue #314: the boot stub
+        // enables SSE, so the kernel compiles with SSE2 like the VM.
+        expect_codegen_contains("fn main() -> F64 {\n"
+                                "  return 1.5;\n"
+                                "}\n",
+                                "double", "float link");
     }
 }
 
@@ -507,23 +487,25 @@ static void check_codegen_terminators_case_13()
 {
 
     {
-        // f32()/f64() conversions also reject on a link target.
+        // f32()/f64() conversions reject on the no-SSE i386 target (§5.5);
+        // the x86_64 target (including `build --link` since issue #314)
+        // emits them as plain C casts.
         const std::string conv_src = "fn main() -> Int {\n"
                                      "  return f32(1);\n"
                                      "}\n";
-        auto program = parse_for_codegen(conv_src, "f32 link");
+        auto program = parse_for_codegen(conv_src, "f32 i386");
         const auto result = curlee::codegen::codegen_freestanding_c(
-            program, nullptr, false, true);
+            program, nullptr, true, nullptr);
         if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
                 result))
         {
-            fail("expected codegen to fail for f32 link");
+            fail("expected codegen to fail for f32 i386");
         }
         bool found = false;
         for (const auto& d :
              std::get<std::vector<curlee::diag::Diagnostic>>(result))
         {
-            if (d.message.find("not supported by curlee build --link") !=
+            if (d.message.find("not supported on the i386 freestanding target") !=
                 std::string::npos)
             {
                 found = true;
@@ -531,7 +513,7 @@ static void check_codegen_terminators_case_13()
         }
         if (!found)
         {
-            fail("expected link-target f32 diagnostic from codegen");
+            fail("expected i386-target f32 diagnostic from codegen");
         }
     }
 }

@@ -1380,7 +1380,22 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array length must be >= 0", span);
             }
-            if (repeat->kind != ValueKind::Int &&
+            // Float arrays (issue #310) carry F32/F64 elements, matching
+            // the declared width exactly — no implicit conversion, mirroring
+            // the type checker. All other arrays keep the Int/Struct rule.
+            const bool want_f32 = elem_name == "F32";
+            const bool want_f64 = elem_name == "F64";
+            if (want_f32 || want_f64)
+            {
+                const ValueKind want =
+                    want_f32 ? ValueKind::F32 : ValueKind::F64;
+                if (repeat->kind != want)
+                {
+                    return err_result("array element must be " + elem_name,
+                                      span);
+                }
+            }
+            else if (repeat->kind != ValueKind::Int &&
                 repeat->kind != ValueKind::Struct) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
             {
                 return err_result("array element must be Int or Struct", span);
@@ -1414,6 +1429,15 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("packed array data index out of range", span);
             }
             const auto& packed = chunk.constants[data_idx].string_value;
+            // Packed data is little-endian int64 slots (the integer list
+            // lowering); float lists lower per-element instead, so a float
+            // element name here is a malformed chunk (issue #310).
+            const auto& packed_elem = chunk.constants[type_idx].string_value;
+            if (packed_elem == "F32" || packed_elem == "F64")
+            {
+                return err_result(
+                    "packed array data cannot build a float array", span);
+            }
             if (packed.size() % sizeof(std::int64_t) != 0)
             {
                 return err_result("packed array data has invalid length", span);
@@ -1497,7 +1521,20 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array value must be Array", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            if (value->kind != ValueKind::Int && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            const auto elem_name = array->array_value->element_name; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            const bool want_f32 = elem_name == "F32";
+            const bool want_f64 = elem_name == "F64";
+            if (want_f32 || want_f64) // Float array (issue #310): exact width.
+            {
+                const ValueKind want =
+                    want_f32 ? ValueKind::F32 : ValueKind::F64;
+                if (value->kind != want)
+                {
+                    return err_result("array element must be " + elem_name,
+                                      span);
+                }
+            }
+            else if (value->kind != ValueKind::Int && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
                 value->kind != ValueKind::Struct)
             {
                 return err_result("array element must be Int or Struct", span);
@@ -1507,8 +1544,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("array index out of bounds", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            const auto elem_name = array->array_value->element_name; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
-            if (!fits_unsigned_element(value->int_value, elem_name))
+            if (value->kind == ValueKind::Int &&
+                !fits_unsigned_element(value->int_value, elem_name))
             {
                 return err_result("narrowing store out of range", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }

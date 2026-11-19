@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// Issue #310: the computed float-array value is observable — `main` returns
+// an F64 expression over F64/F32 array reads, so `curlee run` prints
+// `curlee run: result 4.75`.
+fn main() -> F64
+{
+    let q: [F64; 2] = [1.5; 2];
+    q[1] = 2.5;
+    let r: [F32; 2] = [0.25, 0.5];
+    return q[0] + q[1] + f64(r[0]) + f64(r[1]);
+}

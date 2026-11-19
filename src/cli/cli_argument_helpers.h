@@ -81,6 +81,15 @@ inline std::optional<std::uint64_t> parse_u64(std::string_view s)
     return out;
 }
 
+// Freestanding --link optimization level (issue #291): the GCC -O flag
+// suffix. The default ("2") is applied by the caller when the flag is
+// absent; this only validates an explicit value.
+inline bool is_valid_opt_level(std::string_view level)
+{
+    return level == "0" || level == "1" || level == "2" ||
+           level == "3" || level == "s" || level == "z";
+}
+
 inline std::string rooted_entry_path(
     const std::optional<std::filesystem::path>& root,
     std::string entry_path

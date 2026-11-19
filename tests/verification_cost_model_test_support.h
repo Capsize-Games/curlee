@@ -89,6 +89,21 @@ inline std::string payload_match_program(int fuel)
            "}\n";
 }
 
+inline std::string payload_main_program()
+{
+    return "enum Box { Empty; Value(Int); }\n"
+           "fn choose(box: Box) -> Int {\n"
+           "  match (box) {\n"
+           "    Box::Empty => { return 0; }\n"
+           "    Box::Value(payload) => { return payload; }\n"
+           "  }\n"
+           "  return 0;\n"
+           "}\n"
+           "fn main() -> Int {\n"
+           "  return choose(Box::Value(7));\n"
+           "}\n";
+}
+
 inline bool
 has_message(const std::vector<curlee::diag::Diagnostic>& diagnostics,
             std::string_view fragment)

@@ -73,8 +73,9 @@ does not yet see the new binaries.
 |---|---|---:|---|
 | Contract fixtures | `tests/contract_fixtures_tests.cpp` → `curlee_contract_fixtures_tests` | 264 | `264 fixtures, 0 failed` |
 | Contract fixture files | `tests/contracts/**/*.curlee` | 264 | matches harness count |
+| External proofs | `tests/external_proofs_tests.cpp` → `curlee_external_proofs_tests` | 9 | `tests/external_proofs/*.curlee`, issue #244 |
 | Legacy fixtures | `tests/fixtures/*.curlee` (top level) | 172 | exercised via CLI/CTest |
-| All `.curlee` under `tests/` | — | 1174 | includes codegen, correct_samples, fuzz_regressions |
+| All `.curlee` under `tests/` | — | 1183 | includes codegen, correct_samples, external_proofs, fuzz_regressions |
 
 Fixture harness transcript (exact, coverage-preset binary):
 

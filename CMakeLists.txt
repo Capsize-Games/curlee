@@ -82,13 +82,20 @@ if(NOT Z3_FOUND)
   set(Z3_BUILD_EXECUTABLE OFF CACHE BOOL "" FORCE)
   set(Z3_BUILD_TEST_EXECUTABLES OFF CACHE BOOL "" FORCE)
   set(Z3_BUILD_PYTHON_BINDINGS OFF CACHE BOOL "" FORCE)
-  set(Z3_BUILD_DOTNET_BINDINGS OFF CACHE BOOL "" FORCE)
-  set(Z3_BUILD_JAVA_BINDINGS OFF CACHE BOOL "" FORCE)
   set(Z3_BUILD_DOCUMENTATION OFF CACHE BOOL "" FORCE)
+  # Skip Z3's git-hash/describe probes at configure time. They fork
+  # git for a version stamp nobody consumes in a vendored build, and
+  # they misbehave under the shallow clone requested below.
+  set(Z3_INCLUDE_GIT_HASH OFF CACHE BOOL "" FORCE)
+  set(Z3_INCLUDE_GIT_DESCRIBE OFF CACHE BOOL "" FORCE)
   FetchContent_Declare(
     z3
     GIT_REPOSITORY https://github.com/Z3Prover/z3.git
-    GIT_TAG z3-5.1.0
+    GIT_TAG z3-5.4.1
+    # A full Z3 clone carries the whole upstream history and makes
+    # the fallback configure take minutes. A shallow clone fetches
+    # only the pinned tag.
+    GIT_SHALLOW TRUE
   )
   FetchContent_MakeAvailable(z3)
 
@@ -105,6 +112,12 @@ if(NOT Z3_FOUND)
   # imported interface target so every consumer gets both the link library and
   # the missing include directory. This is what makes the vendored build path
   # (used automatically when no system Z3 is installed) work out of the box.
+  # NOTE (#247): Z3 5.x exposes its C++ header via a CMake FILE_SET
+  # (cxx_headers rooted at src/api/c++), which propagates to link consumers
+  # on our CMake floor (>= 3.23). The wrapper is kept anyway: it also
+  # normalizes the libz3/z3 target-name difference and the system-Z3 path,
+  # and removal cannot be proven here without running the vendored build.
+  # The CI vendored-z3-build job owns that verification.
   add_library(Z3::Z3 INTERFACE IMPORTED)
   set_target_properties(Z3::Z3 PROPERTIES
     INTERFACE_LINK_LIBRARIES "${_curlee_z3_link_target}"
@@ -149,6 +162,7 @@ set(CURLEE_COMPILER_SOURCES
   src/cli/cli.cpp
   src/codegen/codegen.cpp
   src/bundle/bundle.cpp
+  src/bundle/registry.cpp
   src/compiler/emitter.cpp
   src/compiler/emitter_array.cpp
   src/compiler/emitter_call.cpp
@@ -246,26 +260,31 @@ add_test(
 
 add_executable(curlee_line_map_tests
   tests/line_map_tests.cpp
-  src/source/line_map.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_line_map_tests PRIVATE include)
+target_link_libraries(curlee_line_map_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_line_map_tests)
 
 add_test(NAME curlee_line_map_tests COMMAND curlee_line_map_tests)
 
 add_executable(curlee_source_file_tests
   tests/source_file_tests.cpp
-  src/source/source_file.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_source_file_tests PRIVATE include)
+target_link_libraries(curlee_source_file_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_source_file_tests)
 
 add_test(NAME curlee_source_file_tests COMMAND curlee_source_file_tests)
 
 add_executable(curlee_diagnostic_golden_tests
   tests/diagnostic_golden_tests.cpp
-  src/diag/render.cpp
-  src/source/line_map.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_diagnostic_golden_tests PRIVATE include)
+target_link_libraries(curlee_diagnostic_golden_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_diagnostic_golden_tests)
 
 add_test(
   NAME curlee_diagnostic_golden_tests
@@ -274,10 +293,11 @@ add_test(
 
 add_executable(curlee_diag_render_tests
   tests/diag_render_tests.cpp
-  src/diag/render.cpp
-  src/source/line_map.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_diag_render_tests PRIVATE include)
+target_link_libraries(curlee_diag_render_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_diag_render_tests)
 
 add_test(NAME curlee_diag_render_tests COMMAND curlee_diag_render_tests)
 
@@ -297,11 +317,45 @@ add_test(
   COMMAND curlee_readme_claims_tests ${CMAKE_SOURCE_DIR}/README.md
 )
 
+add_executable(curlee_roadmap_claims_tests
+  tests/roadmap_claims_tests.cpp
+)
+
+add_test(
+  NAME curlee_roadmap_claims_tests
+  COMMAND curlee_roadmap_claims_tests
+    ${CMAKE_SOURCE_DIR}/docs/verification-roadmap.md
+)
+
+# Issue #247: the vendored-Z3 fallback pin and its configure-time
+# guards live in the top-level CMakeLists.txt. This static test fails
+# closed if the pin regresses, the shallow clone is dropped, or a
+# stale Z3 option is reintroduced.
+add_executable(curlee_vendored_z3_pin_tests
+  tests/vendored_z3_pin_tests.cpp
+)
+
+add_test(
+  NAME curlee_vendored_z3_pin_tests
+  COMMAND curlee_vendored_z3_pin_tests ${CMAKE_SOURCE_DIR}
+)
+
+add_executable(curlee_repo_governance_tests
+  tests/repo_governance_tests.cpp
+)
+
+add_test(
+  NAME curlee_repo_governance_tests
+  COMMAND curlee_repo_governance_tests ${CMAKE_SOURCE_DIR}
+)
+
 add_executable(curlee_chunk_codec_tests
   tests/chunk_codec_tests.cpp
-  src/vm/chunk_codec.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_chunk_codec_tests PRIVATE include)
+target_link_libraries(curlee_chunk_codec_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_chunk_codec_tests)
 
 add_test(NAME curlee_chunk_codec_tests COMMAND curlee_chunk_codec_tests)
 
@@ -334,10 +388,11 @@ set_tests_properties(curlee_ingest_robustness_tests
 
 add_executable(curlee_ingest_gap_tests
   tests/ingest_gap_tests.cpp
-  src/resolver/ingest.cpp
-  src/interop/npy_reader.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_ingest_gap_tests PRIVATE include)
+target_link_libraries(curlee_ingest_gap_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_ingest_gap_tests)
 
 add_test(NAME curlee_ingest_gap_tests COMMAND curlee_ingest_gap_tests)
 set_tests_properties(curlee_ingest_gap_tests
@@ -418,9 +473,11 @@ set_tests_properties(curlee_cli_diagnostics_golden_tests PROPERTIES WORKING_DIRE
 
 add_executable(curlee_lexer_tests
   tests/lexer_tests.cpp
-  src/lexer/lexer.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_lexer_tests PRIVATE include)
+target_link_libraries(curlee_lexer_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_lexer_tests)
 
 add_test(NAME curlee_lexer_tests COMMAND curlee_lexer_tests)
 
@@ -444,6 +501,33 @@ if(CURLEE_ENABLE_FUZZING)
   )
   target_include_directories(curlee_bundle_fuzz PRIVATE include)
 
+  add_executable(curlee_chunk_codec_fuzz
+    tests/chunk_codec_fuzz.cpp
+    src/vm/chunk_codec.cpp
+  )
+  target_include_directories(curlee_chunk_codec_fuzz PRIVATE include)
+
+  add_executable(curlee_vm_fuzz
+    tests/vm_fuzz.cpp
+    src/vm/vm.cpp
+    src/vm/chunk_codec.cpp
+  )
+  target_include_directories(curlee_vm_fuzz PRIVATE include)
+
+  add_executable(curlee_emitter_fuzz
+    tests/emitter_fuzz.cpp
+    src/compiler/emitter.cpp
+    src/compiler/emitter_array.cpp
+    src/compiler/emitter_call.cpp
+    src/compiler/emitter_expr.cpp
+    src/compiler/emitter_function.cpp
+    src/compiler/emitter_operators.cpp
+    src/compiler/emitter_stmt.cpp
+    src/lexer/lexer.cpp
+    ${CURLEE_PARSER_SOURCES}
+  )
+  target_include_directories(curlee_emitter_fuzz PRIVATE include)
+
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     target_compile_options(curlee_lexer_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
     target_link_options(curlee_lexer_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
@@ -453,6 +537,15 @@ if(CURLEE_ENABLE_FUZZING)
 
     target_compile_options(curlee_bundle_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
     target_link_options(curlee_bundle_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+
+    target_compile_options(curlee_chunk_codec_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(curlee_chunk_codec_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+
+    target_compile_options(curlee_vm_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(curlee_vm_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+
+    target_compile_options(curlee_emitter_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
+    target_link_options(curlee_emitter_fuzz PRIVATE -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer)
 
     add_test(
       NAME curlee_lexer_fuzz_smoke
@@ -471,10 +564,31 @@ if(CURLEE_ENABLE_FUZZING)
       COMMAND curlee_bundle_fuzz -seed=1 -runs=200 -max_len=4096
     )
     set_tests_properties(curlee_bundle_fuzz_smoke PROPERTIES TIMEOUT 20)
+
+    add_test(
+      NAME curlee_chunk_codec_fuzz_smoke
+      COMMAND curlee_chunk_codec_fuzz -seed=1 -runs=200 -max_len=4096
+    )
+    set_tests_properties(curlee_chunk_codec_fuzz_smoke PROPERTIES TIMEOUT 20)
+
+    add_test(
+      NAME curlee_vm_fuzz_smoke
+      COMMAND curlee_vm_fuzz -seed=1 -runs=200 -max_len=4096
+    )
+    set_tests_properties(curlee_vm_fuzz_smoke PROPERTIES TIMEOUT 20)
+
+    add_test(
+      NAME curlee_emitter_fuzz_smoke
+      COMMAND curlee_emitter_fuzz -seed=1 -runs=200 -max_len=4096
+    )
+    set_tests_properties(curlee_emitter_fuzz_smoke PROPERTIES TIMEOUT 20)
   else()
     target_compile_definitions(curlee_lexer_fuzz PRIVATE CURLEE_FUZZER_STANDALONE)
     target_compile_definitions(curlee_parser_fuzz PRIVATE CURLEE_FUZZER_STANDALONE)
     target_compile_definitions(curlee_bundle_fuzz PRIVATE CURLEE_FUZZER_STANDALONE)
+    target_compile_definitions(curlee_chunk_codec_fuzz PRIVATE CURLEE_FUZZER_STANDALONE)
+    target_compile_definitions(curlee_vm_fuzz PRIVATE CURLEE_FUZZER_STANDALONE)
+    target_compile_definitions(curlee_emitter_fuzz PRIVATE CURLEE_FUZZER_STANDALONE)
   endif()
 endif()
 
@@ -483,10 +597,11 @@ add_executable(curlee_parser_tests
   tests/parser_added_cases_1.cpp
   tests/parser_added_cases_2.cpp
   tests/parser_added_cases_3.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_tests PRIVATE include)
+target_link_libraries(curlee_parser_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_tests)
 
 add_test(NAME curlee_parser_tests COMMAND curlee_parser_tests)
 
@@ -532,15 +647,11 @@ add_test(NAME curlee_lsp_internal_added_tests COMMAND curlee_lsp_internal_added_
 add_executable(curlee_lsp_gap_tests
   tests/lsp_gap_tests.cpp
   ${CURLEE_LSP_JSON_SOURCES}
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_lsp_gap_tests PRIVATE include)
+target_link_libraries(curlee_lsp_gap_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_lsp_gap_tests)
 
 add_test(NAME curlee_lsp_gap_tests COMMAND curlee_lsp_gap_tests)
 
@@ -550,23 +661,28 @@ add_executable(curlee_fuzz_regression_tests
 )
 target_include_directories(curlee_fuzz_regression_tests PRIVATE include)
 target_link_libraries(curlee_fuzz_regression_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_fuzz_regression_tests)
 
 # Strict `.npy` reader unit tests (issue #311): exhaustive prefix truncation of
 # a valid blob must fail cleanly (no partial ingest), plus the accepted/rejected
 # descriptor, rank, order and payload-shape matrix.
 add_executable(curlee_npy_reader_tests
   tests/npy_reader_tests.cpp
-  src/interop/npy_reader.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_npy_reader_tests PRIVATE include)
+target_link_libraries(curlee_npy_reader_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_npy_reader_tests)
 
 add_test(NAME curlee_npy_reader_tests COMMAND curlee_npy_reader_tests)
 
 add_executable(curlee_npy_reader_cov2_tests
   tests/npy_reader_cov2_tests.cpp
-  src/interop/npy_reader.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_npy_reader_cov2_tests PRIVATE include)
+target_link_libraries(curlee_npy_reader_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_npy_reader_cov2_tests)
 
 add_test(NAME curlee_npy_reader_cov2_tests COMMAND curlee_npy_reader_cov2_tests)
 
@@ -577,31 +693,48 @@ add_test(
 
 add_executable(curlee_resolver_tests
   tests/resolver_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/source_file.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_resolver_tests PRIVATE include)
+target_link_libraries(curlee_resolver_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_resolver_tests)
 
 add_test(NAME curlee_resolver_tests COMMAND curlee_resolver_tests)
 
+add_executable(curlee_contract_table_tests
+  tests/contract_table_tests.cpp
+)
+target_include_directories(curlee_contract_table_tests PRIVATE include)
+
+add_test(NAME curlee_contract_table_tests COMMAND curlee_contract_table_tests)
+
+add_executable(curlee_resolver_registry_tests
+  tests/resolver_registry_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_resolver_registry_tests PRIVATE include)
+target_link_libraries(curlee_resolver_registry_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_resolver_registry_tests)
+
+add_test(NAME curlee_resolver_registry_tests COMMAND curlee_resolver_registry_tests)
+
 add_executable(curlee_module_loader_tests
   tests/module_loader_tests.cpp
-  src/resolver/module_loader.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_module_loader_tests PRIVATE include)
+target_link_libraries(curlee_module_loader_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_module_loader_tests)
 
 add_test(NAME curlee_module_loader_tests COMMAND curlee_module_loader_tests)
 
 add_executable(curlee_types_tests
   tests/types_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_tests PRIVATE include)
+target_link_libraries(curlee_types_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_tests)
 
 
 add_executable(curlee_parser_internal_tests
@@ -614,20 +747,20 @@ add_test(NAME curlee_types_tests COMMAND curlee_types_tests)
 
 add_executable(curlee_types_extra_tests
   tests/types_extra_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_tests)
 add_test(NAME curlee_types_extra_tests COMMAND curlee_types_extra_tests)
 
 add_executable(curlee_types_extra_added_tests
   tests/types_extra_added_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_added_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_added_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_added_tests)
 add_test(NAME curlee_types_extra_added_tests COMMAND curlee_types_extra_added_tests)
 
 add_executable(curlee_training_data_tests
@@ -714,6 +847,16 @@ curlee_add_build_info(curlee_cli_check_import_error_tests)
 
 add_test(NAME curlee_cli_check_import_error_tests COMMAND curlee_cli_check_import_error_tests)
 
+add_executable(curlee_cli_check_roadmap_milestones_tests
+  tests/cli_check_roadmap_milestones_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_roadmap_milestones_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_roadmap_milestones_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_roadmap_milestones_tests)
+
+add_test(NAME curlee_cli_check_roadmap_milestones_tests COMMAND curlee_cli_check_roadmap_milestones_tests)
+
 add_executable(curlee_cli_check_import_cycle_tests
   tests/cli_check_import_cycle_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -753,6 +896,72 @@ target_link_libraries(curlee_cli_check_duplicate_function_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_check_duplicate_function_tests)
 
 add_test(NAME curlee_cli_check_duplicate_function_tests COMMAND curlee_cli_check_duplicate_function_tests)
+
+# Small-spot coverage close-out (gap lines in cli_impl.ipp, parser.cpp,
+# predicate_lowering.cpp, checker_call_helpers.h, checker_literals.h,
+# parser_dumper_stmt.cpp). Each binary is one self-contained test file.
+add_executable(curlee_cli_cov_tests
+  tests/cli_cov_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_cov_tests PRIVATE include)
+target_link_libraries(curlee_cli_cov_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_cov_tests)
+add_test(NAME curlee_cli_cov_tests COMMAND curlee_cli_cov_tests)
+
+add_executable(curlee_parser_equiv_cov_tests
+  tests/parser_equiv_cov_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_parser_equiv_cov_tests PRIVATE include)
+target_link_libraries(curlee_parser_equiv_cov_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_equiv_cov_tests)
+add_test(NAME curlee_parser_equiv_cov_tests COMMAND curlee_parser_equiv_cov_tests)
+
+add_executable(curlee_predicate_state_cov_tests
+  tests/predicate_state_cov_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_predicate_state_cov_tests PRIVATE include)
+target_link_libraries(curlee_predicate_state_cov_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_predicate_state_cov_tests)
+add_test(NAME curlee_predicate_state_cov_tests COMMAND curlee_predicate_state_cov_tests)
+
+add_executable(curlee_checker_helpers_cov_tests
+  tests/checker_helpers_cov_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_checker_helpers_cov_tests PRIVATE include)
+target_link_libraries(curlee_checker_helpers_cov_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_checker_helpers_cov_tests)
+add_test(NAME curlee_checker_helpers_cov_tests COMMAND curlee_checker_helpers_cov_tests)
+
+add_executable(curlee_dumper_stmt_cov_tests
+  tests/dumper_stmt_cov_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_dumper_stmt_cov_tests PRIVATE include)
+target_link_libraries(curlee_dumper_stmt_cov_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_dumper_stmt_cov_tests)
+add_test(NAME curlee_dumper_stmt_cov_tests COMMAND curlee_dumper_stmt_cov_tests)
+
+add_executable(curlee_verification_checker_cases_7_tests
+  tests/verification_checker_cases_7.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_verification_checker_cases_7_tests PRIVATE include)
+target_link_libraries(curlee_verification_checker_cases_7_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_verification_checker_cases_7_tests)
+add_test(NAME curlee_verification_checker_cases_7_tests COMMAND curlee_verification_checker_cases_7_tests)
+
+add_executable(curlee_types_extra_cov15_tests
+  tests/types_extra_cov15_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_types_extra_cov15_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov15_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov15_tests)
+add_test(NAME curlee_types_extra_cov15_tests COMMAND curlee_types_extra_cov15_tests)
 
 add_executable(curlee_cli_check_strict_loops_tests
   tests/cli_check_strict_loops_tests.cpp
@@ -863,6 +1072,17 @@ curlee_add_build_info(curlee_cli_check_ingest_immutable_tests)
 add_test(NAME curlee_cli_check_ingest_immutable_tests
         COMMAND curlee_cli_check_ingest_immutable_tests)
 
+add_executable(curlee_cli_check_ingest_const_tests
+  tests/cli_check_ingest_const_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_ingest_const_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_ingest_const_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_ingest_const_tests)
+
+add_test(NAME curlee_cli_check_ingest_const_tests
+        COMMAND curlee_cli_check_ingest_const_tests)
+
 add_executable(curlee_cli_check_ingest_bounds_tests
   tests/cli_check_ingest_bounds_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -907,6 +1127,18 @@ curlee_add_build_info(curlee_cli_check_static_list_tests)
 add_test(NAME curlee_cli_check_static_list_tests
         COMMAND curlee_cli_check_static_list_tests)
 
+add_executable(curlee_cli_check_issue_fixtures_tests
+  tests/cli_check_issue_fixtures_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_issue_fixtures_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_issue_fixtures_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_issue_fixtures_tests)
+
+add_test(NAME curlee_cli_check_issue_fixtures_tests
+        COMMAND curlee_cli_check_issue_fixtures_tests)
+set_tests_properties(curlee_cli_check_issue_fixtures_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 add_executable(curlee_llm_few_shot_tests
   tests/cli_llm_few_shot_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -942,6 +1174,19 @@ target_compile_definitions(curlee_contract_fixtures_tests PRIVATE
 add_test(NAME curlee_contract_fixtures_tests
         COMMAND curlee_contract_fixtures_tests)
 
+add_executable(curlee_external_proofs_tests
+  tests/external_proofs_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_external_proofs_tests PRIVATE include)
+target_link_libraries(curlee_external_proofs_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_external_proofs_tests)
+target_compile_definitions(curlee_external_proofs_tests PRIVATE
+  CURLEE_TEST_EXTERNAL_PROOFS_DIR="${CMAKE_SOURCE_DIR}/tests/external_proofs")
+
+add_test(NAME curlee_external_proofs_tests
+        COMMAND curlee_external_proofs_tests)
+
 add_executable(curlee_cli_check_import_order_tests
   tests/cli_check_import_order_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -951,6 +1196,17 @@ target_link_libraries(curlee_cli_check_import_order_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_check_import_order_tests)
 
 add_test(NAME curlee_cli_check_import_order_tests COMMAND curlee_cli_check_import_order_tests)
+
+add_executable(curlee_cli_check_import_contract_tests
+  tests/cli_check_import_contract_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_import_contract_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_import_contract_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_import_contract_tests)
+
+add_test(NAME curlee_cli_check_import_contract_tests
+  COMMAND curlee_cli_check_import_contract_tests ${CMAKE_SOURCE_DIR}/tests/fixtures/import_contracts)
 
 add_executable(curlee_cli_check_import_path_tests
   tests/cli_check_import_path_tests.cpp
@@ -1002,9 +1258,11 @@ set_tests_properties(
 add_executable(curlee_vm_tests
   tests/vm_tests.cpp
   tests/vm_array_guards_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_vm_tests PRIVATE include)
+target_link_libraries(curlee_vm_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_tests)
 
 add_test(NAME curlee_vm_tests COMMAND curlee_vm_tests)
 
@@ -1020,9 +1278,11 @@ add_test(NAME curlee_vm_runner_gap_tests COMMAND curlee_vm_runner_gap_tests)
 # result cannot be observed through the language today.
 add_executable(curlee_vm_float_tests
   tests/vm_float_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_vm_float_tests PRIVATE include)
+target_link_libraries(curlee_vm_float_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_float_tests)
 
 add_test(NAME curlee_vm_float_tests COMMAND curlee_vm_float_tests)
 
@@ -1036,19 +1296,23 @@ add_test(NAME curlee_vm_internal_io_unit_tests COMMAND curlee_vm_internal_io_uni
 
 add_executable(curlee_bundle_tests
   tests/bundle_tests.cpp
-  src/bundle/bundle.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_bundle_tests PRIVATE include)
+target_link_libraries(curlee_bundle_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_bundle_tests)
 
 add_test(NAME curlee_bundle_tests COMMAND curlee_bundle_tests)
 
-add_executable(curlee_interop_tests
-  tests/interop_tests.cpp
-  src/interop/python_ffi.cpp
+add_executable(curlee_bundle_registry_tests
+  tests/bundle_registry_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
-target_include_directories(curlee_interop_tests PRIVATE include)
+target_include_directories(curlee_bundle_registry_tests PRIVATE include)
+target_link_libraries(curlee_bundle_registry_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_bundle_registry_tests)
 
-add_test(NAME curlee_interop_tests COMMAND curlee_interop_tests)
+add_test(NAME curlee_bundle_registry_tests COMMAND curlee_bundle_registry_tests)
 
 add_executable(curlee_python_runner
   src/interop/python_runner_main.cpp
@@ -1074,36 +1338,10 @@ add_test(
 
 add_executable(curlee_e2e_tests
   tests/e2e_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/interop/npy_reader.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/resolver/ingest.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_e2e_tests PRIVATE include)
+curlee_add_build_info(curlee_e2e_tests)
 target_link_libraries(curlee_e2e_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -1115,18 +1353,11 @@ set_tests_properties(curlee_e2e_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURC
 add_executable(curlee_compiler_tests
   tests/compiler_tests.cpp
   tests/compiler_emitter_literal_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_tests PRIVATE include)
+target_link_libraries(curlee_compiler_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_tests)
 
 add_test(NAME curlee_compiler_tests COMMAND curlee_compiler_tests)
 
@@ -1149,17 +1380,19 @@ add_test(NAME curlee_tensor_backend_tests COMMAND curlee_tensor_backend_tests)
 
 add_executable(curlee_verification_tests
   tests/verification_solver_tests.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 
 add_executable(curlee_verification_solver_extra_tests
   tests/verification_solver_extra_tests.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_solver_extra_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_solver_extra_tests)
 target_link_libraries(curlee_verification_solver_extra_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_verification_solver_extra_tests COMMAND curlee_verification_solver_extra_tests)
 target_include_directories(curlee_verification_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_tests)
 target_link_libraries(curlee_verification_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_tests COMMAND curlee_verification_tests)
@@ -1202,17 +1435,10 @@ add_test(NAME curlee_verification_cost_model_tests
 add_executable(curlee_verification_predicate_lowering_tests
   tests/verification_predicate_lowering_tests.cpp
   tests/verification_predicate_lowering_added_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_tests)
 target_link_libraries(curlee_verification_predicate_lowering_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -1230,52 +1456,30 @@ add_test(NAME curlee_coverage_b_types_value_tests
 
 add_executable(curlee_coverage_b_dumper_tests
   tests/coverage_b_dumper_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_b_dumper_tests PRIVATE include)
+target_link_libraries(curlee_coverage_b_dumper_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_b_dumper_tests)
 add_test(NAME curlee_coverage_b_dumper_tests
   COMMAND curlee_coverage_b_dumper_tests)
 
 add_executable(curlee_coverage_b_cost_pred_tests
   tests/coverage_b_cost_pred_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_b_cost_pred_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_b_cost_pred_tests)
 target_link_libraries(curlee_coverage_b_cost_pred_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_b_cost_pred_tests
   COMMAND curlee_coverage_b_cost_pred_tests)
 
 add_executable(curlee_coverage_r2_rest_tests
   tests/coverage_r2_rest_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r2_rest_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r2_rest_tests)
 target_link_libraries(curlee_coverage_r2_rest_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r2_rest_tests
   COMMAND curlee_coverage_r2_rest_tests)
@@ -1305,6 +1509,7 @@ add_executable(curlee_coverage_r6_functions_tests
   src/verification/solver.cpp
 )
 target_include_directories(curlee_coverage_r6_functions_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r6_functions_tests)
 target_link_libraries(curlee_coverage_r6_functions_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r6_functions_tests
   COMMAND curlee_coverage_r6_functions_tests)
@@ -1329,9 +1534,11 @@ add_test(NAME curlee_coverage_c_vm_helpers_tests
 
 add_executable(curlee_coverage_c_static_frames_tests
   tests/coverage_c_static_frames_tests.cpp
-  src/verification/static_frames.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_c_static_frames_tests PRIVATE include)
+target_link_libraries(curlee_coverage_c_static_frames_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_c_static_frames_tests)
 add_test(NAME curlee_coverage_c_static_frames_tests
   COMMAND curlee_coverage_c_static_frames_tests)
 
@@ -1368,29 +1575,11 @@ add_executable(curlee_verification_checker_tests
   tests/verification_checker_cases_3.cpp
   tests/verification_checker_cases_4.cpp
   tests/verification_checker_cases_5.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  tests/verification_checker_cases_6.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_tests)
 target_link_libraries(curlee_verification_checker_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_tests COMMAND curlee_verification_checker_tests)
@@ -1510,11 +1699,11 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
   endforeach()
 
   # Float codegen compile smoke (issue #305 phase F2): F32/F64 emit `float`/
-  # `double`, so the emitted C is compiled WITHOUT the kernel boot flag set.
-  # -mno-sse cannot express a float-typed signature at all on the x86_64 SysV
-  # ABI ("SSE register return with SSE disabled"); -ffp-contract=off pins the
-  # non-contracted IEEE arithmetic the VM's float opcodes compute. Registered
-  # separately from the ${_fixture} loop above, which keeps the boot flags.
+  # `double`, compiled with the `curlee build --link` kernel flag set
+  # (-msse2 -ffp-contract=off; the boot stub enables SSE since issue #314).
+  # -ffp-contract=off pins the non-contracted IEEE arithmetic the VM's float
+  # opcodes compute. Registered separately from the ${_fixture} loop above,
+  # which covers the integer fixtures under the same flags.
   set(_float_workdir "${CMAKE_BINARY_DIR}/codegen_smoke_float")
   file(MAKE_DIRECTORY "${_float_workdir}")
   add_test(
@@ -1528,6 +1717,25 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
       -P ${CMAKE_SOURCE_DIR}/cmake/codegen_compile_smoke.cmake
   )
   set_tests_properties(curlee_codegen_compile_float PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # Float-array codegen compile smoke (issue #310): `[F64; N]`/`[F32; N]`
+  # emit `double`/`float` arrays, so the emitted C compiles WITHOUT the
+  # kernel boot flags, exactly like the scalar float smoke above.
+  set(_float_array_workdir "${CMAKE_BINARY_DIR}/codegen_smoke_float_array")
+  file(MAKE_DIRECTORY "${_float_array_workdir}")
+  add_test(
+    NAME curlee_codegen_compile_float_array
+    COMMAND ${CMAKE_COMMAND}
+      -Dcurlee_binary=$<TARGET_FILE:curlee>
+      -Dcurlee_fixture=${CMAKE_SOURCE_DIR}/tests/codegen/float_array.curlee
+      -Dcurlee_cc=${CURLEE_FREESTANDING_CC}
+      -Dcurlee_workdir=${_float_array_workdir}
+      -Dcurlee_extra_flags=-ffp-contract=off
+      -P ${CMAKE_SOURCE_DIR}/cmake/codegen_compile_smoke.cmake
+  )
+  set_tests_properties(curlee_codegen_compile_float_array PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
 
@@ -1826,6 +2034,16 @@ curlee_add_build_info(curlee_cli_bundle_cov2_tests)
 
 add_test(NAME curlee_cli_bundle_cov2_tests COMMAND curlee_cli_bundle_cov2_tests)
 
+add_executable(curlee_cli_bundle_registry_tests
+  tests/cli_bundle_registry_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_bundle_registry_tests PRIVATE include)
+target_link_libraries(curlee_cli_bundle_registry_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_bundle_registry_tests)
+
+add_test(NAME curlee_cli_bundle_registry_tests COMMAND curlee_cli_bundle_registry_tests)
+
 add_executable(curlee_cli_check_duplicate_function_cov2_tests
   tests/cli_check_duplicate_function_cov2_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -2038,256 +2256,205 @@ set_tests_properties(curlee_codegen_cov11_tests PROPERTIES WORKING_DIRECTORY ${C
 
 add_executable(curlee_compiler_cov2_tests
   tests/compiler_cov2_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov2_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov2_tests)
 
 add_test(NAME curlee_compiler_cov2_tests COMMAND curlee_compiler_cov2_tests)
 
 add_executable(curlee_compiler_cov3_tests
   tests/compiler_cov3_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov3_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov3_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov3_tests)
 
 add_test(NAME curlee_compiler_cov3_tests COMMAND curlee_compiler_cov3_tests)
 
 add_executable(curlee_compiler_cov4_tests
   tests/compiler_cov4_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov4_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov4_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov4_tests)
 
 add_test(NAME curlee_compiler_cov4_tests COMMAND curlee_compiler_cov4_tests)
 
 add_executable(curlee_compiler_cov5_tests
   tests/compiler_cov5_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov5_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov5_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov5_tests)
 
 add_test(NAME curlee_compiler_cov5_tests COMMAND curlee_compiler_cov5_tests)
 
 add_executable(curlee_compiler_cov6_tests
   tests/compiler_cov6_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov6_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov6_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov6_tests)
 
 add_test(NAME curlee_compiler_cov6_tests COMMAND curlee_compiler_cov6_tests)
 
 add_executable(curlee_compiler_cov7_tests
   tests/compiler_cov7_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov7_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov7_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov7_tests)
 
 add_test(NAME curlee_compiler_cov7_tests COMMAND curlee_compiler_cov7_tests)
 add_executable(curlee_compiler_cov8_tests
   tests/compiler_cov8_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov8_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov8_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov8_tests)
 
 add_test(NAME curlee_compiler_cov8_tests COMMAND curlee_compiler_cov8_tests)
 
 add_executable(curlee_compiler_cov9_tests
   tests/compiler_cov9_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov9_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov9_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov9_tests)
 
 add_test(NAME curlee_compiler_cov9_tests COMMAND curlee_compiler_cov9_tests)
 
 add_executable(curlee_compiler_cov10_tests
   tests/compiler_cov10_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_compiler_cov10_tests PRIVATE include)
+target_link_libraries(curlee_compiler_cov10_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_compiler_cov10_tests)
 
 add_test(NAME curlee_compiler_cov10_tests COMMAND curlee_compiler_cov10_tests)
 
 add_executable(curlee_parser_cov2_tests
   tests/parser_cov2_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov2_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov2_tests)
 
 add_test(NAME curlee_parser_cov2_tests COMMAND curlee_parser_cov2_tests)
 
 add_executable(curlee_coverage_r8_parser_tests
   tests/coverage_r8_parser_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r8_parser_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r8_parser_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r8_parser_tests)
 add_test(NAME curlee_coverage_r8_parser_tests COMMAND curlee_coverage_r8_parser_tests)
 
 add_executable(curlee_coverage_r10_parser_lexer_tests
   tests/coverage_r10_parser_lexer_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r10_parser_lexer_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r10_parser_lexer_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r10_parser_lexer_tests)
 add_test(NAME curlee_coverage_r10_parser_lexer_tests COMMAND curlee_coverage_r10_parser_lexer_tests)
 
 add_executable(curlee_parser_cov3_tests
   tests/parser_cov3_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov3_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov3_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov3_tests)
 
 add_test(NAME curlee_parser_cov3_tests COMMAND curlee_parser_cov3_tests)
 
 add_executable(curlee_parser_cov4_tests
   tests/parser_cov4_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov4_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov4_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov4_tests)
 
 add_test(NAME curlee_parser_cov4_tests COMMAND curlee_parser_cov4_tests)
 
 add_executable(curlee_parser_cov5_tests
   tests/parser_cov5_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov5_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov5_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov5_tests)
 
 add_test(NAME curlee_parser_cov5_tests COMMAND curlee_parser_cov5_tests)
 add_executable(curlee_parser_cov6_tests
   tests/parser_cov6_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov6_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov6_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov6_tests)
 
 add_test(NAME curlee_parser_cov6_tests COMMAND curlee_parser_cov6_tests)
 
 add_executable(curlee_parser_cov7_tests
   tests/parser_cov7_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov7_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov7_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov7_tests)
 
 add_test(NAME curlee_parser_cov7_tests COMMAND curlee_parser_cov7_tests)
 
 add_executable(curlee_parser_cov8_tests
   tests/parser_cov8_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov8_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov8_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov8_tests)
 
 add_test(NAME curlee_parser_cov8_tests COMMAND curlee_parser_cov8_tests)
 
 add_executable(curlee_parser_cov9_tests
   tests/parser_cov9_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov9_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov9_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov9_tests)
 
 add_test(NAME curlee_parser_cov9_tests COMMAND curlee_parser_cov9_tests)
 
 add_executable(curlee_parser_cov10_tests
   tests/parser_cov10_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov10_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov10_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov10_tests)
 
 add_executable(curlee_parser_cov11_tests
   tests/parser_cov11_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_parser_cov11_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov11_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov11_tests)
 
 add_test(NAME curlee_parser_cov11_tests COMMAND curlee_parser_cov11_tests)
 
@@ -2295,501 +2462,274 @@ add_test(NAME curlee_parser_cov10_tests COMMAND curlee_parser_cov10_tests)
 
 add_executable(curlee_types_extra_cov2_tests
   tests/types_extra_cov2_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov2_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov2_tests)
 
 add_test(NAME curlee_types_extra_cov2_tests COMMAND curlee_types_extra_cov2_tests)
 
 add_executable(curlee_types_extra_cov3_tests
   tests/types_extra_cov3_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov3_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov3_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov3_tests)
 
 add_test(NAME curlee_types_extra_cov3_tests COMMAND curlee_types_extra_cov3_tests)
 
 add_executable(curlee_types_extra_cov4_tests
   tests/types_extra_cov4_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov4_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov4_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov4_tests)
 
 add_test(NAME curlee_types_extra_cov4_tests COMMAND curlee_types_extra_cov4_tests)
 
 add_executable(curlee_types_extra_cov5_tests
   tests/types_extra_cov5_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov5_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov5_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov5_tests)
 
 add_test(NAME curlee_types_extra_cov5_tests COMMAND curlee_types_extra_cov5_tests)
 
 add_executable(curlee_types_extra_cov6_tests
   tests/types_extra_cov6_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov6_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov6_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov6_tests)
 
 add_test(NAME curlee_types_extra_cov6_tests COMMAND curlee_types_extra_cov6_tests)
 
 add_executable(curlee_types_extra_cov7_tests
   tests/types_extra_cov7_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov7_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov7_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov7_tests)
 
 add_test(NAME curlee_types_extra_cov7_tests COMMAND curlee_types_extra_cov7_tests)
 
 add_executable(curlee_types_extra_cov8_tests
   tests/types_extra_cov8_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov8_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov8_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov8_tests)
 
 add_test(NAME curlee_types_extra_cov8_tests COMMAND curlee_types_extra_cov8_tests)
 
 add_executable(curlee_types_extra_cov9_tests
   tests/types_extra_cov9_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov9_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov9_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov9_tests)
 
 add_test(NAME curlee_types_extra_cov9_tests COMMAND curlee_types_extra_cov9_tests)
 
 add_executable(curlee_types_extra_cov10_tests
   tests/types_extra_cov10_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov10_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov10_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov10_tests)
 
 add_test(NAME curlee_types_extra_cov10_tests COMMAND curlee_types_extra_cov10_tests)
 add_executable(curlee_types_extra_cov11_tests
   tests/types_extra_cov11_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov11_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov11_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov11_tests)
 
 add_test(NAME curlee_types_extra_cov11_tests COMMAND curlee_types_extra_cov11_tests)
 add_executable(curlee_coverage_r7_branch_3_tests
   tests/coverage_r7_branch_3_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r7_branch_3_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r7_branch_3_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r7_branch_3_tests)
 add_test(NAME curlee_coverage_r7_branch_3_tests COMMAND curlee_coverage_r7_branch_3_tests)
 
 add_executable(curlee_coverage_r8_typecheck_tests
   tests/coverage_r8_typecheck_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r8_typecheck_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r8_typecheck_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r8_typecheck_tests)
 add_test(NAME curlee_coverage_r8_typecheck_tests COMMAND curlee_coverage_r8_typecheck_tests)
 
 add_executable(curlee_coverage_r7_branch_1_tests
   tests/coverage_r7_branch_1_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r7_branch_1_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r7_branch_1_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r7_branch_1_tests)
 add_test(NAME curlee_coverage_r7_branch_1_tests COMMAND curlee_coverage_r7_branch_1_tests)
 
 add_executable(curlee_types_extra_cov12_tests
   tests/types_extra_cov12_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov12_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov12_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov12_tests)
 
 add_test(NAME curlee_types_extra_cov12_tests COMMAND curlee_types_extra_cov12_tests)
 
 add_executable(curlee_types_extra_cov13_tests
   tests/types_extra_cov13_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov13_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov13_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov13_tests)
 
 add_test(NAME curlee_types_extra_cov13_tests COMMAND curlee_types_extra_cov13_tests)
 
 add_executable(curlee_types_extra_cov14_tests
   tests/types_extra_cov14_tests.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_types_extra_cov14_tests PRIVATE include)
+target_link_libraries(curlee_types_extra_cov14_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_extra_cov14_tests)
 
 add_test(NAME curlee_types_extra_cov14_tests COMMAND curlee_types_extra_cov14_tests)
 
 add_executable(curlee_verification_checker_cov2_tests
   tests/verification_checker_cov2_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov2_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov2_tests)
 target_link_libraries(curlee_verification_checker_cov2_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov2_tests COMMAND curlee_verification_checker_cov2_tests)
 
 add_executable(curlee_verification_checker_cov3_tests
   tests/verification_checker_cov3_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov3_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov3_tests)
 target_link_libraries(curlee_verification_checker_cov3_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov3_tests COMMAND curlee_verification_checker_cov3_tests)
 
 add_executable(curlee_verification_checker_cov4_tests
   tests/verification_checker_cov4_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov4_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov4_tests)
 target_link_libraries(curlee_verification_checker_cov4_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov4_tests COMMAND curlee_verification_checker_cov4_tests)
 
 add_executable(curlee_verification_checker_cov5_tests
   tests/verification_checker_cov5_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov5_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov5_tests)
 target_link_libraries(curlee_verification_checker_cov5_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov5_tests COMMAND curlee_verification_checker_cov5_tests)
 add_executable(curlee_verification_checker_cov6_tests
   tests/verification_checker_cov6_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov6_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov6_tests)
 target_link_libraries(curlee_verification_checker_cov6_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov6_tests COMMAND curlee_verification_checker_cov6_tests)
 
 add_executable(curlee_verification_checker_cov7_tests
   tests/verification_checker_cov7_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov7_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov7_tests)
 target_link_libraries(curlee_verification_checker_cov7_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov7_tests COMMAND curlee_verification_checker_cov7_tests)
 
 add_executable(curlee_verification_checker_cov8_tests
   tests/verification_checker_cov8_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov8_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov8_tests)
 target_link_libraries(curlee_verification_checker_cov8_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov8_tests COMMAND curlee_verification_checker_cov8_tests)
 
 add_executable(curlee_verification_checker_cov9_tests
   tests/verification_checker_cov9_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov9_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov9_tests)
 target_link_libraries(curlee_verification_checker_cov9_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov9_tests COMMAND curlee_verification_checker_cov9_tests)
 
 add_executable(curlee_verification_checker_cov10_tests
   tests/verification_checker_cov10_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov10_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov10_tests)
 target_link_libraries(curlee_verification_checker_cov10_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov10_tests COMMAND curlee_verification_checker_cov10_tests)
 
 add_executable(curlee_verification_checker_cov11_tests
   tests/verification_checker_cov11_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_checker_cov11_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_checker_cov11_tests)
 target_link_libraries(curlee_verification_checker_cov11_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_cov11_tests COMMAND curlee_verification_checker_cov11_tests)
 
 add_executable(curlee_coverage_r7_branch_0_tests
   tests/coverage_r7_branch_0_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r7_branch_0_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r7_branch_0_tests)
 target_link_libraries(curlee_coverage_r7_branch_0_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_coverage_r7_branch_0_tests COMMAND curlee_coverage_r7_branch_0_tests)
 
 add_executable(curlee_coverage_r8_checker_tests
   tests/coverage_r8_checker_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r8_checker_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r8_checker_tests)
 target_link_libraries(curlee_coverage_r8_checker_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_coverage_r8_checker_tests COMMAND curlee_coverage_r8_checker_tests)
@@ -2825,6 +2765,7 @@ add_executable(curlee_coverage_r11_compiler_codegen_tests
   src/vm/chunk_codec.cpp
 )
 target_include_directories(curlee_coverage_r11_compiler_codegen_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r11_compiler_codegen_tests)
 target_link_libraries(curlee_coverage_r11_compiler_codegen_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r11_compiler_codegen_tests COMMAND curlee_coverage_r11_compiler_codegen_tests)
 
@@ -2854,6 +2795,7 @@ add_executable(curlee_coverage_r11_checker_tests
   src/verification/solver.cpp
 )
 target_include_directories(curlee_coverage_r11_checker_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r11_checker_tests)
 target_link_libraries(curlee_coverage_r11_checker_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r11_checker_tests
   COMMAND curlee_coverage_r11_checker_tests)
@@ -2875,6 +2817,7 @@ add_executable(curlee_coverage_r12_checker_tests
   src/verification/solver.cpp
 )
 target_include_directories(curlee_coverage_r12_checker_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r12_checker_tests)
 target_link_libraries(curlee_coverage_r12_checker_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r12_checker_tests
   COMMAND curlee_coverage_r12_checker_tests)
@@ -2897,6 +2840,7 @@ add_executable(curlee_coverage_r12_bottom_tests
 )
 target_compile_options(curlee_coverage_r12_bottom_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r12_bottom_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r12_bottom_tests)
 target_link_libraries(curlee_coverage_r12_bottom_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r12_bottom_tests
   COMMAND curlee_coverage_r12_bottom_tests)
@@ -2919,6 +2863,7 @@ add_executable(curlee_coverage_r13_bottom_tests
 )
 target_compile_options(curlee_coverage_r13_bottom_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r13_bottom_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r13_bottom_tests)
 target_link_libraries(curlee_coverage_r13_bottom_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r13_bottom_tests
   COMMAND curlee_coverage_r13_bottom_tests)
@@ -2941,6 +2886,7 @@ add_executable(curlee_coverage_r13_top_tests
 )
 target_compile_options(curlee_coverage_r13_top_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r13_top_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r13_top_tests)
 target_link_libraries(curlee_coverage_r13_top_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r13_top_tests
   COMMAND curlee_coverage_r13_top_tests)
@@ -2963,6 +2909,7 @@ add_executable(curlee_coverage_r13_middle_tests
 )
 target_compile_options(curlee_coverage_r13_middle_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r13_middle_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r13_middle_tests)
 target_link_libraries(curlee_coverage_r13_middle_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r13_middle_tests
   COMMAND curlee_coverage_r13_middle_tests)
@@ -2985,6 +2932,7 @@ add_executable(curlee_coverage_r14_top_tests
 )
 target_compile_options(curlee_coverage_r14_top_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r14_top_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r14_top_tests)
 target_link_libraries(curlee_coverage_r14_top_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r14_top_tests
   COMMAND curlee_coverage_r14_top_tests)
@@ -3007,6 +2955,7 @@ add_executable(curlee_coverage_r14b_b_tests
 )
 target_compile_options(curlee_coverage_r14b_b_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r14b_b_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r14b_b_tests)
 target_link_libraries(curlee_coverage_r14b_b_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r14b_b_tests
   COMMAND curlee_coverage_r14b_b_tests)
@@ -3029,35 +2978,17 @@ add_executable(curlee_coverage_r15_tests
 )
 target_compile_options(curlee_coverage_r15_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r15_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r15_tests)
 target_link_libraries(curlee_coverage_r15_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r15_tests
   COMMAND curlee_coverage_r15_tests)
 
 add_executable(curlee_coverage_r6_branches_b_tests
   tests/coverage_r6_branches_b_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r6_branches_b_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r6_branches_b_tests)
 target_link_libraries(curlee_coverage_r6_branches_b_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r6_branches_b_tests
   COMMAND curlee_coverage_r6_branches_b_tests)
@@ -3436,17 +3367,10 @@ add_test(NAME curlee_verification_cost_model_cov10_tests
 
 add_executable(curlee_verification_predicate_lowering_cov2_tests
   tests/verification_predicate_lowering_cov2_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov2_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov2_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov2_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3456,17 +3380,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov3_tests
   tests/verification_predicate_lowering_cov3_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov3_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov3_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov3_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3476,17 +3393,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov4_tests
   tests/verification_predicate_lowering_cov4_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov4_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov4_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov4_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3496,17 +3406,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov5_tests
   tests/verification_predicate_lowering_cov5_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov5_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov5_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov5_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3516,17 +3419,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov6_tests
   tests/verification_predicate_lowering_cov6_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov6_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov6_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov6_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3536,17 +3432,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov7_tests
   tests/verification_predicate_lowering_cov7_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov7_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov7_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov7_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3556,17 +3445,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov8_tests
   tests/verification_predicate_lowering_cov8_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov8_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov8_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov8_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3576,17 +3458,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov9_tests
   tests/verification_predicate_lowering_cov9_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov9_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov9_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov9_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3596,17 +3471,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov10_tests
   tests/verification_predicate_lowering_cov10_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov10_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov10_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov10_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3616,17 +3484,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_cov11_tests
   tests/verification_predicate_lowering_cov11_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_cov11_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_cov11_tests)
 target_link_libraries(curlee_verification_predicate_lowering_cov11_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3636,17 +3497,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm1_tests
   tests/verification_predicate_lowering_covm1_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm1_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm1_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm1_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3656,17 +3510,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm2_tests
   tests/verification_predicate_lowering_covm2_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm2_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm2_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm2_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3676,17 +3523,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm3_tests
   tests/verification_predicate_lowering_covm3_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm3_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm3_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm3_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3696,17 +3536,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm4_tests
   tests/verification_predicate_lowering_covm4_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm4_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm4_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm4_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3716,17 +3549,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm5_tests
   tests/verification_predicate_lowering_covm5_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm5_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm5_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm5_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3736,17 +3562,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm6_tests
   tests/verification_predicate_lowering_covm6_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm6_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm6_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm6_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3756,17 +3575,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm7_tests
   tests/verification_predicate_lowering_covm7_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm7_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm7_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm7_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3776,17 +3588,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm8_tests
   tests/verification_predicate_lowering_covm8_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm8_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm8_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm8_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3796,17 +3601,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm9_tests
   tests/verification_predicate_lowering_covm9_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm9_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm9_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm9_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3816,17 +3614,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm10_tests
   tests/verification_predicate_lowering_covm10_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm10_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm10_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm10_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3836,17 +3627,10 @@ add_test(
 
 add_executable(curlee_verification_predicate_lowering_covm11_tests
   tests/verification_predicate_lowering_covm11_tests.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_verification_predicate_lowering_covm11_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_predicate_lowering_covm11_tests)
 target_link_libraries(curlee_verification_predicate_lowering_covm11_tests PRIVATE Z3::Z3)
 
 add_test(
@@ -3864,86 +3648,85 @@ target_link_libraries(curlee_vm_cov2_tests
 add_test(NAME curlee_vm_cov2_tests COMMAND curlee_vm_cov2_tests)
 add_executable(curlee_vm_cov3_tests
   tests/vm_cov3_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_vm_cov3_tests PRIVATE include)
+target_link_libraries(curlee_vm_cov3_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_cov3_tests)
 
 add_test(NAME curlee_vm_cov3_tests COMMAND curlee_vm_cov3_tests)
 
 add_executable(curlee_vm_cov4_tests
   tests/vm_cov4_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_vm_cov4_tests PRIVATE include)
+target_link_libraries(curlee_vm_cov4_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_cov4_tests)
 
 add_test(NAME curlee_vm_cov4_tests COMMAND curlee_vm_cov4_tests)
 
 add_executable(curlee_vm_cov5_tests
   tests/vm_cov5_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_vm_cov5_tests PRIVATE include)
+target_link_libraries(curlee_vm_cov5_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_cov5_tests)
 
 add_test(NAME curlee_vm_cov5_tests COMMAND curlee_vm_cov5_tests)
 
 add_executable(curlee_vm_cov6_tests
   tests/vm_cov6_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_vm_cov6_tests PRIVATE include)
+target_link_libraries(curlee_vm_cov6_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_cov6_tests)
 
 add_test(NAME curlee_vm_cov6_tests COMMAND curlee_vm_cov6_tests)
 add_executable(curlee_coverage_r7_branch_2_tests
   tests/coverage_r7_branch_2_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r7_branch_2_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r7_branch_2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r7_branch_2_tests)
 add_test(NAME curlee_coverage_r7_branch_2_tests COMMAND curlee_coverage_r7_branch_2_tests)
 
 add_executable(curlee_coverage_r8_vm_tests
   tests/coverage_r8_vm_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r8_vm_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r8_vm_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r8_vm_tests)
 add_test(NAME curlee_coverage_r8_vm_tests COMMAND curlee_coverage_r8_vm_tests)
 add_executable(curlee_coverage_r9_vm_types_tests
   tests/coverage_r9_vm_types_tests.cpp
-  src/vm/vm.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r9_vm_types_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r9_vm_types_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r9_vm_types_tests)
 add_test(NAME curlee_coverage_r9_vm_types_tests COMMAND curlee_coverage_r9_vm_types_tests)
 
 add_executable(curlee_coverage_r10_vm_types_compiler_codegen_tests
   tests/coverage_r10_vm_types_compiler_codegen_tests.cpp
-  src/vm/vm.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/codegen/codegen.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r10_vm_types_compiler_codegen_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r10_vm_types_compiler_codegen_tests)
 target_link_libraries(curlee_coverage_r10_vm_types_compiler_codegen_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r10_vm_types_compiler_codegen_tests COMMAND curlee_coverage_r10_vm_types_compiler_codegen_tests)
 
 add_executable(curlee_vm_float_cov2_tests
   tests/vm_float_cov2_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_vm_float_cov2_tests PRIVATE include)
+target_link_libraries(curlee_vm_float_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_float_cov2_tests)
 
 add_test(NAME curlee_vm_float_cov2_tests COMMAND curlee_vm_float_cov2_tests)
 
@@ -3958,25 +3741,31 @@ add_test(NAME curlee_vm_control_flow_cov2_tests COMMAND curlee_vm_control_flow_c
 
 add_executable(curlee_bundle_cov2_tests
   tests/bundle_cov2_tests.cpp
-  src/bundle/bundle.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_bundle_cov2_tests PRIVATE include)
+target_link_libraries(curlee_bundle_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_bundle_cov2_tests)
 
 add_test(NAME curlee_bundle_cov2_tests COMMAND curlee_bundle_cov2_tests)
 
 add_executable(curlee_lexer_cov2_tests
   tests/lexer_cov2_tests.cpp
-  src/lexer/lexer.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_lexer_cov2_tests PRIVATE include)
+target_link_libraries(curlee_lexer_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_lexer_cov2_tests)
 
 add_test(NAME curlee_lexer_cov2_tests COMMAND curlee_lexer_cov2_tests)
 
 add_executable(curlee_module_loader_cov2_tests
   tests/module_loader_cov2_tests.cpp
-  src/resolver/module_loader.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_module_loader_cov2_tests PRIVATE include)
+target_link_libraries(curlee_module_loader_cov2_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_module_loader_cov2_tests)
 
 add_test(NAME curlee_module_loader_cov2_tests COMMAND curlee_module_loader_cov2_tests)
 
@@ -4031,34 +3820,21 @@ set_tests_properties(
 
 add_executable(curlee_coverage_r8_other_tests
   tests/coverage_r8_other_tests.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/static_frames.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r8_other_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r8_other_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r8_other_tests)
 add_test(NAME curlee_coverage_r8_other_tests COMMAND curlee_coverage_r8_other_tests)
 
 add_executable(curlee_coverage_r9_tests
   tests/coverage_r9_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/codegen/codegen.cpp
-  src/interop/npy_reader.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
+  ${CURLEE_COMPILER_SOURCES}
   ${CURLEE_LSP_JSON_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
-  src/vm/vm.cpp
 )
 target_include_directories(curlee_coverage_r9_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r9_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r9_tests)
 add_test(NAME curlee_coverage_r9_tests COMMAND curlee_coverage_r9_tests)
 
 add_executable(curlee_coverage_r9_verification_tests
@@ -4072,29 +3848,10 @@ add_test(NAME curlee_coverage_r9_verification_tests
 
 add_executable(curlee_coverage_r9_parser_checker_tests
   tests/coverage_r9_parser_checker_tests.cpp
-  src/compiler/emitter.cpp
-  src/compiler/emitter_array.cpp
-  src/compiler/emitter_call.cpp
-  src/compiler/emitter_expr.cpp
-  src/compiler/emitter_function.cpp
-  src/compiler/emitter_operators.cpp
-  src/compiler/emitter_stmt.cpp
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/types/type_check.cpp
-  src/verification/checker.cpp
-  src/verification/cost_model.cpp
-  src/verification/ghost_unfold.cpp
-  src/verification/total_expr_pred.cpp
-  src/verification/predicate_lowering.cpp
-  src/verification/static_effects.cpp
-  src/verification/static_frames.cpp
-  src/verification/static_touches.cpp
-  src/verification/body_effects.cpp
-  src/verification/contract_static_mentions.cpp
-  src/verification/solver.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r9_parser_checker_tests PRIVATE include)
+curlee_add_build_info(curlee_coverage_r9_parser_checker_tests)
 target_link_libraries(curlee_coverage_r9_parser_checker_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r9_parser_checker_tests COMMAND curlee_coverage_r9_parser_checker_tests)
 
@@ -4112,22 +3869,20 @@ set_tests_properties(curlee_coverage_r10_tests
 add_executable(curlee_coverage_r10_lsp_tests
   tests/coverage_r10_lsp_tests.cpp
   ${CURLEE_LSP_JSON_SOURCES}
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r10_lsp_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r10_lsp_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r10_lsp_tests)
 add_test(NAME curlee_coverage_r10_lsp_tests COMMAND curlee_coverage_r10_lsp_tests)
 
 add_executable(curlee_coverage_r11_vm_types_tests
   tests/coverage_r11_vm_types_tests.cpp
-  src/vm/vm.cpp
+  ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r11_vm_types_tests PRIVATE include)
+target_link_libraries(curlee_coverage_r11_vm_types_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_r11_vm_types_tests)
 add_test(NAME curlee_coverage_r11_vm_types_tests COMMAND curlee_coverage_r11_vm_types_tests)
 
 add_executable(curlee_coverage_r12_branches_tests

@@ -165,7 +165,8 @@ static void check_types_cov_b1_p1()
                            "}"),
                     "multi-dimensional arrays are not supported");
         // Array literal elements that fail checking propagate the
-        // failure, and unsupported element types are rejected.
+        // failure, and a float literal against an Int annotation is a
+        // let-level element-kind mismatch (no implicit conversion).
         expect_diag(run_tc("fn main() -> Int {\n"
                            "  let a: [Int; 2] = [nosuch; 2];\n"
                            "  return 0;\n"
@@ -175,7 +176,8 @@ static void check_types_cov_b1_p1()
                            "  let a: [Int; 2] = [1.5; 2];\n"
                            "  return 0;\n"
                            "}"),
-                    "float arrays are out of scope");
+                    "array type mismatch in let: expected [Int; 2], got "
+                    "[F64; 2]");
 }
 
 static void check_types_cov_b1_p2()

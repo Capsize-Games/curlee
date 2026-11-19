@@ -142,8 +142,16 @@ _start:
     jmp 1b
 2:
 .L64:
-    // Common 64-bit path: set stack, deposit the handoff value, call the
-    // entry point, report the read-back, halt forever.
+    // Common 64-bit path: enable SSE (issue #314; verbatim from crt0.S),
+    // set stack, deposit the handoff value, call the entry point, report
+    // the read-back, halt forever.
+    mov %cr0, %rax
+    and $-5, %rax                 // clear CR0.EM (~4 sign-extended to 64 bits)
+    or $0x2, %rax                 // set CR0.MP
+    mov %rax, %cr0
+    mov %cr4, %rax
+    or $0x600, %rax               // CR4.OSFXSR | CR4.OSXMMEXCPT
+    mov %rax, %cr4
     movabs $__stack_top, %rsp
     xor %rbp, %rbp
 

@@ -1,0 +1,11 @@
+// A contract read with no proof that the index is in bounds is rejected.
+// expect: fail
+// error: array index out of bounds
+
+static buf: [Int; 4] = [0; 4];
+
+fn peek(i: Int) -> Int
+  [ requires buf[i] > 0; ]
+{
+  return 0;
+}

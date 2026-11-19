@@ -1,4 +1,0 @@
-fn main(p: cap python.ffi) -> Int {
-  unsafe { python_ffi.call(); }
-  return 0;
-}

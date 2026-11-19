@@ -1,0 +1,10 @@
+// A symbolic product in a contract is outside the decidable fragment, so
+// `curlee check` rejects the program instead of treating it as proven.
+// expect: fail
+// error: non-linear multiplication is not supported
+
+fn combine(x: Int, y: Int) -> Int
+  [ ensures result == x * y; ]
+{
+  return x * y;
+}

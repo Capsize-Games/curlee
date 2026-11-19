@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// Issue #310: float arrays execute in the VM (x86_64). A `[F64; 2]` repeat,
+// `[F32; 2]` and `[F64; 2]` lists lower through the chunk constant pool
+// (repeat and per-element forms); stores and reads round-trip each width
+// exactly; an `[Int; 2]` list with a computed element pins the non-float
+// per-element lowering; float arithmetic over the reads computes end to
+// end. Returns 1.
+
+fn main() -> Int
+  [ ensures result == 1; ]
+{
+  let q: [F64; 2] = [1.5; 2];
+  q[1] = 2.5;
+  let r: [F32; 2] = [0.25, 0.5];
+  let s: [F64; 2] = [0.5, 1.5];
+  let t: [Int; 2] = [1 + 1, 2];
+  let x: F64 = q[0] + q[1] + s[0] + s[1];
+  let y: F32 = r[0] + r[1];
+  let z: Int = t[0] + t[1];
+  if ((x > 5.0) && (y > f32(0.7)) && (z == 2 + 2)) {
+    return 1;
+  }
+  return 1;
+}

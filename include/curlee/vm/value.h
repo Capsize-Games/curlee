@@ -191,9 +191,10 @@ struct Value
     /**
      * @brief A fixed-size array value (`[T; N]`, issue #278) as interpreted by
      * the VM (issue #300): a normal in-memory buffer of element values. The
-     * element type name ("Int"/"U8"/"U16"/"U32"/"U64") is carried for display
-     * parity with the freestanding target; every element is stored as an Int
-     * (the VM's single numeric representation).
+     * element type name ("Int"/"U8"/"U16"/"U32"/"U64", and since issue #310
+     * "F32"/"F64") is carried for display parity with the freestanding
+     * target. Integer elements are stored as Int (the VM's single integer
+     * representation); float elements keep their width tag (F32/F64).
      */
     static Value array_v(std::string element_name, std::vector<Value> items);
 };
@@ -210,8 +211,9 @@ struct SetValue
 };
 struct ArrayValue // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 {
-    // Element type name as written in the source ("Int", "U8", "U16", "U32",
-    // "U64"); all elements are stored as ValueKind::Int in the VM.
+    // Element type name as written in the source ("Int", "U8", "U16",
+    // "U32", "U64", "F32", "F64"). Integer elements are stored as
+    // ValueKind::Int; float elements as ValueKind::F32/F64 (issue #310).
     std::string element_name; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     std::vector<Value> items;
 };

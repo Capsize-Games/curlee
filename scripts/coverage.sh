@@ -94,7 +94,11 @@ done
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$repo_root"
 
-python3 scripts/coverage_exclusions.py
+# Record the exclusion-marker count next to the coverage report so marker
+# creep is visible in CI artifacts (issue #249). Fails on unpaired or
+# unjustified markers before the expensive build starts.
+python3 scripts/coverage_exclusions.py \
+  --json-out "$out_dir/exclusion-markers.json"
 
 cmake --preset "$preset"
 cmake --build --preset "$preset"

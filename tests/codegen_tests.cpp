@@ -764,6 +764,43 @@ static void check_struct_array_unproven_guarded(const fs::path& dir)
     check_struct_array_unproven_build_and_run(fixture);
 }
 
+// Issue #343: the scalar-array half of the bounds-check correspondence.
+// Same shape as check_struct_array_unproven_build_and_run but over
+// `[Int; 8]`: the emitted C must carry the runtime bounds guard the proof
+// could not discharge, and the VM must trap on the same access.
+static void check_scalar_array_unproven_build_and_run(const fs::path& fixture)
+{
+    std::string out;
+    std::string err;
+    run_cli({"curlee", "build", "-o", "-", fixture.string()}, out, err);
+    if (out.find("curlee_bounds_guard(") == std::string::npos)
+    {
+        fail("expected a runtime bounds guard on the scalar array write");
+    }
+    std::string run_out;
+    std::string run_err;
+    const int rc =
+        run_cli({"curlee", "run", fixture.string()}, run_out, run_err);
+    if (rc == 0 ||
+        run_err.find("array index out of bounds") == std::string::npos)
+    {
+        fail("expected the VM to trap on the scalar array write");
+    }
+}
+
+// A scalar array write inside a contract-less loop whose index can pass
+// the end is accepted by plain `check` but flagged by --strict-loops,
+// then guarded at run time in both targets.
+static void check_scalar_array_unproven_guarded(const fs::path& dir)
+{
+    const fs::path fixture = dir / "scalar_array_unproven.curlee";
+    check_for_fixture(fixture, /*strict=*/false, 0,
+                      "scalar_array_unproven.curlee (plain check)");
+    check_for_fixture(fixture, /*strict=*/true, 1,
+                      "scalar_array_unproven.curlee (--strict-loops)");
+    check_scalar_array_unproven_build_and_run(fixture);
+}
+
 struct StructRejectCase
 {
     const char* fixture;
@@ -944,7 +981,7 @@ int main(int argc, char** argv) {
     // else_if_chain_nested.expected, for_loop.expected,
     // for_loop_nested.expected, for_continue.expected,
     // while_continue_ok.expected, struct_array_64.expected,
-    // struct_bool_fields.expected.
+    // struct_bool_fields.expected, float_array.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -956,7 +993,7 @@ int main(int argc, char** argv) {
           "else_if_chain", "else_if_chain_nested",
           "for_loop", "for_loop_nested",
           "for_continue", "while_continue_ok",
-          "struct_array_64", "struct_bool_fields"})
+          "struct_array_64", "struct_bool_fields", "float_array"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));
@@ -1276,6 +1313,7 @@ int main(int argc, char** argv) {
     check_struct_requires_ok(fixtures_dir);
     check_struct_bool_fields(fixtures_dir);
     check_struct_array_unproven_guarded(fixtures_dir);
+    check_scalar_array_unproven_guarded(fixtures_dir);
 
     std::cout << "OK\n";
     return 0;

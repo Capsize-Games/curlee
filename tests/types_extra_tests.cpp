@@ -328,6 +328,40 @@ fn main(v: E) -> Unit {
         expect_ok(res);
     }
 
+    // match + while: a null arm body is skipped (not crashed on) by the
+    // linearity flow walks (collect + walk) when a linear binding forces
+    // the flow pass to traverse the loop body.
+    {
+        const std::string src = R"(enum E { A; }
+        fn main(v: E, tok: @linear Int) -> Int {
+            while (true) {
+            match (v) {
+            E::A => { return 1; }
+            }
+            }
+            return 0;
+        })";
+        const auto lexed = lexer::lex(src);
+        if (std::holds_alternative<diag::Diagnostic>(lexed))
+            fail("lex failed");
+        auto parsed = parser::parse(std::get<std::vector<lexer::Token>>(lexed));
+        if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
+            fail("parse failed");
+        auto program = std::get<parser::Program>(std::move(parsed));
+        auto* while_stmt = std::get_if<parser::WhileStmt>(
+            &program.functions[0].body.stmts[0].node);
+        if (while_stmt == nullptr || while_stmt->body == nullptr ||
+            while_stmt->body->stmts.empty())
+            fail("expected while statement with a body");
+        auto* match_stmt = std::get_if<parser::MatchStmt>(
+            &while_stmt->body->stmts[0].node);
+        if (match_stmt == nullptr || match_stmt->arms.empty())
+            fail("expected match statement with one arm");
+        match_stmt->arms[0].body.reset();
+        const auto res = types::type_check(program);
+        expect_diag(res, "must be consumed exactly once");
+    }
+
     // match: non-exhaustive message formatting with multiple missing variants.
     {
         const std::string src = R"(enum E { A; B; C; }
@@ -425,7 +459,7 @@ fn main(v: E) -> Unit {
         expect_diag(res, "expects exactly 1 payload argument");
     }
 
-    // python_ffi.call requires unsafe context
+    // python_ffi.* is de-scoped from v1: rejected even with capability
     {
         const std::string src = "fn main(p: cap python.ffi) -> Unit { python_ffi.call(); }";
         const auto lexed = lexer::lex(src);
@@ -435,7 +469,7 @@ fn main(v: E) -> Unit {
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
             fail("parse failed");
         const auto res = types::type_check(std::get<parser::Program>(parsed));
-        expect_diag(res, "python_ffi.call requires an unsafe context");
+        expect_diag(res, "unknown module qualifier in call: 'python_ffi'");
     }
 
     // python_ffi.<not-call>(...) should not be treated as python_ffi.call
@@ -451,7 +485,7 @@ fn main(v: E) -> Unit {
         expect_diag(res, "unknown module qualifier in call: 'python_ffi'");
     }
 
-    // python_ffi.call stubbed args inside unsafe
+    // python_ffi.call with args inside unsafe is still rejected
     {
         const std::string src =
             "fn main(p: cap python.ffi) -> Unit { unsafe { python_ffi.call(1); } }";
@@ -462,7 +496,7 @@ fn main(v: E) -> Unit {
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
             fail("parse failed");
         const auto res = types::type_check(std::get<parser::Program>(parsed));
-        expect_diag(res, "python_ffi.call is stubbed and currently takes 0 arguments");
+        expect_diag(res, "unknown module qualifier in call: 'python_ffi'");
     }
 
     // capability types: accept cap names without dots (is_capability=true path)
@@ -1686,6 +1720,90 @@ fn main(v: E) -> Unit {
         expect_diag(
             run_tc("enum E { A(Int); } fn main() -> Int { let e: E = E::A(1); return variant_unwrap(e, E::B); }"),
             "unknown variant 'B' for enum 'E'");
+    }
+
+    // Typestates and `@linear` (issue #263).
+    {
+        const auto run_state = [](const std::string& src) -> types::TypeCheckResult
+        {
+            const auto lexed = lexer::lex(src);
+            if (std::holds_alternative<diag::Diagnostic>(lexed))
+                fail("lex failed");
+            const auto parsed = parser::parse(std::get<std::vector<lexer::Token>>(lexed));
+            if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
+                fail("parse failed");
+            return types::type_check(std::get<parser::Program>(parsed));
+        };
+
+        const std::string prelude =
+            "state File { Open, Closed }\n"
+            "extern fn open() -> File<Open>;\n"
+            "fn read(f: File<Open>) -> Int { return 0; }\n"
+            "fn close(f: File<Open>) -> File<Closed> { return f; }\n";
+
+        // Positive chain: open -> read -> close verifies.
+        expect_ok(run_state(
+            prelude +
+            "fn main() -> Int {\n"
+            "  let f: File<Open> = open();\n"
+            "  let n: Int = read(f);\n"
+            "  let g: File<Closed> = close(f);\n"
+            "  return n;\n"
+            "}\n"));
+
+        // Wrong state at a call: File<Closed> into read(File<Open>).
+        expect_diag(run_state(
+                        prelude +
+                        "fn main() -> Int {\n"
+                        "  let g: File<Closed> = close(open());\n"
+                        "  return read(g);\n"
+                        "}\n"),
+                    "use-in-wrong-state");
+
+        // Use after transition: close(f) then read(f).
+        expect_diag(run_state(
+                        prelude +
+                        "fn main() -> Int {\n"
+                        "  let f: File<Open> = open();\n"
+                        "  let g: File<Closed> = close(f);\n"
+                        "  return read(f);\n"
+                        "}\n"),
+                    "use-after-transition");
+
+        // Unknown state and missing/extra state arguments.
+        expect_diag(run_state("state File { Open, Closed }\n"
+                              "fn f(x: File<Ready>) -> Unit { return; }\n"),
+                    "unknown state");
+        expect_diag(run_state("state File { Open, Closed }\n"
+                              "fn f(x: File) -> Unit { return; }\n"),
+                    "requires exactly one state argument");
+        expect_diag(run_state("struct P { x: Int; }\n"
+                              "fn f(x: P<Open>) -> Unit { return; }\n"),
+                    "declares no states");
+
+        // `@linear`: exactly-once consumption (through a linear extern
+        // sink; `print` is capability-gated and non-linear, so it cannot
+        // serve as the consumption point).
+        expect_ok(run_state("extern fn sink(t: @linear Int) -> Unit;\n"
+                            "fn consume(tok: @linear Int) -> Unit {\n"
+                            "  sink(tok);\n"
+                            "  return;\n"
+                            "}\n"
+                            "fn main() -> Unit { return; }\n"));
+        expect_diag(run_state("extern fn sink(t: @linear Int) -> Unit;\n"
+                              "fn consume(tok: @linear Int) -> Unit {\n"
+                              "  sink(tok);\n"
+                              "  sink(tok);\n"
+                              "  return;\n"
+                              "}\n"
+                              "fn main() -> Unit { return; }\n"),
+                    "must be consumed exactly once (used 2 times)");
+        expect_diag(run_state("extern fn sink(t: @linear Int) -> Unit;\n"
+                              "fn consume(tok: @linear Int) -> Unit {\n"
+                              "  return;\n"
+                              "}\n"
+                              "fn main() -> Unit { return; }\n"),
+                    "must be consumed exactly once (never used)");
     }
     std::cout << "OK\n";
 }

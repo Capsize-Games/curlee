@@ -1,0 +1,8 @@
+// Middle module declaring an interface for its own import (issue #265).
+// The bottom-up pass skips interface conformance here (the implementation
+// only becomes visible after merging); the merged verification enforces it.
+import contract_mid_leaf;
+
+interface contract_mid_leaf {
+  fn f(x: Int) -> Int [ requires x >= 0; ensures result >= x; ];
+}

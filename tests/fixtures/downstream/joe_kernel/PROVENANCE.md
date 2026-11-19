@@ -15,7 +15,9 @@ weights as provisional calibration constants, not trained production weights.
 
 SHA-256 checksums:
 
-- `irq_snn_guard.curlee`: `caa01be68093145afe4ba971ed5c130328e721e402e26e05beb6608c56d4dba0`
+(The `state` parameter was renamed to `st` when `state` became a reserved
+word for typestate declarations; behavior is unchanged.)
+- `irq_snn_guard.curlee`: `a10930dc6e10bccc89512c1a38267542aca980125fab2c23a5eaec6462e9d045`
 - `irq_snn_guard_test.curlee`: `5843575c95c7e04875c840f3480cc534db4c258bd9dfc2ad3eb249e0d297a279`
 
 The registered `curlee_verify_irq_snn_guard` CTest reuses the normal `curlee`

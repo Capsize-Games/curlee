@@ -30,32 +30,55 @@ void Dumper::dump_program(const Program& p)
 {
     dump_imports(p);
 
-    const bool has_types = !p.structs.empty() || !p.enums.empty();
+    const bool has_types =
+        !p.structs.empty() || !p.enums.empty() || !p.states.empty();
     const bool has_decls = has_types || !p.statics.empty();
-    if (!p.imports.empty() && (has_decls || !p.functions.empty()))
+    const bool has_ifaces = !p.interfaces.empty();
+    const bool has_items = has_decls || !p.functions.empty() ||
+                           !p.equivs.empty();
+    if (!p.imports.empty() && (has_ifaces || has_items))
+    {
+        out_ << "\n";
+    }
+
+    dump_interfaces(p);
+    if (has_ifaces && has_items)
     {
         out_ << "\n";
     }
 
     dump_struct_decls(p);
-    if (!p.structs.empty() && !p.enums.empty())
+    if (!p.structs.empty() && (!p.enums.empty() || !p.states.empty()))
     {
         out_ << "\n";
     }
 
     dump_enum_decls(p);
+    if (!p.enums.empty() && !p.states.empty())
+    {
+        out_ << "\n";
+    }
+
+    dump_state_decls(p);
     if (has_types && !p.statics.empty())
     {
         out_ << "\n";
     }
 
     dump_static_decls(p);
-    if ((has_types || !p.statics.empty()) && !p.functions.empty())
+    const bool has_code = !p.functions.empty() || !p.equivs.empty();
+    if ((has_types || !p.statics.empty()) && has_code)
     {
         out_ << "\n";
     }
 
     dump_functions(p);
+    if (!p.functions.empty() && !p.equivs.empty())
+    {
+        out_ << "\n";
+    }
+
+    dump_equiv_decls(p);
 }
 
 void Dumper::dump_imports(const Program& p)
@@ -79,6 +102,43 @@ void Dumper::dump_imports(const Program& p)
     }
 }
 
+void Dumper::dump_interfaces(const Program& p)
+{
+    for (const auto& i : p.interfaces)
+    {
+        out_ << "interface ";
+        for (std::size_t k = 0; k < i.path.size(); ++k)
+        {
+            out_ << i.path[k];
+            if (k + 1 < i.path.size())
+            {
+                out_ << ".";
+            }
+        }
+        out_ << " {\n";
+        for (const auto& e : i.entries)
+        {
+            dump_interface_entry(e);
+        }
+        out_ << "}\n";
+    }
+}
+
+void Dumper::dump_interface_entry(const Function& f)
+{
+    // Entries are body-less declarations spelled without `extern`:
+    // `fn name(params) -> Ret [contracts];`.
+    out_ << "fn " << f.name << "(";
+    dump_function_params(f);
+    if (f.return_type.has_value())
+    {
+        out_ << " -> ";
+        dump_type(*f.return_type);
+    }
+    dump_function_contract(f);
+    out_ << " ;\n";
+}
+
 void Dumper::dump_struct_decls(const Program& p)
 {
     dump_separated(out_, p.structs,
@@ -91,6 +151,26 @@ void Dumper::dump_enum_decls(const Program& p)
                    [this](const EnumDecl& e) { dump_enum_decl(e); });
 }
 
+void Dumper::dump_state_decls(const Program& p)
+{
+    dump_separated(out_, p.states,
+                   [this](const StateDecl& s) { dump_state_decl(s); });
+}
+
+void Dumper::dump_state_decl(const StateDecl& s)
+{
+    out_ << "state " << s.name << " {";
+    for (std::size_t i = 0; i < s.states.size(); ++i)
+    {
+        out_ << " " << s.states[i];
+        if (i + 1 < s.states.size())
+        {
+            out_ << ",";
+        }
+    }
+    out_ << " }\n";
+}
+
 void Dumper::dump_static_decls(const Program& p)
 {
     dump_separated(out_, p.statics,
@@ -101,6 +181,40 @@ void Dumper::dump_functions(const Program& p)
 {
     dump_separated(out_, p.functions,
                    [this](const Function& f) { dump_function(f); });
+}
+
+void Dumper::dump_equiv_decls(const Program& p)
+{
+    dump_separated(out_, p.equivs,
+                   [this](const EquivDecl& e) { dump_equiv_decl(e); });
+}
+
+void Dumper::dump_equiv_decl(const EquivDecl& e)
+{
+    out_ << "equiv " << e.lhs << " == " << e.rhs;
+    if (!e.bound_vars.empty())
+    {
+        out_ << " forall ";
+        for (std::size_t i = 0; i < e.bound_vars.size(); ++i)
+        {
+            out_ << e.bound_vars[i].name;
+            if (e.bound_vars[i].type.has_value())
+            {
+                out_ << ": ";
+                dump_type(*e.bound_vars[i].type);
+            }
+            if (i + 1 < e.bound_vars.size())
+            {
+                out_ << ", ";
+            }
+        }
+        if (e.guard.has_value())
+        {
+            out_ << " where ";
+            dump_pred(*e.guard);
+        }
+    }
+    out_ << ";";
 }
 
 void Dumper::dump_type(const TypeName& t)
@@ -226,6 +340,10 @@ void Dumper::dump_function_params(const Function& f)
     {
         const auto& p = f.params[i];
         out_ << p.name << ": ";
+        if (p.is_linear)
+        {
+            out_ << "@linear ";
+        }
         dump_type(p.type);
         if (p.refinement.has_value())
         {

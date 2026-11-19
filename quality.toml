@@ -3,13 +3,17 @@ dirs = ["stdlib", "examples", "tests"]
 suffixes = [".curlee"]
 # Compiler test inputs are not held to these standards: they include
 # programs that do not parse, `requires true` and other contracts that the
-# tests read as they are, and generated samples.
+# tests read as they are, and generated samples. The external-proofs
+# corpus (issue #244) is textbook material, including intentionally
+# failing programs, so it is scanned as verification input, not style
+# input.
 exclude = [
     "tests/fixtures",
     "tests/codegen",
     "tests/fuzz_regressions",
     "tests/contracts",
     "tests/correct_samples",
+    "tests/external_proofs",
 ]
 
 [ledgers]

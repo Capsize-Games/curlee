@@ -86,11 +86,12 @@ static void check_types_cov_b7_p1()
         expect_diag(run_tc("fn f(x: Int) -> Int { return x; }\n"
                            "fn main() -> Int { return f(nosuch); }"),
                     "unknown name 'nosuch'");
-        // python_ffi.call without the capability names it.
+        // python_ffi.call is de-scoped: unknown qualifier, no
+        // capability check.
         expect_diag(run_tc("fn main() -> Unit {\n"
                            "  unsafe { python_ffi.call(); }\n"
                            "}"),
-                    "missing capability value 'python.ffi'");
+                    "unknown module qualifier in call: 'python_ffi'");
         // Conversion builtins accept Int, F32, and F64 arguments.
         expect_ok(run_tc("fn main() -> F32 { return f32(1); }"));
         expect_ok(run_tc("fn main() -> F64 { return f64(1.5); }"));

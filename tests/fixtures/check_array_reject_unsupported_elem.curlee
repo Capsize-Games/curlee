@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
 //
-// Issue #278 expected-fail: array element types are restricted to the
-// freestanding storable core types (Int/U8/U16/U32/U64); Bool arrays are out
-// of the MVP scope. Expected error:
-//   "array element type 'Bool' is not supported (expected Int, U8, U16, U32 or
-//    U64)"
+// Issue #278 expected-fail: array element types are the freestanding
+// storable core types (Int/U8/U16/U32/U64/F32/F64, the last two since
+// issue #310); Bool arrays are out of scope. Expected error:
+//   "array element type 'Bool' is not supported (expected Int, U8, U16,
+//    U32, U64, F32, F64 or a struct with only those field types)"
 
 fn main() -> Int {
   let q: [Bool; 8] = [true; 8];

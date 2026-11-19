@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+#include <curlee/lexer/lexer.h>
+#include <curlee/parser/parser.h>
 using curlee::lexer::TokenKind;
 
 static void check_checker_internal_case_001()
@@ -352,6 +354,872 @@ static void check_checker_internal_case_006(curlee::verification::Verifier& v)
     }
 }
 
+static void check_checker_internal_case_007()
+{
+    // ingest_min_max decodes an ingested payload's exact min/max
+    // (issue #312) through the private helper directly: a real payload
+    // runs the loop (including two's-complement negatives), while every
+    // non-ingest shape stays nullopt. Surface programs can never feed
+    // the loop (a `const` ingest is rejected at resolve; a mutable
+    // ingest decodes through ingest_exact_values first), so only a
+    // hand-built literal reaches it.
+    using curlee::verification::Verifier;
+    const curlee::source::Span s{.start = 0, .end = 1};
+    {
+        curlee::parser::ArrayLiteralExpr lit;
+        lit.is_ingest = true;
+        lit.ingest_elements = {3u, 1u, 4u};
+        const auto init = make_expr(s, std::move(lit));
+        const auto bounds = Verifier::ingest_min_max(init);
+        if (!bounds.has_value() || bounds->first != 1 || bounds->second != 4)
+        {
+            fail("expected ingest_min_max to decode {3, 1, 4} as [1, 4]");
+        }
+    }
+    {
+        // All-bits-set reinterprets as -1.
+        curlee::parser::ArrayLiteralExpr lit;
+        lit.is_ingest = true;
+        lit.ingest_elements = {0xFFFFFFFFFFFFFFFFu};
+        const auto init = make_expr(s, std::move(lit));
+        const auto bounds = Verifier::ingest_min_max(init);
+        if (!bounds.has_value() || bounds->first != -1 || bounds->second != -1)
+        {
+            fail("expected ingest_min_max to decode all-bits-set as -1");
+        }
+    }
+    {
+        // An empty payload stays nullopt.
+        curlee::parser::ArrayLiteralExpr lit;
+        lit.is_ingest = true;
+        const auto init = make_expr(s, std::move(lit));
+        if (Verifier::ingest_min_max(init).has_value())
+        {
+            fail("expected ingest_min_max(empty ingest) nullopt");
+        }
+    }
+    {
+        // A repeat fill is not ingested: nullopt without the loop.
+        curlee::parser::ArrayLiteralExpr lit;
+        lit.value = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+        const auto init = make_expr(s, std::move(lit));
+        if (Verifier::ingest_min_max(init).has_value())
+        {
+            fail("expected ingest_min_max(repeat) nullopt");
+        }
+    }
+    {
+        // A non-array initializer stays nullopt.
+        const auto init =
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "0"});
+        if (Verifier::ingest_min_max(init).has_value())
+        {
+            fail("expected ingest_min_max(scalar) nullopt");
+        }
+    }
+}
+
+static void check_checker_internal_case_008()
+{
+    // Surface-unreachable retrack and state-table arms, driven directly
+    // (issues #263, #312): the verifier only runs on programs that pass
+    // type checking, so state-incompatible stores, unknown callees and
+    // member callees never reach these paths from source.
+    using curlee::verification::Verifier;
+    const curlee::source::Span s{.start = 0, .end = 1};
+
+    curlee::types::TypeInfo globals_info;
+    Verifier v(globals_info);
+
+    curlee::parser::StateDecl file_decl;
+    file_decl.span = s;
+    file_decl.name = "File";
+    file_decl.states = {"Open", "Closed"};
+    v.state_decls_.emplace("File", &file_decl);
+    v.state_code_exprs_.emplace("Open", v.solver_.context().int_val(0));
+    v.state_code_exprs_.emplace("Closed", v.solver_.context().int_val(1));
+
+    auto file_type = [&](std::string_view st) {
+        curlee::parser::TypeName t;
+        t.span = s;
+        t.name = "File";
+        t.type_arg = st;
+        t.state_args = {st};
+        return t;
+    };
+    auto int_type = [&]() {
+        curlee::parser::TypeName t;
+        t.span = s;
+        t.name = "Int";
+        return t;
+    };
+    auto name_expr = [&](std::string_view name) {
+        return make_expr(s, curlee::parser::NameExpr{.name = name});
+    };
+    auto name_pred = [&](std::string_view name) {
+        return make_pred(s, curlee::parser::PredName{.name = name});
+    };
+
+    // state_of_typename: known, missing argument, unknown machine,
+    // unknown state.
+    {
+        if (v.state_of_typename(file_type("Open")) != "Open")
+        {
+            fail("expected state_of_typename(File<Open>) == Open");
+        }
+        curlee::parser::TypeName bare;
+        bare.span = s;
+        bare.name = "File";
+        if (!v.state_of_typename(bare).empty())
+        {
+            fail("expected state_of_typename(File) empty");
+        }
+        if (!v.state_of_typename(int_type()).empty())
+        {
+            fail("expected state_of_typename(Int) empty");
+        }
+        if (!v.state_of_typename(file_type("Bogus")).empty())
+        {
+            fail("expected state_of_typename(File<Bogus>) empty");
+        }
+    }
+
+    // declared_state_of: arity, unknown machine, hit, miss.
+    {
+        curlee::parser::TypeName multi = file_type("Open");
+        multi.state_args = {"Open", "Closed"};
+        if (v.declared_state_of(multi).has_value())
+        {
+            fail("expected declared_state_of to reject two states");
+        }
+        curlee::parser::TypeName unknown;
+        unknown.span = s;
+        unknown.name = "Nope";
+        unknown.state_args = {"Open"};
+        if (v.declared_state_of(unknown).has_value())
+        {
+            fail("expected declared_state_of to reject unknown machines");
+        }
+        if (v.declared_state_of(file_type("Open")) != "Open")
+        {
+            fail("expected declared_state_of(File<Open>) == Open");
+        }
+        if (v.declared_state_of(file_type("Bogus")).has_value())
+        {
+            fail("expected declared_state_of(File<Bogus>) empty");
+        }
+    }
+
+    // A stateful callee signature and a plain one for the call paths.
+    curlee::parser::Function close_decl;
+    close_decl.name = "close";
+    close_decl.return_type = file_type("Closed");
+    close_decl.params.push_back(curlee::parser::Function::Param{
+        .span = s, .name = "f", .type = file_type("Open")});
+    curlee::verification::FunctionSig close_sig;
+    close_sig.decl = &close_decl;
+    close_sig.params = {curlee::types::TypeKind::Struct};
+    close_sig.result = curlee::types::TypeKind::Struct;
+    v.functions_.emplace("close", close_sig);
+
+    curlee::parser::Function plain_decl;
+    plain_decl.name = "plain";
+    plain_decl.return_type = int_type();
+    plain_decl.params.push_back(curlee::parser::Function::Param{
+        .span = s, .name = "x", .type = int_type()});
+    curlee::verification::FunctionSig plain_sig;
+    plain_sig.decl = &plain_decl;
+    plain_sig.params = {curlee::types::TypeKind::Int};
+    plain_sig.result = curlee::types::TypeKind::Int;
+    v.functions_.emplace("plain", plain_sig);
+
+    auto state_call = [&](std::string_view callee, std::string_view arg) {
+        curlee::parser::CallExpr call;
+        call.callee = make_expr_ptr(name_expr(callee));
+        call.args.push_back(name_expr(arg));
+        return call;
+    };
+
+    // retrack_state_name_assignment: untracked target is left alone.
+    {
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = name_expr("h");
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.contains("f"))
+        {
+            fail("expected untracked targets to stay untracked");
+        }
+    }
+    // A name from an untracked source keeps the old state.
+    {
+        v.state_vars_.insert_or_assign("f", "Open");
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = name_expr("x");
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected an untracked source to keep the target state");
+        }
+    }
+    // Self-assignment is a no-op.
+    {
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = name_expr("f");
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected self-assignment to keep the state");
+        }
+    }
+    // A tracked source transfers its state.
+    {
+        v.state_vars_.insert_or_assign("h", "Closed");
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = name_expr("h");
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Closed")
+        {
+            fail("expected a tracked source to transfer its state");
+        }
+        v.state_vars_.insert_or_assign("f", "Open");
+        v.state_vars_.erase("h");
+    }
+    // A member callee is not a resolvable call: left alone.
+    {
+        curlee::parser::MemberExpr mem;
+        mem.base = make_expr_ptr(name_expr("m"));
+        mem.member = "close";
+        curlee::parser::CallExpr call;
+        call.callee = make_expr_ptr(make_expr(s, std::move(mem)));
+        call.args.push_back(name_expr("f"));
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = make_expr(s, std::move(call));
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected a member callee to leave the target alone");
+        }
+    }
+    // An unknown callee leaves the target alone.
+    {
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = make_expr(s, state_call("nope", "f"));
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected an unknown callee to leave the target alone");
+        }
+    }
+    // A seam entry without a declaration leaves the target alone.
+    {
+        curlee::verification::FunctionSig seam_sig;
+        seam_sig.decl = nullptr;
+        seam_sig.params = {curlee::types::TypeKind::Struct};
+        seam_sig.result = curlee::types::TypeKind::Struct;
+        v.functions_.emplace("seam", seam_sig);
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = make_expr(s, state_call("seam", "f"));
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected a declaration-less callee to leave the target alone");
+        }
+    }
+    // A callee without a return type leaves the target alone.
+    {
+        curlee::parser::Function noreturn_decl;
+        noreturn_decl.name = "noreturn";
+        noreturn_decl.params.push_back(curlee::parser::Function::Param{
+            .span = s, .name = "f", .type = file_type("Open")});
+        curlee::verification::FunctionSig noreturn_sig;
+        noreturn_sig.decl = &noreturn_decl;
+        noreturn_sig.params = {curlee::types::TypeKind::Struct};
+        noreturn_sig.result = curlee::types::TypeKind::Struct;
+        v.functions_.emplace("noreturn", noreturn_sig);
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = make_expr(s, state_call("noreturn", "f"));
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected a return-less callee to leave the target alone");
+        }
+    }
+    // A non-stateful result leaves the target alone.
+    {
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = make_expr(s, state_call("plain", "f"));
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected a non-stateful result to leave the target alone");
+        }
+    }
+    // A stateful result rebinds the target.
+    {
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = make_expr(s, state_call("close", "f"));
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Closed")
+        {
+            fail("expected a stateful result to rebind the target");
+        }
+        v.state_vars_.insert_or_assign("f", "Open");
+    }
+    // A non-name, non-call right-hand side leaves the target alone.
+    {
+        curlee::parser::AssignStmt assign;
+        assign.name = "f";
+        assign.value = make_expr(s, curlee::parser::IntExpr{.lexeme = "0"});
+        v.retrack_state_name_assignment(assign);
+        if (v.state_vars_.at("f") != "Open")
+        {
+            fail("expected a literal to leave the tracked target alone");
+        }
+    }
+
+    // call_result_state mirrors the assignment table.
+    {
+        if (v.call_result_state(state_call("close", "f")) != "Closed")
+        {
+            fail("expected call_result_state(close) == Closed");
+        }
+        if (!v.call_result_state(state_call("plain", "f")).empty())
+        {
+            fail("expected call_result_state(plain) empty");
+        }
+        if (!v.call_result_state(state_call("nope", "f")).empty())
+        {
+            fail("expected call_result_state(unknown) empty");
+        }
+        curlee::parser::CallExpr non_name;
+        non_name.callee =
+            make_expr_ptr(make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+        if (!v.call_result_state(non_name).empty())
+        {
+            fail("expected call_result_state(non-name) empty");
+        }
+    }
+
+    // state_call_target and match_state_predicate shapes.
+    {
+        if (v.state_call_target(name_pred("f")).has_value())
+        {
+            fail("expected state_call_target(non-call) empty");
+        }
+        curlee::parser::PredCall zero;
+        zero.callee = "state";
+        if (v.state_call_target(make_pred(s, std::move(zero))).has_value())
+        {
+            fail("expected state_call_target(state()) empty");
+        }
+        curlee::parser::PredCall one;
+        one.callee = "state";
+        one.args.push_back(name_pred("f"));
+        if (v.state_call_target(make_pred(s, std::move(one))) != "f")
+        {
+            fail("expected state_call_target(state(f)) == f");
+        }
+        auto binary = [&](curlee::lexer::TokenKind op, curlee::parser::Pred lhs,
+                           curlee::parser::Pred rhs) {
+            curlee::parser::PredBinary bin;
+            bin.op = op;
+            bin.lhs = make_pred_ptr(std::move(lhs));
+            bin.rhs = make_pred_ptr(std::move(rhs));
+            return make_pred(s, std::move(bin));
+        };
+        using curlee::lexer::TokenKind;
+        if (v.match_state_predicate(name_pred("x")).has_value())
+        {
+            fail("expected match_state_predicate(non-binary) empty");
+        }
+        curlee::parser::PredCall st;
+        st.callee = "state";
+        st.args.push_back(name_pred("f"));
+        if (v.match_state_predicate(
+                    binary(TokenKind::Less, make_pred(s, std::move(st)),
+                           name_pred("Open")))
+                .has_value())
+        {
+            fail("expected match_state_predicate(non-eq) empty");
+        }
+        // state(f) == Open discharges on the literal side.
+        {
+            curlee::parser::PredCall lhs;
+            lhs.callee = "state";
+            lhs.args.push_back(name_pred("f"));
+            const auto sp = v.match_state_predicate(
+                binary(TokenKind::EqualEqual, make_pred(s, std::move(lhs)),
+                       name_pred("Open")));
+            if (!sp.has_value() || sp->var != "f" || sp->state != "Open" ||
+                sp->negated)
+            {
+                fail("expected state(f) == Open to discharge");
+            }
+        }
+        // Open == state(f) discharges on the call side.
+        {
+            curlee::parser::PredCall rhs;
+            rhs.callee = "state";
+            rhs.args.push_back(name_pred("f"));
+            const auto sp = v.match_state_predicate(
+                binary(TokenKind::EqualEqual, name_pred("Open"),
+                       make_pred(s, std::move(rhs))));
+            if (!sp.has_value() || sp->var != "f" || sp->state != "Open" ||
+                sp->negated)
+            {
+                fail("expected Open == state(f) to discharge");
+            }
+        }
+        // state(f) != Open negates.
+        {
+            curlee::parser::PredCall lhs;
+            lhs.callee = "state";
+            lhs.args.push_back(name_pred("f"));
+            const auto sp = v.match_state_predicate(
+                binary(TokenKind::BangEqual, make_pred(s, std::move(lhs)),
+                       name_pred("Open")));
+            if (!sp.has_value() || !sp->negated)
+            {
+                fail("expected state(f) != Open to negate");
+            }
+        }
+        // state(f) == state(g) is not a predicate: no literal side.
+        {
+            curlee::parser::PredCall lhs;
+            lhs.callee = "state";
+            lhs.args.push_back(name_pred("f"));
+            curlee::parser::PredCall rhs;
+            rhs.callee = "state";
+            rhs.args.push_back(name_pred("g"));
+            if (v.match_state_predicate(
+                        binary(TokenKind::EqualEqual, make_pred(s, std::move(lhs)),
+                               make_pred(s, std::move(rhs))))
+                    .has_value())
+            {
+                fail("expected state(f) == state(g) to stay undischarged");
+            }
+        }
+        // x == Open is not a predicate: no call side.
+        {
+            if (v.match_state_predicate(binary(TokenKind::EqualEqual,
+                                               name_pred("x"), name_pred("Open")))
+                    .has_value())
+            {
+                fail("expected x == Open to stay undischarged");
+            }
+        }
+    }
+}
+
+static void check_checker_internal_case_009()
+{
+    // Milestone executor arms that surface programs cannot reach
+    // (issues #264, #266): physical/port bodies need capabilities that
+    // equivalence signatures reject, and several validator pre-checks
+    // only trigger on hand-built programs that bypass type checking.
+    using curlee::verification::Verifier;
+    const curlee::source::Span s{.start = 0, .end = 1};
+
+    curlee::types::TypeInfo globals_info;
+    Verifier v(globals_info);
+
+    auto int_fn = [&](std::string_view name, curlee::parser::Block body) {
+        curlee::parser::Function f;
+        f.name = name;
+        f.return_type = curlee::parser::TypeName{.span = s, .name = "Int"};
+        f.body = std::move(body);
+        return f;
+    };
+    auto ret = [&](curlee::parser::Expr value) {
+        curlee::parser::Stmt stmt;
+        stmt.span = s;
+        stmt.node = curlee::parser::ReturnStmt{.value = std::move(value)};
+        return stmt;
+    };
+    auto name_expr = [&](std::string_view name) {
+        return make_expr(s, curlee::parser::NameExpr{.name = name});
+    };
+
+    // equiv_body_issue: a second violation in one body takes the
+    // already-found early exit.
+    {
+        curlee::parser::CallExpr first;
+        first.callee = make_expr_ptr(name_expr("g"));
+        first.args.push_back(name_expr("x"));
+        curlee::parser::CallExpr second;
+        second.callee = make_expr_ptr(name_expr("h"));
+        second.args.push_back(name_expr("x"));
+        curlee::parser::Block body;
+        body.span = s;
+        curlee::parser::Stmt stmt;
+        stmt.span = s;
+        curlee::parser::BinaryExpr add;
+        add.op = curlee::lexer::TokenKind::Plus;
+        add.lhs = make_expr_ptr(make_expr(s, std::move(first)));
+        add.rhs = make_expr_ptr(make_expr(s, std::move(second)));
+        stmt.node = curlee::parser::ReturnStmt{
+            .value = make_expr(s, std::move(add))};
+        body.stmts.push_back(std::move(stmt));
+        auto f = int_fn("twocalls", std::move(body));
+        const auto issue = v.equiv_body_issue(f);
+        if (!issue.has_value())
+        {
+            fail("expected two calls to fail the fragment");
+        }
+    }
+    // equiv_body_issue: physical, port and runtime bodies are outside
+    // the fragment even without any call.
+    {
+        auto body_with = [&](curlee::parser::Expr value) {
+            curlee::parser::Block body;
+            body.span = s;
+            body.stmts.push_back(ret(std::move(value)));
+            return body;
+        };
+        curlee::parser::PhysReadExpr phys;
+        phys.base = make_expr_ptr(name_expr("p"));
+        if (!v.equiv_body_issue(int_fn("phys", body_with(make_expr(
+                                                   s, std::move(phys)))))
+                 .has_value())
+        {
+            fail("expected a phys body to fail the fragment");
+        }
+        curlee::parser::PortIOExpr port;
+        port.op = "port_inb";
+        port.port = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "96"}));
+        if (!v.equiv_body_issue(int_fn("port", body_with(make_expr(
+                                                   s, std::move(port)))))
+                 .has_value())
+        {
+            fail("expected a port body to fail the fragment");
+        }
+        curlee::parser::RuntimePhysReadExpr rpr;
+        rpr.op = "phys_read_u8";
+        rpr.addr = make_expr_ptr(
+            make_expr(s, curlee::parser::IntExpr{.lexeme = "0"}));
+        if (!v.equiv_body_issue(int_fn("rpr", body_with(make_expr(
+                                                   s, std::move(rpr)))))
+                 .has_value())
+        {
+            fail("expected a runtime-phys body to fail the fragment");
+        }
+        curlee::parser::AddrOfExpr addr;
+        addr.target = make_expr_ptr(name_expr("q"));
+        if (!v.equiv_body_issue(int_fn("addr", body_with(make_expr(
+                                                   s, std::move(addr)))))
+                 .has_value())
+        {
+            fail("expected an addr-of body to fail the fragment");
+        }
+    }
+    // equiv_body_issue: reading module-level state is outside the
+    // fragment (the global table drives the literal side).
+    {
+        v.globals_.emplace("c", curlee::verification::GlobalMeta{});
+        curlee::parser::Block body;
+        body.span = s;
+        curlee::parser::BinaryExpr add;
+        add.op = curlee::lexer::TokenKind::Plus;
+        add.lhs = make_expr_ptr(name_expr("x"));
+        add.rhs = make_expr_ptr(name_expr("c"));
+        body.stmts.push_back(ret(make_expr(s, std::move(add))));
+        auto f = int_fn("readsglobal", std::move(body));
+        const auto issue = v.equiv_body_issue(f);
+        if (!issue.has_value())
+        {
+            fail("expected a global read to fail the fragment");
+        }
+        v.globals_.clear();
+    }
+    // exec_equiv_side_block: a nested block fails closed without
+    // diagnostics of its own.
+    {
+        curlee::verification::FunctionSig sig;
+        sig.result = curlee::types::TypeKind::Int;
+        curlee::parser::Block inner;
+        inner.span = s;
+        curlee::parser::BlockStmt block;
+        block.block = std::make_unique<curlee::parser::Block>(std::move(inner));
+        curlee::parser::Block body;
+        body.span = s;
+        curlee::parser::Stmt stmt;
+        stmt.span = s;
+        stmt.node = std::move(block);
+        body.stmts.push_back(std::move(stmt));
+        Verifier::EquivSide side;
+        if (v.exec_equiv_side_block(body, sig, side))
+        {
+            fail("expected a nested block to fail execution");
+        }
+    }
+    // exec_equiv_side_block: running off the end without a return
+    // succeeds with no return value.
+    {
+        curlee::verification::FunctionSig sig;
+        sig.result = curlee::types::TypeKind::Int;
+        curlee::verification::FunctionSig saved;
+        saved.result = curlee::types::TypeKind::Int;
+        v.current_function_ = saved;
+        curlee::parser::Block body;
+        body.span = s;
+        curlee::parser::Stmt stmt;
+        stmt.span = s;
+        stmt.node = curlee::parser::ExprStmt{
+            .expr = make_expr(s, curlee::parser::IntExpr{.lexeme = "1"})};
+        body.stmts.push_back(std::move(stmt));
+        Verifier::EquivSide side;
+        if (!v.exec_equiv_side_block(body, sig, side) || side.returned)
+        {
+            fail("expected fall-off-the-end to succeed without a return");
+        }
+        v.current_function_.reset();
+    }
+    // lower_equiv_guard: a bound-count mismatch fails before lowering.
+    {
+        curlee::parser::Function f;
+        f.name = "g";
+        f.params.push_back(curlee::parser::Function::Param{
+            .span = s,
+            .name = "x",
+            .type = curlee::parser::TypeName{.span = s, .name = "Int"}});
+        curlee::parser::EquivDecl e;
+        e.lhs = "g";
+        e.rhs = "g";
+        e.guard = make_pred(s, curlee::parser::PredBool{.value = true});
+        curlee::verification::FunctionSig sig;
+        sig.result = curlee::types::TypeKind::Int;
+        const auto issue = v.lower_equiv_guard(e, f, sig);
+        if (!issue.has_value())
+        {
+            fail("expected a bound-count mismatch to fail the guard");
+        }
+    }
+    // equiv_array_info_equal: every field participates.
+    {
+        using curlee::verification::ArrayRefInfo;
+        using curlee::types::TypeKind;
+        const ArrayRefInfo base{.elem_kind = TypeKind::Int,
+                                .len = 4,
+                                .is_slice = false,
+                                .is_mut = false};
+        if (!v.equiv_array_info_equal(base, base))
+        {
+            fail("expected identical array info to match");
+        }
+        if (!v.equiv_array_info_equal(std::nullopt, std::nullopt))
+        {
+            fail("expected empty array info to match");
+        }
+        if (v.equiv_array_info_equal(base, std::nullopt) ||
+            v.equiv_array_info_equal(std::nullopt, base))
+        {
+            fail("expected half-empty array info to mismatch");
+        }
+        ArrayRefInfo other = base;
+        other.elem_kind = TypeKind::Bool;
+        if (v.equiv_array_info_equal(base, other))
+        {
+            fail("expected elem-kind mismatch to fail");
+        }
+        other = base;
+        other.len = 8;
+        if (v.equiv_array_info_equal(base, other))
+        {
+            fail("expected length mismatch to fail");
+        }
+        other = base;
+        other.is_slice = true;
+        if (v.equiv_array_info_equal(base, other))
+        {
+            fail("expected slice mismatch to fail");
+        }
+        other = base;
+        other.is_mut = true;
+        if (v.equiv_array_info_equal(base, other))
+        {
+            fail("expected mutability mismatch to fail");
+        }
+    }
+    // check_equiv_decl: unknown sides and missing signatures fail
+    // before any solving.
+    {
+        curlee::parser::Program prog;
+        curlee::parser::EquivDecl e;
+        e.lhs = "nope";
+        e.rhs = "alsono";
+        const auto before = v.diags_.size();
+        v.check_equiv_decl(e, prog);
+        if (v.diags_.size() != before + 1)
+        {
+            fail("expected an unknown-side equiv diagnostic");
+        }
+        v.diags_.clear();
+        curlee::parser::Function Mast;
+        Mast.name = "a";
+        curlee::parser::Function Mb;
+        Mb.name = "b";
+        prog.functions.push_back(std::move(Mast));
+        prog.functions.push_back(std::move(Mb));
+        e.lhs = "a";
+        e.rhs = "b";
+        v.check_equiv_decl(e, prog);
+        if (v.diags_.empty())
+        {
+            fail("expected a missing-signature equiv diagnostic");
+        }
+        v.diags_.clear();
+    }
+}
+
+static curlee::parser::Program parse_internal_or_fail(const std::string& src,
+                                                       const char* what)
+{
+    // The program borrows the source text: the caller must keep `src`
+    // alive as long as the program is used (function-static storage
+    // below).
+    const auto lexed = curlee::lexer::lex(src);
+    if (!std::holds_alternative<std::vector<curlee::lexer::Token>>(lexed))
+    {
+        fail(std::string("lex failed for ") + what);
+    }
+    // Tokens borrow the source too: keep them alive through parsing.
+    const auto tokens =
+        std::get<std::vector<curlee::lexer::Token>>(lexed);
+    auto parsed = curlee::parser::parse(tokens);
+    if (!std::holds_alternative<curlee::parser::Program>(parsed))
+    {
+        fail(std::string("parse failed for ") + what);
+    }
+    return std::get<curlee::parser::Program>(std::move(parsed));
+}
+
+static void check_checker_internal_case_011()
+{
+    // check_equiv_decl arms that need programs type checking cannot
+    // produce (issues #264, #266): signature mismatches, a body error
+    // the executor re-reports (deduplicated), and an unlowerable return.
+    using curlee::verification::Verifier;
+    const curlee::source::Span s{.start = 0, .end = 1};
+
+    // An out-of-bounds store is re-reported by the executor, so the
+    // declaration bails out after discarding the duplicate.
+    {
+        curlee::types::TypeInfo info;
+        Verifier v(info);
+        static const std::string oob_src =
+            "fn a(x: &[Int; 4]) -> Int {\n"
+            "  let q: [Int; 4] = [0; 4];\n"
+            "  q[9] = 1;\n"
+            "  return x[0];\n"
+            "}\n"
+            "fn b(x: &[Int; 4]) -> Int {\n"
+            "  return x[0];\n"
+            "}\n"
+            "equiv a == b forall v;\n";
+        auto prog = parse_internal_or_fail(oob_src, "oob equiv");
+        const auto ghosts =
+            curlee::verification::unfoldable_ghost_bodies(prog);
+        for (const auto& f : prog.functions)
+        {
+            v.register_signature(f, ghosts);
+        }
+        v.contract_table_ = curlee::verification::build_milestone_contract_table(prog);
+        // The store is genuinely diagnosable: the per-function check
+        // flags it.
+        v.check_function(prog.functions[0]);
+        bool saw_oob = false;
+        for (const auto& d : v.diags_)
+        {
+            if (d.message.find("array index out of bounds") != std::string::npos)
+            {
+                saw_oob = true;
+            }
+        }
+        if (!saw_oob)
+        {
+            fail("expected check_function to flag the oob store");
+        }
+        v.diags_.clear();
+        // The declaration run re-reports the same store through the
+        // executor, recognizes the duplicate, and discards it: a clean
+        // declaration despite the failing body.
+        v.check_equiv_decl(prog.equivs[0], prog);
+        if (!v.diags_.empty())
+        {
+            fail("expected dedup to discard the re-reported oob store");
+        }
+    }
+    // Signature mismatches the parser accepts but the milestone
+    // rejects: array length and mutability.
+    {
+        curlee::types::TypeInfo info;
+        Verifier v(info);
+        static const std::string mismatch_src =
+            "fn a(x: &[Int; 4]) -> Int {\n"
+            "  return x[0];\n"
+            "}\n"
+            "fn b(x: &[Int; 8]) -> Int {\n"
+            "  return x[0];\n"
+            "}\n"
+            "equiv a == b forall v;\n";
+        auto prog = parse_internal_or_fail(mismatch_src, "len-mismatched equiv");
+        const auto ghosts =
+            curlee::verification::unfoldable_ghost_bodies(prog);
+        for (const auto& f : prog.functions)
+        {
+            v.register_signature(f, ghosts);
+        }
+        v.contract_table_ = curlee::verification::build_milestone_contract_table(prog);
+        v.check_equiv_decl(prog.equivs[0], prog);
+        if (v.diags_.empty())
+        {
+            fail("expected a length-mismatched equiv diagnostic");
+        }
+        v.diags_.clear();
+    }
+    // An unlowerable return fails the executor without diagnostics of
+    // its own elsewhere.
+    {
+        curlee::types::TypeInfo info;
+        Verifier v(info);
+        curlee::parser::Function f;
+        f.name = "u";
+        f.return_type = curlee::parser::TypeName{.span = s, .name = "Int"};
+        f.params.push_back(curlee::parser::Function::Param{
+            .span = s,
+            .name = "x",
+            .type = curlee::parser::TypeName{.span = s, .name = "Int"}});
+        curlee::parser::Block body;
+        body.span = s;
+        curlee::parser::Stmt stmt;
+        stmt.span = s;
+        stmt.node = curlee::parser::ReturnStmt{
+            .value = make_expr(s, curlee::parser::NameExpr{.name = "nope"})};
+        body.stmts.push_back(std::move(stmt));
+        curlee::verification::FunctionSig sig;
+        sig.decl = &f;
+        sig.params = {curlee::types::TypeKind::Int};
+        sig.result = curlee::types::TypeKind::Int;
+        curlee::verification::Verifier::EquivSide side;
+        if (v.exec_equiv_side_block(body, sig, side))
+        {
+            fail("expected an unlowerable return to fail execution");
+        }
+    }
+}
+
 static void
 run_checker_internal_case_group_1(curlee::verification::Verifier& v)
 {
@@ -361,4 +1229,8 @@ run_checker_internal_case_group_1(curlee::verification::Verifier& v)
     check_checker_internal_case_004();
     check_checker_internal_case_005();
     check_checker_internal_case_006(v);
+    check_checker_internal_case_007();
+    check_checker_internal_case_008();
+    check_checker_internal_case_009();
+    check_checker_internal_case_011();
 }

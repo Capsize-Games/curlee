@@ -270,7 +270,7 @@ static void check_codegen_gap_arms_p2()
         const std::vector<curlee::codegen::UnprovenNarrowingStore> stores = {
             {store_stmt.span, curlee::types::TypeKind::U64}};
         const auto result = curlee::codegen::codegen_freestanding_c(
-            parsed.program, nullptr, false, false, nullptr, &stores);
+            parsed.program, nullptr, false, nullptr, &stores);
         if (!std::holds_alternative<std::string>(result))
         {
             fail("expected codegen to succeed for u64 narrowing");
@@ -314,6 +314,34 @@ static void check_codegen_gap_arms_p3()
         if (!found)
         {
             fail("expected the i386 float diagnostic");
+        }
+        // A float array is rejected at the element type's span: the array
+        // path recurses into the element type (issue #310), so the same
+        // reasoned i386 diagnostic fires for `[F64; N]` as for a scalar.
+        auto parsed_arr = parse_mutable_program(
+            "fn main() -> Int {\n"
+            "  let q: [F64; 2] = [1.5; 2];\n"
+            "  return 0;\n"
+            "}\n",
+            "i386 float array");
+        const auto arr_result = curlee::codegen::codegen_freestanding_c(
+            parsed_arr.program, nullptr, true);
+        if (!std::holds_alternative<Diags>(arr_result))
+        {
+            fail("expected codegen to fail for i386 float array");
+        }
+        bool arr_found = false;
+        for (const auto& d : std::get<Diags>(arr_result))
+        {
+            if (d.message.find("i386 freestanding target") !=
+                std::string::npos)
+            {
+                arr_found = true;
+            }
+        }
+        if (!arr_found)
+        {
+            fail("expected the i386 float array diagnostic");
         }
         // A float literal in an integer-typed binding is the first float the
         // emitter sees here, so the literal arm itself records the rejection

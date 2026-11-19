@@ -98,7 +98,7 @@ int main()
 
     // lex: lexer error is surfaced as a diagnostic
     {
-        const fs::path path = write_fixture("lex_error", "@\n");
+        const fs::path path = write_fixture("lex_error", "`\n");
         const RunResult run = invoke({"curlee", "lex", path.string()});
         if (run.code != 1)
         {
@@ -123,7 +123,7 @@ int main()
 
     // parse: lexer error is surfaced as a diagnostic (parse calls lex internally)
     {
-        const fs::path path = write_fixture("parse_lex_error", "@\n");
+        const fs::path path = write_fixture("parse_lex_error", "`\n");
         const RunResult run = invoke({"curlee", "parse", path.string()});
         if (run.code != 1)
         {

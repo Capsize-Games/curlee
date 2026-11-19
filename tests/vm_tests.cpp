@@ -1471,6 +1471,158 @@ int main(int argc, char** argv)
     }
 
     {
+        // Float arrays (issue #310): ArrayNew -> StoreLocal -> ArraySet ->
+        // ArrayGet round trip with F64 elements. `[1.5; 2]` builds two
+        // copies of the repeat value, element 1 is overwritten with 2.5,
+        // and the read-back returns 2.5.
+        Chunk chunk;
+        const auto elem_idx = chunk.add_constant(Value::string_v("F64"));
+        chunk.max_locals = 1;
+        chunk.emit_constant(Value::f64_v(1.5));
+        chunk.emit_constant(Value::int_v(2));
+        chunk.emit(OpCode::ArrayNew);
+        chunk.emit_u16(static_cast<std::uint16_t>(elem_idx));
+        chunk.emit_local(OpCode::StoreLocal, 0);
+        chunk.emit_local(OpCode::LoadLocal, 0);
+        chunk.emit_constant(Value::int_v(1));
+        chunk.emit_constant(Value::f64_v(2.5));
+        chunk.emit(OpCode::ArraySet);
+        chunk.emit(OpCode::Pop);
+        chunk.emit_local(OpCode::LoadLocal, 0);
+        chunk.emit_constant(Value::int_v(1));
+        chunk.emit(OpCode::ArrayGet);
+        chunk.emit(OpCode::Return);
+
+        run_twice_deterministic(chunk, Value::f64_v(2.5));
+    }
+
+    {
+        // The F32 width round-trips through the same opcodes: `[0.25; 1]`
+        // read back is the F32 value (stored rounded to binary32).
+        Chunk chunk;
+        const auto elem_idx = chunk.add_constant(Value::string_v("F32"));
+        chunk.max_locals = 1;
+        chunk.emit_constant(Value::f32_v(0.25F));
+        chunk.emit_constant(Value::int_v(1));
+        chunk.emit(OpCode::ArrayNew);
+        chunk.emit_u16(static_cast<std::uint16_t>(elem_idx));
+        chunk.emit_local(OpCode::StoreLocal, 0);
+        chunk.emit_local(OpCode::LoadLocal, 0);
+        chunk.emit_constant(Value::int_v(0));
+        chunk.emit(OpCode::ArrayGet);
+        chunk.emit(OpCode::Return);
+
+        run_twice_deterministic(chunk, Value::f32_v(0.25F));
+    }
+
+    {
+        // An Int repeat against an F32 array is a hard error: the repeat
+        // must match the declared width exactly.
+        Chunk chunk;
+        const auto elem_idx = chunk.add_constant(Value::string_v("F32"));
+        chunk.emit_constant(Value::int_v(0));
+        chunk.emit_constant(Value::int_v(2));
+        chunk.emit(OpCode::ArrayNew);
+        chunk.emit_u16(static_cast<std::uint16_t>(elem_idx));
+
+        VM vm;
+        const auto res = vm.run(chunk);
+        if (res.ok || res.error != "array element must be F32")
+        {
+            fail("expected ArrayNew float width guard");
+        }
+    }
+
+    {
+        // An F32 store into an F64 array is a hard error.
+        Chunk chunk;
+        const auto elem_idx = chunk.add_constant(Value::string_v("F64"));
+        chunk.max_locals = 1;
+        chunk.emit_constant(Value::f64_v(0.0));
+        chunk.emit_constant(Value::int_v(1));
+        chunk.emit(OpCode::ArrayNew);
+        chunk.emit_u16(static_cast<std::uint16_t>(elem_idx));
+        chunk.emit_local(OpCode::StoreLocal, 0);
+        chunk.emit_local(OpCode::LoadLocal, 0);
+        chunk.emit_constant(Value::int_v(0));
+        chunk.emit_constant(Value::f32_v(1.5F));
+        chunk.emit(OpCode::ArraySet);
+
+        VM vm;
+        const auto res = vm.run(chunk);
+        if (res.ok || res.error != "array element must be F64")
+        {
+            fail("expected ArraySet float width guard");
+        }
+    }
+
+    {
+        // Packed int64 data cannot build a float array: the float list
+        // lowering is per-element, so packed float data is malformed.
+        Chunk chunk;
+        const auto type_idx = chunk.add_constant(Value::string_v("F32"));
+        const auto data_idx = chunk.add_constant(Value::string_v("data"));
+        chunk.emit(OpCode::ArrayFromPacked);
+        chunk.emit_u16(static_cast<std::uint16_t>(type_idx));
+        chunk.emit_u16(static_cast<std::uint16_t>(data_idx));
+
+        VM vm;
+        const auto res = vm.run(chunk);
+        if (res.ok ||
+            res.error != "packed array data cannot build a float array")
+        {
+            fail("expected ArrayFromPacked float guard");
+        }
+    }
+
+    {
+        // The same packed-data guard fires for F64 (issue #310): the
+        // second element-kind arm rejects double-width packed data too.
+        Chunk chunk;
+        const auto type_idx = chunk.add_constant(Value::string_v("F64"));
+        const auto data_idx = chunk.add_constant(Value::string_v("data"));
+        chunk.emit(OpCode::ArrayFromPacked);
+        chunk.emit_u16(static_cast<std::uint16_t>(type_idx));
+        chunk.emit_u16(static_cast<std::uint16_t>(data_idx));
+
+        VM vm;
+        const auto res = vm.run(chunk);
+        if (res.ok ||
+            res.error != "packed array data cannot build a float array")
+        {
+            fail("expected ArrayFromPacked F64 guard");
+        }
+    }
+
+    {
+        // Packed int64 data builds an integer array: the all-literal list
+        // lowering packs each element little-endian. `[3, 1]` reads back 3.
+        Chunk chunk;
+        const auto type_idx = chunk.add_constant(Value::string_v("U8"));
+        std::string packed;
+        for (const std::int64_t element : {std::int64_t{3}, std::int64_t{1}})
+        {
+            const auto bits = static_cast<std::uint64_t>(element);
+            for (unsigned byte = 0; byte < sizeof(bits); ++byte)
+            {
+                packed.push_back(static_cast<char>(bits >> (byte * 8)));
+            }
+        }
+        const auto data_idx = chunk.add_constant(Value::string_v(packed));
+        chunk.max_locals = 1;
+        chunk.emit(OpCode::ArrayFromPacked);
+        chunk.emit_u16(static_cast<std::uint16_t>(type_idx));
+        chunk.emit_u16(static_cast<std::uint16_t>(data_idx));
+        chunk.emit_local(OpCode::StoreLocal, 0);
+        chunk.emit_local(OpCode::LoadLocal, 0);
+        chunk.emit_constant(Value::int_v(0));
+        chunk.emit(OpCode::ArrayGet);
+        chunk.emit(OpCode::Return);
+
+        run_twice_deterministic(chunk, Value::int_v(3));
+    }
+
+    {
         // Array elements alias their backing store through the shared pointer:
         // a second load of the same local observes the in-place ArraySet write
         // (the runtime basis of static-array cross-call persistence).

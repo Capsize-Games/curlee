@@ -550,7 +550,6 @@ class CEmitter
   public:
     void set_type_info(const curlee::types::TypeInfo* type_info) { type_info_ = type_info; }
     void set_freestanding_i386(bool i386) { i386_target_ = i386; }
-    void set_freestanding_link(bool link) { link_target_ = link; }
 
     // Records which array accesses need a runtime bounds guard (see
     // codegen.h). Keyed by raw (start, end) pairs rather than `Span` itself:
@@ -658,7 +657,15 @@ class CEmitter
             writer_.line("typedef struct " + mangle_type_name(e.name) + " " +
                          mangle_type_name(e.name) + ";");
         }
-        if (!program.structs.empty() || !program.enums.empty())
+        // Opaque state-machine handles (issue #263): forward-declared here,
+        // completely defined with the other types below.
+        for (const auto& s : program.states)
+        {
+            writer_.line("typedef struct " + mangle_type_name(s.name) + " " +
+                         mangle_type_name(s.name) + ";");
+        }
+        if (!program.structs.empty() || !program.enums.empty() ||
+            !program.states.empty())
         {
             writer_.newline();
         }
@@ -670,6 +677,13 @@ class CEmitter
         if (!emit_types_in_dependency_order())
         {
             return diags_;
+        }
+
+        // Opaque state-machine handles (issue #263): complete placeholder
+        // structs carrying no state — the typestate is compile-time only.
+        for (const auto& s : program.states)
+        {
+            emit_placeholder_struct(s.name);
         }
 
         // Module-level mutable state (issue #287): file-scope `static`
@@ -732,13 +746,11 @@ class CEmitter
     std::size_t current_expr_id_ = 0;
 
     // True for `--arch i386`: F32/F64 are rejected before emission (§5.5).
+    // The x86_64 `curlee build --link` kernel target used to reject floats
+    // the same way (its boot flag set was -mno-sse -mno-sse2); since issue
+    // #314 the boot stub enables SSE (CR4.OSFXSR), so x86_64 link kernels
+    // compile with SSE2 and agree with the verified VM.
     bool i386_target_ = false;
-    // True for the x86_64 `curlee build --link` kernel target. cmd_build
-    // compiles the emitted C with the boot flag set -mno-sse -mno-sse2 (the
-    // boot stub never sets CR4.OSFXSR), which forces x87/80-bit excess precision
-    // and would make the kernel disagree with the verified VM, so F32/F64 are
-    // rejected exactly as i386's are (issue #314).
-    bool link_target_ = false;
     // Latch so the no-SSE float rejection is reported exactly once, at the first
     // float use (a precise span), rather than once per lowering site.
     bool float_reject_reported_ = false;
@@ -806,10 +818,14 @@ class CEmitter
     }
 
     /** @brief True when this target compiles the emitted C without SSE. */
-    [[nodiscard]] bool float_rejected() const { return i386_target_ || link_target_; }
+    [[nodiscard]] bool float_rejected() const { return i386_target_; }
 
     std::unordered_map<std::string_view, const StructDecl*> structs_;
     std::unordered_map<std::string_view, const EnumDecl*> enums_;
+    // Typestate machines (issue #263): nominal types introduced by `state`
+    // declarations. They lower to opaque placeholder structs (the state is
+    // compile-time only; the value is an uninterpreted handle at runtime).
+    std::unordered_set<std::string_view> state_machines_;
     std::unordered_set<std::string_view> function_names_;
 
     // Phys<T> variables in the current function: name -> element kind.
@@ -873,7 +889,9 @@ class CEmitter
             // Unit maps to void; not storable.
             return type_name.name != "Unit";
         }
-        if (structs_.contains(type_name.name) || enums_.contains(type_name.name))
+        if (structs_.contains(type_name.name) ||
+            enums_.contains(type_name.name) ||
+            state_machines_.contains(type_name.name))
         {
             return true;
         }
@@ -942,13 +960,12 @@ class CEmitter
      * libgcc soft-float helpers that runtime/libgcc32_helpers.c does not ship.
      * Lifting this is phase F5.
      *
-     * The x86_64 `build --link` target has the same single-rounding problem one
-     * level up: `cmd_build` compiles the kernel with the boot flag set
-     * `-mno-sse -mno-sse2` (the boot stub never sets CR4.OSFXSR), so a float
-     * program falls back to x87 and computes different bits from the verified VM
-     * (measured on an F32 chain: 0x…e254d851 under x87 vs 0x…e254d850 for the VM
-     * and an SSE compile). Lifting this requires enabling SSE on the boot path:
-     * issue #314.
+     * The x86_64 `build --link` target used to reject here too (same
+     * single-rounding problem: the boot flag set was `-mno-sse -mno-sse2`,
+     * measured on an F32 chain as 0x…e254d851 under x87 vs 0x…e254d850 for
+     * the VM and an SSE compile). Issue #314 enabled SSE on the boot path
+     * (crt0.S sets CR4.OSFXSR), so x86_64 link kernels compile with SSE2
+     * and no longer reject.
      */
     void reject_float_for_no_sse(Span span)
     {
@@ -957,18 +974,6 @@ class CEmitter
             return;
         }
         float_reject_reported_ = true;
-        if (link_target_ && !i386_target_)
-        {
-            push_error(span,
-                       "F32/F64 are not supported by curlee build --link on x86_64: the "
-                       "kernel is compiled with the boot flag set -mno-sse -mno-sse2 (the "
-                       "boot stub never sets CR4.OSFXSR), which forces x87 and evaluates "
-                       "float/double at 80-bit excess precision, so the single-rounding "
-                       "model does not hold and the kernel would not agree with the "
-                       "verified VM; supported path: --target freestanding-c compiled by "
-                       "the consumer with SSE2 and -ffp-contract=off");
-            return;
-        }
         push_error(span,
                    "F32/F64 are not supported on the i386 freestanding target: the boot "
                    "path disables SSE and x87 computes float/double at 80-bit excess "
@@ -987,6 +992,10 @@ class CEmitter
         for (const auto& e : program_->enums)
         {
             enums_.emplace(e.name, &e);
+        }
+        for (const auto& s : program_->states)
+        {
+            state_machines_.insert(s.name);
         }
         for (const auto& f : program_->functions)
         {
@@ -1294,10 +1303,10 @@ class CEmitter
 
         if (type_name.name == "F32" || type_name.name == "F64")
         {
-            // A target that compiles without SSE (i386, or the x86_64 `--link`
-            // boot flag set) rejects the type here, at the annotation's own span
-            // (§5.5 / issue #314); an SSE-capable x86_64 target emits the
-            // matching C type.
+            // A target that compiles without SSE (i386) rejects the type
+            // here, at the annotation's own span (§5.5); an SSE-capable
+            // x86_64 target (including `build --link` since issue #314)
+            // emits the matching C type.
             reject_float_for_no_sse(type_name.span);
             if (float_rejected())
             {
@@ -1325,6 +1334,13 @@ class CEmitter
 
         if (enums_.contains(type_name.name))
         {
+            return mangle_type_name(type_name.name);
+        }
+
+        if (state_machines_.contains(type_name.name))
+        {
+            // Opaque state-machine handle (issue #263): the state is erased,
+            // the value is a placeholder struct defined with the types.
             return mangle_type_name(type_name.name);
         }
 
@@ -3719,14 +3735,12 @@ class CEmitter
 CodegenResult codegen_freestanding_c(
     const curlee::parser::Program& program,
     const curlee::types::TypeInfo* type_info, bool freestanding_i386,
-    bool freestanding_link,
     const std::vector<curlee::source::Span>* unproven_array_accesses,
     const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores)
 {
     CEmitter emitter;
     emitter.set_type_info(type_info);
     emitter.set_freestanding_i386(freestanding_i386);
-    emitter.set_freestanding_link(freestanding_link);
     emitter.set_unproven_array_accesses(unproven_array_accesses);
     emitter.set_unproven_narrowing_stores(unproven_narrowing_stores);
     return emitter.run(program);

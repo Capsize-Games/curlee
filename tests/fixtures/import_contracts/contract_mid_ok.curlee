@@ -1,0 +1,9 @@
+// Positive: a middle module's interface is enforced by the merged
+// verification, not failed early by the bottom-up pass. The leaf is
+// imported directly, like any qualified call target.
+import contract_mid_mid;
+import contract_mid_leaf;
+
+fn main() -> Int {
+  return 0;
+}

@@ -188,7 +188,7 @@ static void check_type_check_cases_2()
         "array literal element type Bool is not supported");
     expect_diag(
         run_tc("static a: [U8; 2] = [1.5; 2]; fn main() -> Int { return 0; }"),
-        "array literal element type F64 is not supported");
+        "array type mismatch in static");
     expect_diag(
         run_tc(
             "fn main() -> Int { ghost let g: U64 = 99999999999; return 0; }"),

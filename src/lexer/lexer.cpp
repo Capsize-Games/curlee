@@ -59,6 +59,10 @@ class Lexer
             {
                 continue;
             }
+            if (lex_equiv_operator(c, next, tokens, start))
+            {
+                continue;
+            }
             if (auto err = lex_single_char_operator(c, tokens, start))
             {
                 return *err;
@@ -111,6 +115,30 @@ class Lexer
         return make_error(start, pos_, "unterminated string literal");
     }
 
+    // The Unicode equivalence sign `≡` (U+2261, UTF-8 bytes E2 89 A1)
+    // lexes as EqualEqual, so `equiv f ≡ g` and `equiv f == g` parse
+    // identically. Byte-compared (never whitespace-folded): any other
+    // non-ASCII byte still falls through to the invalid-character error.
+    bool lex_equiv_operator(char c, char next, std::vector<Token>& tokens,
+                            std::size_t start)
+    {
+        if (static_cast<unsigned char>(c) != 0xE2u ||
+            static_cast<unsigned char>(next) != 0x89u)
+        {
+            return false;
+        }
+        const std::size_t third = pos_ + 2;
+        if (third >= input_.size() ||
+            static_cast<unsigned char>(input_[third]) != 0xA1u)
+        {
+            return false;
+        }
+        pos_ += 3;
+        tokens.push_back(make_token(TokenKind::EqualEqual, start,
+                                    pos_));
+        return true;
+    }
+
     bool lex_two_char_operator(char c, char next, std::vector<Token>& tokens,
                                std::size_t start)
     {
@@ -157,6 +185,7 @@ class Lexer
             {'{', TokenKind::LBrace},    {'}', TokenKind::RBrace},
             {'[', TokenKind::LBracket},  {']', TokenKind::RBracket},
             {';', TokenKind::Semicolon}, {',', TokenKind::Comma},
+            {'@', TokenKind::At},
             {':', TokenKind::Colon},     {'.', TokenKind::Dot},
             {'+', TokenKind::Plus},      {'-', TokenKind::Minus},
             {'*', TokenKind::Star},      {'/', TokenKind::Slash},
@@ -165,6 +194,7 @@ class Lexer
             {'&', TokenKind::Amp},       {'|', TokenKind::Pipe},
             {'^', TokenKind::Caret},     {'~', TokenKind::Tilde},
             {'%', TokenKind::Percent},
+            {'@', TokenKind::At},
         };
         for (const auto& op : kSingle)
         {
@@ -346,6 +376,9 @@ class Lexer
             {"invariant", TokenKind::KwInvariant},
             {"decreases", TokenKind::KwDecreases},
             {"fuel", TokenKind::KwFuel},
+            {"state", TokenKind::KwState},
+            {"equiv", TokenKind::KwEquiv},
+            {"interface", TokenKind::KwInterface},
             {"unsafe", TokenKind::KwUnsafe},
             {"cap", TokenKind::KwCap},
             {"import", TokenKind::KwImport},
@@ -357,7 +390,9 @@ class Lexer
             {"const", TokenKind::KwConst},
             {"break", TokenKind::KwBreak},
             {"continue", TokenKind::KwContinue},
+            {"equiv", TokenKind::KwEquiv},
             {"phys", TokenKind::KwPhys},
+            {"interface", TokenKind::KwInterface},
         };
         for (const auto& kw : kKeywords)
         {

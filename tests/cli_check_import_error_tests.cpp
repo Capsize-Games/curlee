@@ -210,7 +210,7 @@ int main()
 
     // check: entry lex errors are surfaced via CLI.
     {
-        const fs::path entry = write_temp_curlee("check_entry_lex_error", "@\n");
+        const fs::path entry = write_temp_curlee("check_entry_lex_error", "`\n");
 
         expect_check_failure_contains(entry.string(), "entry lex error", {"error:"});
     }
@@ -283,7 +283,7 @@ int main()
         const fs::path dep = dir / "foo" / "bar.curlee";
 
         write_file(entry, "import foo.bar;\n\nfn main() -> Int { return 0; }\n");
-        write_file(dep, "@\n");
+        write_file(dep, "`\n");
 
         expect_check_failure_contains(entry.string(), "module lex error", {"error:"});
     }
@@ -337,7 +337,7 @@ int main()
 
         write_file(entry, "import a;\n\nfn main() -> Int { return 0; }\n");
         write_file(a, "import b;\n\nfn foo() -> Int { return 1; }\n");
-        write_file(b, "@\n");
+        write_file(b, "`\n");
 
         expect_check_failure_contains(entry.string(), "nested import failure", {"error:"});
     }

@@ -17,8 +17,10 @@ For the freestanding surface (`Phys<T>`, `extern fn`, see [Language Syntax](Lang
 - `curlee build --target freestanding-c <entry.curlee>` — the only supported target (the
   default); the flag exists for explicitness and forward-compat.
 - `curlee build --link -o kernel.elf <entry.curlee>` — emit C, compile it with
-  `gcc -ffreestanding -fno-builtin -nostdlib -c`, assemble `runtime/crt0.S`, and link with
+  `gcc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -c` (issue #291),
+  assemble `runtime/crt0.S`, and link with
   `runtime/linker.ld` into a bootable x86-64 kernel ELF. `--arch i386` selects the separate 32-bit runtime.
+  `--opt-level <0|1|2|3|s|z>` (or `-O<level>`) overrides the default `-O2`.
 - `-o -` writes the C to stdout (not valid with `--link`).
 
 Verification gate:
@@ -71,11 +73,15 @@ A proof covers Curlee's model of the source. It does not cover:
 - boot, hardware, drivers, extern bodies, the solver, and the
   toolchain (see [Assurance-Registry](Assurance-Registry.md)).
 
-Correspondence evidence today: the VM/C smoke corpus, the
-freestanding CI boot smoke, and fixed-seed deterministic runs.
-Bounds-check translation validation is planned in
-[issue #343](https://github.com/w4ffl35/curlee/issues/343). No new
-lowering or optimization lands without a validation argument.
+Correspondence evidence today: the VM/C differential corpus
+(`curlee_verify_*` ctest cases compare the verifier's proof, the VM,
+and the compiled-and-executed emitted C), the freestanding CI boot
+smoke, and fixed-seed deterministic runs. Bounds-check correspondence
+for array codegen is validated both ways: accesses the verifier proves
+emit no guard, and accesses it leaves unproven emit
+`curlee_bounds_guard` in the C and trap in the VM
+(see [issue #343](https://github.com/w4ffl35/curlee/issues/343)). No
+new lowering or optimization lands without a validation argument.
 
 ## Determinism
 

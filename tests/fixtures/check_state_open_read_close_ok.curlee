@@ -1,0 +1,30 @@
+// Issue #263 (M4): positive typestate chain — open -> read -> close.
+//
+// `File<Open>` and `File<Closed>` are distinct compile-time types. Each
+// transition is a signature axiom (`close` consumes `File<Open>` and
+// produces `File<Closed>`); the typestate pass tracks the bindings flow-
+// sensitively, and `state(f)` contract predicates discharge against the
+// tracked states. `curlee check` on this file must succeed.
+state File { Open, Closed }
+
+extern fn open() -> File<Open>;
+
+fn read(f: File<Open>) -> Int [
+  requires state(f) == Open;
+] {
+  return 0;
+}
+
+fn close(f: File<Open>) -> File<Closed> [
+  requires state(f) == Open;
+  ensures state(f) == Closed;
+] {
+  return f;
+}
+
+fn main() -> Int {
+  let f: File<Open> = open();
+  let n: Int = read(f);
+  let g: File<Closed> = close(f);
+  return n;
+}

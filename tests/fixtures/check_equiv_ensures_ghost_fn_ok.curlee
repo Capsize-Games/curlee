@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+ghost fn old_sum(v: Int) -> Int {
+  return v;
+}
+
+fn new_sum(v: Int) -> Int [
+  ensures result == old_sum(v);
+] {
+  return v;
+}
