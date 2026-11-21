@@ -201,6 +201,29 @@ target_link_libraries(curlee_compiler_objects PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_compiler_objects)
 set(CURLEE_COMPILER_SOURCES $<TARGET_OBJECTS:curlee_compiler_objects>)
 
+# Issue #334: the LSP binary and its regression executables share one
+# frontend subset (LSP JSON layer plus lexer/parser/resolver/sources/types).
+# Compile each subset once per configuration instead of once per executable.
+# The fuzz targets keep their own sources (sanitizer flags), and the
+# checker-internal/coverage subset targets keep their own arrangements.
+set(CURLEE_LSP_FRONTEND_SOURCES
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/resolver/resolver.cpp
+  src/resolver/module_loader.cpp
+  src/source/line_map.cpp
+  src/source/source_file.cpp
+  src/types/type_check.cpp
+)
+add_library(curlee_lsp_json_objects OBJECT ${CURLEE_LSP_JSON_SOURCES})
+target_include_directories(curlee_lsp_json_objects PRIVATE include)
+curlee_add_build_info(curlee_lsp_json_objects)
+set(CURLEE_LSP_JSON_OBJECTS $<TARGET_OBJECTS:curlee_lsp_json_objects>)
+add_library(curlee_lsp_frontend_objects OBJECT ${CURLEE_LSP_FRONTEND_SOURCES})
+target_include_directories(curlee_lsp_frontend_objects PRIVATE include)
+curlee_add_build_info(curlee_lsp_frontend_objects)
+set(CURLEE_LSP_FRONTEND_OBJECTS $<TARGET_OBJECTS:curlee_lsp_frontend_objects>)
+
 add_executable(curlee
   src/main.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -216,14 +239,8 @@ install(TARGETS curlee
 
 add_executable(curlee_lsp
   src/lsp/lsp.cpp
-  ${CURLEE_LSP_JSON_SOURCES}
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_LSP_JSON_OBJECTS}
+  ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp PRIVATE include)
 curlee_add_build_info(curlee_lsp)
@@ -347,6 +364,18 @@ add_executable(curlee_repo_governance_tests
 add_test(
   NAME curlee_repo_governance_tests
   COMMAND curlee_repo_governance_tests ${CMAKE_SOURCE_DIR}
+)
+
+# Issue #334: keep the LSP JSON/frontend subsets compiled once per
+# configuration. This static test fails closed if a direct source listing
+# creeps back into an executable or a rewired target loses its objects.
+add_executable(curlee_build_once_per_config_tests
+  tests/build_once_per_config_tests.cpp
+)
+
+add_test(
+  NAME curlee_build_once_per_config_tests
+  COMMAND curlee_build_once_per_config_tests ${CMAKE_SOURCE_DIR}
 )
 
 add_executable(curlee_chunk_codec_tests
@@ -617,36 +646,26 @@ set_tests_properties(curlee_lsp_hover_golden_tests PROPERTIES WORKING_DIRECTORY 
 
 add_executable(curlee_lsp_internal_tests
   tests/lsp_internal_tests.cpp
-  ${CURLEE_LSP_JSON_SOURCES}
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_LSP_JSON_OBJECTS}
+  ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_tests PRIVATE include)
+curlee_add_build_info(curlee_lsp_internal_tests)
 
 add_test(NAME curlee_lsp_internal_tests COMMAND curlee_lsp_internal_tests)
 
 add_executable(curlee_lsp_internal_added_tests
   tests/lsp_internal_added_tests.cpp
-  ${CURLEE_LSP_JSON_SOURCES}
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_LSP_JSON_OBJECTS}
+  ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_added_tests PRIVATE include)
+curlee_add_build_info(curlee_lsp_internal_added_tests)
 add_test(NAME curlee_lsp_internal_added_tests COMMAND curlee_lsp_internal_added_tests)
 
 add_executable(curlee_lsp_gap_tests
   tests/lsp_gap_tests.cpp
-  ${CURLEE_LSP_JSON_SOURCES}
+  ${CURLEE_LSP_JSON_OBJECTS}
   ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_lsp_gap_tests PRIVATE include)
@@ -3771,31 +3790,21 @@ add_test(NAME curlee_module_loader_cov2_tests COMMAND curlee_module_loader_cov2_
 
 add_executable(curlee_lsp_internal_cov2_tests
   tests/lsp_internal_cov2_tests.cpp
-  ${CURLEE_LSP_JSON_SOURCES}
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_LSP_JSON_OBJECTS}
+  ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_cov2_tests PRIVATE include)
+curlee_add_build_info(curlee_lsp_internal_cov2_tests)
 
 add_test(NAME curlee_lsp_internal_cov2_tests COMMAND curlee_lsp_internal_cov2_tests)
 
 add_executable(curlee_lsp_internal_cov3_tests
   tests/lsp_internal_cov3_tests.cpp
-  ${CURLEE_LSP_JSON_SOURCES}
-  src/lexer/lexer.cpp
-  ${CURLEE_PARSER_SOURCES}
-  src/resolver/resolver.cpp
-  src/resolver/module_loader.cpp
-  src/source/line_map.cpp
-  src/source/source_file.cpp
-  src/types/type_check.cpp
+  ${CURLEE_LSP_JSON_OBJECTS}
+  ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_cov3_tests PRIVATE include)
+curlee_add_build_info(curlee_lsp_internal_cov3_tests)
 
 add_test(NAME curlee_lsp_internal_cov3_tests COMMAND curlee_lsp_internal_cov3_tests)
 
@@ -3830,7 +3839,7 @@ add_test(NAME curlee_coverage_r8_other_tests COMMAND curlee_coverage_r8_other_te
 add_executable(curlee_coverage_r9_tests
   tests/coverage_r9_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
-  ${CURLEE_LSP_JSON_SOURCES}
+  ${CURLEE_LSP_JSON_OBJECTS}
 )
 target_include_directories(curlee_coverage_r9_tests PRIVATE include)
 target_link_libraries(curlee_coverage_r9_tests PRIVATE Z3::Z3)
@@ -3868,7 +3877,7 @@ set_tests_properties(curlee_coverage_r10_tests
 
 add_executable(curlee_coverage_r10_lsp_tests
   tests/coverage_r10_lsp_tests.cpp
-  ${CURLEE_LSP_JSON_SOURCES}
+  ${CURLEE_LSP_JSON_OBJECTS}
   ${CURLEE_COMPILER_SOURCES}
 )
 target_include_directories(curlee_coverage_r10_lsp_tests PRIVATE include)
