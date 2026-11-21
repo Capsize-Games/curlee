@@ -183,6 +183,86 @@ static void check_malformed_names()
               "whitespace is not allowed in qualified capability names");
 }
 
+// Loop-body statement coverage for the carrier collector: every
+// statement shape that can appear directly in a loop body must be
+// visited when the linearity check scans the loop. The state
+// declaration turns the typestate/linearity walk on (it is skipped
+// entirely otherwise), so the collector actually runs here.
+static void check_loop_statement_coverage()
+{
+    expect_ok(run_confine(
+        "state File { Open, Closed }\n"
+        "fn f(n: Int) -> Int {\n"
+        "  let i: Int = 0;\n"
+        "  while (i < n) {\n"
+        "    let x: Int = i;\n"
+        "    {\n"
+        "      i = x + 1;\n"
+        "    }\n"
+        "    if (i > 100) {\n"
+        "      return i;\n"
+        "    }\n"
+        "    while (i > 1000) {\n"
+        "      i = i - 1;\n"
+        "    }\n"
+        "    unsafe {\n"
+        "      i = i + 0;\n"
+        "    }\n"
+        "    ghost let s = i;\n"
+        "  }\n"
+        "  return i;\n"
+        "}\n"
+        "fn main() -> Int {\n"
+        "  return f(10);\n"
+        "}\n"));
+}
+
+// The wrapper pass tolerates skipped declarations: a cross-kind name
+// clash is rejected during declaration and left out of the checker
+// maps, and the later wrapper walk skips the missing entry instead
+// of assuming it is present.
+static void check_skipped_declaration_tolerance()
+{
+    expect_diag(
+        run_confine("state File { Open }\n"
+                    "struct File { x: Int; }\n"
+                    "fn main() -> Int {\n"
+                    "  return 0;\n"
+                    "}\n"),
+        "duplicate type name 'File'");
+    expect_diag(
+        run_confine("struct E { x: Int; }\n"
+                    "enum E { V; }\n"
+                    "fn main() -> Int {\n"
+                    "  return 0;\n"
+                    "}\n"),
+        "duplicate type name 'E'");
+}
+
+// A mismatch between a stateful and a plain type renders both sides
+// in the detail message.
+static void check_stateful_mismatch_detail()
+{
+    expect_diag(
+        run_confine("state File { Open, Closed }\n"
+                    "struct Plain { x: Int; }\n"
+                    "fn main() -> Int {\n"
+                    "  let p: Plain = Plain { x: 1 };\n"
+                    "  let f: File<Open> = p;\n"
+                    "  return 0;\n"
+                    "}\n"),
+        "expected File, got Plain");
+    expect_diag(
+        run_confine("state File { Open, Closed }\n"
+                    "struct Plain { x: Int; }\n"
+                    "extern fn open_raw() -> File<Closed>;\n"
+                    "fn main() -> Int {\n"
+                    "  let x: Plain = open_raw();\n"
+                    "  return 0;\n"
+                    "}\n"),
+        "expected Plain, got File");
+}
+
 int main()
 {
     check_declared_transfers();
@@ -191,5 +271,8 @@ int main()
     check_statics();
     check_wrappers();
     check_malformed_names();
+    check_loop_statement_coverage();
+    check_skipped_declaration_tolerance();
+    check_stateful_mismatch_detail();
     std::cout << "OK\n";
 }

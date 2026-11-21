@@ -76,7 +76,7 @@ inline bool is_reserved_builtin_name(std::string_view name)
         "phys_write_u32",
         "phys_write_u64",
         "addr_of",
-    }; // GCOVR_EXCL_BR_LINE
+    }; // GCOVR_EXCL_BR_LINE: static init; no unwind arm in tests
     return reserved.contains(name);
 }
 
@@ -121,7 +121,7 @@ inline bool const_array_list_elements_ok(
     std::string_view name, Report&& report)
 {
     // The unwind-only arc below has no source arm to take.
-    for (const auto& el : arr.list_elements) // GCOVR_EXCL_BR_LINE
+    for (const auto& el : arr.list_elements)
     {
         if (!is_constant_static_initializer(el))
         {
@@ -371,7 +371,7 @@ inline void close_capability_carriers(CapCarrierSets& sets)
     {
         grew = false;
         // The unwind-only arc below has no source arm to take.
-        for (const auto& [nominal, refs] : sets.edges) // GCOVR_EXCL_BR_LINE
+        for (const auto& [nominal, refs] : sets.edges)
         {
             if (sets.carriers.contains(nominal))
             {
@@ -400,7 +400,7 @@ inline CapCarrierSets
 collect_capability_carriers(const curlee::parser::Program& program)
 {
     CapCarrierSets sets;
-    for (const auto& s : program.structs) // GCOVR_EXCL_BR_LINE
+    for (const auto& s : program.structs)
     {
         for (const auto& field : s.fields)
         {
@@ -414,11 +414,11 @@ collect_capability_carriers(const curlee::parser::Program& program)
             }
         }
     }
-    for (const auto& e : program.enums) // GCOVR_EXCL_BR_LINE
+    for (const auto& e : program.enums)
     {
         for (const auto& v : e.variants)
         {
-            if (!v.payload.has_value()) // GCOVR_EXCL_BR_LINE
+            if (!v.payload.has_value())
             {
                 continue;
             }
@@ -434,7 +434,7 @@ collect_capability_carriers(const curlee::parser::Program& program)
     }
     close_capability_carriers(sets);
     return sets;
-}
+} // GCOVR_EXCL_LINE: closing brace; no executable code
 
 // Re-examines the stored struct fields: anything already rejected
 // (direct capability, array, state, unknown) was skipped when the
@@ -449,14 +449,14 @@ inline void reject_wrapped_struct_fields(
     const CapCarrierSets& sets, StructMap& structs,
     Report&& report)
 {
-    for (const auto& s : program.structs) // GCOVR_EXCL_BR_LINE
+    for (const auto& s : program.structs)
     {
         auto it = structs.find(s.name);
-        if (it == structs.end()) // GCOVR_EXCL_LINE
+        if (it == structs.end())
         {
-            continue; // GCOVR_EXCL_LINE
+            continue;
         }
-        for (const auto& field : s.fields) // GCOVR_EXCL_BR_LINE
+        for (const auto& field : s.fields)
         {
             auto stored = it->second.fields.find(field.name);
             if (stored == it->second.fields.end())
@@ -485,16 +485,16 @@ inline void reject_wrapped_enum_payloads(
     const CapCarrierSets& sets, EnumMap& enums,
     Report&& report)
 {
-    for (const auto& e : program.enums) // GCOVR_EXCL_BR_LINE
+    for (const auto& e : program.enums)
     {
         auto it = enums.find(e.name);
-        if (it == enums.end()) // GCOVR_EXCL_LINE
+        if (it == enums.end())
         {
-            continue; // GCOVR_EXCL_LINE
+            continue;
         }
-        for (const auto& v : e.variants) // GCOVR_EXCL_BR_LINE
+        for (const auto& v : e.variants)
         {
-            if (!v.payload.has_value()) // GCOVR_EXCL_BR_LINE
+            if (!v.payload.has_value())
             {
                 continue;
             }
