@@ -782,6 +782,15 @@ target_link_libraries(curlee_types_extra_added_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_types_extra_added_tests)
 add_test(NAME curlee_types_extra_added_tests COMMAND curlee_types_extra_added_tests)
 
+add_executable(curlee_types_capability_tests
+  tests/types_capability_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_types_capability_tests PRIVATE include)
+target_link_libraries(curlee_types_capability_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_capability_tests)
+add_test(NAME curlee_types_capability_tests COMMAND curlee_types_capability_tests)
+
 add_executable(curlee_training_data_tests
   tests/training_data_tests.cpp
 )

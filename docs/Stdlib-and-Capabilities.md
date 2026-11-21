@@ -93,6 +93,29 @@ that restriction is enforced by the front-end/emitter, not by the capability gat
 - If a required capability value is not in scope, type checking fails with a precise-span error:
   - `missing capability value '<cap>' (add a parameter of type cap <cap>)`
 
+### Confinement rules (issue #345, phase 1)
+
+The isolation unit is a source module. Authority crosses a unit boundary
+only through an explicit `cap <name>` parameter or return type on the
+boundary signature: a function exercises only capabilities it holds as
+parameters, and a caller passes only capabilities it already holds.
+
+Stored capabilities are rejected at type check because they would move
+authority inside a value whose type does not declare it:
+
+- struct fields cannot have capability type (including a struct or enum
+  type that itself carries a capability);
+- enum variant payloads cannot have capability type (including a struct
+  or enum type that itself carries a capability);
+- module-level `static` variables admit only scalars and fixed-size arrays,
+  so they cannot store capabilities either.
+
+Per-unit capability allowlists, a checked target manifest mapping drivers
+and tenants to units, and default-deny cross-unit transfer policy remain
+future work under [issue #345](https://github.com/w4ffl35/curlee/issues/345).
+A single-address-space freestanding kernel has one hardware trust domain:
+source-level confinement is not hardware privilege separation.
+
 ### Runtime representation
 
 - Capability values are represented as `Unit` at runtime (they carry no data).

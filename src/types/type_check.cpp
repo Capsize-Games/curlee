@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+#include "type_check_capability_helpers.h"
 #include "type_check_helpers.h"
 
 #include "../frontend/module_scope.h"
@@ -65,39 +66,25 @@ using curlee::source::Span;
 using type_check_detail::Scope;
 using type_check_detail::U64WidenCheck;
 using type_check_detail::collect_member_chain;
+using type_check_detail::const_array_list_elements_ok;
+using type_check_detail::flow_collect_block_names;
+using type_check_detail::flow_collect_names;
+using type_check_detail::flow_collect_stmt_names;
 using type_check_detail::is_array_list_int_literals;
+using type_check_detail::is_constant_static_initializer;
 using type_check_detail::is_array_repeat_int_literal;
 using type_check_detail::is_constant_int_literal;
 using type_check_detail::is_int_literal_expr;
 using type_check_detail::is_negated_float_literal_expr;
 using type_check_detail::is_negated_int_literal_expr;
+using type_check_detail::is_reserved_builtin_name;
 using type_check_detail::is_widening_unsigned;
+using type_check_detail::mismatch_state_detail;
 using type_check_detail::parse_int_literal_value;
 using type_check_detail::plain_float_literal;
 using type_check_detail::plain_int_literal;
 using type_check_detail::u64_widening_from_int;
 using type_check_detail::widens_to_int;
-
-
-static bool is_reserved_builtin_name(std::string_view name)
-{
-    static const std::unordered_set<std::string_view> reserved = {
-        "print",           "__read_line",      "__tty_clear",      "__fs_read_text",
-        "__fs_write_text", "__tty_write_at",   "__tty_flush",      "__rng_next_int",
-        "__vec_new_int",   "__vec_len_int",    "__vec_push_int",   "__vec_get_int",
-        "__vec_set_int",   "__vec_new_bool",   "__vec_len_bool",   "__vec_push_bool",
-        "__vec_get_bool",  "__vec_set_bool",   "__set_new_int",    "__set_has_int",
-        "__set_insert_int", "len",
-        "port_inb",        "port_outb",        "port_inw",
-        "port_outw",       "port_inl",         "port_outl",
-        "phys_read_u8",    "phys_read_u16",    "phys_read_u32",
-        "phys_read_u64",   "phys_write_u8",    "phys_write_u16",
-        "phys_write_u32",  "phys_write_u64",
-        "addr_of",
-    }; // GCOVR_EXCL_BR_LINE: inlined std::unordered_set initializer; has no source-level arms
-    return reserved.contains(name);
-}
-
 
 class Checker
 {
@@ -396,6 +383,17 @@ class Checker
                                               "instead)");
                     continue;
                 }
+                if (ft->kind == TypeKind::Capability)
+                {
+                    // Confinement (issue #345): a struct field carrying a
+                    // capability would move authority inside a value whose
+                    // type does not declare it. Authority crosses a unit
+                    // only through an explicit `cap` parameter or return.
+                    error_at(field.type.span,
+                             type_check_detail::
+                                 cap_direct_struct_field_message());
+                    continue;
+                }
                 info.fields.emplace(field.name, *ft);
             }
             it->second = std::move(info);
@@ -432,6 +430,16 @@ class Checker
                                                       "the value to a name instead)");
                             continue;
                         }
+                        if (pt->kind == TypeKind::Capability)
+                        {
+                            // Confinement (issue #345): as for struct
+                            // fields, a payload must not smuggle authority
+                            // past the signature that carries the value.
+                            error_at(v.payload->span,
+                                     type_check_detail::
+                                         cap_direct_enum_payload_message());
+                            continue;
+                        }
                         vi.payload = *pt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
                     }
                 }
@@ -440,52 +448,23 @@ class Checker
             }
             it->second = std::move(info);
         }
-    }
 
-    // True if the initializer expression is a compile-time constant suitable
-    // for a C file-scope `static` initializer: a plain Int literal (decimal or
-    // hex, parentheses unwrapped), a negated Int literal (`-1`), a plain or
-    // negated float literal (`1.5`, `-1.5`, issue #310), or a Bool literal.
-    // Arrays additionally require the `[v; N]` repeat form with a constant
-    // repeat value (checked by the caller).
-    static bool is_constant_static_initializer(const Expr& e)
-    {
-        if (plain_int_literal(e) != nullptr || is_negated_int_literal_expr(e))
+        // Confinement (issue #345) wrapper pass: a field or payload of
+        // struct/enum type must not launder authority by wrapping a
+        // capability-carrying nominal. Direct capabilities were rejected
+        // (and skipped) above; forward references are already resolved.
+        const auto report_capability = [this](Span span,
+                                              std::string message)
         {
-            return true;
-        }
-        if (plain_float_literal(e) != nullptr ||
-            is_negated_float_literal_expr(e))
-        {
-            return true;
-        }
-        if (std::get_if<curlee::parser::BoolExpr>(&e.node) != nullptr)
-        {
-            return true;
-        }
-        return false;
-    }
-
-    // True if every element of a `const` array's list literal is a
-    // compile-time constant (is_constant_static_initializer's own scope:
-    // a plain/negated Int literal or a Bool literal — a `--define`/`const`
-    // reference already folded to one of those by the parser). Reports a
-    // span-precise error naming the offending element and returns false
-    // otherwise, so the caller can `continue` past this declaration.
-    bool const_array_list_elements_ok(const ArrayLiteralExpr& arr,
-                                      std::string_view name)
-    {
-        for (const auto& el : arr.list_elements) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-        {
-            if (!is_constant_static_initializer(el))
-            {
-                error_at(el.span, "const array '" + std::string(name) +
-                                     "': every element must be a compile-time "
-                                     "constant");
-                return false;
-            }
-        }
-        return true;
+            error_at(span, std::move(message));
+        };
+        type_check_detail::CapCarrierSets carriers =
+            type_check_detail::collect_capability_carriers(
+                program);
+        type_check_detail::reject_wrapped_struct_fields(
+            program, carriers, structs_, report_capability);
+        type_check_detail::reject_wrapped_enum_payloads(
+            program, carriers, enums_, report_capability);
     }
 
     // Collect and validate module-level `static` declarations (issue #287).
@@ -533,6 +512,17 @@ class Checker
                 continue;
             }
 
+            if (declared->kind == TypeKind::Capability)
+            {
+                // Confinement (issue #345): a module-level binding must
+                // not hold authority either; it crosses a unit only
+                // through an explicit `cap` parameter or return.
+                error_at(g.type.span,
+                         type_check_detail::
+                             cap_direct_static_message());
+                continue;
+            }
+
             // Gate the supported kinds: storable scalars + fixed-size arrays.
             const TypeKind kind = declared->kind;
             const bool scalar = kind == TypeKind::Int || kind == TypeKind::Bool ||
@@ -568,7 +558,10 @@ class Checker
                     continue;
                 }
                 if (g.is_const && arr->is_list &&
-                    !const_array_list_elements_ok(*arr, g.name))
+                    !const_array_list_elements_ok(
+                        *arr, g.name,
+                        [this](Span span, std::string message)
+                        { error_at(span, std::move(message)); }))
                 {
                     continue;
                 }
@@ -750,24 +743,6 @@ class Checker
         diags_.push_back(std::move(d)); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
     }
 
-    // State detail for a type-mismatch diagnostic (issue #263 M4):
-    // `to_string` renders a state-tracked type as its bare base name, so
-    // `File<Open>` vs `File<Closed>` would print as `File` vs `File`.
-    // Returns "" for non-stateful pairs (existing messages stay
-    // byte-identical) or " ('Base<S1>' vs 'Base<S2>')" otherwise.
-    [[nodiscard]] static std::string mismatch_state_detail(Type expected, Type got)
-    {
-        if (expected.kind != TypeKind::Struct || got.kind != TypeKind::Struct)
-        {
-            return {};
-        }
-        if (expected.state.empty() && got.state.empty())
-        {
-            return {};
-        }
-        return " ('" + to_display_string(expected) + "' vs '" +
-               to_display_string(got) + "')";
-    }
 
     [[nodiscard]] bool has_capability_value(std::string_view cap_name) const // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     {
@@ -1222,115 +1197,6 @@ class Checker
         }
     }
 
-    // Collect every name mentioned in an expression subtree (for the
-    // loop-body linearity scan below).
-    static void flow_collect_names(const curlee::parser::Expr& e,
-                                   std::unordered_set<std::string_view>& out)
-    {
-        bool root = true;
-        auto visit = [&](const curlee::parser::Expr& sub) {
-            if (root)
-            {
-                root = false;
-                return;
-            }
-            if (const auto* n = std::get_if<curlee::parser::NameExpr>(&sub.node))
-            {
-                out.insert(n->name);
-            }
-        };
-        curlee::parser::for_each_subexpr(e, visit);
-    }
-
-    // Collect every name mentioned in a statement subtree. Ghost snapshots
-    // are skipped (verification-only: they never consume runtime values).
-    static void flow_collect_stmt_names(const curlee::parser::Stmt& s,
-                                        std::unordered_set<std::string_view>& out)
-    {
-        std::visit(
-            [&](const auto& node) {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, curlee::parser::LetStmt>)
-                {
-                    flow_collect_names(node.value, out);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::AssignStmt>)
-                {
-                    flow_collect_names(node.value, out);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::ReturnStmt>)
-                {
-                    if (node.value.has_value())
-                    {
-                        flow_collect_names(*node.value, out);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::ExprStmt>)
-                {
-                    flow_collect_names(node.expr, out);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
-                {
-                    flow_collect_block_names(*node.block, out);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
-                {
-                    flow_collect_block_names(*node.body, out);
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::IfStmt>)
-                {
-                    flow_collect_names(node.cond, out);
-                    flow_collect_block_names(*node.then_block, out);
-                    if (node.else_block != nullptr)
-                    {
-                        flow_collect_block_names(*node.else_block, out);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>)
-                {
-                    flow_collect_names(node.cond, out);
-                    flow_collect_block_names(*node.body, out);
-                    if (node.continue_step != nullptr)
-                    {
-                        flow_collect_block_names(*node.continue_step, out);
-                    }
-                }
-                else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>)
-                {
-                    flow_collect_names(node.value, out);
-                    for (const auto& arm : node.arms)
-                    {
-                        // A null arm body is invalid AST (reported by the
-                        // main pass); it contributes no names here.
-                        if (arm.body != nullptr)
-                        {
-                            flow_collect_block_names(*arm.body, out);
-                        }
-                    }
-                }
-                else if constexpr (std::is_same_v<
-                                       Node, curlee::parser::IndexAssignStmt>)
-                {
-                    flow_collect_names(node.index, out);
-                    flow_collect_names(node.value, out);
-                }
-                else
-                {
-                    // GhostLetStmt (verification-only), BreakStmt,
-                    // ContinueStmt: no runtime name uses.
-                }
-            },
-            s.node);
-    }
-
-    static void flow_collect_block_names(const curlee::parser::Block& b,
-                                         std::unordered_set<std::string_view>& out)
-    {
-        for (const auto& s : b.stmts)
-        {
-            flow_collect_stmt_names(s, out);
-        }
-    }
 
     // The callee's declared return state, or empty when the callee is
     // unknown or its result is not state-tracked.
