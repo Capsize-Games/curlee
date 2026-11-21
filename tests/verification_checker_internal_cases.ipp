@@ -7,3 +7,4 @@
 #include "verification_checker_internal_cases_3.ipp"
 #include "verification_checker_internal_cases_4.ipp"
 #include "verification_checker_internal_cases_5.ipp"
+#include "verification_checker_internal_cases_6.ipp"

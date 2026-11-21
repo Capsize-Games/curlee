@@ -2,6 +2,7 @@
 #include "checker_literals.h"
 #include "checker_call_helpers.h"
 #include "checker_numeric.h"
+#include "checker_pred_text.h"
 
 #include <algorithm>
 #include <charconv>
@@ -48,6 +49,10 @@ using checker_detail::mul_decimal_small;
 using checker_detail::parse_array_length_lexeme;
 using checker_detail::range_fact_kind_for_tag;
 using checker_detail::unsigned_max_value_decimal;
+using checker_detail::collect_pred_names;
+using checker_detail::model_vars_for_pred;
+using checker_detail::pred_to_string;
+using checker_detail::token_to_string;
 using curlee::diag::Diagnostic;
 using curlee::diag::Related;
 using curlee::diag::Severity;
@@ -83,190 +88,6 @@ using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
 using curlee::types::TypeKind;
-
-std::string token_to_string(curlee::lexer::TokenKind kind)
-{
-    return curlee::lexer::token_operator_spelling(kind);
-}
-
-std::string pred_to_string(const curlee::parser::Pred& pred);
-
-// Renders one predicate node to source-ish text. One overload per variant
-// alternative keeps each formatting rule its own small function (the former
-// single 70-line visitor is what put pred_to_string over the length limit).
-struct PredFormatter
-{
-    std::string operator()(const curlee::parser::PredInt& n) const
-    {
-        return n.lexeme;
-    }
-
-    std::string operator()(const curlee::parser::PredFloat& n) const
-    {
-        return std::string(n.lexeme);
-    }
-
-    std::string operator()(const curlee::parser::PredBool& n) const
-    {
-        return n.value ? "true" : "false";
-    }
-
-    std::string operator()(const curlee::parser::PredName& n) const
-    {
-        return std::string(n.name);
-    }
-
-    std::string operator()(const curlee::parser::PredCall& n) const
-    {
-        std::string out = std::string(n.callee) + "(";
-        for (std::size_t i = 0; i < n.args.size(); ++i)
-        {
-            if (i > 0)
-            {
-                out += ", ";
-            }
-            out += pred_to_string(n.args[i]);
-        }
-        out += ")";
-        return out;
-    }
-
-    std::string operator()(const curlee::parser::PredUnary& n) const
-    {
-        return token_to_string(n.op) + pred_to_string(*n.rhs);
-    }
-
-    std::string operator()(const curlee::parser::PredBinary& n) const
-    {
-        return "(" + pred_to_string(*n.lhs) + " " + token_to_string(n.op) +
-               " " + pred_to_string(*n.rhs) + ")";
-    }
-
-    std::string operator()(const curlee::parser::PredGroup& n) const
-    {
-        return "(" + pred_to_string(*n.inner) + ")";
-    }
-
-    std::string operator()(const curlee::parser::PredIndex& n) const
-    {
-        return std::string(n.array) + "[" + pred_to_string(*n.index) + "]";
-    }
-
-    std::string operator()(const curlee::parser::PredOld& n) const
-    {
-        return "old(" + pred_to_string(*n.inner) + ")";
-    }
-
-    std::string operator()(const curlee::parser::PredForall& n) const
-    {
-        return "forall " + std::string(n.var) + " in " +
-               pred_to_string(*n.lo) + ".." + pred_to_string(*n.hi) + ": " +
-               pred_to_string(*n.body);
-    }
-
-    std::string operator()(const curlee::parser::PredMember& n) const
-    {
-        return pred_to_string(*n.base) + "." + std::string(n.field);
-    }
-};
-
-std::string pred_to_string(const curlee::parser::Pred& pred)
-{
-    return std::visit(PredFormatter{}, pred.node);
-}
-
-void collect_pred_names(const curlee::parser::Pred& pred,
-                        std::unordered_set<std::string_view>& names)
-{
-    std::visit(
-        [&](const auto& node)
-        {
-            using Node = std::decay_t<decltype(node)>;
-            if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
-            {
-                names.insert(node.name);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
-            {
-                for (const auto& arg : node.args)
-                {
-                    collect_pred_names(arg, names);
-                }
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
-            {
-                collect_pred_names(*node.rhs, names);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredBinary>)
-            {
-                collect_pred_names(*node.lhs, names);
-                collect_pred_names(*node.rhs, names);
-            }
-            else if constexpr (std::is_same_v<Node,
-                                              curlee::parser::PredForall>)
-            {
-                collect_pred_names(*node.lo, names);
-                collect_pred_names(*node.hi, names);
-                // The bound variable is not a name from the enclosing scope.
-                std::unordered_set<std::string_view> inner;
-                collect_pred_names(*node.body, inner);
-                inner.erase(node.var);
-                names.insert(inner.begin(), inner.end());
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredGroup>)
-            {
-                collect_pred_names(*node.inner, names);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredIndex>)
-            {
-                collect_pred_names(*node.index, names);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredOld>)
-            {
-                collect_pred_names(*node.inner, names);
-            }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
-            {
-                collect_pred_names(*node.base, names);
-            }
-        },
-        pred.node);
-}
-
-std::vector<z3::expr> model_vars_for_pred(const curlee::parser::Pred& pred,
-                                          const LoweringContext& ctx)
-{
-    std::unordered_set<std::string_view> names;
-    collect_pred_names(pred, names);
-
-    std::vector<z3::expr> vars;
-    for (const auto& name : names)
-    {
-        if (name == "result")
-        {
-            if (ctx.result_int.has_value())
-            {
-                vars.push_back(*ctx.result_int);
-            }
-            else if (ctx.result_bool.has_value())
-            {
-                vars.push_back(*ctx.result_bool);
-            }
-            continue;
-        }
-
-        if (auto it = ctx.int_vars.find(name); it != ctx.int_vars.end())
-        {
-            vars.push_back(it->second);
-        }
-        else if (auto it2 = ctx.bool_vars.find(name); it2 != ctx.bool_vars.end())
-        {
-            vars.push_back(it2->second);
-        }
-    }
-
-    return vars;
-}
 
 struct ExprValue
 {
@@ -12544,6 +12365,16 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
 };
 
 } // namespace
+
+// Issue #327 step 1 transitional aliases: the predicate-text family is
+// defined in checker_detail (see checker_pred_text.h). Existing internal
+// tests still qualify these as curlee::verification::*, so re-expose the
+// names here without defining new functions. New code uses checker_detail
+// directly; remove these aliases once the old call sites are migrated.
+using checker_detail::collect_pred_names;
+using checker_detail::model_vars_for_pred;
+using checker_detail::pred_to_string;
+using checker_detail::token_to_string;
 
 VerificationResult verify(const curlee::parser::Program& program,
                           const curlee::types::TypeInfo& type_info,
