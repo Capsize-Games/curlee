@@ -47,7 +47,7 @@ covering ~3,078 lines) plus `--exclude-throw-branches` and
 `--exclude-unreachable-branches` (defaults in
 `scripts/coverage.sh`). Counted totals: 20,904 lines, 18,307
 branches, 2,145 functions (`scripts/quality/coverage_baseline.json`).
-This is not 100% of all production lines or branches. A failed gate blocks release. An incomplete
+This is not 100% of all production lines or branches. A failed gate blocks release unless otherwise instructed. An incomplete
 run or a stale baseline is not passing evidence. Guard exit status 75 means
 the workstation resource reserve is unavailable; retry when capacity returns.
 
