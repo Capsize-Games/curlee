@@ -2,8 +2,8 @@
 
 Status, October 28, 2026: this is the pre-implementation phase-one design;
 the "Today" snapshot below is historical. Slice work now exists under
-qualification, but is optional for the first WXRQ image. Implementation remains
-paused. Follow the [WXRQ deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md)
+qualification, but is optional for the first image. Implementation remains
+paused. Follow the [deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md)
 and [release gate](../../joe/plans/hetzner-replacement/release-gate.md) before
 resuming any work. Preserve the current code and evidence; this deferral does
 not remove retained slice code from compiler coverage requirements.

@@ -1,7 +1,7 @@
 # Memory-safety verification architecture
 
 This is the historical language roadmap. Owner priority revision, October 28,
-2026: WXRQ delivery follows the [deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md)
+2026: delivery follows the [deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md)
 and [unchanged release gate](../../joe/plans/hetzner-replacement/release-gate.md).
 Optional compiler features are deferred from that image's critical path.
 Implementation remains paused; this roadmap does not authorize resumption.

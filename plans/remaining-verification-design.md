@@ -1,9 +1,9 @@
 # Remaining verification delivery
 
 The deferred language-backlog order is to finish all of #339, then #340,
-#341 and #345. The owner revised WXRQ priorities on October 28, 2026: these
+#341 and #345. The owner revised priorities on October 28, 2026: these
 optional features are not first-image prerequisites, and implementation remains
-paused. Follow the [WXRQ deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md).
+paused. Follow the [deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md).
 This file records designs for later work; none of the features below is
 implemented or qualified by this file.
 
@@ -141,7 +141,7 @@ and registry to name the exact unit, enforced edges and trusted escape paths.
 
 ## Gates and adoption
 
-Use one supervised Luna worker, guarded serialized jobs, focused failing
+Use guarded serialized jobs, focused failing
 collateral and fresh per-line/function/branch HTML evidence for every added
 or changed executable path. New template instantiations and native runtime
 C helpers count. No coverage exclusions or baseline refresh may conceal a

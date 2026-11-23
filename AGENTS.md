@@ -8,13 +8,13 @@ these thresholds or refresh a baseline to accept additional uncovered code.
 
 Owner resumption, 2026-11-01: architect the remaining JOEOS appliance work,
 record phases and dependency-linked issues on the shared kanban board, and
-work through ready issues with one supervised Luna worker. This resumes local
+work through ready issues. This resumes local
 planning, implementation and required checks under the resource limits above.
 No production cutover, commit, amend, push, merge or tag is authorized.
 Preserve existing source history, WIP and evidence.
 
 Owner priority revision, 2026-10-28:
-The WXRQ critical path is the minimal correct known-source compiler plus a
+The critical path is the minimal correct known-source compiler plus a
 bounded serving image, not completion of the entire verification roadmap.
 See `/home/joe/Projects/joe/plans/hetzner-replacement/deployment-plan.md` and
 `/home/joe/Projects/joe/plans/hetzner-replacement/release-gate.md`.
@@ -28,8 +28,7 @@ without discarding history or unfinished work. Deferring code does not exempt
 any retained production code from the full 100% coverage gate above.
 
 The earlier owner assignment to finish #338 through #345 on
-`codex/local-only-policy` remains a separate backlog, using one supervised
-Luna worker when that work is explicitly resumed. Do not commit,
+`codex/local-only-policy` remains a separate backlog for when that work is explicitly resumed. Do not commit,
 amend, push, merge or tag without an explicit owner request. A local merge
 also requires a named target branch and a green full gate; no target branch
 has been supplied. Name paths explicitly when staging is authorized.
@@ -38,7 +37,7 @@ Verify the completed #338 implementation and the committed #342 taxonomy,
 #343 trust-path documentation and #344 registry rather than recreating them.
 For that deferred language backlog, the sequence is #339 slices/heap/temporal,
 then #340 provenance, #341 physical framing and #345 privilege/isolation. It
-must not automatically resume ahead of WXRQ delivery. The approved phase-one
+must not automatically resume ahead of first-image delivery. The approved phase-one
 slice design is `plans/slices-heap-design.md`; completing that phase alone
 does not complete all of #339.
 
