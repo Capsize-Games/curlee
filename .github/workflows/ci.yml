@@ -209,8 +209,8 @@ jobs:
           grep -q "ctest --preset linux-debug --output-on-failure" "$file"
           grep -q "bash scripts/smoke.sh --both" "$file"
           grep -q "bash scripts/coverage.sh --fail-under 100 --fail-under-branch 100 --fail-under-function 100" "$file"
-          grep -q "actions/attest-build-provenance@v2" "$file"
-          grep -q "anchore/sbom-action@v0" "$file"
+          grep -q "actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45" "$file"
+          grep -q "anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610" "$file"
           grep -q "dist/SBOM.spdx.json" "$file"
           grep -q "gh attestation verify" "$file"
 
