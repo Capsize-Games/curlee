@@ -3,5 +3,5 @@
 # scripts/docs_build.sh (--strict) before committing a version change.
 # Mainstream PyPI packages only; no install hooks beyond the wheels below.
 mkdocs==1.6.1
-mkdocs-material==9.6.23
+mkdocs-material==9.7.7
 pymdown-extensions==10.14.3
