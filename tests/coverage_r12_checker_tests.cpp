@@ -40,6 +40,8 @@ static void check(bool v, const char* what)
     }
 }
 
+#include <fstream>
+#include <sstream>
 #define private public
 #include "../src/verification/checker.cpp"
 #undef private
