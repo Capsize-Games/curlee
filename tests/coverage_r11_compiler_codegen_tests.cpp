@@ -8,8 +8,10 @@
 #include <curlee/compiler/emitter.h>
 #include <curlee/types/type_check.h>
 #include <curlee/verification/checker.h>
+#include <fstream>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <vector>
 

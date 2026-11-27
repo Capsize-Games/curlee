@@ -60,7 +60,8 @@ int main(int argc, char** argv)
     // The plan records the open identity decision, the pipeline, the
     // label source, and the ninety-day measures from issue #248.
     const std::string plan = slurp(root / "docs/governance-plan.md");
-    expect_contains(plan, "Capsize-Games/curlee", "approved transfer destination");
+    expect_contains(plan, "Capsize-Games/curlee",
+                    "approved transfer destination");
     expect_contains(plan, "First contribution pipeline", "pipeline section");
     expect_contains(plan, "labels.yml", "canonical label source");
     expect_contains(plan, "Ninety-day measurement plan", "measures section");

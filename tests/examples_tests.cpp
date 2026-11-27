@@ -25,7 +25,8 @@ namespace fs = std::filesystem;
     std::exit(1);
 }
 
-static int run_cli(const std::vector<std::string>& args_in, std::string& out, std::string& err)
+static int run_cli(const std::vector<std::string>& args_in, std::string& out,
+                   std::string& err)
 {
     std::ostringstream captured_out;
     std::ostringstream captured_err;
@@ -39,7 +40,8 @@ static int run_cli(const std::vector<std::string>& args_in, std::string& out, st
     {
         argv.push_back(s.data());
     }
-    const int rc = curlee::cli::run(static_cast<int>(argv.size()), argv.data());
+    const int rc =
+        curlee::cli::run(static_cast<int>(argv.size()), argv.data());
 
     std::cout.rdbuf(old_out);
     std::cerr.rdbuf(old_err);
@@ -90,8 +92,9 @@ int main(int argc, char** argv)
     const fs::path dir{argv[1]};
 
     // Runnable examples: verified, then executed on the VM.
-    for (const char* name : {"enum_variant_ops.curlee", "mvp_run_control_flow.curlee",
-                             "mvp_run_int.curlee", "pilot_budget_gate.curlee"})
+    for (const char* name :
+         {"enum_variant_ops.curlee", "mvp_run_control_flow.curlee",
+          "mvp_run_int.curlee", "pilot_budget_gate.curlee"})
     {
         const fs::path file = dir / name;
         if (!fs::is_regular_file(file))
@@ -103,7 +106,8 @@ int main(int argc, char** argv)
     }
 
     // Illustrative, not executable yet (see each file's header).
-    for (const char* name : {"linear_capability.curlee", "linear_ownership.curlee"})
+    for (const char* name :
+         {"linear_capability.curlee", "linear_ownership.curlee"})
     {
         const fs::path file = dir / name;
         if (!fs::is_regular_file(file))

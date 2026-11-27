@@ -65,8 +65,8 @@ static void expect_contains(const std::string& text, const std::string& needle,
     }
 }
 
-static void expect_check(const fs::path& dir, const char* name, bool should_pass,
-                         const std::string& needle = "")
+static void expect_check(const fs::path& dir, const char* name,
+                         bool should_pass, const std::string& needle = "")
 {
     const fs::path file = dir / name;
     if (!fs::is_regular_file(file))
@@ -76,7 +76,8 @@ static void expect_check(const fs::path& dir, const char* name, bool should_pass
     const RunResult run = run_cli({"curlee", "check", file.string()});
     if (should_pass && run.rc != 0)
     {
-        fail(std::string("expected check to pass for ") + name + ":\n" + run.err);
+        fail(std::string("expected check to pass for ") + name + ":\n" +
+             run.err);
     }
     if (!should_pass)
     {
@@ -86,7 +87,8 @@ static void expect_check(const fs::path& dir, const char* name, bool should_pass
         }
         if (!needle.empty())
         {
-            expect_contains(run.err, needle, std::string("check failure for ") + name);
+            expect_contains(run.err, needle,
+                            std::string("check failure for ") + name);
         }
     }
 }
@@ -141,12 +143,14 @@ int main(int argc, char** argv)
     {
         fail("expected check without defines to fail for joeos_14");
     }
-    expect_contains(no_defines.err, "array length must be", "check failure for joeos_14");
+    expect_contains(no_defines.err, "array length must be",
+                    "check failure for joeos_14");
     for (const char* boot : {"0", "1"})
     {
-        const RunResult run = run_cli({"curlee", "check", "--define", "ASSET_W=4", "--define",
-                                       "ASSET_H=4", "--define",
-                                       std::string("JOE_PVH_BOOT=") + boot, sized.string()});
+        const RunResult run =
+            run_cli({"curlee", "check", "--define", "ASSET_W=4", "--define",
+                     "ASSET_H=4", "--define",
+                     std::string("JOE_PVH_BOOT=") + boot, sized.string()});
         if (run.rc != 0)
         {
             fail(std::string("expected check with JOE_PVH_BOOT=") + boot +

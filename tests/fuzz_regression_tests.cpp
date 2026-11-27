@@ -220,7 +220,8 @@ int main(int argc, char** argv)
     {
         if (count == 0)
         {
-            std::cerr << "FAIL: no fuzz regression fixtures in " << (root / name) << "\n";
+            std::cerr << "FAIL: no fuzz regression fixtures in "
+                      << (root / name) << "\n";
             std::exit(1);
         }
     };

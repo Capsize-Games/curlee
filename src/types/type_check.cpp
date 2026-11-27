@@ -744,6 +744,20 @@ class Checker
     }
 
 
+
+    [[nodiscard]] bool check_vec_argument(const Expr& arg, TypeKind elem,
+                                          std::string_view elem_name, Span span)
+    {
+        const auto vec_t = check_expr(arg);
+        if (vec_t.has_value() &&
+            (vec_t->kind != TypeKind::Vec || vec_t->element_kind != elem))
+        {
+            error_at(span, "vec argument must be Vec<" + std::string(elem_name) + ">");
+            return false;
+        }
+        return true;
+    }
+
     [[nodiscard]] bool has_capability_value(std::string_view cap_name) const // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
@@ -4737,11 +4751,8 @@ class Checker
             {
                 return std::nullopt;
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Int))
+            if (!check_vec_argument(e.args[0], TypeKind::Int, "Int", span))
             {
-                error_at(span, "vec argument must be Vec<Int>");
                 return std::nullopt;
             }
             return Type{.kind = TypeKind::Int};
@@ -4753,11 +4764,8 @@ class Checker
             {
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Int))
+            if (!check_vec_argument(e.args[0], TypeKind::Int, "Int", span))
             {
-                error_at(span, "vec argument must be Vec<Int>");
                 return std::nullopt;
             }
             const auto value_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
@@ -4777,11 +4785,8 @@ class Checker
             {
                 return std::nullopt;
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Int))
+            if (!check_vec_argument(e.args[0], TypeKind::Int, "Int", span))
             {
-                error_at(span, "vec argument must be Vec<Int>");
                 return std::nullopt;
             }
             const auto index_t = check_expr(e.args[1]);
@@ -4800,11 +4805,8 @@ class Checker
             {
                 return std::nullopt;
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Int))
+            if (!check_vec_argument(e.args[0], TypeKind::Int, "Int", span))
             {
-                error_at(span, "vec argument must be Vec<Int>");
                 return std::nullopt;
             }
             const auto index_t = check_expr(e.args[1]);
@@ -4848,11 +4850,8 @@ class Checker
             {
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Bool))
+            if (!check_vec_argument(e.args[0], TypeKind::Bool, "Bool", span))
             {
-                error_at(span, "vec argument must be Vec<Bool>");
                 return std::nullopt;
             }
             // unwind-only; exec return
@@ -4865,11 +4864,8 @@ class Checker
             {
                 return std::nullopt;
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Bool))
+            if (!check_vec_argument(e.args[0], TypeKind::Bool, "Bool", span))
             {
-                error_at(span, "vec argument must be Vec<Bool>");
                 return std::nullopt;
             }
             const auto value_t = check_expr(e.args[1]);
@@ -4888,11 +4884,8 @@ class Checker
             {
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Bool))
+            if (!check_vec_argument(e.args[0], TypeKind::Bool, "Bool", span))
             {
-                error_at(span, "vec argument must be Vec<Bool>");
                 return std::nullopt;
             }
             const auto index_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
@@ -4912,11 +4905,8 @@ class Checker
             {
                 return std::nullopt;
             }
-            const auto vec_t = check_expr(e.args[0]);
-            if (vec_t.has_value() &&
-                (vec_t->kind != TypeKind::Vec || vec_t->element_kind != TypeKind::Bool))
+            if (!check_vec_argument(e.args[0], TypeKind::Bool, "Bool", span))
             {
-                error_at(span, "vec argument must be Vec<Bool>");
                 return std::nullopt;
             }
             const auto index_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
