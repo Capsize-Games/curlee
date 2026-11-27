@@ -39,6 +39,7 @@ namespace
 using checker_detail::add_decimal_small;
 using checker_detail::any_array_list_element;
 using checker_detail::direct_call_name;
+using checker_detail::has_signature_contracts;
 using checker_detail::reject_unsupported_signature_contract;
 using checker_detail::fits_unsigned_kind;
 using checker_detail::has_range_fact;
@@ -253,6 +254,7 @@ struct ScopeState
 {
     std::unordered_map<std::string_view, z3::expr> int_vars;
     std::unordered_map<std::string_view, z3::expr> bool_vars;
+    std::unordered_map<std::string_view, z3::expr> string_vars;
     // Phys<T> pointer variables, mapped to their element kind name (e.g. "U32").
     std::unordered_map<std::string_view, std::string_view> phys_vars;
     // Typestate bindings (issue #263): stateful value name -> current state
@@ -687,6 +689,7 @@ class Verifier
         auto& state = scopes_.back(); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.int_vars = lower_ctx_.int_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.bool_vars = lower_ctx_.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        state.string_vars = lower_ctx_.string_vars;
         state.phys_vars = phys_vars_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.state_vars = state_vars_;
         state.array_vars = lower_ctx_.array_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -712,6 +715,7 @@ class Verifier
         scopes_.pop_back();
         lower_ctx_.int_vars = state.int_vars;
         lower_ctx_.bool_vars = state.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        lower_ctx_.string_vars = state.string_vars;
         phys_vars_ = state.phys_vars;
         state_vars_ = state.state_vars;
         lower_ctx_.array_vars = state.array_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -799,7 +803,7 @@ class Verifier
         }
 
         if (t->kind == TypeKind::Int || t->kind == TypeKind::Bool || t->kind == TypeKind::Unit ||
-            is_phys_element_kind(t->kind))
+            t->kind == TypeKind::String || is_phys_element_kind(t->kind))
         {
             return t->kind;
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1107,11 +1111,24 @@ class Verifier
     {
         GhostFnSig ghost_sig;
         ghost_sig.result = result;
+        if (result == TypeKind::String)
+        {
+            diags_.push_back(error_at(f.span, "verification does not support type 'String'"));
+            return;
+        }
         for (const auto& p : f.params) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             auto param_t = supported_type(p.type);
             if (!param_t.has_value())
             {
+                return;
+            }
+            // Ghost predicates stay Int/Bool-only in this slice: a String
+            // ghost parameter/result fails closed, never uninterpreted.
+            if (*param_t == TypeKind::String || result == TypeKind::String)
+            {
+                diags_.push_back(error_at(p.type.span,
+                                          "verification does not support type 'String'"));
                 return;
             }
             ghost_sig.params.push_back(*param_t);
@@ -1174,7 +1191,19 @@ class Verifier
             {
                 sig.ghost_lets.push_back(&g);
             }
-            functions_.emplace(f.name, std::move(sig));
+            // Clause-free String functions stay outside the verifier, as
+            // before this slice: registering them would subject hosted
+            // bodies (concat, fs, print) that the slice does not model to
+            // verification errors. Only contracted String signatures are
+            // registered and proved.
+            const bool involves_string =
+                sig.result == TypeKind::String ||
+                std::any_of(sig.params.begin(), sig.params.end(),
+                            [](TypeKind k) { return k == TypeKind::String; });
+            if (!involves_string || has_signature_contracts(f))
+            {
+                functions_.emplace(f.name, std::move(sig));
+            }
         }
 
         register_fuel_entry(f);
@@ -1542,6 +1571,10 @@ class Verifier
             return ExprValue{it->second, TypeKind::Bool, false}; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
+        if (auto it = lower_ctx_.string_vars.find(name); it != lower_ctx_.string_vars.end())
+        {
+            return ExprValue{it->second, TypeKind::String, false};
+        }
         // Phys<T> pointers are opaque values; a bare name reference lowers to a constant of
     // the opaque sort (used as the base of read()/write()).
         // GCOVR_EXCL_STOP
@@ -1843,6 +1876,14 @@ class Verifier
             lower_ctx_.bool_vars.insert_or_assign(name, fresh_symbol(name, TypeKind::Bool));
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
+        if (kind == TypeKind::String)
+        {
+            const std::string sym_name =
+                std::string(name) + "@" + std::to_string(fresh_counter_++);
+            lower_ctx_.string_vars.insert_or_assign(
+                name, solver_.context().string_const(sym_name.c_str()));
+            return;
+        }
     }
 
     // Reassign an existing binding: bind the name to a
@@ -1869,6 +1910,15 @@ class Verifier
             lower_ctx_.bool_vars.insert_or_assign(name, fresh);
             facts_.push_back(fresh == value);
             return; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+        }
+        if (kind == TypeKind::String)
+        {
+            const std::string sym_name =
+                std::string(name) + "@" + std::to_string(fresh_counter_++);
+            auto fresh = solver_.context().string_const(sym_name.c_str());
+            lower_ctx_.string_vars.insert_or_assign(name, fresh);
+            facts_.push_back(fresh == value);
+            return;
         }
     }
 
@@ -3905,7 +3955,17 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::StringExpr>) // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
                 {
-                    return error_at(e.span, "verification does not support String expressions");
+                    std::string decode_error;
+                    auto decoded = curlee::verification::decode_string_literal(
+                        node.lexeme, decode_error);
+                    if (!decoded.has_value())
+                    {
+                        return error_at(e.span, decode_error);
+                    }
+                    return ExprValue{solver_.context().string_val(
+                                         decoded->c_str(),
+                                         static_cast<unsigned>(decoded->size())),
+                                     TypeKind::String, true};
                 }
                 else if constexpr (std::is_same_v<Node, NameExpr>) // GCOVR_EXCL_LINE: phantom; body L3579 x14632
                 {
@@ -4224,6 +4284,18 @@ class Verifier
                         else if (node.op == TokenKind::ShiftLeft)
                         {
                             result_bv = z3::shl(lhs_bv, rhs_bv);
+                            // `strict_overflow` (issue #338): a left shift
+                            // that drops bits past the 64-bit range is an
+                            // overflow. The bit-vector result wraps, so
+                            // prove the shift is lossless: shifting the
+                            // result back must recover the operand.
+                            if (strict_overflow_enabled())
+                            {
+                                check_strict_overflow(
+                                    e.span,
+                                    z3::bv2int(z3::ashr(result_bv, rhs_bv),
+                                               true) != lhs.expr);
+                            }
                         }
                         else if (node.op == TokenKind::ShiftRight)
                         {
@@ -4367,6 +4439,11 @@ class Verifier
                         return std::get<Diagnostic>(value_res);
                     }
                     auto value = std::get<ExprValue>(value_res);
+                    if (value.kind != TypeKind::Int &&
+                        !is_phys_element_kind(value.kind))
+                    {
+                        return error_at(e.span, "write() value must be an integer expression");
+                    }
                     const std::string_view elem = base_phys_element_kind(*node.base); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                     if (elem.empty())
                     {
@@ -5548,8 +5625,8 @@ class Verifier
     [[nodiscard]] static bool call_modelled_param_kind(TypeKind k)
     {
         return k == TypeKind::Int || k == TypeKind::Bool ||
-               k == TypeKind::Struct || k == TypeKind::Enum ||
-               k == TypeKind::Array;
+               k == TypeKind::String || k == TypeKind::Struct ||
+               k == TypeKind::Enum || k == TypeKind::Array;
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -6569,6 +6646,12 @@ class Verifier
                 call_ctx.bool_vars.emplace(param.name, sym); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 call_facts.push_back(sym == arg_exprs[i]); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
             }
+            if (sig.params[i] == TypeKind::String)
+            {
+                auto sym = solver_.context().string_const(sym_name.c_str());
+                call_ctx.string_vars.emplace(param.name, sym);
+                call_facts.push_back(sym == arg_exprs[i]);
+            }
             if (struct_args[i].has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
                 call_ctx.struct_field_vars.emplace(param.name, *struct_args[i]); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -6702,6 +6785,10 @@ class Verifier
                 {
                     post_ctx.bool_vars.emplace(param.name, arg_exprs[i]); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
                 }
+                else if (sig.params[i] == TypeKind::String)
+                {
+                    post_ctx.string_vars.emplace(param.name, arg_exprs[i]);
+                }
                 else if (struct_args[i].has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                 {
                     post_ctx.struct_field_vars.emplace(param.name, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -6735,6 +6822,8 @@ class Verifier
             // GCOVR_EXCL_STOP
             post_ctx.int_vars.insert(lower_ctx_.int_vars.begin(), lower_ctx_.int_vars.end());
             post_ctx.bool_vars.insert(lower_ctx_.bool_vars.begin(), lower_ctx_.bool_vars.end()); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+            post_ctx.string_vars.insert(lower_ctx_.string_vars.begin(),
+                                        lower_ctx_.string_vars.end());
 
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -6747,6 +6836,7 @@ class Verifier
             lower_callee_snapshots(sig, post_ctx); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
             post_ctx.old_int_vars = post_ctx.int_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
             post_ctx.old_bool_vars = post_ctx.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+            post_ctx.old_string_vars = post_ctx.string_vars;
 
             // Bind the callee's `result` symbol to a fresh
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -6771,6 +6861,15 @@ class Verifier
                 if (out_result != nullptr) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                 {
                     *out_result = result; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                }
+            }
+            else if (sig.result == TypeKind::String)
+            {
+                auto result = solver_.context().string_const(call_result_name.c_str());
+                post_ctx.result_string = result;
+                if (out_result != nullptr)
+                {
+                    *out_result = result;
                 }
             }
 
@@ -7442,6 +7541,12 @@ class Verifier
             ensure_ctx.result_bool = result;
             ensure_facts.push_back(result == value.expr); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
+        if (expected_return == TypeKind::String)
+        {
+            auto result = solver_.context().string_const(result_symbol.c_str());
+            ensure_ctx.result_string = result;
+            ensure_facts.push_back(result == value.expr);
+        }
 
         check_ensures_clauses(func.ensures, ensure_ctx, ensure_facts);
         drain_pending_float_obligations(span); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
@@ -7726,6 +7831,10 @@ class Verifier
         {
             return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
+        if (std::get<ExprValue>(lowered).kind != *kind)
+        {
+            return std::nullopt;
+        }
         return StructFieldValue{std::get<ExprValue>(lowered).expr, *kind}; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     }
 
@@ -7838,6 +7947,13 @@ class Verifier
         {
             auto snap = solver_.context().bool_const(snap_key.c_str());
             ctx.bool_vars.insert_or_assign(s.name, snap);
+            facts_.push_back(snap == value.expr);
+            return snap;
+        }
+        if (value.kind == TypeKind::String)
+        {
+            auto snap = solver_.context().string_const(snap_key.c_str());
+            ctx.string_vars.insert_or_assign(s.name, snap);
             facts_.push_back(snap == value.expr);
             return snap;
         }
@@ -8262,7 +8378,7 @@ class Verifier
         // Unsigned element kinds (U8/U16/U32/U64) are
  // uninterpreted by verification, mirroring Phys<T> itself.
         if (core_t->kind != TypeKind::Int && core_t->kind != TypeKind::Bool &&
-            !is_phys_element_kind(core_t->kind))
+            core_t->kind != TypeKind::String && !is_phys_element_kind(core_t->kind))
         {
             diags_.push_back(
                 error_at(s.type.span, "verification does not support type '" + // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
@@ -8400,6 +8516,14 @@ class Verifier
                 lower_ctx_.bool_vars.insert_or_assign(s.name, sym); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 facts_.push_back(sym == *call_result); // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
             }
+            else if (core_t->kind == TypeKind::String)
+            {
+                const std::string sym_name =
+                    std::string(s.name) + "@" + std::to_string(fresh_counter_++);
+                auto sym = solver_.context().string_const(sym_name.c_str());
+                lower_ctx_.string_vars.insert_or_assign(s.name, sym);
+                facts_.push_back(sym == *call_result);
+            }
         }
 
         // Non-call initializers: record an equality fact
@@ -8433,6 +8557,11 @@ class Verifier
                              itb != lower_ctx_.bool_vars.end()) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                     {
                         facts_.push_back(itb->second == value.expr);
+                    }
+                    else if (auto its = lower_ctx_.string_vars.find(s.name);
+                             its != lower_ctx_.string_vars.end())
+                    {
+                        facts_.push_back(its->second == value.expr);
                     }
                 }
             }
@@ -10876,8 +11005,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         strict_overflow_active_ = f.strict_overflow;
         lower_ctx_.result_int.reset();
         lower_ctx_.result_bool.reset();
+        lower_ctx_.result_string.reset();
         lower_ctx_.int_vars.clear();
         lower_ctx_.bool_vars.clear();
+        lower_ctx_.string_vars.clear();
+        lower_ctx_.old_string_vars.clear();
         lower_ctx_.array_vars.clear();
         lower_ctx_.old_array_vars.clear();
         lower_ctx_.old_int_vars.clear();
@@ -11129,6 +11261,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         lower_ctx_.old_array_vars = lower_ctx_.array_vars;
         lower_ctx_.old_int_vars = lower_ctx_.int_vars;
         lower_ctx_.old_bool_vars = lower_ctx_.bool_vars;
+        lower_ctx_.old_string_vars = lower_ctx_.string_vars;
 
         // Requires clauses are ASSUMED for the body (the
         // the call site, `check_float_call_requires`). A clause mentioning a

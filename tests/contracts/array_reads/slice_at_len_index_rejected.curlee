@@ -1,0 +1,7 @@
+// Index len(a) is one past the last element; the computed bound is unsafe.
+// expect: fail
+// error: array index out of bounds
+
+fn f(a: &[Int]) -> Int { return a[len(a)]; }
+
+fn main() -> Int { let v: [Int; 2] = [1, 2]; return f(&v); }

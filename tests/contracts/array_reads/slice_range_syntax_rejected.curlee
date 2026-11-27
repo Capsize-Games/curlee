@@ -1,0 +1,8 @@
+// Slicing expressions (a[lo..hi]) are phase 2 of issue #339, not phase 1;
+// the range form must fail closed instead of being read as an index.
+// expect: fail
+// error: expected ']' after array index
+
+fn f(a: &[Int]) -> Int { return a[0..2]; }
+
+fn main() -> Int { let v: [Int; 3] = [1, 2, 3]; return f(&v); }

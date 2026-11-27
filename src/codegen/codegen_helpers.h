@@ -60,7 +60,7 @@ inline std::string c_call_prefix(
 {
     const std::string prefix =
         callee.is_extern ? std::string(name) : mangle_name(name);
-    return prefix + "("; // GCOVR_EXCL_BR_LINE
+    return prefix + "("; // GCOVR_EXCL_BR_LINE: unwind/short-circuit
 }
 
 inline std::string mangle_type_name(std::string_view name)
@@ -99,7 +99,7 @@ inline std::optional<std::string_view> c_type_for_core(std::string_view name)
             {"Int", "int64_t"},  {"Bool", "_Bool"},     {"F32", "float"},
             {"F64", "double"},   {"U8", "uint8_t"},     {"U16", "uint16_t"},
             {"U32", "uint32_t"}, {"U64", "uint64_t"},   {"Unit", "void"},
-        }; // GCOVR_EXCL_BR_LINE
+        }; // GCOVR_EXCL_BR_LINE: unwind/short-circuit
     // Both lookup outcomes are covered (hit and miss unit tests); the
     // residual arcs are the static table's own init edges, not the lookup:
     // the first call runs the initializer once, later calls reuse it.

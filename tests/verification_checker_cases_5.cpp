@@ -841,9 +841,9 @@ fn main() -> Int {
             fail("expected missing-implementation diagnostic");
         }
     }
-    // An entry the verifier cannot model at all (here: a String
-    // parameter) is rejected without comparing clauses: collecting the
-    // signature fails, so no implementation is found either.
+    // A String entry with no implementation is rejected the same way:
+    // String is modelled now, so the missing implementation is the
+    // failure, not an unsupported type.
     {
         const std::string source = R"(
 interface m {
@@ -854,17 +854,17 @@ fn main() -> Int {
 }
 )";
         const auto verified =
-            verify_program(source, "unmodelled entry interface");
+            verify_program(source, "String entry interface");
         if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
                 verified))
         {
-            fail("expected unmodelled entry to fail");
+            fail("expected String entry without implementation to fail");
         }
         if (!has_message_substr(
                 std::get<std::vector<curlee::diag::Diagnostic>>(verified),
-                "does not support type 'String'"))
+                "but no such function is available"))
         {
-            fail("expected unsupported-type diagnostic for entry");
+            fail("expected missing-implementation diagnostic for entry");
         }
     }
 }
@@ -1018,9 +1018,8 @@ fn main() -> Int {
 
 static void added_case_430()
 {
-    // An entry with a verifier-unsupported parameter type is rejected
-    // without comparing clauses. (`Vec` is not a source-level type at
-    // all, so `String` — well-typed but unmodelled — is the probe.)
+    // An entry whose parameter type differs from the implementation
+    // (String entry, Int implementation) is rejected on the mismatch.
     {
         const std::string source = R"(
 fn get(x: Int) -> Int {
@@ -1042,9 +1041,9 @@ fn main() -> Int {
         }
         if (!has_message_substr(
                 std::get<std::vector<curlee::diag::Diagnostic>>(verified),
-                "does not support"))
+                "declares different parameter types"))
         {
-            fail("expected unsupported-type diagnostic for entry");
+            fail("expected parameter-mismatch diagnostic for entry");
         }
     }
 }
@@ -1093,9 +1092,8 @@ fn main() -> Int {
 
 static void added_case_432()
 {
-    // An entry with a verifier-unsupported return type is rejected without
-    // comparing clauses. (`Vec` is not a source-level type at all, so
-    // `String` — well-typed but unmodelled — is the probe.)
+    // An entry whose return type differs from the implementation
+    // (String entry, Int implementation) is rejected on the mismatch.
     {
         const std::string source = R"(
 fn get(x: Int) -> Int {
@@ -1117,9 +1115,9 @@ fn main() -> Int {
         }
         if (!has_message_substr(
                 std::get<std::vector<curlee::diag::Diagnostic>>(verified),
-                "does not support type"))
+                "declares a different return type"))
         {
-            fail("expected unsupported-type diagnostic for entry return");
+            fail("expected return-mismatch diagnostic for entry return");
         }
     }
 }

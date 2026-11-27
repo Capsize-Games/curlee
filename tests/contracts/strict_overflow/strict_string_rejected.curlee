@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// `strict_overflow` (issue #338): the marker is a contract, so it fails
-// closed on signatures outside the verification model.
+// `strict_overflow` (issue #338) with a String predicate outside the
+// verifiable String slice (equality/`len()` only): ordering fails closed.
 // expect: fail
-// error: verification does not support contracts on this function signature
+// error: not supported on String operands
 
-fn first_char(s: String) -> Int [ strict_overflow; ] {
+fn first_char(s: String) -> Int [ strict_overflow; ensures s < "x"; ] {
   return 0;
 }

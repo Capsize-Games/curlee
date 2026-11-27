@@ -104,6 +104,12 @@ struct PredBool
     bool value = false;
 };
 
+/** @brief String literal predicate (lexeme includes quotes, like StringExpr). */
+struct PredString
+{
+    std::string_view lexeme;
+};
+
 /** @brief Named predicate (identifier). */
 struct PredName
 {
@@ -201,9 +207,9 @@ struct PredForall
 struct Pred
 {
     curlee::source::Span span;
-    std::variant<PredInt, PredBool, PredFloat, PredName, PredCall, PredUnary,
-                 PredBinary, PredGroup, PredMember, PredIndex, PredOld,
-                 PredForall>
+    std::variant<PredInt, PredBool, PredFloat, PredString, PredName, PredCall,
+                 PredUnary, PredBinary, PredGroup, PredMember, PredIndex,
+                 PredOld, PredForall>
         node;
 };
 

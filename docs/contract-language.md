@@ -165,6 +165,15 @@ a scalar static kept its value the same way.
 
 ## Array elements in contracts
 
+A read-only slice parameter `a: &[T]` can also be read with `a[index]`, and
+`len(a)` names its symbolic length in bodies and contracts. A fixed
+`[T; N]` argument binds that length to `N` at the call; a forwarded slice
+keeps its caller's length. Reads must prove `0 <= index < len(a)` — an
+unbounded symbolic index, `a[len(a)]`, or `a[-1]` fails with an
+out-of-bounds error. `len(x)` requires an array or slice binding name.
+Slices are read-only and parameter-only; writes, `&mut [T]`, stored slices,
+and `a[lo..hi]` slicing expressions are rejected (issue #339 phase 1).
+
 A contract can read an element of a static array or of a `&[T; N]` /
 `&mut [T; N]` parameter with `name[index]`:
 
@@ -359,8 +368,9 @@ Curlee runs. Curlee code that writes the array must still keep the invariant.
   invariant does not apply to the local.
 - `old` cannot be used in an invariant.
 - The verifier does not check the body of a function whose parameter or
-  return types it does not support (a `String` parameter, for example). Such
-  a function may not write a static that has an invariant: that is an error at
+  return types it does not support (a clause-free `String` function, for
+  example; contracted `String` functions are checked for equality/`len()`
+  contracts only). Such a function may not write a static that has an invariant: that is an error at
   the function.
 
 ## `modifies`
@@ -417,9 +427,12 @@ Like other contract clauses, `modifies` is erased from the compiled program.
 ## `strict_overflow`
 
 A `strict_overflow;` marker makes every executed `Int` expression in
-the function body — `+`, `-`, `*`, `/`, `%`, unary `-`, including
-conditions, indices, arguments, and return values — prove it stays in
-the 64-bit range. An unprovable operation is an error:
+the function body — `+`, `-`, `*`, `/`, `%`, unary `-`, and `<<`,
+including conditions, indices, arguments, and return values — prove
+it stays in the 64-bit range. A left shift proves it is lossless
+(shifting the result back recovers the operand). Right shifts and
+the other bitwise operators cannot leave the range, so they carry
+no obligation. An unprovable operation is an error:
 
 ```
 error: possible integer overflow in 'strict_overflow' function

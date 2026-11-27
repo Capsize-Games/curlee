@@ -4,6 +4,7 @@
 #include <curlee/diag/diagnostic.h>
 #include <curlee/parser/ast.h>
 #include <curlee/parser/parser.h>
+#include <curlee/resolver/package.h>
 #include <curlee/resolver/symbol.h>
 #include <curlee/source/source_file.h>
 #include <filesystem>
@@ -119,7 +120,8 @@ using BuildDefine = curlee::parser::BuildDefine;
     const curlee::source::SourceFile& source,
     std::optional<std::filesystem::path> entry_dir = std::nullopt,
     std::vector<std::filesystem::path> stdlib_roots = {},
-    std::span<const BuildDefine> defines = {});
+    std::span<const BuildDefine> defines = {},
+    std::vector<PackageRoot> packages = {});
 
 /** @brief Resolve names in `program`. */
 [[nodiscard]] ResolveResult resolve(const curlee::parser::Program& program);
@@ -138,6 +140,7 @@ using BuildDefine = curlee::parser::BuildDefine;
                                     const curlee::source::SourceFile& source,
                                     std::optional<std::filesystem::path> entry_dir,
                                     std::vector<std::filesystem::path> stdlib_roots = {},
-                                    std::span<const BuildDefine> defines = {});
+                                    std::span<const BuildDefine> defines = {},
+                                    std::vector<PackageRoot> packages = {});
 
 } // namespace curlee::resolver

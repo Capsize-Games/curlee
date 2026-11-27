@@ -8,6 +8,15 @@ and [release gate](private deployment plan, retained outside this repository) be
 resuming any work. Preserve the current code and evidence; this deferral does
 not remove retained slice code from compiler coverage requirements.
 
+Status update (v1.8.0 qualification): phase 1 as designed below — read-only
+`&[T]` parameters plus `len()` — is implemented and qualified end to end
+(parser, type checker, verifier symbolic-length obligations, VM, and
+freestanding C pointer+length ABI; see `tests/contracts/array_reads/slice_*.curlee`
+and `scripts/verify_slice_len.sh`). It is now a supported surface in
+`docs/Stability-and-Supported-Fragment.md`. Slicing expressions
+(`a[lo..hi]`), `&mut [T]`, stored slices, and all heap/`Box`/temporal work
+remain deferred to later phases of issue #339.
+
 ## Today
 
 - Owning arrays are fixed `[T; N]` in `let` and `static` only.

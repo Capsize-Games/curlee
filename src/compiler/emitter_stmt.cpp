@@ -60,10 +60,10 @@ namespace curlee::compiler
         local_array_lengths_.erase(stmt.name); // GCOVR_EXCL_BR_LINE: r11
         const bool is_array = stmt.type.is_array();
         const bool has_length = stmt.type.array_len.has_value();
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (is_array && has_length) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (is_array && has_length) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             // r11 branch artifact: unwind/short-circuit arm
             // shadowed by caller/parser invariant; line itself
@@ -311,10 +311,10 @@ namespace curlee::compiler
         const auto loop_start = ip(); // GCOVR_EXCL_BR_LINE: r11
 
         emit_expr(stmt.cond);
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             return;
         }
@@ -469,19 +469,19 @@ namespace curlee::compiler
    chunk_.emit(OpCode::JumpIfFalseLong,arm.pattern.span); // GCOVR_EXCL_BR_LINE
         const auto next_arm_patch = emit_u32_placeholder(arm.pattern.span);
 
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (arm.pattern.payload_name.has_value()) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (arm.pattern.payload_name.has_value()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             const auto payload_slot = allocate_slot();
             const auto inserted = locals_.emplace(
                 *arm.pattern.payload_name,
                 payload_slot); // GCOVR_EXCL_BR_LINE
-            // r11 branch artifact: unwind/short-circuit arm
-            // shadowed by caller/parser invariant; line itself
-            // executed in full ctest (see coverage_r11 tests).
-            if (!inserted.second) // GCOVR_EXCL_BR_LINE: r11
+            // r11: real source branch on the marked line; exclusion covers only the
+            // inlined compare/optional + EH unwind arcs gcov attributes to the same
+            // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+            if (!inserted.second) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
             {
                 diags_.push_back(error_at( // GCOVR_EXCL_BR_LINE
                     arm.pattern.span, // GCOVR_EXCL_LINE: arg frag
@@ -504,10 +504,10 @@ namespace curlee::compiler
                 arm.pattern.span);
         }
 
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (arm.body == nullptr) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (arm.body == nullptr) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             diags_.push_back( // GCOVR_EXCL_BR_LINE
                 error_at(arm.span,

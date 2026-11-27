@@ -1,0 +1,18 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// `strict_overflow` (issue #338): a left shift whose facts keep the
+// result inside the 64-bit range checks cleanly, including a negative
+// operand whose doubled value stays in range.
+// expect: pass
+// run: result 42
+
+fn shl_it(x: Int) -> Int
+  [ strict_overflow;
+    requires x >= -100 && x <= 100; ]
+{
+  return x << 1;
+}
+
+fn main() -> Int {
+  return shl_it(21);
+}

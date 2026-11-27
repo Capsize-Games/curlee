@@ -521,12 +521,14 @@ int main()
             }
         }
 
-        // String expressions unsupported.
+        // String expressions lower to a Z3 string value.
         auto e_string = make_expr(s, curlee::parser::StringExpr{.lexeme = "\"hi\""});
         auto r_string = v.lower_expr(e_string);
-        if (!std::holds_alternative<curlee::diag::Diagnostic>(r_string))
+        if (!std::holds_alternative<curlee::verification::ExprValue>(r_string) ||
+            std::get<curlee::verification::ExprValue>(r_string).kind !=
+                curlee::types::TypeKind::String)
         {
-            fail("expected lower_expr(StringExpr) to error");
+            fail("expected lower_expr(StringExpr) to lower to a String value");
         }
 
         // Unknown name.

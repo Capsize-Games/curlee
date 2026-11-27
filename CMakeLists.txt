@@ -176,6 +176,7 @@ set(CURLEE_COMPILER_SOURCES
   ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
   src/resolver/module_loader.cpp
+  src/resolver/package.cpp
   src/resolver/ingest.cpp
   src/source/line_map.cpp
   src/source/source_file.cpp
@@ -826,6 +827,14 @@ target_include_directories(curlee_cli_deps_lock_tests PRIVATE include)
 target_link_libraries(curlee_cli_deps_lock_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_deps_lock_tests)
 
+add_executable(curlee_cli_package_tests
+  tests/cli_package_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_package_tests PRIVATE include)
+target_link_libraries(curlee_cli_package_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_package_tests)
+
 add_executable(curlee_cli_bundle_golden_tests
   tests/cli_bundle_golden_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -1270,6 +1279,7 @@ add_test(NAME curlee_cli_check_import_path_tests COMMAND curlee_cli_check_import
 
 add_test(NAME curlee_cli_bundle_tests COMMAND curlee_cli_bundle_tests)
 add_test(NAME curlee_cli_deps_lock_tests COMMAND curlee_cli_deps_lock_tests)
+add_test(NAME curlee_cli_package_tests COMMAND curlee_cli_package_tests)
 
 add_test(
   NAME curlee_cli_bundle_golden_tests
@@ -1633,6 +1643,15 @@ curlee_add_build_info(curlee_verification_checker_tests)
 target_link_libraries(curlee_verification_checker_tests PRIVATE Z3::Z3)
 
 add_test(NAME curlee_verification_checker_tests COMMAND curlee_verification_checker_tests)
+
+add_executable(curlee_verification_string_contracts_tests
+  tests/verification_string_contracts_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_verification_string_contracts_tests PRIVATE include)
+curlee_add_build_info(curlee_verification_string_contracts_tests)
+target_link_libraries(curlee_verification_string_contracts_tests PRIVATE Z3::Z3)
+add_test(NAME curlee_verification_string_contracts_tests COMMAND curlee_verification_string_contracts_tests)
 
 add_executable(curlee_verification_checker_internal_tests
   tests/verification_checker_internal_tests.cpp

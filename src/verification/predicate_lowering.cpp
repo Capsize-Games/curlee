@@ -34,6 +34,7 @@ enum class PredType
 {
     Int,
     Bool,
+    String,
     /// The distinctly-tagged floating-point carrier (issue #305 §4.3 step 1 /
     /// review I6). A float atom can never pass an `Int`/`Bool` gate: the
     /// equality gate compares tags and the ordering/arithmetic gates demand
@@ -229,6 +230,43 @@ bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::stri
 
 } // namespace
 
+
+std::optional<std::string> decode_string_literal(std::string_view lexeme, std::string& error)
+{
+    if (lexeme.size() < 2 || lexeme.front() != '"' || lexeme.back() != '"')
+    {
+        error = "malformed string literal";
+        return std::nullopt;
+    }
+    std::string out;
+    for (std::size_t i = 1; i + 1 < lexeme.size(); ++i)
+    {
+        const char c = lexeme[i];
+        if (c != '\\')
+        {
+            out.push_back(c);
+            continue;
+        }
+        if (i + 1 >= lexeme.size() - 1)
+        {
+            error = "unterminated escape in string literal";
+            return std::nullopt;
+        }
+        const char esc = lexeme[++i];
+        switch (esc)
+        {
+        case 'n': out.push_back('\n'); break;
+        case 't': out.push_back('\t'); break;
+        case 'r': out.push_back('\r'); break;
+        case '\\': out.push_back('\\'); break;
+        case '"': out.push_back('"'); break;
+        default:
+            error = std::string("unsupported escape \\") + esc + " in string literal";
+            return std::nullopt;
+        }
+    }
+    return out;
+}
 
 z3::expr float_exact_int_limit(z3::context& ctx, TypeKind kind)
 {
@@ -721,10 +759,26 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, true, *term,
                                  std::nullopt};
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PredString>)
+            {
+                std::string decode_error;
+                auto decoded = decode_string_literal(node.lexeme, decode_error);
+                if (!decoded.has_value())
+                {
+                    return error_at(pred.span, decode_error);
+                }
+                return TypedExpr{ctx.ctx.string_val(decoded->c_str(),
+                                                    static_cast<unsigned>(decoded->size())),
+                                 PredType::String, true};
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
             {
                 if (node.name == "result")
                 {
+                    if (ctx.result_string.has_value())
+                    {
+                        return TypedExpr{*ctx.result_string, PredType::String, false};
+                    }
                     if (ctx.result_float.has_value())
                     {
                         log_float_term(ctx, *ctx.result_float);
@@ -755,6 +809,10 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 {
                     return TypedExpr{it->second, PredType::Bool, false, std::nullopt,
                                      exact_facts(it->second)};
+                }
+                if (auto it = ctx.string_vars.find(node.name); it != ctx.string_vars.end())
+                {
+                    return TypedExpr{it->second, PredType::String, false};
                 }
                 // A declared state name (`Open` in `state File { Open, ... }`,
                 // issue #263 M4) lowers to its integer code, so
@@ -1008,6 +1066,21 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                     return error_at(pred.span,
                                     "a floating-point value cannot be combined with an Int/Bool "
                                     "value in a predicate");
+                }
+
+                if ((left.type == PredType::String || right.type == PredType::String) &&
+                    node.op != TokenKind::EqualEqual && node.op != TokenKind::BangEqual)
+                {
+                    if (node.op == TokenKind::Plus)
+                    {
+                        return error_at(pred.span,
+                                        "String concatenation is not supported in "
+                                        "verification predicates");
+                    }
+                    return error_at(pred.span,
+                                    "this operator is not supported on String operands "
+                                    "in verification predicates (only ==, != and len() "
+                                    "are supported)");
                 }
 
                 switch (node.op)
@@ -1336,6 +1409,17 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
         {
             return error_at(pred.span, "len expects an array or slice binding name"); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
         }
+        // String length (byte length of the runtime std::string value):
+        // `len(result)` and `len(<string binding>)` lower to the Z3 sequence
+        // length, an Int that is >= 0 by construction.
+        if (name->name == "result" && ctx.result_string.has_value())
+        {
+            return TypedExpr{ctx.result_string->length(), PredType::Int, false};
+        }
+        if (auto sit = ctx.string_vars.find(name->name); sit != ctx.string_vars.end())
+        {
+            return TypedExpr{sit->second.length(), PredType::Int, false};
+        }
         if (ctx.array_meta == nullptr)
         {
             return error_at(pred.span, "len is unavailable in this predicate context");
@@ -1460,8 +1544,10 @@ TypedResult lower_old(const curlee::parser::Pred& inner, // GCOVR_EXCL_BR_LINE: 
     entry.array_vars = ctx.old_array_vars;
     entry.int_vars = ctx.old_int_vars;
     entry.bool_vars = ctx.old_bool_vars;
+    entry.string_vars = ctx.old_string_vars;
     entry.result_int.reset(); // GCOVR_EXCL_BR_LINE
     entry.result_bool.reset();
+    entry.result_string.reset();
     entry.result_float.reset();
     entry.result_struct_fields.clear();
     return lower_node(inner, entry);

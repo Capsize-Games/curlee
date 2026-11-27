@@ -1,0 +1,7 @@
+// A slice argument must borrow a fixed-size array, not a scalar binding.
+// expect: fail
+// error: expects a fixed-size array binding
+
+fn f(a: &[Int]) -> Int { return len(a); }
+
+fn main() -> Int { let x: Int = 5; return f(&x); }

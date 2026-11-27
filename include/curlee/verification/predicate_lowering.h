@@ -238,6 +238,9 @@ struct LoweringContext
     z3::context& ctx;
     std::optional<z3::expr> result_int;
     std::optional<z3::expr> result_bool;
+    std::optional<z3::expr> result_string;
+    std::unordered_map<std::string_view, z3::expr> string_vars;
+    std::unordered_map<std::string_view, z3::expr> old_string_vars;
     /// The `(r, e)` carrier of the returned value when the function's result is
     /// F32/F64 (`ensures` clauses mentioning `result` lower through it).
     std::optional<FloatTerm> result_float;
@@ -343,6 +346,10 @@ struct LoweringContext
     std::unordered_map<std::string_view, z3::expr> state_vars;
     std::unordered_map<std::string_view, z3::expr> state_codes;
 };
+
+/** @brief Decode a quoted string literal lexeme (escapes \n \t \r \\ \"). */
+[[nodiscard]] std::optional<std::string> decode_string_literal(std::string_view lexeme,
+                                                               std::string& error);
 
 /** @brief Result of lowering: either a z3::expr or a diagnostic on error. */
 using LoweringResult = std::variant<z3::expr, curlee::diag::Diagnostic>;

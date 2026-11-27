@@ -15,10 +15,10 @@ namespace curlee::compiler
             return;
         }
 
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        switch (expr.op) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        switch (expr.op) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
         case TokenKind::Bang:
             chunk_.emit(OpCode::Not, span);
@@ -84,10 +84,10 @@ namespace curlee::compiler
         const auto true_patch = emit_u32_placeholder(span);
 
         emit_expr(*expr.rhs);
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             return;
         }

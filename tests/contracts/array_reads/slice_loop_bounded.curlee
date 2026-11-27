@@ -1,0 +1,22 @@
+// A bounded loop over a read-only slice parameter verifies against the
+// symbolic len() bound and runs over a caller-local fixed array.
+// expect: pass
+// run: result 6
+
+fn sum(a: &[Int]) -> Int {
+  let total: Int = 0;
+  let i: Int = 0;
+  while (i < len(a))
+    [ invariant 0 <= i && i <= len(a);
+      decreases len(a) - i; ]
+  {
+    total = total + a[i];
+    i = i + 1;
+  }
+  return total;
+}
+
+fn main() -> Int {
+  let v: [Int; 3] = [1, 2, 3];
+  return sum(&v);
+}

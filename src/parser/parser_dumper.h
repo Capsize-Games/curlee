@@ -88,6 +88,7 @@ class Dumper
     void dump_pred_node(const PredInt& p);
     void dump_pred_node(const PredFloat& p);
     void dump_pred_node(const PredBool& p);
+    void dump_pred_node(const PredString& p);
     void dump_pred_node(const PredName& p);
     void dump_pred_node(const PredCall& p);
     void dump_pred_node(const PredGroup& p);

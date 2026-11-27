@@ -23,6 +23,89 @@ resolve_module_path(const std::vector<std::string_view>& import_path,
         }
     }
 
+    // Package imports: `pkg.<name>.<module...>` resolve only inside the
+    // registered local package directory. Anything that could escape
+    // that directory fails closed.
+    if (import_path.size() >= 3 && import_path[0] == "pkg")
+    {
+        const auto fail = [&import_name](const std::string& message) {
+            curlee::diag::Diagnostic d;
+            d.severity = curlee::diag::Severity::Error;
+            d.message = message;
+            d.notes.push_back(curlee::diag::Related{
+                .message = "import: '" + import_name + "'", .span = std::nullopt});
+            return std::unexpected(d);
+        };
+        const std::string_view pkg_name = import_path[1];
+        if (!valid_package_name(pkg_name))
+        {
+            return fail("invalid package name '" + std::string(pkg_name) + "'");
+        }
+        for (std::size_t i = 2; i < import_path.size(); ++i)
+        {
+            const std::string_view part = import_path[i];
+            if (part.empty() || part == "." || part == ".." ||
+                part.find_first_of("/\\") != std::string_view::npos)
+            {
+                return fail("invalid package import: '" + import_name + "'");
+            }
+        }
+        const PackageRoot* pkg = nullptr;
+        for (const auto& candidate : options.packages)
+        {
+            if (candidate.name == pkg_name)
+            {
+                pkg = &candidate;
+                break;
+            }
+        }
+        if (pkg == nullptr)
+        {
+            return fail("package not found: '" + std::string(pkg_name) + "'");
+        }
+        fs::path module_path = pkg->dir;
+        for (std::size_t i = 2; i < import_path.size(); ++i)
+        {
+            module_path /= std::string(import_path[i]);
+        }
+        module_path += ".curlee";
+        const fs::path root = fs::absolute(pkg->dir).lexically_normal();
+        const fs::path abs = fs::absolute(module_path).lexically_normal();
+        const fs::path rel = abs.lexically_relative(root);
+        if (rel.empty() || *rel.begin() == "..")
+        {
+            return fail("invalid package import: '" + import_name + "'");
+        }
+        std::error_code ec;
+        if (!fs::exists(abs, ec) || ec)
+        {
+            return fail("import not found: '" + import_name + "'");
+        }
+        // Symlink confinement: the lexical check above cannot see a
+        // symlinked module file or intermediate directory pointing
+        // outside the package. Resolve both sides and require the real
+        // target to stay under the real package root.
+        const fs::path canonical_root = fs::canonical(root, ec);
+        if (ec)
+        {
+            return fail("import not found: '" + import_name + "'");
+        }
+        const fs::path canonical_abs = fs::canonical(abs, ec);
+        if (ec)
+        {
+            return fail("import not found: '" + import_name + "'");
+        }
+        const fs::path canonical_rel = canonical_abs.lexically_relative(canonical_root);
+        if (canonical_rel.empty() || *canonical_rel.begin() == "..")
+        {
+            return fail("invalid package import: '" + import_name + "'");
+        }
+        ResolvedModule res;
+        res.path = abs;
+        res.canonical_path = canonical_abs.string();
+        return res;
+    }
+
     // Roots resolution (Precedence: Local > Entry > Stdlib)
     std::vector<fs::path> roots;
 

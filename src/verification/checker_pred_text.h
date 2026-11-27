@@ -68,6 +68,11 @@ struct PredFormatter
         return n.value ? "true" : "false";
     }
 
+    std::string operator()(const curlee::parser::PredString& n) const
+    {
+        return std::string(n.lexeme);
+    }
+
     std::string operator()(const curlee::parser::PredName& n) const
     {
         return std::string(n.name);

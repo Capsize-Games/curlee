@@ -137,38 +137,23 @@ grep -q "requires clause not satisfied" "$outdir/fail.err" ||
   fail "missing requires diagnostic: $(cat "$outdir/fail.err")"
 
 cat >"$outdir/string_bad.curlee" <<'CURLEE'
-fn bad(s: String) -> Int [ ensures result == 1; ] { return 0; }
+fn bad(s: String) -> Int [ ensures s < "x"; ] { return 0; }
 fn main() -> Int { return bad("test"); }
 CURLEE
-reject_signature_contract "$outdir/string_bad.curlee" "String ensures contract"
+# String contracts are modelled for equality/len() only: an ordering
+# predicate on a String fails closed, never silently proven.
+if "$bin" check "$outdir/string_bad.curlee" >/dev/null 2>"$outdir/string_bad.err"; then
+  fail "String ordering predicate was accepted"
+fi
+grep -q "not supported on String operands" "$outdir/string_bad.err" ||
+  fail "missing String fail-closed diagnostic: $(cat "$outdir/string_bad.err")"
 
-cat >"$outdir/string_requires.curlee" <<'CURLEE'
-fn bad(s: String) -> Int [ requires true; ] { return 0; }
-fn main() -> Int { return bad("test"); }
+cat >"$outdir/string_ok_contract.curlee" <<'CURLEE'
+fn bad(s: String) -> String [ requires s == "test"; ensures result == s; ] { return s; }
+fn main() -> Int { return 0; }
 CURLEE
-reject_signature_contract "$outdir/string_requires.curlee" "String requires contract"
-
-cat >"$outdir/string_fuel.curlee" <<'CURLEE'
-fn bad(s: String) -> Int [ fuel 3; ] { return 0; }
-fn main() -> Int { return bad("test"); }
-CURLEE
-reject_signature_contract "$outdir/string_fuel.curlee" "String fuel contract"
-
-cat >"$outdir/string_modifies.curlee" <<'CURLEE'
-static count: Int = 0;
-fn bad(s: String) -> Int [ modifies count; ] {
-  count = count + 1;
-  return 0;
-}
-fn main() -> Int { return bad("test"); }
-CURLEE
-reject_signature_contract "$outdir/string_modifies.curlee" "String modifies contract"
-
-cat >"$outdir/string_refinement.curlee" <<'CURLEE'
-fn bad(s: String where true) -> Int { return 0; }
-fn main() -> Int { return bad("test"); }
-CURLEE
-reject_signature_contract "$outdir/string_refinement.curlee" "String parameter refinement"
+"$bin" check "$outdir/string_ok_contract.curlee" >/dev/null 2>"$outdir/string_ok_contract.err" ||
+  fail "String equality contract did not verify: $(cat "$outdir/string_ok_contract.err")"
 
 cat >"$outdir/implicit_unit.curlee" <<'CURLEE'
 fn bad() [ ensures true; ] { return; }

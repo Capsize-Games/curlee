@@ -13,6 +13,7 @@ requirements are in [platform support](platform-support.md).
 | Cross-module contracts and explicit interfaces | Retained imported contracts; `Post => Pre` chaining; bottom-up verification; `interface` conformance (scalar clauses) | [Modules](modules.md), `tests/fixtures/import_contracts/`, `tests/cli_check_import_contract_tests.cpp` |
 | Integer and Boolean expressions | Arithmetic, bitwise operations and comparisons | `tests/codegen/bitwise.curlee`, `scripts/verify_trunc_divmod.sh` |
 | Fixed-size integer arrays | Local and module bindings, indexed reads/writes; reference parameters have separate alias rules | [Contracts](contract-language.md), `scripts/verify_ref_array.sh` |
+| Read-only slices `&[T]` and `len()` | Parameter-only borrowed views of fixed arrays (scalar and scalar-field struct elements); symbolic-length bounds proofs; VM and freestanding C (pointer + length). Mutable slices, slicing expressions, and stored slices are unsupported | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee`, `scripts/verify_slice_len.sh` |
 | Scalar constants and array list literals | Compile-time constants; a list-initialized `static` remains mutable | `tests/cli_check_const_*`, `tests/cli_check_static_list_tests.cpp` |
 | `F32` and `F64` scalars | VM and x86-64 C emission; fixed-size float arrays in x86-64 C emission; i386 floats and linked float kernels remain unsupported | [Float design](../plans/issues/10-float-type-verification.md) |
 | Integer `.npy` ingestion | Build-time loading into fixed-size module arrays | `tests/ingest_robustness_tests.cpp`, [ingestion design](../plans/issues/11-constant-array-ingestion.md) |
@@ -22,7 +23,9 @@ requirements are in [platform support](platform-support.md).
 
 The table identifies tested feature families; it does not promise every
 combination is supported. Fixed-size arrays do not imply dynamically sized
-arrays, arbitrary pointer operations or heap proofs.
+arrays, arbitrary pointer operations or heap proofs. A read-only `&[T]`
+slice is only a borrowed view of a fixed array; it does not imply heap
+allocation, ownership, or temporal (use-after-free) proofs.
 
 ## Verification
 

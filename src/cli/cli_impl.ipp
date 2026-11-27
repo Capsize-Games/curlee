@@ -140,6 +140,9 @@ void print_usage(std::ostream& out)
     out << "  curlee bundle install --registry <dir> --name <name> --version <x.y.z> <out.bundle>\n";
     out << "  curlee deps lock [--root <dir>] [--stdlib-root <dir>] <entry.curlee> <deps.lock>\n";
     out << "  curlee deps verify [--root <dir>] [--stdlib-root <dir>] <entry.curlee> <deps.lock>\n";
+    out << "  curlee package verify <package-dir>\n";
+    out << "  curlee <check|run|deps ...> [--package <dir>]...  # local packages for "
+           "pkg.<name>.<module> imports\n";
 }
 
 void print_build_usage(std::ostream& out)
@@ -422,7 +425,7 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
     const curlee::parser::Function* fn = nullptr;
     for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: dominated
     {
-        if (f.name == "main") // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+        if (f.name == "main") // GCOVR_EXCL_BR_LINE: r11 inlined string_view equality (size/memcmp) + EH arcs on a real if; gcovr BR_LINE is per-line not per-branch, source arms driven in full ctest (docs/branch-artifact-audit.md)
         {
             fn = &f;
             break;
@@ -890,7 +893,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   std::string* out_c_source = nullptr,
                   const std::vector<curlee::parser::BuildDefine>& defines = {},
                   bool freestanding_i386 = false,
-                  bool strict_loops = false)
+                  bool strict_loops = false,
+                  const std::vector<resolver::PackageRoot>& packages = {})
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -1087,6 +1091,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             opts.importing_file_dir = fs::path(importing_file.path).parent_path();
             opts.entry_dir = entry_dir;
             opts.stdlib_roots = stdlib_roots;
+            opts.packages = packages;
             opts.debug_trace = std::getenv("CURLEE_DEBUG_IMPORTS") != nullptr;
 
             const auto found = resolver::resolve_module_path(imp.path, opts);
@@ -1155,9 +1160,13 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
             if (!dependency_id_by_path.contains(key))
             {
-                const auto dependency_id =
+                auto dependency_id =
                     detail::stable_dependency_id_for_path(
                         stable_file.path, entry_dir, stdlib_roots);
+                if (!dependency_id.has_value())
+                {
+                    dependency_id = detail::package_dependency_id(stable_file.path, packages);
+                }
                 if (!dependency_id.has_value())
                 {
                     const diag::Diagnostic d{ // GCOVR_EXCL_BR_LINE: residuals
@@ -1303,7 +1312,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
             const auto resolved =
                 resolver::resolve(mod_program, stable_file, std::optional{entry_dir}, stdlib_roots,
-                                  defines);
+                                  defines, packages);
             if (std::holds_alternative<std::vector<diag::Diagnostic>>(resolved))
             {
                 render_diags(std::get<std::vector<diag::Diagnostic>>(resolved), stable_file);
@@ -1638,7 +1647,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             parser::reassign_expr_ids(program);
         }
 
-        const auto resolved = resolver::resolve(program, file, entry_dir, stdlib_roots, defines);
+        const auto resolved =
+            resolver::resolve(program, file, entry_dir, stdlib_roots, defines, packages);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(resolved))
         {
             render_diags(std::get<std::vector<diag::Diagnostic>>(resolved), file);
@@ -2362,12 +2372,38 @@ int cmd_bundle_install(const std::string& registry,
     return kExitOk;
 }
 
+bool load_package_roots(const std::vector<std::filesystem::path>& dirs,
+                        std::vector<resolver::PackageRoot>& out, std::string& error)
+{
+    out.clear();
+    for (const auto& dir : dirs)
+    {
+        const auto manifest = resolver::load_package_manifest(dir, error);
+        if (!error.empty())
+        {
+            return false;
+        }
+        for (const auto& existing : out)
+        {
+            if (existing.name == manifest.name)
+            {
+                error = "duplicate package name '" + manifest.name + "'";
+                return false;
+            }
+        }
+        out.push_back(resolver::PackageRoot{
+            .name = manifest.name, .version = manifest.version, .dir = dir});
+    }
+    return true;
+}
+
 int cmd_collect_dependency_snapshot(const std::string& entry_path_arg,
                                     const std::vector<std::filesystem::path>& stdlib_roots,
                                     const std::optional<std::filesystem::path>& input_root,
                                     std::string& out_entry_hash,
                                     std::vector<curlee::bundle::ImportPin>& out_import_pins,
-                                    DiagOutputFormat diag_format)
+                                    DiagOutputFormat diag_format,
+                                    const std::vector<resolver::PackageRoot>& packages = {})
 {
     namespace fs = std::filesystem;
 
@@ -2380,7 +2416,7 @@ int cmd_collect_dependency_snapshot(const std::string& entry_path_arg,
     std::vector<std::uint8_t> bytecode;
     const int rc = cmd_read_only("bundle-build", entry_path.string(), empty_caps(), kDefaultFuel,
                                  std::nullopt, false, diag_format, {}, stdlib_roots, input_root,
-                                 &out_import_pins, &bytecode);
+                                 &out_import_pins, &bytecode, nullptr, {}, false, false, packages);
     if (rc != kExitOk)
     {
         return rc;
@@ -2404,12 +2440,13 @@ int cmd_collect_dependency_snapshot(const std::string& entry_path_arg,
 int cmd_deps_lock(const std::string& entry_path_arg, const std::string& lock_path,
                   const std::vector<std::filesystem::path>& stdlib_roots,
                   const std::optional<std::filesystem::path>& input_root,
-                  DiagOutputFormat diag_format)
+                  DiagOutputFormat diag_format,
+                  const std::vector<resolver::PackageRoot>& packages = {})
 {
     std::string entry_hash;
     std::vector<curlee::bundle::ImportPin> import_pins;
     const int rc = cmd_collect_dependency_snapshot(entry_path_arg, stdlib_roots, input_root,
-                                                   entry_hash, import_pins, diag_format);
+                                                   entry_hash, import_pins, diag_format, packages);
     if (rc != kExitOk)
     {
         return rc;
@@ -2433,12 +2470,13 @@ int cmd_deps_lock(const std::string& entry_path_arg, const std::string& lock_pat
 int cmd_deps_verify(const std::string& entry_path_arg, const std::string& lock_path,
                     const std::vector<std::filesystem::path>& stdlib_roots,
                     const std::optional<std::filesystem::path>& input_root,
-                    DiagOutputFormat diag_format)
+                    DiagOutputFormat diag_format,
+                    const std::vector<resolver::PackageRoot>& packages = {})
 {
     std::string entry_hash;
     std::vector<curlee::bundle::ImportPin> import_pins;
     const int rc = cmd_collect_dependency_snapshot(entry_path_arg, stdlib_roots, input_root,
-                                                   entry_hash, import_pins, diag_format);
+                                                   entry_hash, import_pins, diag_format, packages);
     if (rc != kExitOk)
     {
         return rc;
@@ -2749,7 +2787,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 
     // The 32-bit target uses its own boot stub: crt0.S switches to long mode
     // (64-bit kernel), crt0_i386.S stays in 32-bit protected mode.
-    const fs::path crt0 = runtime_file(is_i386 ? "crt0_i386.S" : "crt0.S"); // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+    const fs::path crt0 = runtime_file(is_i386 ? "crt0_i386.S" : "crt0.S"); // GCOVR_EXCL_BR_LINE: r11 real is_i386 ternary; x86_64 arm driven, i386 arm unreachable in this env (no multilib/libgcc32, gcc -m32 link fails) plus inlined fs/string EH arcs (docs/branch-artifact-audit.md)
     const fs::path linker_script = runtime_file("linker.ld");
     const fs::path rt_c = runtime_file("rt.c");
     const fs::path libgcc32_c = runtime_file("libgcc32_helpers.c");
@@ -2783,8 +2821,8 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // matches the int64_t check. A separate find("uint64_t") disjunct would
     // be dead code (it could never be the deciding branch) — see the
     // kernel_libgcc32_u64_only.curlee fixture header.
-    const bool needs_libgcc32 = is_i386 && c_source.find("int64_t") != std::string::npos; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
-    if (!needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+    const bool needs_libgcc32 = is_i386 && c_source.find("int64_t") != std::string::npos; // GCOVR_EXCL_BR_LINE: r11 real is_i386 && string-find short-circuit; i386 arm unreachable in this env (no multilib/libgcc32) plus inlined string EH arcs (docs/branch-artifact-audit.md)
+    if (!needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 real if on needs_libgcc32 (i386-only); true arm unreachable in this env (no multilib/libgcc32), false arm driven (docs/branch-artifact-audit.md)
     {
         // Drop a stale helper object from a previous build into the same
         // output directory (e.g. an --arch i386 link followed by an x86_64
@@ -2842,8 +2880,8 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // position-independent, and a writable .got.plt in the .text segment would
     // collapse into a single RWX LOAD segment, which ld warns about), and
     // `ld -m elf_i386` so the output is a fully 32-bit ELF.
-    const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " "; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
-    const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : ""; // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+    const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " "; // GCOVR_EXCL_BR_LINE: r11 real is_i386 ternary; x86_64 arm driven, i386 arm unreachable in this env (no multilib/libgcc32, gcc -m32 link fails) plus inlined fs/string EH arcs (docs/branch-artifact-audit.md)
+    const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : ""; // GCOVR_EXCL_BR_LINE: r11 real is_i386 ternary; x86_64 arm driven, i386 arm unreachable in this env (no multilib/libgcc32, gcc -m32 link fails) plus inlined fs/string EH arcs (docs/branch-artifact-audit.md)
 
     // Float codegen flags (issue #314): the boot stub (crt0.S) enables SSE
     // (CR4.OSFXSR), so the x86_64 kernel compiles with SSE2 plus
@@ -2853,7 +2891,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // `a * b + c` into an FMA). i386 keeps -mno-sse -mno-sse2 (x87 excess
     // precision there still invalidates the single-rounding model, so
     // codegen rejects F32/F64 for i386 before this point).
-    const std::string float_cc_flags = // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+    const std::string float_cc_flags =
         is_i386 ? " -mno-sse -mno-sse2 " : " -msse2 -ffp-contract=off ";
 
     // 1. Compile the generated kernel C freestanding.
@@ -2888,7 +2926,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     //    when the emitted C uses 64-bit integer types. The helpers use 32-bit
     //    primitives only, so they never recursively emit another 64-bit libgcc
     //    call (issue #288).
-    if (needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest
+    if (needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 real if on needs_libgcc32 (i386-only); true arm unreachable in this env (no multilib/libgcc32), false arm driven (docs/branch-artifact-audit.md)
     {
         // The helpers ship with the runtime and the runtime dir is fixed at
         // compile time, so the file is always present (install-error only).
@@ -2896,12 +2934,12 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         {
             return fail("libgcc32 helpers not found: " + libgcc32_c.string()); // GCOVR_EXCL_LINE
         }
-        const std::string cmd = shell_quote(cc) + " " + opt_flags + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+        const std::string cmd = shell_quote(cc) + " " + opt_flags + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
                                 "-ffreestanding -fno-builtin -nostdlib -std=c11 "
-                                "-mno-sse -mno-sse2 " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
-                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
-                                shell_quote(libgcc32_c.string()) + " -o " + // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
-                                shell_quote(libgcc32_o.string()); // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                "-mno-sse -mno-sse2 " + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                shell_quote(libgcc32_c.string()) + " -o " + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                shell_quote(libgcc32_o.string()); // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
         // Only a toolchain that compiles the kernel and rt.c but fails on
         // exactly this file reaches here (environment-failure only).
         if (!run_shell(cmd)) // GCOVR_EXCL_LINE
@@ -2932,7 +2970,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         // same workdir above, so it can never be missing here (defensive).
         if (needs_libgcc32 && fs::exists(libgcc32_o)) // GCOVR_EXCL_LINE
         {
-            objs += " " + shell_quote(libgcc32_o.string()); // GCOVR_EXCL_BR_LINE: r11 branch artifact: std::string/fs unwind or i386-only libgcc32 path arm; line executed where reachable in full ctest // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+            objs += " " + shell_quote(libgcc32_o.string()); // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
         }
         objs += " " + shell_quote(crt0_o.string());
         const std::string cmd = shell_quote(ld) + " -nostdlib -static " + arch_ld_flags + "-T " +
@@ -3639,6 +3677,27 @@ int run(int argc, char** argv)
         return kExitUsage;
     }
 
+    if (cmd == "package")
+    {
+        if (args.size() != 2 || args[0] != "verify")
+        {
+            std::cerr << "error: expected curlee package verify <package-dir>\n\n";
+            print_usage(std::cerr);
+            return kExitUsage;
+        }
+        std::string error;
+        const auto manifest =
+            resolver::load_package_manifest(std::filesystem::path(std::string(args[1])), error);
+        if (!error.empty())
+        {
+            std::cerr << "error: package verify failed: " << error << "\n";
+            return kExitError;
+        }
+        std::cout << "curlee package verify: ok " << manifest.name << "@" << manifest.version
+                  << "\n";
+        return kExitOk;
+    }
+
     if (cmd == "deps")
     {
         if (args.empty())
@@ -3658,11 +3717,37 @@ int run(int argc, char** argv)
 
         auto stdlib_roots = load_stdlib_roots_from_env();
         std::optional<std::filesystem::path> root;
+        std::vector<std::filesystem::path> package_dirs;
         std::vector<std::string> positional;
 
         for (std::size_t i = 1; i < args.size();)
         {
             const std::string_view a = args[i];
+            if (a == "--package")
+            {
+                if (i + 1 >= args.size())
+                {
+                    std::cerr << "error: expected path after --package\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                package_dirs.emplace_back(std::string(args[i + 1]));
+                i += 2;
+                continue;
+            }
+            if (a.starts_with("--package="))
+            {
+                const auto value = a.substr(std::string_view("--package=").size());
+                if (value.empty())
+                {
+                    std::cerr << "error: expected path after --package=\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                package_dirs.emplace_back(std::string(value));
+                ++i;
+                continue;
+            }
             if (a == "--root")
             {
                 if (i + 1 >= args.size())
@@ -3736,11 +3821,22 @@ int run(int argc, char** argv)
             return kExitUsage;
         }
 
+        std::vector<resolver::PackageRoot> packages;
+        {
+            std::string error;
+            if (!load_package_roots(package_dirs, packages, error))
+            {
+                std::cerr << "error: deps " << sub << " failed: " << error << "\n";
+                return kExitError;
+            }
+        }
         if (sub == "lock")
         {
-            return cmd_deps_lock(positional[0], positional[1], stdlib_roots, root, diag_format);
+            return cmd_deps_lock(positional[0], positional[1], stdlib_roots, root, diag_format,
+                                 packages);
         }
-        return cmd_deps_verify(positional[0], positional[1], stdlib_roots, root, diag_format);
+        return cmd_deps_verify(positional[0], positional[1], stdlib_roots, root, diag_format,
+                               packages);
     }
 
     if (cmd == "run")
@@ -3754,10 +3850,38 @@ int run(int argc, char** argv)
         RuntimeProfileOptions profile_options;
         bool use_window_graphics_backend = false;
         auto stdlib_roots = load_stdlib_roots_from_env();
+        std::vector<std::filesystem::path> package_dirs;
 
         for (std::size_t i = 0; i < args.size();)
         {
             const std::string_view a = args[i];
+            if (a == "--package")
+            {
+                if (i + 1 >= args.size())
+                {
+                    std::cerr << "error: expected path after --package\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                package_dirs.emplace_back(std::string(args[i + 1]));
+                i += 2;
+                continue;
+            }
+
+            if (a.starts_with("--package="))
+            {
+                const auto value = a.substr(std::string_view("--package=").size());
+                if (value.empty())
+                {
+                    std::cerr << "error: expected path after --package=\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                package_dirs.emplace_back(std::string(value));
+                ++i;
+                continue;
+            }
+
             if (a == "--stdlib-root")
             {
                 if (i + 1 >= args.size())
@@ -4067,8 +4191,18 @@ int run(int argc, char** argv)
                                   diag_format, profile_options);
         }
 
+        std::vector<resolver::PackageRoot> packages;
+        {
+            std::string error;
+            if (!load_package_roots(package_dirs, packages, error))
+            {
+                std::cerr << "error: run failed: " << error << "\n";
+                return kExitError;
+            }
+        }
         return cmd_read_only(cmd, *path, caps, fuel, seed, use_window_graphics_backend, diag_format,
-                             profile_options, stdlib_roots);
+                             profile_options, stdlib_roots, std::nullopt, nullptr, nullptr, nullptr,
+                             {}, false, false, packages);
     }
 
     if (cmd == "check")
@@ -4081,10 +4215,38 @@ int run(int argc, char** argv)
         // is emitted.
         std::optional<std::string> path;
         std::vector<curlee::parser::BuildDefine> defines;
+        std::vector<std::filesystem::path> package_dirs;
         bool strict_loops = false;
         for (std::size_t i = 0; i < args.size();)
         {
             const std::string_view a = args[i];
+
+            if (a == "--package")
+            {
+                if (i + 1 >= args.size())
+                {
+                    std::cerr << "error: expected path after --package\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                package_dirs.emplace_back(std::string(args[i + 1]));
+                i += 2;
+                continue;
+            }
+
+            if (a.starts_with("--package="))
+            {
+                const auto value = a.substr(std::string_view("--package=").size());
+                if (value.empty())
+                {
+                    std::cerr << "error: expected path after --package=\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                package_dirs.emplace_back(std::string(value));
+                ++i;
+                continue;
+            }
 
             // `--strict-loops`: additionally reject any array access or
             // narrowing store the verifier could not prove sound for every
@@ -4162,10 +4324,19 @@ int run(int argc, char** argv)
             return kExitUsage;
         }
 
+        std::vector<resolver::PackageRoot> packages;
+        {
+            std::string error;
+            if (!load_package_roots(package_dirs, packages, error))
+            {
+                std::cerr << "error: check failed: " << error << "\n";
+                return kExitError;
+            }
+        }
         return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel, std::nullopt, false,
                              diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
                              nullptr, nullptr, defines,
-                             /*freestanding_i386=*/false, strict_loops);
+                             /*freestanding_i386=*/false, strict_loops, packages);
     }
 
     if (args.size() != 1)

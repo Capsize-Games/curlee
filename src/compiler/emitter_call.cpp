@@ -142,10 +142,10 @@ namespace curlee::compiler
                 span);
             return true;
         }
-        // r11 branch artifact: unwind/short-circuit arm shadowed by
-        // caller/parser invariant; line itself executed in full ctest (see
-        // coverage_r11 tests)
-        if (callee == "__fs_read_text") // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (callee == "__fs_read_text") // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             emit_intrinsic_call(OpCode::FsReadText, 2, "__fs_read_text", expr,
                 span);
@@ -189,10 +189,10 @@ namespace curlee::compiler
     bool Emitter::try_emit_vec_intrinsic(std::string_view callee,
         const CallExpr& expr, Span span)
     {
-        // r11 branch artifact: unwind/short-circuit arm shadowed by
-        // caller/parser invariant; line itself executed in full ctest (see
-        // coverage_r11 tests)
-        if (callee == "__vec_new_int") // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (callee == "__vec_new_int") // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             // r11 branch artifact: unwind/short-circuit arm shadowed by
             // caller/parser invariant; line itself executed in full ctest (see
@@ -225,10 +225,10 @@ namespace curlee::compiler
             span); // GCOVR_EXCL_BR_LINE
             return true; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
         }
-        // r11 branch artifact: unwind/short-circuit arm shadowed by
-        // caller/parser invariant; line itself executed in full ctest (see
-        // coverage_r11 tests)
-        if (callee == "__vec_set_int") // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (callee == "__vec_set_int") // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             emit_intrinsic_call(OpCode::VecSet, 3, "__vec_set_int", expr,
                 span);
@@ -243,19 +243,19 @@ namespace curlee::compiler
                 span); // GCOVR_EXCL_BR_LINE: r11
             return true; // GCOVR_EXCL_BR_LINE: unwind-only; runs 2x.
         }
-        // r11 branch artifact: unwind/short-circuit arm shadowed by
-        // caller/parser invariant; line itself executed in full ctest (see
-        // coverage_r11 tests)
-        if (callee == "__vec_len_bool") // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (callee == "__vec_len_bool") // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
    emit_intrinsic_call(OpCode::VecLenBool, 1, "__vec_len_bool", expr,
         span); // GCOVR_EXCL_BR_LINE
             return true;
         }
-        // r11 branch artifact: unwind/short-circuit arm shadowed by
-        // caller/parser invariant; line itself executed in full ctest (see
-        // coverage_r11 tests)
-        if (callee == "__vec_push_bool") // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (callee == "__vec_push_bool") // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             emit_intrinsic_call(OpCode::VecPushBool, 2, "__vec_push_bool",
                 expr, span);

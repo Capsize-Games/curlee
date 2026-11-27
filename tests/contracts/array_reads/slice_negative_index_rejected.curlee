@@ -1,0 +1,7 @@
+// A negative index into a slice can never satisfy 0 <= i < len(a).
+// expect: fail
+// error: array index out of bounds
+
+fn f(a: &[Int]) -> Int { return a[-1]; }
+
+fn main() -> Int { let v: [Int; 2] = [1, 2]; return f(&v); }

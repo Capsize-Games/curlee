@@ -207,6 +207,11 @@ void Dumper::dump_pred_node(const PredFloat& p)
     out_ << p.lexeme;
 }
 
+void Dumper::dump_pred_node(const PredString& p)
+{
+    out_ << p.lexeme;
+}
+
 void Dumper::dump_pred_node(const PredBool& p)
 {
     out_ << (p.value ? "true" : "false");

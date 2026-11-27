@@ -102,9 +102,11 @@ class Resolver
     Resolver(std::optional<std::filesystem::path> base_path,
              std::optional<std::filesystem::path> entry_dir,
              std::vector<std::filesystem::path> stdlib_roots = {},
-             std::span<const curlee::parser::BuildDefine> defines = {})
+             std::span<const curlee::parser::BuildDefine> defines = {},
+             std::vector<PackageRoot> packages = {})
         : base_path_(std::move(base_path)), entry_dir_(std::move(entry_dir)),
-          stdlib_roots_(std::move(stdlib_roots)), defines_(defines.begin(), defines.end())
+          stdlib_roots_(std::move(stdlib_roots)), defines_(defines.begin(), defines.end()),
+          packages_(std::move(packages))
     {
     }
 
@@ -208,6 +210,7 @@ class Resolver
     // Build-time constants (`--define NAME=VALUE`, issue #296) forwarded to
     // the parser for imported-module parsing.
     std::vector<curlee::parser::BuildDefine> defines_;
+    std::vector<PackageRoot> packages_;
     bool resolving_ensures_ = false;
     // The static whose invariant is being resolved, if any.
     std::optional<std::string_view> invariant_of_;
@@ -283,6 +286,7 @@ class Resolver
                 opts.entry_dir = *entry_dir_;
             }
             opts.stdlib_roots = stdlib_roots_;
+            opts.packages = packages_;
             opts.debug_trace = std::getenv("CURLEE_DEBUG_IMPORTS") != nullptr;
 
             auto found = resolve_module_path(imp.path, opts);
@@ -1120,6 +1124,7 @@ class Resolver
     // A float literal in a predicate names nothing (issue #305 phase F3); it
     // lowers to the `(r, e)` carrier in the verifier.
     void resolve_pred_node(const curlee::parser::PredFloat&, Span) {}
+    void resolve_pred_node(const curlee::parser::PredString&, Span) {}
 
     void resolve_pred_node(const curlee::parser::PredGroup& p, Span) { resolve_pred(*p.inner); }
 
@@ -1241,11 +1246,12 @@ ResolveResult resolve(const curlee::parser::Program& program,
                       const curlee::source::SourceFile& source,
                       std::optional<std::filesystem::path> entry_dir,
                       std::vector<std::filesystem::path> stdlib_roots,
-                      std::span<const BuildDefine> defines)
+                      std::span<const BuildDefine> defines,
+                      std::vector<PackageRoot> packages)
 {
-    auto with_registry =
-        resolve_with_registry(program, source, std::move(entry_dir),
-                              std::move(stdlib_roots), defines);
+    auto with_registry = resolve_with_registry(program, source, std::move(entry_dir),
+                                               std::move(stdlib_roots), defines,
+                                               std::move(packages));
     if (std::holds_alternative<std::vector<Diagnostic>>(with_registry))
     {
         return std::get<std::vector<Diagnostic>>(std::move(with_registry));
@@ -1256,14 +1262,16 @@ ResolveResult resolve(const curlee::parser::Program& program,
 ResolveModulesResult resolve_with_registry(
     const curlee::parser::Program& program, const curlee::source::SourceFile& source,
     std::optional<std::filesystem::path> entry_dir,
-    std::vector<std::filesystem::path> stdlib_roots, std::span<const BuildDefine> defines)
+    std::vector<std::filesystem::path> stdlib_roots, std::span<const BuildDefine> defines,
+    std::vector<PackageRoot> packages)
 {
     std::optional<std::filesystem::path> base;
     if (!source.path.empty())
     {
         base = std::filesystem::path(source.path).parent_path();
     }
-    Resolver r(std::move(base), std::move(entry_dir), std::move(stdlib_roots), defines);
+    Resolver r(std::move(base), std::move(entry_dir), std::move(stdlib_roots), defines,
+               std::move(packages));
     ResolveResult resolved = r.run(program);
     if (std::holds_alternative<std::vector<Diagnostic>>(resolved))
     {

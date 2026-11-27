@@ -93,7 +93,7 @@ static Expr una(TK op, std::unique_ptr<Expr> rhs)
 
 static void check_unary_binary(V& v)
 {
-    expect_diag(v, una(TK::Minus, str_p()), "does not support String",
+    expect_diag(v, una(TK::Minus, str_p()), "expects Int",
                 "r13m unary diag rhs");
     expect_diag(v, una(TK::Minus, bool_p(true)),
                 "unary '-' expects Int", "r13m unary minus bool");
@@ -155,7 +155,7 @@ static void check_phys(V& v)
                                             .lexeme = "4096"});
     };
     expect_diag(v, mk(curlee::parser::PhysReadExpr{.base = str_p()}),
-                "does not support String", "r13m physread diag base");
+                "read() can only be called on a Phys", "r13m physread diag base");
     expect_diag(v, mk(curlee::parser::PhysReadExpr{.base = int_p("1")}),
                 "read() can only be called on a Phys", "r13m physread kind");
     expect_value(v, mk(curlee::parser::PhysReadExpr{.base = phys_base()}),
@@ -163,7 +163,7 @@ static void check_phys(V& v)
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = str_p(),
                                                  .value = int_p("1")}),
-                "does not support String", "r13m physwrite diag base");
+                "write() can only be called on a Phys", "r13m physwrite diag base");
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = int_p("1"),
                                                  .value = int_p("1")}),
@@ -171,7 +171,7 @@ static void check_phys(V& v)
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = phys_base(),
                                                  .value = str_p()}),
-                "does not support String", "r13m physwrite diag value");
+                "write() value must be an integer", "r13m physwrite diag value");
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = name_p("nope"),
                                                  .value = int_p("1")}),
@@ -191,7 +191,7 @@ static void check_port_runtime(V& v)
     expect_diag(v,
                 mk(curlee::parser::PortIOExpr{.op = "port_inb",
                                               .port = str_p()}),
-                "does not support String", "r13m port diag port");
+                "port I/O address must be an Int", "r13m port diag port");
     expect_diag(v,
                 mk(curlee::parser::PortIOExpr{.op = "port_inb",
                                               .port = bool_p(true)}),
@@ -200,7 +200,7 @@ static void check_port_runtime(V& v)
                 mk(curlee::parser::PortIOExpr{.op = "port_outb",
                                               .port = int_p("0x3F8"),
                                               .value = str_p()}),
-                "does not support String", "r13m portout diag value");
+                "port I/O write value must be an integer", "r13m portout diag value");
     expect_diag(v,
                 mk(curlee::parser::PortIOExpr{.op = "port_outb",
                                               .port = int_p("0x3F8"),
@@ -223,7 +223,7 @@ static void check_port_runtime(V& v)
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysReadExpr{.op = "phys_read_u8",
                                                        .addr = str_p()}),
-                "does not support String", "r13m rread diag addr");
+                "runtime phys read address must be an integer", "r13m rread diag addr");
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysReadExpr{.op = "phys_read_u8",
                                                        .addr = bool_p(true)}),
@@ -242,7 +242,7 @@ static void check_port_runtime(V& v)
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = str_p(),
                     .value = int_p("1")}),
-                "does not support String", "r13m rwrite diag addr");
+                "runtime phys write address must be an integer", "r13m rwrite diag addr");
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = bool_p(true),
@@ -253,7 +253,7 @@ static void check_port_runtime(V& v)
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = int_p("1"),
                     .value = str_p()}),
-                "does not support String", "r13m rwrite diag value");
+                "runtime phys write value must be an integer", "r13m rwrite diag value");
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = int_p("1"),
@@ -302,7 +302,7 @@ static void check_index_addrof(V& v)
     expect_diag(v,
                 mk(curlee::parser::IndexExpr{.base = name_p("arr"),
                                              .index = str_p()}),
-                "does not support String", "r13m index diag idx");
+                "array index must be an Int", "r13m index diag idx");
     expect_diag(v,
                 mk(curlee::parser::IndexExpr{.base = name_p("arr"),
                                              .index = bool_p(true)}),
@@ -320,7 +320,7 @@ static void check_calls_misc(V& v)
 {
     // discharge_index_obligation pushes the diagnostic (5166/5168).
     const std::size_t before = v.diags_.size();
-    v.discharge_index_obligation(mk(curlee::parser::StringExpr{.lexeme = "\"x\""}));
+    v.discharge_index_obligation(mk(curlee::parser::NameExpr{.name = "nope"}));
     check(v.diags_.size() == before + 1, "r13m discharge diag");
     v.discharge_index_obligation(mk(curlee::parser::IntExpr{.lexeme = "1"}));
     check(v.diags_.size() == before + 1, "r13m discharge ok");

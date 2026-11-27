@@ -4,25 +4,18 @@ using namespace checker_test_support;
 
 static void added_case_301()
 {
-    // A ghost snapshot of a String expression is rejected: strings have
-    // no solver carrier. (The message prefix differs from the filtered
-    // "does not support type '...'" family, so this is CLI-faithful.)
+    // A ghost snapshot of a String expression binds a String solver
+    // snapshot (equality/len contracts over it are proved by the string
+    // contracts tests).
     {
         const std::string source = "fn main() -> Int {\n"
                                    "  ghost let s = \"hi\";\n"
                                    "  return 0;\n"
                                    "}\n";
         const auto verified = verify_program(source, "ghost let string");
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
-                verified))
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
         {
-            fail("expected ghost String snapshot to fail verification");
-        }
-        if (!has_message_substr(
-                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
-                "verification does not support String expressions"))
-        {
-            fail("expected String-expression diagnostic for ghost let");
+            fail("expected ghost String snapshot to verify");
         }
     }
 }

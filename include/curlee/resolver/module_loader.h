@@ -3,6 +3,7 @@
 
 #include <curlee/base/expected.h>
 #include <curlee/diag/diagnostic.h>
+#include <curlee/resolver/package.h>
 #include <curlee/source/source_file.h>
 #include <filesystem>
 #include <string>
@@ -25,6 +26,9 @@ struct ModuleSearchOptions
 
     /** @brief Explicit stdlib roots (e.g. from --stdlib-root or env var). */
     std::vector<std::filesystem::path> stdlib_roots;
+
+    /** @brief Local packages for `pkg.<name>.<module>` imports. */
+    std::vector<PackageRoot> packages;
 
     /** @brief Whether to allow standard library relative imports (e.g. 'std.io'). */
     bool allow_stdlib = true;

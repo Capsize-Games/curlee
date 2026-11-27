@@ -325,13 +325,13 @@ static void check_retry_wave()
                     "}\n"
                     "fn main() -> Int { return 0; }\n",
                     "float arithmetic ghost");
-    // String value position fails closed in verification.
-    expect_rejected("fn f() -> Int {\n"
+    // String let bindings are modelled in verification.
+    expect_verified("fn f() -> Int {\n"
                     "  let s: String = \"hi\";\n"
                     "  return 0;\n"
                     "}\n"
                     "fn main() -> Int { return f(); }\n",
-                    "string expression unsupported", "String");
+                    "string let modelled");
     // While over a float comparison and a call condition.
     expect_verified("fn done(i: Int) -> Bool { return i >= 3; }\n"
                     "fn f(v: F64) -> Int {\n"

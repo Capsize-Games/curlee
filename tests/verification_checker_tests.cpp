@@ -319,19 +319,16 @@ int main() {
     }
 
     {
-        // Signature filtering: verification only supports Int/Bool.
+        // Clause-free String signatures stay outside the verifier (verifiable
+        // String contracts are covered by the string contracts tests): a
+        // clause-free String function no longer rejects verification.
         const std::string source = "fn bad_param(x: String) -> Int { return 0; }\n"
                                    "fn main() -> Int { return 0; }\n";
 
-        const auto verified = verify_program(source, "unsupported signature type test");
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        const auto verified = verify_program(source, "clause-free String signature test");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
         {
-            fail("expected verification to fail for unsupported signature type test");
-        }
-        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
-        if (!has_message_substr(diags, "verification does not support type"))
-        {
-            fail("expected unsupported type diagnostic for signature");
+            fail("expected verification to succeed for clause-free String signature");
         }
     }
 
@@ -356,21 +353,17 @@ int main() {
     }
 
     {
-        // Let bindings of unsupported scalar types are rejected.
+        // String let bindings are modelled by the verifier (equality/len
+        // contracts over them are proved in the string contracts tests).
         const std::string source = "fn main() -> Int {\n"
                                    "  let s: String = \"hi\";\n"
                                    "  return 0;\n"
                                    "}\n";
 
-        const auto verified = verify_program(source, "unsupported let type test");
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(verified))
+        const auto verified = verify_program(source, "String let type test");
+        if (!std::holds_alternative<curlee::verification::Verified>(verified))
         {
-            fail("expected verification to fail for unsupported let type test");
-        }
-        const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(verified);
-        if (!has_message_substr(diags, "verification does not support type 'String'"))
-        {
-            fail("expected unsupported let type diagnostic");
+            fail("expected verification to succeed for String let binding");
         }
     }
 

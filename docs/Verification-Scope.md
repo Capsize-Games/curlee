@@ -25,10 +25,12 @@ production integration has shipped.
 | Surface | Current rule | Detail |
 | --- | --- | --- |
 | Function contracts | `requires` are proved at calls; `ensures` are checked at returns. | [Contract language](contract-language.md) |
+| String contracts | On contracted `String` parameters/returns, `==`/`!=` and `len()` are proved in `requires`/`ensures`; other String predicate operators fail closed. | This page (Current limits, Decidable fragment) |
 | Refinements | `where` predicates are checked against the declared type or binding. | [Syntax](Language-Syntax.md) |
 | Integer and Boolean predicates | Supported operators and type limits are listed in the syntax reference. | [Syntax](Language-Syntax.md) |
 | Bounded universal predicates | `forall v in lo..hi: p` ranges over the half-open interval; it is bounded, not unrestricted first-order quantification. | [Contract language](contract-language.md) |
 | Array reads | Reads in contracts require a proof of `0 <= index < length`. Static-array invariants and frame clauses provide the documented state reasoning. | [Contract language](contract-language.md) |
+| Read-only slices and `len()` | A `&[T]` parameter binds a fresh symbolic length; a fixed `[T; N]` argument adds `len(param) == N`. Reads require `0 <= i < len(a)` proved in Z3, and `len(x)` in contracts is that same symbol. Mutable/stored slices and slicing expressions are rejected. | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee` |
 | Immutable `ingest` constants | An `ingest`-initialised `static` array no construct can write contributes its exact per-element values at constant indices; all other statics keep the #287 opacity. | [Contract language](contract-language.md) |
 | Ghost functions | A limited single-return expression can be expanded in contracts; other ghost calls do not reveal their body to callers. | [Contract language](contract-language.md) |
 | Relational equivalence | `equiv f == g forall xs [where w];` is discharged by product construction over both bodies; a satisfying assignment is reported as a counterexample input. The fragment is straight-line only and loops fail closed. | [Contract language](contract-language.md) |
@@ -51,8 +53,10 @@ implies a guarantee from another column.
 | Surface | Guarantee | Status |
 | --- | --- | --- |
 | `requires` / `ensures` on scalars and fixed arrays | Functional correctness | Proved within the model |
+| `requires` / `ensures` on `String` equality and `len()` | Functional correctness | Proved within the model (Z3 sequence equality/length) |
 | Refinements, bounded `forall`, loop invariants | Functional correctness | Proved within the model |
 | Fixed-array index obligations | Spatial memory safety | Proved within the model |
+| Slice (`&[T]`) index obligations against symbolic `len()` | Spatial memory safety | Proved within the model (borrowed view only; no ownership or temporal guarantee) |
 | Static invariants and frame clauses | Functional correctness of shared state | Proved within the model |
 | Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
 | `addr_of` values, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
@@ -155,7 +159,9 @@ implied.
   opaque values. Their numeric values are not inferred by contracts.
 - Dynamically sized arrays, general pointer arithmetic, and unrestricted heap reasoning
   are outside the documented fragment. Fixed-size arrays have per-access
-  bounds obligations.
+  bounds obligations. Read-only `&[T]` slice parameters are the one
+  length-symbolic exception: they borrow a fixed array, never allocate, and
+  carry no ownership or temporal guarantee.
 - Cross-module contracts compose by induction over the import graph
   ([issue #265](https://github.com/w4ffl35/curlee/issues/265)): the resolver
   retains imported signatures with their full contracts, each module verifies
@@ -173,14 +179,25 @@ implied.
   can prove a later callee's `requires` across a module boundary. Explicit
   `interface` seams declare the same contracts as a trusted boundary
   ([issue #265](https://github.com/w4ffl35/curlee/issues/265)).
-- Functions with signatures outside the verification model, such as `String`
-  parameters, reject contract annotations. Clause-free hosted String functions
-  remain accepted by the typechecker and supported runtime paths.
+- `String` parameters and returns are modelled only for contracted
+  functions, and only through equality (`==`/`!=`, against another String
+  value or a string literal) and `len(...)` (the byte length) in
+  `requires`/`ensures`. String ordering, concatenation, indexing and other
+  operators in predicates fail closed with a diagnostic. Clause-free hosted
+  String functions remain accepted by the typechecker and supported runtime
+  paths, and are not registered with the verifier.
 - Contract integer arithmetic is unbounded despite fixed-width runtime
   arithmetic. This known gap was reproduced during review and remains in
-  [issue #338](https://github.com/w4ffl35/curlee/issues/338). Do not rely on an
-  accepted proof involving integer overflow as evidence of the corresponding
-  runtime property.
+  [issue #338](https://github.com/w4ffl35/curlee/issues/338) for functions
+  without the marker below. Do not rely on an accepted proof involving
+  integer overflow as evidence of the corresponding runtime property.
+  A function marked `strict_overflow;` closes the gap for its own body:
+  every executed `+`, `-`, `*`, `/`, `%`, unary `-`, and `<<` must prove
+  its result stays in the signed 64-bit range, or checking fails with
+  `possible integer overflow in 'strict_overflow' function`. Right
+  shifts and the other bitwise operators cannot leave the range, so
+  they carry no obligation. The marker is opt-in per function; making
+  it the default is not part of the current scope.
 - Relational equivalence is limited to straight-line total bodies over
   Int/Bool ([issue #264](https://github.com/w4ffl35/curlee/issues/264)).
   Loop-bearing and non-total bodies fail closed; relational queries run
@@ -211,10 +228,16 @@ pins each boundary with a rejection fixture (issue #244).
   is expanded in place; any other ghost call stays an uninterpreted
   function symbol that proves nothing about its arguments.
 - Array reads in contracts require a proof of `0 <= index < length`
-  wherever the read is evaluated. Reads are rejected in `fuel` bounds,
+  wherever the read is evaluated; for a `&[T]` slice the length is the
+  parameter's symbolic `len()` symbol, bound to the argument's fixed `N` at
+  each call. Reads are rejected in `fuel` bounds,
   `where` refinements and `ghost let`. Scalar statics cannot appear in
   contracts, and neither struct/enum values nor arrays of structs can be
   read.
+- String values in contracts are Z3 sequence values: `==`/`!=` between
+  String operands (including string literals and `result`) and `len(s)`
+  (an `Int`, the byte length) are supported. Every other String operator
+  in a predicate — ordering, `+`/concatenation, indexing — fails closed.
 - Uncontracted `while` loops verify at most one unrolled pass; proved
   loops need declared `invariant` and `decreases` clauses.
 

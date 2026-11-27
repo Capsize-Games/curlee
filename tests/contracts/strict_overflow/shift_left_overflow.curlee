@@ -1,0 +1,14 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// `strict_overflow` (issue #338): a left shift that can drop bits past
+// the 64-bit range is rejected, like the arithmetic operators.
+// expect: fail
+// error: possible integer overflow in 'strict_overflow' function
+
+fn shl_it(x: Int) -> Int [ strict_overflow; ] {
+  return x << 1;
+}
+
+fn main() -> Int {
+  return shl_it(1);
+}

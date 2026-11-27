@@ -174,10 +174,10 @@ namespace curlee::compiler
         for (const auto& stmt : fn.body.stmts)
         {
             emit_stmt(stmt); // GCOVR_EXCL_BR_LINE: unwind-only; runs 459934x.
-            // r11 branch artifact: unwind/short-circuit arm shadowed by
-            // caller/parser invariant; line itself executed in full ctest (see
-            // coverage_r11 tests)
-            if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11
+            // r11: real source branch on the marked line; exclusion covers only the
+            // inlined compare/optional + EH unwind arcs gcov attributes to the same
+            // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+            if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
             {
                 return false;
             }

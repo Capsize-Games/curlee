@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <curlee/resolver/package.h>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -57,6 +58,28 @@ stdlib_dependency_id(const fs::path& module,
         {
             return format_dependency_id("stdlib" + std::to_string(index) + "/",
                                         module.lexically_relative(*root));
+        }
+    }
+    return std::nullopt;
+}
+
+inline std::optional<std::string>
+package_dependency_id(const fs::path& module_path,
+                      const std::vector<curlee::resolver::PackageRoot>& packages)
+{
+    const auto module = normalized_absolute(module_path);
+    if (!module)
+    {
+        return std::nullopt;
+    }
+    for (const auto& pkg : packages)
+    {
+        const auto root = normalized_absolute(pkg.dir);
+        if (root && is_relative_inside(*module, *root))
+        {
+            return format_dependency_id(
+                "pkg/" + pkg.name + "@" + pkg.version + "/",
+                module->lexically_relative(*root));
         }
     }
     return std::nullopt;

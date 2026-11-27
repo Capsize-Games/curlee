@@ -197,6 +197,10 @@ pred_to_string_with_subst(const curlee::parser::Pred& pred,
                 // verbatim, exactly like its integer sibling.
                 return std::string(node.lexeme);
             }
+            else if constexpr (std::is_same_v<T, curlee::parser::PredString>)
+            {
+                return std::string(node.lexeme);
+            }
             else if constexpr (std::is_same_v<T, curlee::parser::PredMember>)
             {
                 return pred_to_string_with_subst(*node.base, substitutions) +

@@ -250,10 +250,10 @@ namespace curlee::compiler
                                                     "was not resolved"));
             return;
         }
-        // r11 branch artifact: unwind/short-circuit arm shadowed by
-        // caller/parser invariant; line itself executed in full ctest (see
-        // coverage_r11 tests)
-        if (count > kVmConstantCeiling) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (count > kVmConstantCeiling) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             diags_.push_back(error_at(span, "ingest: " + std::to_string(
                 count) +

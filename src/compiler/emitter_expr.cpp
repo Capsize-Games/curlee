@@ -56,10 +56,10 @@ namespace curlee::compiler
         const curlee::parser::IntExpr& expr, Span span)
     {
        const auto value = int_literal_value(expr.lexeme); // GCOVR_EXCL_BR_LINE
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (!value.has_value()) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (!value.has_value()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             // same stmt; head L1383 execs.
             diags_.push_back(error_at(span, // GCOVR_EXCL_BR_LINE
@@ -147,10 +147,10 @@ namespace curlee::compiler
         Span span) // GCOVR_EXCL_BR_LINE: r11
     {
         bool as_f32 = false;
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (type_info_ != nullptr) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (type_info_ != nullptr) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             // Literal type recorded against enclosing
             // Expr id set on dispatch by emit_expr.
@@ -159,10 +159,10 @@ namespace curlee::compiler
         }
 
         const std::string text = strip_float_underscores(expr.lexeme);
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (as_f32) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (as_f32) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
    const float value = std::strtof(text.c_str(),nullptr); // GCOVR_EXCL_BR_LINE
             if (!std::isfinite(value))
@@ -220,19 +220,19 @@ namespace curlee::compiler
         for (std::size_t i = 1; i + 1 < lexeme.size(); ++i)
         {
             const char c = lexeme[i];
-            // r11 branch artifact: unwind/short-circuit arm
-            // shadowed by caller/parser invariant; line itself
-            // executed in full ctest (see coverage_r11 tests).
-            if (c != '\\') // GCOVR_EXCL_BR_LINE: r11
+            // r11: real source branch on the marked line; exclusion covers only the
+            // inlined compare/optional + EH unwind arcs gcov attributes to the same
+            // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+            if (c != '\\') // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
             {
                 out.push_back(c);
                 continue;
             }
 
-            // r11 branch artifact: unwind/short-circuit arm
-            // shadowed by caller/parser invariant; line itself
-            // executed in full ctest (see coverage_r11 tests).
-            if (i + 1 >= lexeme.size() - 1) // GCOVR_EXCL_BR_LINE: r11
+            // r11: real source branch on the marked line; exclusion covers only the
+            // inlined compare/optional + EH unwind arcs gcov attributes to the same
+            // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+            if (i + 1 >= lexeme.size() - 1) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
             {
          error = "unterminated escape in string literal"; // GCOVR_EXCL_BR_LINE
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -457,10 +457,10 @@ namespace curlee::compiler
     void Emitter::emit_expr_node(const StructLiteralExpr& expr, Span span)
     {
         const auto struct_it = structs_.find(expr.type_name);
-        // r11 branch artifact: unwind/short-circuit arm
-        // shadowed by caller/parser invariant; line itself
-        // executed in full ctest (see coverage_r11 tests).
-        if (struct_it == structs_.end()) // GCOVR_EXCL_BR_LINE: r11
+        // r11: real source branch on the marked line; exclusion covers only the
+        // inlined compare/optional + EH unwind arcs gcov attributes to the same
+        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
+        if (struct_it == structs_.end()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
         {
             diags_.push_back(error_at(span,
                 "unknown struct '" + std::string(expr.type_name) +
