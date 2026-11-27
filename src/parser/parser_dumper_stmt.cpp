@@ -24,6 +24,24 @@ void dump_separated(std::ostringstream& out, const Items& items,
     }
 }
 
+void emit_blank_if(std::ostringstream& out, bool condition)
+{
+    if (condition)
+    {
+        out << "\n";
+    }
+}
+
+[[nodiscard]] bool sep_after_structs(const Program& p)
+{
+    return !p.structs.empty() && (!p.enums.empty() || !p.states.empty());
+}
+
+[[nodiscard]] bool sep_after_enums(const Program& p)
+{
+    return !p.enums.empty() && !p.states.empty();
+}
+
 } // namespace
 
 void Dumper::dump_program(const Program& p)
@@ -36,47 +54,26 @@ void Dumper::dump_program(const Program& p)
     const bool has_ifaces = !p.interfaces.empty();
     const bool has_items = has_decls || !p.functions.empty() ||
                            !p.equivs.empty();
-    if (!p.imports.empty() && (has_ifaces || has_items))
-    {
-        out_ << "\n";
-    }
+    emit_blank_if(out_, !p.imports.empty() && (has_ifaces || has_items));
 
     dump_interfaces(p);
-    if (has_ifaces && has_items)
-    {
-        out_ << "\n";
-    }
+    emit_blank_if(out_, has_ifaces && has_items);
 
     dump_struct_decls(p);
-    if (!p.structs.empty() && (!p.enums.empty() || !p.states.empty()))
-    {
-        out_ << "\n";
-    }
+    emit_blank_if(out_, sep_after_structs(p));
 
     dump_enum_decls(p);
-    if (!p.enums.empty() && !p.states.empty())
-    {
-        out_ << "\n";
-    }
+    emit_blank_if(out_, sep_after_enums(p));
 
     dump_state_decls(p);
-    if (has_types && !p.statics.empty())
-    {
-        out_ << "\n";
-    }
+    emit_blank_if(out_, has_types && !p.statics.empty());
 
     dump_static_decls(p);
     const bool has_code = !p.functions.empty() || !p.equivs.empty();
-    if ((has_types || !p.statics.empty()) && has_code)
-    {
-        out_ << "\n";
-    }
+    emit_blank_if(out_, (has_types || !p.statics.empty()) && has_code);
 
     dump_functions(p);
-    if (!p.functions.empty() && !p.equivs.empty())
-    {
-        out_ << "\n";
-    }
+    emit_blank_if(out_, !p.functions.empty() && !p.equivs.empty());
 
     dump_equiv_decls(p);
 }

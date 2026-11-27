@@ -41,6 +41,82 @@ def assert_expressions(mask: str, text: str, open_paren: int) -> tuple[str, str]
     return None
 
 
+def _check_assert(
+    relative: str,
+    line: int,
+    match: re.Match[str],
+    mask: str,
+    text: str,
+    lines: list[str],
+    inventory: dict,
+    seen: dict[str, tuple[str, int]],
+    errors: list[str],
+) -> None:
+    marker_line = lines[line - 2] if line >= 2 else ""
+    marker = MARKER.fullmatch(marker_line)
+    if marker is None:
+        errors.append(
+            f"{relative}:{line}: assert lacks preceding ASSERT_INVARIANT marker"
+        )
+        return
+    invariant_id = marker.group(1)
+    if invariant_id in seen:
+        previous_path, previous_line = seen[invariant_id]
+        errors.append(
+            f"{relative}:{line}: duplicate invariant ID {invariant_id} "
+            f"(also {previous_path}:{previous_line})"
+        )
+        return
+    seen[invariant_id] = (relative, line)
+    open_paren = mask.find("(", match.start(), match.end())
+    expressions = assert_expressions(mask, text, open_paren)
+    if expressions is None:
+        errors.append(f"{relative}:{line}: unterminated assert expression")
+        return
+    expression, exact_expression = expressions
+    record = inventory.get(invariant_id)
+    if not isinstance(record, dict):
+        errors.append(f"{relative}:{line}: unreviewed assert ID {invariant_id}")
+        return
+    if record.get("file") != relative:
+        errors.append(
+            f"{relative}:{line}: {invariant_id} inventory file mismatch "
+            f"({record.get('file')!r})"
+        )
+    if record.get("expression") != expression:
+        errors.append(
+            f"{relative}:{line}: {invariant_id} expression changed; "
+            f"inventory has {record.get('expression')!r}, source has {expression!r}"
+        )
+    exact_hash = hashlib.sha256(exact_expression.encode("utf-8")).hexdigest()
+    if record.get("sha256") != exact_hash:
+        errors.append(
+            f"{relative}:{line}: {invariant_id} exact condition changed; "
+            "refresh its reviewed sha256 after review"
+        )
+    justification = record.get("justification")
+    if not isinstance(justification, str) or not justification.strip():
+        errors.append(f"{relative}:{line}: {invariant_id} lacks a justification")
+
+
+def _inspect_file(
+    path: Path,
+    root: Path,
+    inventory: dict,
+    seen: dict[str, tuple[str, int]],
+    errors: list[str],
+) -> None:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    mask = code_mask(text)
+    lines = text.splitlines()
+    relative = path.relative_to(root).as_posix()
+    for match in ASSERT.finditer(mask):
+        line = mask.count("\n", 0, match.start()) + 1
+        _check_assert(
+            relative, line, match, mask, text, lines, inventory, seen, errors
+        )
+
+
 def inspect(root: Path, inventory_path: Path) -> list[str]:
     try:
         inventory = json.loads(inventory_path.read_text(encoding="utf-8"))
@@ -48,70 +124,20 @@ def inspect(root: Path, inventory_path: Path) -> list[str]:
         return [f"cannot read assert inventory: {error}"]
     if not isinstance(inventory, dict):
         return ["assert inventory must be a JSON object keyed by invariant ID"]
-
     seen: dict[str, tuple[str, int]] = {}
     errors: list[str] = []
     production_roots = [root / "src", root / "include"]
-    missing_roots = [str(path) for path in production_roots if not path.is_dir()]
+    missing_roots = [str(p) for p in production_roots if not p.is_dir()]
     if missing_roots:
-        return [f"production source directory does not exist: {path}" for path in missing_roots]
+        return [
+            f"production source directory does not exist: {p}"
+            for p in missing_roots
+        ]
     for production_root in production_roots:
         for path in sorted(production_root.rglob("*")):
             if not path.is_file() or path.suffix not in SOURCE_SUFFIXES:
                 continue
-            text = path.read_text(encoding="utf-8", errors="replace")
-            mask = code_mask(text)
-            lines = text.splitlines()
-            relative = path.relative_to(root).as_posix()
-            for match in ASSERT.finditer(mask):
-                line = mask.count("\n", 0, match.start()) + 1
-                marker_line = lines[line - 2] if line >= 2 else ""
-                marker = MARKER.fullmatch(marker_line)
-                if marker is None:
-                    errors.append(
-                        f"{relative}:{line}: assert lacks preceding ASSERT_INVARIANT marker"
-                    )
-                    continue
-                invariant_id = marker.group(1)
-                if invariant_id in seen:
-                    previous_path, previous_line = seen[invariant_id]
-                    errors.append(
-                        f"{relative}:{line}: duplicate invariant ID {invariant_id} "
-                        f"(also {previous_path}:{previous_line})"
-                    )
-                    continue
-                seen[invariant_id] = (relative, line)
-                open_paren = mask.find("(", match.start(), match.end())
-                expressions = assert_expressions(mask, text, open_paren)
-                if expressions is None:
-                    errors.append(f"{relative}:{line}: unterminated assert expression")
-                    continue
-                expression, exact_expression = expressions
-                record = inventory.get(invariant_id)
-                if not isinstance(record, dict):
-                    errors.append(f"{relative}:{line}: unreviewed assert ID {invariant_id}")
-                    continue
-                if record.get("file") != relative:
-                    errors.append(
-                        f"{relative}:{line}: {invariant_id} inventory file mismatch "
-                        f"({record.get('file')!r})"
-                    )
-                if record.get("expression") != expression:
-                    errors.append(
-                        f"{relative}:{line}: {invariant_id} expression changed; "
-                        f"inventory has {record.get('expression')!r}, source has {expression!r}"
-                    )
-                exact_hash = hashlib.sha256(exact_expression.encode("utf-8")).hexdigest()
-                if record.get("sha256") != exact_hash:
-                    errors.append(
-                        f"{relative}:{line}: {invariant_id} exact condition changed; "
-                        "refresh its reviewed sha256 after review"
-                    )
-                if not isinstance(record.get("justification"), str) or not record[
-                    "justification"
-                ].strip():
-                    errors.append(f"{relative}:{line}: {invariant_id} lacks a justification")
-
+            _inspect_file(path, root, inventory, seen, errors)
     for invariant_id in sorted(set(inventory) - set(seen)):
         errors.append(f"inventory entry {invariant_id} has no matching production assert")
     return errors

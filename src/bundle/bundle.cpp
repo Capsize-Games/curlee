@@ -373,6 +373,50 @@ std::optional<BundleError> apply_manifest_line(const std::string& line,
     return std::nullopt;
 }
 
+BundleResult finish_read_bundle(ManifestParse& state)
+{
+    Manifest& manifest = state.manifest;
+    if (!state.saw_format_version)
+    {
+        return BundleError{"missing bundle format version"};
+    }
+    if (manifest.format_version != kBundleFormatVersion)
+    {
+        return BundleError{
+            "unsupported bundle format version: " +
+            std::to_string(manifest.format_version) +
+            " (supported: " + std::to_string(kBundleFormatVersion) + ")"};
+    }
+    if (manifest.bytecode_hash.empty())
+    {
+        return BundleError{"missing bytecode_hash"};
+    }
+    if (state.bytecode_b64.empty())
+    {
+        return BundleError{"missing bytecode"};
+    }
+    auto decoded = base64_decode(state.bytecode_b64);
+    if (!decoded.has_value())
+    {
+        return BundleError{"invalid base64 bytecode"};
+    }
+    const auto actual_hash = hash_bytes(*decoded);
+    if (actual_hash != manifest.bytecode_hash)
+    {
+        return BundleError{"bytecode hash mismatch"};
+    }
+    if (!state.manifest_hash.empty())
+    {
+        const std::string expected = compute_manifest_hash(manifest);
+        if (expected != state.manifest_hash)
+        {
+            return BundleError{"manifest hash mismatch"};
+        }
+    }
+    return Bundle{.manifest = std::move(manifest),
+                  .bytecode = std::move(*decoded)};
+}
+
 } // namespace
 
 BundleResult read_bundle(const std::string& path)
@@ -409,48 +453,7 @@ BundleResult read_bundle(const std::string& path)
         }
     }
 
-    Manifest& manifest = state.manifest;
-    if (!state.saw_format_version)
-    {
-        return BundleError{"missing bundle format version"};
-    }
-    if (manifest.format_version != kBundleFormatVersion)
-    {
-        return BundleError{
-            "unsupported bundle format version: " + std::to_string(manifest.format_version) +
-            " (supported: " + std::to_string(kBundleFormatVersion) + ")"};
-    }
-    if (manifest.bytecode_hash.empty())
-    {
-        return BundleError{"missing bytecode_hash"};
-    }
-    if (state.bytecode_b64.empty())
-    {
-        return BundleError{"missing bytecode"};
-    }
-
-    auto decoded = base64_decode(state.bytecode_b64);
-    if (!decoded.has_value())
-    {
-        return BundleError{"invalid base64 bytecode"};
-    }
-
-    const auto actual_hash = hash_bytes(*decoded);
-    if (actual_hash != manifest.bytecode_hash)
-    {
-        return BundleError{"bytecode hash mismatch"};
-    }
-
-    if (!state.manifest_hash.empty())
-    {
-        const std::string expected = compute_manifest_hash(manifest);
-        if (expected != state.manifest_hash)
-        {
-            return BundleError{"manifest hash mismatch"};
-        }
-    }
-
-    return Bundle{.manifest = std::move(manifest), .bytecode = std::move(*decoded)};
+    return finish_read_bundle(state);
 }
 
 } // namespace curlee::bundle

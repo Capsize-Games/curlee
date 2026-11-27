@@ -308,6 +308,53 @@ read_spans(Reader& r, bool v1, std::size_t count)
     return spans;
 }
 
+static std::variant<Value, ChunkDecodeError> read_string_constant(Reader& r,
+                                                                  bool v1)
+{
+    const auto n = read_length(r, v1, "truncated string constant length",
+                               "string constant too large");
+    if (const auto* err = std::get_if<ChunkDecodeError>(&n))
+    {
+        return *err;
+    }
+    const auto s = r.read_string(std::get<std::size_t>(n));
+    if (!s.has_value())
+    {
+        return ChunkDecodeError{"truncated string constant"};
+    }
+    return Value::string_v(*s);
+}
+
+static std::variant<Value, ChunkDecodeError> read_f32_constant(Reader& r,
+                                                               bool v1)
+{
+    if (v1)
+    {
+        return ChunkDecodeError{"unknown constant kind"};
+    }
+    const auto raw = r.read_u32();
+    if (!raw.has_value())
+    {
+        return ChunkDecodeError{"truncated f32 constant"};
+    }
+    return Value::f32_v(bits_to_float(*raw));
+}
+
+static std::variant<Value, ChunkDecodeError> read_f64_constant(Reader& r,
+                                                               bool v1)
+{
+    if (v1)
+    {
+        return ChunkDecodeError{"unknown constant kind"};
+    }
+    const auto raw = r.read_u64();
+    if (!raw.has_value())
+    {
+        return ChunkDecodeError{"truncated f64 constant"};
+    }
+    return Value::f64_v(bits_to_double(*raw));
+}
+
 static std::variant<Value, ChunkDecodeError> read_constant(Reader& r, bool v1)
 {
     const auto kind = r.read_u8();
@@ -339,18 +386,7 @@ static std::variant<Value, ChunkDecodeError> read_constant(Reader& r, bool v1)
     }
     if (*kind == 2)
     {
-        const auto n = read_length(r, v1, "truncated string constant length",
-                                   "string constant too large");
-        if (const auto* err = std::get_if<ChunkDecodeError>(&n))
-        {
-            return *err;
-        }
-        const auto s = r.read_string(std::get<std::size_t>(n));
-        if (!s.has_value())
-        {
-            return ChunkDecodeError{"truncated string constant"};
-        }
-        return Value::string_v(*s);
+        return read_string_constant(r, v1);
     }
     if (*kind == 3)
     {
@@ -358,29 +394,11 @@ static std::variant<Value, ChunkDecodeError> read_constant(Reader& r, bool v1)
     }
     if (*kind == 4)
     {
-        if (v1)
-        {
-            return ChunkDecodeError{"unknown constant kind"};
-        }
-        const auto raw = r.read_u32();
-        if (!raw.has_value())
-        {
-            return ChunkDecodeError{"truncated f32 constant"};
-        }
-        return Value::f32_v(bits_to_float(*raw));
+        return read_f32_constant(r, v1);
     }
     if (*kind == 5)
     {
-        if (v1)
-        {
-            return ChunkDecodeError{"unknown constant kind"};
-        }
-        const auto raw = r.read_u64();
-        if (!raw.has_value())
-        {
-            return ChunkDecodeError{"truncated f64 constant"};
-        }
-        return Value::f64_v(bits_to_double(*raw));
+        return read_f64_constant(r, v1);
     }
     return ChunkDecodeError{"unknown constant kind"};
 }
@@ -403,13 +421,11 @@ read_constants(Reader& r, bool v1, std::size_t count)
     return constants;
 }
 
-std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_t>& bytes)
+static std::variant<bool, ChunkDecodeError> read_chunk_header(Reader& r)
 {
     static constexpr char kMagic[] = "CURLEE_CHUNK";
     static constexpr std::uint32_t kChunkFormatVersionV1 = 1;
     static constexpr std::uint32_t kChunkFormatVersionV2 = 2;
-
-    Reader r{.in = bytes};
 
     for (const char c : kMagic)
     {
@@ -429,27 +445,14 @@ std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_
     {
         return ChunkDecodeError{"unsupported chunk format version"};
     }
-    const bool v1 = (*ver == kChunkFormatVersionV1);
+    return *ver == kChunkFormatVersionV1;
+}
 
-    const auto max_locals =
-        read_length(r, v1, "truncated max_locals", "max_locals too large");
-    if (const auto* err = std::get_if<ChunkDecodeError>(&max_locals))
-    {
-        return *err;
-    }
-
-    const auto code_len =
-        read_length(r, v1, "truncated code length", "code length too large");
-    if (const auto* err = std::get_if<ChunkDecodeError>(&code_len))
-    {
-        return *err;
-    }
-    const auto code_bytes = r.read_bytes(std::get<std::size_t>(code_len));
-    if (!code_bytes.has_value())
-    {
-        return ChunkDecodeError{"truncated code bytes"};
-    }
-
+static std::variant<Chunk, ChunkDecodeError>
+finish_decode_chunk(Reader& r, const std::vector<std::uint8_t>& bytes,
+                    bool v1, std::size_t max_locals,
+                    std::vector<std::uint8_t> code_bytes)
+{
     const auto spans_len =
         read_length(r, v1, "truncated spans length", "spans length too large");
     if (const auto* err = std::get_if<ChunkDecodeError>(&spans_len))
@@ -475,8 +478,8 @@ std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_
     }
 
     Chunk out;
-    out.max_locals = std::get<std::size_t>(max_locals);
-    out.code = std::move(*code_bytes);
+    out.max_locals = max_locals;
+    out.code = std::move(code_bytes);
     out.spans = std::get<std::vector<curlee::source::Span>>(std::move(spans));
     out.constants = std::get<std::vector<Value>>(std::move(constants));
 
@@ -489,6 +492,41 @@ std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_
         return ChunkDecodeError{"unexpected trailing bytes"};
     }
     return out;
+}
+
+std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_t>& bytes)
+{
+    Reader r{.in = bytes};
+
+    const auto header = read_chunk_header(r);
+    if (const auto* err = std::get_if<ChunkDecodeError>(&header))
+    {
+        return *err;
+    }
+    const bool v1 = std::get<bool>(header);
+
+    const auto max_locals =
+        read_length(r, v1, "truncated max_locals", "max_locals too large");
+    if (const auto* err = std::get_if<ChunkDecodeError>(&max_locals))
+    {
+        return *err;
+    }
+
+    const auto code_len =
+        read_length(r, v1, "truncated code length", "code length too large");
+    if (const auto* err = std::get_if<ChunkDecodeError>(&code_len))
+    {
+        return *err;
+    }
+    const auto code_bytes = r.read_bytes(std::get<std::size_t>(code_len));
+    if (!code_bytes.has_value())
+    {
+        return ChunkDecodeError{"truncated code bytes"};
+    }
+
+    return finish_decode_chunk(r, bytes, v1,
+                               std::get<std::size_t>(max_locals),
+                               std::move(*code_bytes));
 }
 
 } // namespace curlee::vm

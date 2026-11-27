@@ -130,47 +130,30 @@ def approx_complexity(lines: list[str]) -> int:
     return c
 
 
-def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any], list[Violation], list[str]]:
-    text = path.read_text(encoding="utf-8", errors="replace")
-    lines = text.splitlines()
-    # Brace/paren/header/complexity measurement runs on a mask that
-    # blanks literals and comments; line counting keeps using real text.
-    masked_lines = code_mask(text).splitlines()
-    violations: list[Violation] = []
-
-    non_empty_non_comment_loc = sum(1 for line in lines if is_code_line(line))
-
-    if non_empty_non_comment_loc > thresholds["max_file_loc"]:
-        violations.append(
-            Violation(
-                rule="file.loc",
-                severity="warning",
-                message=(
-                    f"file has {non_empty_non_comment_loc} code lines; "
-                    f"threshold is {thresholds['max_file_loc']}"
-                ),
-                details={"loc": non_empty_non_comment_loc},
-            )
+def _file_loc_violation(loc: int, thresholds: dict[str, int]) -> list[Violation]:
+    if loc <= thresholds["max_file_loc"]:
+        return []
+    return [
+        Violation(
+            rule="file.loc",
+            severity="warning",
+            message=(
+                f"file has {loc} code lines; "
+                f"threshold is {thresholds['max_file_loc']}"
+            ),
+            details={"loc": loc},
         )
+    ]
 
-    hard_len_lines: list[int] = []
-    soft_len_lines: list[int] = []
-    trailing_ws_lines: list[int] = []
-    todo_no_issue_lines: list[int] = []
 
-    for i, line in enumerate(lines, start=1):
-        length = len(line)
-        if length > thresholds["line_length_hard"]:
-            hard_len_lines.append(i)
-        elif length > thresholds["line_length_soft"]:
-            soft_len_lines.append(i)
-
-        if TRAILING_WS_RE.search(line):
-            trailing_ws_lines.append(i)
-
-        if TODO_RE.search(line) and not ISSUE_REF_RE.search(line):
-            todo_no_issue_lines.append(i)
-
+def _counted_line_violations(
+    hard_len_lines: list[int],
+    soft_len_lines: list[int],
+    trailing_ws_lines: list[int],
+    todo_no_issue_lines: list[int],
+    thresholds: dict[str, int],
+) -> list[Violation]:
+    violations: list[Violation] = []
     if hard_len_lines:
         violations.append(
             Violation(
@@ -183,7 +166,6 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
                 details={"lines": hard_len_lines[:25]},
             )
         )
-
     if soft_len_lines:
         violations.append(
             Violation(
@@ -196,7 +178,6 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
                 details={"lines": soft_len_lines[:25]},
             )
         )
-
     if trailing_ws_lines:
         violations.append(
             Violation(
@@ -206,7 +187,6 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
                 details={"lines": trailing_ws_lines[:25]},
             )
         )
-
     if todo_no_issue_lines:
         violations.append(
             Violation(
@@ -216,9 +196,31 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
                 details={"lines": todo_no_issue_lines[:25]},
             )
         )
+    return violations
 
-    joined = "\n".join(lines)
-    if "using namespace std;" in joined:
+
+def _line_violations(
+    lines: list[str], thresholds: dict[str, int]
+) -> tuple[list[Violation], int, int]:
+    hard_len_lines: list[int] = []
+    soft_len_lines: list[int] = []
+    trailing_ws_lines: list[int] = []
+    todo_no_issue_lines: list[int] = []
+    for i, line in enumerate(lines, start=1):
+        length = len(line)
+        if length > thresholds["line_length_hard"]:
+            hard_len_lines.append(i)
+        elif length > thresholds["line_length_soft"]:
+            soft_len_lines.append(i)
+        if TRAILING_WS_RE.search(line):
+            trailing_ws_lines.append(i)
+        if TODO_RE.search(line) and not ISSUE_REF_RE.search(line):
+            todo_no_issue_lines.append(i)
+    violations = _counted_line_violations(
+        hard_len_lines, soft_len_lines, trailing_ws_lines,
+        todo_no_issue_lines, thresholds,
+    )
+    if "using namespace std;" in "\n".join(lines):
         violations.append(
             Violation(
                 rule="namespace.using_std",
@@ -226,84 +228,95 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
                 message="avoid 'using namespace std;' in repository code",
             )
         )
+    return violations, len(hard_len_lines), len(soft_len_lines)
 
+
+def _function_end(
+    masked_lines: list[str], start: int
+) -> int | None:
+    """End index (exclusive) of the function at `start`, or None to skip."""
+    brace_line = start
+    while brace_line < len(masked_lines) and "{" not in masked_lines[brace_line]:
+        brace_line += 1
+    if brace_line == len(masked_lines):
+        return None
+    if brace_line != start and masked_lines[brace_line].strip() != "{":
+        return None
+    brace_balance = masked_lines[brace_line].count("{")
+    brace_balance -= masked_lines[brace_line].count("}")
+    j = brace_line + 1
+    while j < len(masked_lines) and brace_balance > 0:
+        brace_balance += masked_lines[j].count("{") - masked_lines[j].count("}")
+        j += 1
+    return j
+
+
+def _function_violations(
+    start_line: int, end_line: int, loc: int, complexity: int,
+    thresholds: dict[str, int],
+) -> list[Violation]:
+    violations: list[Violation] = []
+    if loc > thresholds["max_function_loc"]:
+        violations.append(
+            Violation(
+                rule="function.loc",
+                severity="warning",
+                message=(
+                    f"function at line {start_line} has {loc} code lines; "
+                    f"threshold is {thresholds['max_function_loc']}"
+                ),
+                line=start_line,
+                details={"loc": loc, "end_line": end_line},
+            )
+        )
+    if complexity > thresholds["max_function_complexity"]:
+        violations.append(
+            Violation(
+                rule="function.complexity",
+                severity="warning",
+                message=(
+                    f"function at line {start_line} has complexity {complexity}; "
+                    f"threshold is {thresholds['max_function_complexity']}"
+                ),
+                line=start_line,
+                details={"complexity": complexity, "end_line": end_line},
+            )
+        )
+    return violations
+
+
+def _function_scan(
+    lines: list[str], masked_lines: list[str], thresholds: dict[str, int]
+) -> tuple[list[dict[str, Any]], list[Violation]]:
     function_metrics: list[dict[str, Any]] = []
+    violations: list[Violation] = []
     i = 0
     while i < len(lines):
-        line = masked_lines[i]
-        if not looks_like_function_header(line):
+        if not looks_like_function_header(masked_lines[i]):
             i += 1
             continue
-
-        start_line = i + 1
-        brace_line = i
-        while brace_line < len(lines) and "{" not in masked_lines[brace_line]:
-            brace_line += 1
-        if brace_line == len(lines):
+        j = _function_end(masked_lines, i)
+        if j is None or not lines[i:j]:
             i += 1
             continue
-        if brace_line != i and masked_lines[brace_line].strip() != "{":
-            i += 1
-            continue
-
-        brace_balance = masked_lines[brace_line].count("{")
-        brace_balance -= masked_lines[brace_line].count("}")
-        j = brace_line + 1
-        while j < len(lines) and brace_balance > 0:
-            brace_balance += (
-                masked_lines[j].count("{") - masked_lines[j].count("}")
-            )
-            j += 1
-
-        end_line = j
-        block = lines[i:j]
-        if not block:
-            i += 1
-            continue
-
-        loc = sum(1 for ln in block if is_code_line(ln))
+        loc = sum(1 for ln in lines[i:j] if is_code_line(ln))
         complexity = approx_complexity(masked_lines[i:j])
-
         function_metrics.append(
-            {
-                "start_line": start_line,
-                "end_line": end_line,
-                "loc": loc,
-                "complexity": complexity,
-            }
+            {"start_line": i + 1, "end_line": j,
+             "loc": loc, "complexity": complexity}
         )
-
-        if loc > thresholds["max_function_loc"]:
-            violations.append(
-                Violation(
-                    rule="function.loc",
-                    severity="warning",
-                    message=(
-                        f"function at line {start_line} has {loc} code lines; "
-                        f"threshold is {thresholds['max_function_loc']}"
-                    ),
-                    line=start_line,
-                    details={"loc": loc, "end_line": end_line},
-                )
-            )
-
-        if complexity > thresholds["max_function_complexity"]:
-            violations.append(
-                Violation(
-                    rule="function.complexity",
-                    severity="warning",
-                    message=(
-                        f"function at line {start_line} has complexity {complexity}; "
-                        f"threshold is {thresholds['max_function_complexity']}"
-                    ),
-                    line=start_line,
-                    details={"complexity": complexity, "end_line": end_line},
-                )
-            )
-
+        violations.extend(
+            _function_violations(i + 1, j, loc, complexity, thresholds)
+        )
         i = max(j, i + 1)
+    return function_metrics, violations
 
+
+def _class_scan(
+    lines: list[str], masked_lines: list[str], thresholds: dict[str, int]
+) -> tuple[list[dict[str, Any]], list[Violation]]:
     class_metrics: list[dict[str, Any]] = []
+    violations: list[Violation] = []
     i = 0
     while i < len(lines):
         if CLASS_HEADER_RE.match(masked_lines[i]) is None:
@@ -346,18 +359,34 @@ def analyze_file(path: Path, thresholds: dict[str, int]) -> tuple[dict[str, Any]
                 )
             )
         i = max(j, i + 1)
+    return class_metrics, violations
 
+
+def analyze_file(
+    path: Path, thresholds: dict[str, int]
+) -> tuple[dict[str, Any], list[Violation], list[str]]:
+    text = path.read_text(encoding="utf-8", errors="replace")
+    lines = text.splitlines()
+    # Brace/paren/header/complexity measurement runs on a mask that
+    # blanks literals and comments; line counting keeps using real text.
+    masked_lines = code_mask(text).splitlines()
+    non_empty_non_comment_loc = sum(1 for ln in lines if is_code_line(ln))
+    violations = _file_loc_violation(non_empty_non_comment_loc, thresholds)
+    line_violations, hard_count, soft_count = _line_violations(lines, thresholds)
+    violations.extend(line_violations)
+    function_metrics, fn_violations = _function_scan(lines, masked_lines, thresholds)
+    violations.extend(fn_violations)
+    class_metrics, class_violations = _class_scan(lines, masked_lines, thresholds)
+    violations.extend(class_violations)
     normalized_for_dup = [normalize_for_dup(line) for line in lines]
-
     metrics = {
         "loc": non_empty_non_comment_loc,
         "line_count": len(lines),
         "functions": function_metrics,
         "classes": class_metrics,
-        "hard_length_count": len(hard_len_lines),
-        "soft_length_count": len(soft_len_lines),
+        "hard_length_count": hard_count,
+        "soft_length_count": soft_count,
     }
-
     return metrics, violations, normalized_for_dup
 
 
@@ -428,22 +457,16 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> int:
-    args = parse_args()
-    repo_root = Path(args.repo_root).resolve()
-    thresholds = dict(DEFAULT_THRESHOLDS)
-
-    files = run_git_ls_files(repo_root)
-
+def _scan_files(
+    repo_root: Path, thresholds: dict[str, int]
+) -> tuple[list[dict[str, Any]], dict[str, list[str]], Counter[str]]:
     file_entries: list[dict[str, Any]] = []
     file_norm_lines: dict[str, list[str]] = {}
     violations_by_rule: Counter[str] = Counter()
-
-    for path in files:
+    for path in run_git_ls_files(repo_root):
         rel_path = path.relative_to(repo_root).as_posix()
         metrics, violations, norm_lines = analyze_file(path, thresholds)
         file_norm_lines[rel_path] = norm_lines
-
         file_entries.append(
             {
                 "path": rel_path,
@@ -451,62 +474,91 @@ def main() -> int:
                 "violations": [v.to_json() for v in violations],
             }
         )
-
         for v in violations:
             violations_by_rule[v.rule] += 1
+    return file_entries, file_norm_lines, violations_by_rule
 
-    duplicates = build_duplicate_windows(file_norm_lines, thresholds["duplicate_window_size"])
+
+def _attach_duplicates(
+    file_entries: list[dict[str, Any]],
+    file_norm_lines: dict[str, list[str]],
+    thresholds: dict[str, int],
+    violations_by_rule: Counter[str],
+) -> None:
+    duplicates = build_duplicate_windows(
+        file_norm_lines, thresholds["duplicate_window_size"]
+    )
     for entry in file_entries:
-        rel_path = entry["path"]
-        dup_records = duplicates.get(rel_path, [])
-        if len(dup_records) > thresholds["max_cross_file_duplicate_windows"]:
-            violation = Violation(
-                rule="dry.cross_file_duplicate_windows",
-                severity="warning",
-                message=(
-                    f"detected {len(dup_records)} duplicated code windows across files; "
-                    f"threshold is {thresholds['max_cross_file_duplicate_windows']}"
-                ),
-                details={
-                    "count": len(dup_records),
-                    "samples": dup_records[:5],
-                },
-            )
-            entry["violations"].append(violation.to_json())
-            violations_by_rule[violation.rule] += 1
+        dup_records = duplicates.get(entry["path"], [])
+        if len(dup_records) <= thresholds["max_cross_file_duplicate_windows"]:
+            continue
+        violation = Violation(
+            rule="dry.cross_file_duplicate_windows",
+            severity="warning",
+            message=(
+                f"detected {len(dup_records)} duplicated code windows across files; "
+                f"threshold is {thresholds['max_cross_file_duplicate_windows']}"
+            ),
+            details={"count": len(dup_records), "samples": dup_records[:5]},
+        )
+        entry["violations"].append(violation.to_json())
+        violations_by_rule[violation.rule] += 1
 
-    file_entries.sort(key=lambda x: x["path"])
 
-    files_with_violations = sum(1 for e in file_entries if e["violations"])
-    total_violations = sum(len(e["violations"]) for e in file_entries)
-
-    report = {
+def _build_report(
+    repo_root: Path,
+    thresholds: dict[str, int],
+    file_entries: list[dict[str, Any]],
+    violations_by_rule: Counter[str],
+) -> dict[str, Any]:
+    return {
         "repo_root": repo_root.as_posix(),
         "thresholds": thresholds,
         "summary": {
             "files_scanned": len(file_entries),
-            "files_with_violations": files_with_violations,
-            "total_violations": total_violations,
+            "files_with_violations": sum(
+                1 for e in file_entries if e["violations"]
+            ),
+            "total_violations": sum(
+                len(e["violations"]) for e in file_entries
+            ),
             "violations_by_rule": dict(sorted(violations_by_rule.items())),
         },
         "files": file_entries,
     }
 
+
+def _emit(rendered: str, out: str, repo_root: Path) -> None:
+    if not out:
+        print(rendered)
+        return
+    out_path = Path(out)
+    if not out_path.is_absolute():
+        out_path = repo_root / out_path
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(rendered + "\n", encoding="utf-8")
+
+
+def main() -> int:
+    args = parse_args()
+    repo_root = Path(args.repo_root).resolve()
+    thresholds = dict(DEFAULT_THRESHOLDS)
+    file_entries, file_norm_lines, violations_by_rule = _scan_files(
+        repo_root, thresholds
+    )
+    _attach_duplicates(
+        file_entries, file_norm_lines, thresholds, violations_by_rule
+    )
+    file_entries.sort(key=lambda x: x["path"])
+    report = _build_report(
+        repo_root, thresholds, file_entries, violations_by_rule
+    )
     if args.format == "json":
         rendered = json.dumps(report, indent=2, sort_keys=True)
     else:
         rendered = to_text(report)
-
-    if args.out:
-        out_path = Path(args.out)
-        if not out_path.is_absolute():
-            out_path = repo_root / out_path
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_text(rendered + "\n", encoding="utf-8")
-    else:
-        print(rendered)
-
-    if args.fail_on_violations and total_violations > 0:
+    _emit(rendered, args.out, repo_root)
+    if args.fail_on_violations and report["summary"]["total_violations"] > 0:
         return 1
     return 0
 

@@ -43,6 +43,30 @@ std::string token_op_to_string(curlee::lexer::TokenKind kind)
     return curlee::lexer::token_operator_spelling(kind);
 }
 
+std::string pred_to_string(const curlee::parser::Pred& pred);
+
+std::string pred_call_to_string(const curlee::parser::PredCall& node)
+{
+    std::string out = std::string(node.callee) + "("; // GCOVR_EXCL_BR_LINE: unwind-only string ops
+    for (std::size_t i = 0; i < node.args.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ", ";
+        }
+        out += pred_to_string(node.args[i]);
+    }
+    out += ")";
+    return out; // GCOVR_EXCL_BR_LINE: unwind-only return
+}
+
+std::string pred_forall_to_string(const curlee::parser::PredForall& node)
+{
+    return "forall " + std::string(node.var) + " in " +
+           pred_to_string(*node.lo) + ".." + pred_to_string(*node.hi) +
+           ": " + pred_to_string(*node.body);
+}
+
 std::string pred_to_string(const curlee::parser::Pred& pred)
 {
     return std::visit(
@@ -63,17 +87,7 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredCall>)
             {
-                std::string out = std::string(node.callee) + "("; // GCOVR_EXCL_BR_LINE: unwind-only string ops
-                for (std::size_t i = 0; i < node.args.size(); ++i)
-                {
-                    if (i > 0)
-                    {
-                        out += ", ";
-                    }
-                    out += pred_to_string(node.args[i]);
-                }
-                out += ")";
-                return out; // GCOVR_EXCL_BR_LINE: unwind-only return
+                return pred_call_to_string(node);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredUnary>)
             {
@@ -105,10 +119,7 @@ std::string pred_to_string(const curlee::parser::Pred& pred)
             else if constexpr (std::is_same_v<Node,
                                               curlee::parser::PredForall>)
             {
-                return "forall " + std::string(node.var) + " in " +
-                       pred_to_string(*node.lo) + ".." +
-                       pred_to_string(*node.hi) + ": " +
-                       pred_to_string(*node.body);
+                return pred_forall_to_string(node);
             }
             return "<pred>";
         },

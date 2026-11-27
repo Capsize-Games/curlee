@@ -20,8 +20,6 @@ static void fail(const std::string& msg)
 
 // Pull in checker.cpp internals for deterministic, direct line coverage.
 // We include public headers above so the private->public macro does not affect them.
-#include <fstream>
-#include <sstream>
 #define private public
 #include "../src/verification/checker.cpp"
 #undef private

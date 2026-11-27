@@ -5,6 +5,8 @@
 #include <curlee/parser/ast.h>
 #include <curlee/source/span.h>
 #include <curlee/types/type_check.h>
+#include <fstream>
+#include <sstream>
 #include <variant>
 #include <vector>
 

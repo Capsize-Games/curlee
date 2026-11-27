@@ -173,65 +173,74 @@ def summary_path(args: argparse.Namespace) -> Path:
     return Path(args.out) / "coverage-summary.json"
 
 
-def main() -> int:
-    args = parse_args()
-    baseline_path = Path(args.baseline)
-    metrics = tuple(m.strip() for m in args.metrics.split(",") if m.strip())
+def _parse_metrics(raw: str) -> tuple[str, ...] | None:
+    metrics = tuple(m.strip() for m in raw.split(",") if m.strip())
     if not metrics or any(metric not in METRICS for metric in metrics):
-        print(f"coverage-gate: metrics must be selected from: {', '.join(METRICS)}")
-        return 2
+        return None
+    return metrics
 
-    if not baseline_path.exists() and not args.update_baseline:
-        print(f"coverage-gate: no baseline at {baseline_path}")
-        if args.require_baseline:
-            return 1
-        print("coverage-gate: establish it once with --update-baseline")
-        return 0
 
-    if not args.no_run:
-        code = run_coverage(args.preset, args.out)
-        if code == 2:
-            print("coverage-gate: no gcovr/lcov; skipping")
-            return 1 if args.require_baseline else 0
-        if code != 0:
-            print("coverage-gate: coverage run failed")
-            return 1
+def _check_baseline_present(
+    baseline_path: Path, args: argparse.Namespace
+) -> int | None:
+    if baseline_path.exists() or args.update_baseline:
+        return None
+    print(f"coverage-gate: no baseline at {baseline_path}")
+    if args.require_baseline:
+        return 1
+    print("coverage-gate: establish it once with --update-baseline")
+    return 0
 
-    report_path = summary_path(args)
+
+def _run_coverage_step(args: argparse.Namespace) -> int | None:
+    if args.no_run:
+        return None
+    code = run_coverage(args.preset, args.out)
+    if code == 2:
+        print("coverage-gate: no gcovr/lcov; skipping")
+        return 1 if args.require_baseline else 0
+    if code != 0:
+        print("coverage-gate: coverage run failed")
+        return 1
+    return None
+
+
+def _read_current(
+    report_path: Path, metrics: tuple[str, ...]
+) -> dict[str, dict[str, float]] | int:
     if not report_path.is_file():
         print(f"coverage-gate: coverage report missing at {report_path}")
         return 1
-
     try:
         current = read_state(report_path)
     except (OSError, ValueError) as error:
         print(f"coverage-gate: cannot read coverage report {report_path}: {error}")
         return 1
-
     missing = missing_metrics(current, metrics)
     if missing:
         print(f"coverage-gate: report is missing metrics: {', '.join(missing)}")
         return 1
+    return current
 
-    markers_path = report_path.parent / "exclusion-markers.json"
-    current_markers = read_total(markers_path, "total")
-    baseline_markers = (
-        read_total(baseline_path, "exclusion_total")
-        if baseline_path.exists()
-        else None
-    )
 
-    if args.update_baseline:
-        if current_markers is not None:
-            pinned = current_markers
-        else:
-            pinned = baseline_markers
-        write_baseline(baseline_path, current, pinned)
-        show(metrics, {}, current)
-        show_markers(baseline_markers, current_markers)
-        print(f"coverage-gate: baseline updated at {baseline_path}")
-        return 0
+def _update_baseline(
+    baseline_path: Path,
+    current: dict[str, dict[str, float]],
+    metrics: tuple[str, ...],
+    baseline_markers: int | None,
+    current_markers: int | None,
+) -> int:
+    pinned = current_markers if current_markers is not None else baseline_markers
+    write_baseline(baseline_path, current, pinned)
+    show(metrics, {}, current)
+    show_markers(baseline_markers, current_markers)
+    print(f"coverage-gate: baseline updated at {baseline_path}")
+    return 0
 
+
+def _read_baseline(
+    baseline_path: Path, metrics: tuple[str, ...]
+) -> dict[str, dict[str, float]] | int:
     try:
         baseline = read_state(baseline_path)
     except (OSError, ValueError) as error:
@@ -241,6 +250,40 @@ def main() -> int:
     if missing:
         print(f"coverage-gate: baseline is missing metrics: {', '.join(missing)}")
         return 1
+    return baseline
+
+
+def main() -> int:
+    args = parse_args()
+    baseline_path = Path(args.baseline)
+    metrics = _parse_metrics(args.metrics)
+    if metrics is None:
+        print(f"coverage-gate: metrics must be selected from: {', '.join(METRICS)}")
+        return 2
+    early = _check_baseline_present(baseline_path, args)
+    if early is not None:
+        return early
+    early = _run_coverage_step(args)
+    if early is not None:
+        return early
+    report_path = summary_path(args)
+    current = _read_current(report_path, metrics)
+    if isinstance(current, int):
+        return current
+    markers_path = report_path.parent / "exclusion-markers.json"
+    current_markers = read_total(markers_path, "total")
+    baseline_markers = (
+        read_total(baseline_path, "exclusion_total")
+        if baseline_path.exists()
+        else None
+    )
+    if args.update_baseline:
+        return _update_baseline(
+            baseline_path, current, metrics, baseline_markers, current_markers
+        )
+    baseline = _read_baseline(baseline_path, metrics)
+    if isinstance(baseline, int):
+        return baseline
     show(metrics, baseline, current)
     show_markers(baseline_markers, current_markers)
     found = regressions(baseline, current, metrics)

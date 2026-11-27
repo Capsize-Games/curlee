@@ -120,6 +120,25 @@ Diagnostic note_at(Span span, std::string message)
     return d;
 }
 
+// Value of one digit character in `base`, or -1 when it is not a
+// digit of that base. Letters only count in hex.
+int digit_value(char ch, int base)
+{
+    if (ch >= '0' && ch <= '9') // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+    {
+        return ch - '0';
+    }
+    if (base == 16 && ch >= 'a' && ch <= 'f')
+    {
+        return ch - 'a' + 10;
+    }
+    if (base == 16 && ch >= 'A' && ch <= 'F') // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+    {
+        return ch - 'A' + 10;
+    }
+    return -1;
+}
+
 /**
  * @brief Convert an Int literal lexeme to a plain decimal numeral string.
  *
@@ -156,19 +175,7 @@ std::optional<std::string> int_literal_to_decimal(std::string_view lexeme)
     bool any_digit = false;
     for (const char ch : stripped)
     {
-        int digit = -1;
-        if (ch >= '0' && ch <= '9') // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-        {
-            digit = ch - '0';
-        }
-        else if (base == 16 && ch >= 'a' && ch <= 'f')
-        {
-            digit = ch - 'a' + 10;
-        }
-        else if (base == 16 && ch >= 'A' && ch <= 'F') // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-        {
-            digit = ch - 'A' + 10;
-        }
+        const int digit = digit_value(ch, base);
         if (digit < 0 || digit >= base) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             return std::nullopt;
@@ -6910,6 +6917,109 @@ class Verifier
         return nullptr;
     }
 
+    // The relational fragment owns Int/Bool signatures only; every
+    // other shape is the milestone validator's to report.
+    static bool equiv_in_total_fragment(const FunctionSig& ls,
+                                        const FunctionSig& rs)
+    {
+        for (const auto k : ls.params)
+        {
+            if (k != TypeKind::Int && k != TypeKind::Bool)
+            {
+                return false;
+            }
+        }
+        for (const auto k : rs.params)
+        {
+            if (k != TypeKind::Int && k != TypeKind::Bool)
+            {
+                return false;
+            }
+        }
+        return ls.result == rs.result &&
+               (ls.result == TypeKind::Int || ls.result == TypeKind::Bool);
+    }
+
+    // Bind each shared bound variable to one fresh symbol per side
+    // and record the equality of the two sides' inputs.
+    void equiv_bind_inputs(const curlee::parser::EquivDecl& decl,
+                           const FunctionSig& ls, const FunctionSig& rs,
+                           LoweringContext& ctxA, LoweringContext& ctxB,
+                           std::vector<z3::expr>& extra_facts,
+                           std::vector<z3::expr>& model_vars)
+    {
+        for (std::size_t i = 0; i < decl.bound_vars.size(); ++i)
+        {
+            const std::string an =
+                "equiv_A_" + std::string(decl.bound_vars[i].name);
+            const std::string bn =
+                "equiv_B_" + std::string(decl.bound_vars[i].name);
+            z3::expr xa = ls.params[i] == TypeKind::Bool
+                              ? solver_.context().bool_const(an.c_str())
+                              : solver_.context().int_const(an.c_str());
+            z3::expr xb = ls.params[i] == TypeKind::Bool
+                              ? solver_.context().bool_const(bn.c_str())
+                              : solver_.context().int_const(bn.c_str());
+            // Each side's own parameter names (bodies reference
+            // these) and the shared bound names (the guard
+            // references these) denote the same per-side input.
+            const std::string_view lname = ls.decl->params[i].name;
+            const std::string_view rname = rs.decl->params[i].name;
+            if (ls.params[i] == TypeKind::Bool)
+            {
+                ctxA.bool_vars.emplace(decl.bound_vars[i].name, xa);
+                ctxA.bool_vars.emplace(lname, xa);
+                ctxB.bool_vars.emplace(decl.bound_vars[i].name, xb);
+                ctxB.bool_vars.emplace(rname, xb);
+            }
+            else
+            {
+                ctxA.int_vars.emplace(decl.bound_vars[i].name, xa);
+                ctxA.int_vars.emplace(lname, xa);
+                ctxB.int_vars.emplace(decl.bound_vars[i].name, xb);
+                ctxB.int_vars.emplace(rname, xb);
+            }
+            // Shared inputs: both sides see the same values.
+            extra_facts.push_back(xa == xb);
+            model_vars.push_back(xa);
+            model_vars.push_back(xb);
+        }
+    }
+
+    // Lower the optional `where` guard in both side contexts and
+    // add both forms as facts. Returns false after pushing the
+    // diagnostic that ends the equiv check.
+    // Precondition: decl.guard.has_value() (checked by the sole caller).
+    bool equiv_apply_guard(const curlee::parser::EquivDecl& decl,
+                           LoweringContext& ctxA, LoweringContext& ctxB,
+                           std::vector<z3::expr>& extra_facts)
+    {
+        auto lowered_a = lower_predicate(*decl.guard, ctxA);
+        if (std::holds_alternative<Diagnostic>(lowered_a))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered_a)));
+            return false;
+        }
+        z3::expr guard_a = std::get<z3::expr>(std::move(lowered_a));
+        auto lowered_b = lower_predicate(*decl.guard, ctxB);
+        if (std::holds_alternative<Diagnostic>(lowered_b))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered_b)));
+            return false;
+        }
+        z3::expr guard_b = std::get<z3::expr>(std::move(lowered_b));
+        if (!guard_a.is_bool() || !guard_b.is_bool())
+        {
+            diags_.push_back(error_at(decl.guard->span,
+                                      "equiv where guard must be a "
+                                      "Bool predicate"));
+            return false;
+        }
+        extra_facts.push_back(guard_a);
+        extra_facts.push_back(guard_b);
+        return true;
+    }
+
     // Relational equivalence via product construction (issue #264 M5):
     // `equiv new_sum == old_sum forall v: Vec<Int> where ...` proves the
     // two sides agree on every admitted input, replacing a regression
@@ -6964,22 +7074,7 @@ class Verifier
         // milestone validator (check_equiv_decl), which reports its own
         // diagnostics there — erroring here as well would double-report
         // every out-of-fragment equivalence.
-        for (const auto k : ls.params)
-        {
-            if (k != TypeKind::Int && k != TypeKind::Bool)
-            {
-                return;
-            }
-        }
-        for (const auto k : rs.params)
-        {
-            if (k != TypeKind::Int && k != TypeKind::Bool)
-            {
-                return;
-            }
-        }
-        if (ls.result != rs.result ||
-            (ls.result != TypeKind::Int && ls.result != TypeKind::Bool))
+        if (!equiv_in_total_fragment(ls, rs))
         {
             return;
         }
@@ -7015,40 +7110,8 @@ class Verifier
         ctxB.state_codes = lower_ctx_.state_codes;
         std::vector<z3::expr> extra_facts;
         std::vector<z3::expr> model_vars;
-        for (std::size_t i = 0; i < decl.bound_vars.size(); ++i)
-        {
-            const std::string an = "equiv_A_" + std::string(decl.bound_vars[i].name);
-            const std::string bn = "equiv_B_" + std::string(decl.bound_vars[i].name);
-            z3::expr xa = ls.params[i] == TypeKind::Bool
-                              ? solver_.context().bool_const(an.c_str())
-                              : solver_.context().int_const(an.c_str());
-            z3::expr xb = ls.params[i] == TypeKind::Bool
-                              ? solver_.context().bool_const(bn.c_str())
-                              : solver_.context().int_const(bn.c_str());
-            // Each side's own parameter names (bodies reference these) and
-            // the shared bound names (the guard references these) denote
-            // the same per-side input.
-            const std::string_view lname = ls.decl->params[i].name;
-            const std::string_view rname = rs.decl->params[i].name;
-            if (ls.params[i] == TypeKind::Bool)
-            {
-                ctxA.bool_vars.emplace(decl.bound_vars[i].name, xa);
-                ctxA.bool_vars.emplace(lname, xa);
-                ctxB.bool_vars.emplace(decl.bound_vars[i].name, xb);
-                ctxB.bool_vars.emplace(rname, xb);
-            }
-            else
-            {
-                ctxA.int_vars.emplace(decl.bound_vars[i].name, xa);
-                ctxA.int_vars.emplace(lname, xa);
-                ctxB.int_vars.emplace(decl.bound_vars[i].name, xb);
-                ctxB.int_vars.emplace(rname, xb);
-            }
-            // Shared inputs: both sides see the same values.
-            extra_facts.push_back(xa == xb);
-            model_vars.push_back(xa);
-            model_vars.push_back(xb);
-        }
+        equiv_bind_inputs(decl, ls, rs, ctxA, ctxB, extra_facts,
+                          model_vars);
         // Straight-line bodies: leading `let`s lower into their side's
         // context, then each side's final return expression converts.
         const curlee::parser::Expr* le = lower_equiv_lets(*ls.decl, ctxA, params_l, ghosts);
@@ -7070,30 +7133,10 @@ class Verifier
                                                  "comparisons and ghost calls only)"));
             return;
         }
-        if (decl.guard.has_value())
+        if (decl.guard.has_value() &&
+            !equiv_apply_guard(decl, ctxA, ctxB, extra_facts))
         {
-            auto lowered_a = lower_predicate(*decl.guard, ctxA);
-            if (std::holds_alternative<Diagnostic>(lowered_a))
-            {
-                diags_.push_back(std::get<Diagnostic>(std::move(lowered_a)));
-                return;
-            }
-            z3::expr guard_a = std::get<z3::expr>(std::move(lowered_a));
-            auto lowered_b = lower_predicate(*decl.guard, ctxB);
-            if (std::holds_alternative<Diagnostic>(lowered_b))
-            {
-                diags_.push_back(std::get<Diagnostic>(std::move(lowered_b)));
-                return;
-            }
-            z3::expr guard_b = std::get<z3::expr>(std::move(lowered_b));
-            if (!guard_a.is_bool() || !guard_b.is_bool())
-            {
-                diags_.push_back(error_at(decl.guard->span, "equiv where guard must be a "
-                                                            "Bool predicate"));
-                return;
-            }
-            extra_facts.push_back(guard_a);
-            extra_facts.push_back(guard_b);
+            return;
         }
         // Int sides lower as Int terms, Bool sides as Bool proofs; the
         // kinds were checked equal above.

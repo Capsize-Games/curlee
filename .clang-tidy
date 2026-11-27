@@ -1,6 +1,13 @@
 # Curlee clang-tidy configuration
 # Run with: ./scripts/tidy.sh build/linux-debug
-
+# Deduplicated summary: ./scripts/tidy.sh --dedupe-summary build/linux-debug
+#
+# Policy (docs/C++23-Code-Quality-Standards.md, Q4 tidy decisions):
+# bugprone-* and clang-analyzer-* stay fully enabled: they find defects.
+# The families disabled below are pure style with very high noise on this
+# codebase and are already governed by scripts/quality_audit.py
+# (function length/complexity) or .clang-format (layout). Each disable is
+# justified inline; do not re-enable without a cleanup plan.
 Checks: >
   -*,
   clang-analyzer-*,
@@ -12,7 +19,16 @@ Checks: >
   -cppcoreguidelines-avoid-magic-numbers,
   -cppcoreguidelines-owning-memory,
   -cppcoreguidelines-pro-bounds-pointer-arithmetic,
-  -readability-magic-numbers
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -readability-function-cognitive-complexity,
+  -modernize-use-trailing-return-type,
+  -readability-simplify-boolean-expr
+
+# Only project sources/headers produce diagnostics. Without this filter a
+# single TU (e.g. type_check.cpp) drowns in transitive system/third-party
+# header warnings and times out before reporting its own findings.
+HeaderFilterRegex: '.*/(src|include)/.*'
 
 WarningsAsErrors: ''
 

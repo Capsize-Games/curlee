@@ -32,8 +32,6 @@ static void fail(const std::string& msg)
     std::exit(1);
 }
 
-#include <fstream>
-#include <sstream>
 #define private public
 #include "../src/verification/checker.cpp"
 #undef private

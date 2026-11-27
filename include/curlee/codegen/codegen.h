@@ -15,7 +15,8 @@
  *
  * The codegen module emits freestanding C from a fully checked and verified
  * `curlee::parser::Program`. It is the second execution target of the compiler
- * (after the bytecode VM) and is intended for freestanding/kernel environments:
+ * (after the bytecode VM) and is intended for freestanding/kernel
+ * environments:
  * the emitted C only depends on the freestanding `<stdint.h>` header and is
  * compiled with `gcc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin
  * -nostdlib -c` (the `curlee build --link` default; see `--opt-level`).
@@ -29,7 +30,7 @@
 namespace curlee::codegen
 {
 
-/** @brief Supported codegen targets (only freestanding-c in this milestone). */
+/** @brief Supported codegen targets (freestanding-c only here). */
 enum class Target
 {
     FreestandingC,
@@ -42,7 +43,8 @@ enum class Target
  * a string. On failure it holds a list of diagnostics describing why emission
  * was rejected (e.g. a hosted-only builtin or an unsupported construct).
  */
-using CodegenResult = std::variant<std::string, std::vector<curlee::diag::Diagnostic>>;
+using CodegenResult =
+    std::variant<std::string, std::vector<curlee::diag::Diagnostic>>;
 
 /**
  * @brief A narrowing store codegen must guard at runtime: the verifier
@@ -106,12 +108,12 @@ struct UnprovenNarrowingStore
  *    against that file.
  */
 /**
- * @param type_info Optional expression types recorded by the type checker. Used
- *   to type a float literal as F32 or F64 (issue #305 phase F2): an F32 literal
+ * @param type_info Optional expression types from the type checker. Used
+ *   to type a float literal as F32 or F64 (issue #305 phase F2): an F32
  *   must carry the `f` suffix, otherwise C would double-round it.
- * @param freestanding_i386 True for the `--arch i386` freestanding target. F32/
+ * @param freestanding_i386 True for `--arch i386` freestanding target. F32/
  *   F64 are rejected there with the §5.5 reasoned diagnostic (x87 excess
- *   precision breaks the single-rounding model and `runtime/libgcc32_helpers.c`
+ *   precision breaks the single-rounding model; `runtime/libgcc32_helpers.c`
  *   ships no soft-float helpers); only x86_64 emits float C. The x86_64
  *   `curlee build --link` kernel target also emits float C: since issue #314
  *   the boot stub enables SSE (`CR4.OSFXSR`) and the kernel compiles with

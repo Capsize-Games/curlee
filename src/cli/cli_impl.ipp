@@ -572,6 +572,80 @@ std::string hash_text(std::string_view value)
     return curlee::bundle::hash_bytes(bytes);
 }
 
+bool parse_lockfile_import_pins(const std::string& value,
+                                std::vector<curlee::bundle::ImportPin>& pins,
+                                std::string& error)
+{
+    pins.clear();
+    const auto entries = split_nonempty_csv(value);
+    for (const auto& entry : entries)
+    {
+        const auto pos = entry.find(':');
+        // runs 17x.
+        if (pos == std::string::npos || pos == 0 ||
+            pos + 1 >= entry.size()) // GCOVR_EXCL_BR_LINE
+        {
+            error = "invalid lockfile import pin";
+            return false;
+        }
+
+        // unwind-only; runs 16x.
+        pins.push_back(curlee::bundle::ImportPin{ // GCOVR_EXCL_BR_LINE
+            .path = entry.substr(0, pos),
+            .hash = entry.substr(pos + 1),
+        });
+    }
+    return true;
+}
+
+bool parse_lockfile_format_version(const std::string& value,
+                                   DependencyLockfile& out,
+                                   std::string& error)
+{
+    int parsed = 0;
+    const char* begin = value.data();
+    const char* end = value.data() + value.size();
+    const auto parse_result = std::from_chars(begin, end, parsed);
+    // good+bad taken
+    if (parse_result.ec != std::errc{} ||
+        parse_result.ptr != end) // GCOVR_EXCL_BR_LINE
+    {
+        error = "invalid lockfile format version";
+        return false;
+    }
+    out.format_version = parsed;
+    return true;
+}
+
+bool finish_read_lockfile(DependencyLockfile& out, bool saw_format,
+                          bool saw_entry_hash,
+                          std::vector<curlee::bundle::ImportPin>& pins,
+                          std::string& error)
+{
+    if (!saw_format)
+    {
+        error = "missing lockfile format version";
+        return false;
+    }
+
+    if (out.format_version != kDepsLockFormatVersion)
+    {
+        error = "unsupported lockfile format version: " + std::to_string(out.format_version) +
+                " (supported: " + std::to_string(kDepsLockFormatVersion) + ")";
+        return false;
+    }
+
+    // unwind-only (present+missing both taken).
+    if (!saw_entry_hash || out.entry_hash.empty()) // GCOVR_EXCL_BR_LINE
+    {
+        error = "missing entry_hash";
+        return false;
+    }
+
+    out.imports = std::move(pins);
+    return true;
+}
+
 bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, std::string& error)
 {
     std::ifstream in(path, std::ios::binary);
@@ -610,18 +684,10 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, 
         const std::string value = line.substr(eq + 1);
         if (key == "format_version")
         {
-            int parsed = 0;
-            const char* begin = value.data();
-            const char* end = value.data() + value.size();
-            const auto parse_result = std::from_chars(begin, end, parsed);
-            // good+bad taken
-            if (parse_result.ec != std::errc{} ||
-                parse_result.ptr != end) // GCOVR_EXCL_BR_LINE
+            if (!parse_lockfile_format_version(value, out, error))
             {
-                error = "invalid lockfile format version";
                 return false;
             }
-            out.format_version = parsed;
             saw_format = true;
             continue;
         }
@@ -635,50 +701,15 @@ bool read_dependency_lockfile(const std::string& path, DependencyLockfile& out, 
 
         if (key == "imports") // GCOVR_EXCL_BR_LINE: unwind-only; 11x
         {
-            pins.clear();
-            const auto entries = split_nonempty_csv(value);
-            for (const auto& entry : entries)
+            if (!parse_lockfile_import_pins(value, pins, error))
             {
-                const auto pos = entry.find(':');
-                // runs 17x.
-                if (pos == std::string::npos || pos == 0 ||
-                    pos + 1 >= entry.size()) // GCOVR_EXCL_BR_LINE
-                {
-                    error = "invalid lockfile import pin";
-                    return false;
-                }
-
-                // unwind-only; runs 16x.
-                pins.push_back(curlee::bundle::ImportPin{ // GCOVR_EXCL_BR_LINE
-                    .path = entry.substr(0, pos),
-                    .hash = entry.substr(pos + 1),
-                });
+                return false;
             }
         }
     }
 
-    if (!saw_format)
-    {
-        error = "missing lockfile format version";
-        return false;
-    }
-
-    if (out.format_version != kDepsLockFormatVersion)
-    {
-        error = "unsupported lockfile format version: " + std::to_string(out.format_version) +
-                " (supported: " + std::to_string(kDepsLockFormatVersion) + ")";
-        return false;
-    }
-
-    // unwind-only (present+missing both taken).
-    if (!saw_entry_hash || out.entry_hash.empty()) // GCOVR_EXCL_BR_LINE
-    {
-        error = "missing entry_hash";
-        return false;
-    }
-
-    out.imports = std::move(pins);
-    return true;
+    return finish_read_lockfile(out, saw_format, saw_entry_hash, pins,
+                                error);
 }
 
 bool write_dependency_lockfile(const std::string& path, const DependencyLockfile& lock,

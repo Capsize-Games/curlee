@@ -67,52 +67,56 @@ def parse_args() -> argparse.Namespace:
     return parser.parse_args()
 
 
-def main() -> int:
-    args = parse_args()
-    repo_root = Path(args.repo_root).resolve()
-    report_path = Path(args.report)
-    if not report_path.is_absolute():
-        report_path = repo_root / report_path
-
-    report = load_report(report_path)
-    files = report.get("files", [])
-
+def _candidates(report: dict, limit: int) -> list[tuple[str, list[dict]]]:
     candidates: list[tuple[str, list[dict]]] = []
-    for entry in files:
+    for entry in report.get("files", []):
         path = entry.get("path", "")
         violations = entry.get("violations", [])
         if not path or not violations:
             continue
         candidates.append((path, violations))
     candidates.sort(key=lambda x: x[0])
+    if limit > 0:
+        candidates = candidates[:limit]
+    return candidates
 
-    if args.max > 0:
-        candidates = candidates[: args.max]
 
-    open_titles = get_open_issue_titles(repo_root)
-
+def _create_issues(
+    args: argparse.Namespace,
+    repo_root: Path,
+    candidates: list[tuple[str, list[dict]]],
+    open_titles: set[str],
+) -> tuple[int, int]:
     created = 0
     skipped_existing = 0
-
     for path, violations in candidates:
         title = f"{TITLE_PREFIX} {path}"
         if title in open_titles:
             skipped_existing += 1
             continue
-
         body = format_issue_body(path, violations, args.parent_issue)
-
         if not args.apply:
             print(f"DRY-RUN create: {title}")
             continue
-
         cmd = ["gh", "issue", "create", "--title", title, "--body-file", "-"]
         for label in sorted(set(args.label)):
             cmd.extend(["--label", label])
-
         subprocess.run(cmd, cwd=repo_root, check=True, input=body, text=True)
         created += 1
+    return created, skipped_existing
 
+
+def main() -> int:
+    args = parse_args()
+    repo_root = Path(args.repo_root).resolve()
+    report_path = Path(args.report)
+    if not report_path.is_absolute():
+        report_path = repo_root / report_path
+    candidates = _candidates(load_report(report_path), args.max)
+    open_titles = get_open_issue_titles(repo_root)
+    created, skipped_existing = _create_issues(
+        args, repo_root, candidates, open_titles
+    )
     mode = "apply" if args.apply else "dry-run"
     print(
         json.dumps(

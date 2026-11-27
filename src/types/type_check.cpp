@@ -1987,16 +1987,22 @@ class Checker
         }
         if (!sig->result.state.empty() && has_stateful_param)
         {
-            for (std::size_t i = 0; i < call.args.size() && i < sig->params.size(); ++i)
+            mark_stateful_args_moved(call, *sig, env);
+        }
+    }
+
+    void mark_stateful_args_moved(const CallExpr& call, const FunctionType& sig,
+                                  TypestateEnv& env)
+    {
+        for (std::size_t i = 0; i < call.args.size() && i < sig.params.size(); ++i)
+        {
+            if (sig.params[i].state.empty())
             {
-                if (sig->params[i].state.empty())
-                {
-                    continue;
-                }
-                if (const auto* name = std::get_if<NameExpr>(&call.args[i].node))
-                {
-                    env.moved.insert(name->name);
-                }
+                continue;
+            }
+            if (const auto* name = std::get_if<NameExpr>(&call.args[i].node))
+            {
+                env.moved.insert(name->name);
             }
         }
     }

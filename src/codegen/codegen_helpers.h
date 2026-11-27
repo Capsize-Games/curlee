@@ -58,7 +58,9 @@ inline std::string c_call_prefix(
     std::string_view name
 )
 {
-    return (callee.is_extern ? std::string(name) : mangle_name(name)) + "("; // GCOVR_EXCL_BR_LINE: r11 branch artifact: extern/mangled arm; both spellings driven via codegen tests, gcov merges instantiations
+    const std::string prefix =
+        callee.is_extern ? std::string(name) : mangle_name(name);
+    return prefix + "("; // GCOVR_EXCL_BR_LINE
 }
 
 inline std::string mangle_type_name(std::string_view name)

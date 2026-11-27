@@ -3097,6 +3097,25 @@ int main()
             "}\n",
             "open/read/close chain");
     }
+    // A transitioning call with a non-stateful parameter still moves its
+    // stateful argument: the plain parameter is skipped when marking.
+    {
+        const auto diags = type_check_should_fail(
+            "state File { Open, Closed }\n"
+            "extern fn open_raw() -> File<Open>;\n"
+            "extern fn close2(f: File<Open>, n: Int) -> File<Closed>;\n"
+            "extern fn read(f: File<Open>) -> Int;\n"
+            "fn main() -> Int {\n"
+            "  let f: File<Open> = open_raw();\n"
+            "  let g: File<Closed> = close2(f, 1);\n"
+            "  return read(f);\n"
+            "}\n",
+            "mixed-param transition moves stateful arg");
+        if (!has_diag_containing(diags, "use-after-transition"))
+        {
+            fail("expected use-after-transition for the mixed-param transition");
+        }
+    }
     // A transition assignment inside a nested block does not escape the
     // flow pass: a later unconditional use still sees the pre-branch
     // state and fails closed (branches are conservative). The rebinding

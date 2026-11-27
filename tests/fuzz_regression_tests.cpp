@@ -196,6 +196,34 @@ void run_vm_fixture(const std::filesystem::path& path)
 
 } // namespace
 
+// Anti-vacuous guard: an empty or missing fixture category must fail
+// loudly instead of passing while exercising nothing.
+static void require_categories_nonempty(
+    const std::filesystem::path& root,
+    const std::vector<std::filesystem::path>& lexer_files,
+    const std::vector<std::filesystem::path>& parser_files,
+    const std::vector<std::filesystem::path>& verification_files,
+    const std::vector<std::filesystem::path>& vm_files,
+    const std::vector<std::filesystem::path>& ingest_files,
+    const std::vector<std::filesystem::path>& chunk_codec_files,
+    const std::vector<std::filesystem::path>& emitter_files)
+{
+    for (const auto& [name, files] :
+         {std::pair{"lexer", lexer_files}, std::pair{"parser", parser_files},
+          std::pair{"verification", verification_files},
+          std::pair{"vm", vm_files}, std::pair{"ingest", ingest_files},
+          std::pair{"chunk_codec", chunk_codec_files},
+          std::pair{"emitter", emitter_files}})
+    {
+        if (files.empty())
+        {
+            std::cerr << "FAIL: no fuzz regression fixtures in "
+                      << (root / name) << "\n";
+            std::exit(1);
+        }
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -214,24 +242,9 @@ int main(int argc, char** argv)
     const auto chunk_codec_files = collect_files(root / "chunk_codec");
     const auto emitter_files = collect_files(root / "emitter");
 
-    // Anti-vacuous guard: an empty or missing fixture category must fail
-    // loudly instead of passing while exercising nothing.
-    const auto require_nonempty = [&root](const char* name, std::size_t count)
-    {
-        if (count == 0)
-        {
-            std::cerr << "FAIL: no fuzz regression fixtures in "
-                      << (root / name) << "\n";
-            std::exit(1);
-        }
-    };
-    require_nonempty("lexer", lexer_files.size());
-    require_nonempty("parser", parser_files.size());
-    require_nonempty("verification", verification_files.size());
-    require_nonempty("vm", vm_files.size());
-    require_nonempty("ingest", ingest_files.size());
-    require_nonempty("chunk_codec", chunk_codec_files.size());
-    require_nonempty("emitter", emitter_files.size());
+    require_categories_nonempty(root, lexer_files, parser_files,
+                                verification_files, vm_files, ingest_files,
+                                chunk_codec_files, emitter_files);
 
     for (const auto& path : lexer_files)
     {

@@ -93,6 +93,37 @@ static void expect_check(const fs::path& dir, const char* name,
     }
 }
 
+static void check_build_sized_static(const fs::path& dir)
+{
+    // Build-sized statics: undefined define names are not constants, so
+    // the probe fails without defines and passes for either build.
+    const fs::path sized = dir / "joeos_14_build_sized_static.curlee";
+    if (!fs::is_regular_file(sized))
+    {
+        fail("missing audit probe: " + sized.string());
+    }
+    const RunResult no_defines = run_cli({"curlee", "check", sized.string()});
+    if (no_defines.rc == 0)
+    {
+        fail("expected check without defines to fail for joeos_14");
+    }
+    expect_contains(no_defines.err, "array length must be",
+                    "check failure for joeos_14");
+    for (const char* boot : {"0", "1"})
+    {
+        const RunResult run =
+            run_cli({"curlee", "check", "--define", "ASSET_W=4", "--define",
+                     "ASSET_H=4", "--define",
+                     std::string("JOE_PVH_BOOT=") + boot, sized.string()});
+        if (run.rc != 0)
+        {
+            fail(std::string("expected check with JOE_PVH_BOOT=") + boot +
+                 " to pass for joeos_14:\n" + run.err);
+        }
+    }
+
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -131,33 +162,7 @@ int main(int argc, char** argv)
     expect_check(dir, "joeos_08b_struct_layout_probe.curlee", false,
                  "field 'pitch' type mismatch");
 
-    // Build-sized statics: undefined define names are not constants, so
-    // the probe fails without defines and passes for either build.
-    const fs::path sized = dir / "joeos_14_build_sized_static.curlee";
-    if (!fs::is_regular_file(sized))
-    {
-        fail("missing audit probe: " + sized.string());
-    }
-    const RunResult no_defines = run_cli({"curlee", "check", sized.string()});
-    if (no_defines.rc == 0)
-    {
-        fail("expected check without defines to fail for joeos_14");
-    }
-    expect_contains(no_defines.err, "array length must be",
-                    "check failure for joeos_14");
-    for (const char* boot : {"0", "1"})
-    {
-        const RunResult run =
-            run_cli({"curlee", "check", "--define", "ASSET_W=4", "--define",
-                     "ASSET_H=4", "--define",
-                     std::string("JOE_PVH_BOOT=") + boot, sized.string()});
-        if (run.rc != 0)
-        {
-            fail(std::string("expected check with JOE_PVH_BOOT=") + boot +
-                 " to pass for joeos_14:\n" + run.err);
-        }
-    }
-
+    check_build_sized_static(dir);
     std::cout << "OK\n";
     return 0;
 }

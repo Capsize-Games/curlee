@@ -338,6 +338,16 @@ class Lexer
 
     void advance() { ++pos_; }
 
+    static bool is_space_char(char c)
+    {
+        return c == ' ' || c == '\t' || c == '\n' || c == '\r';
+    }
+
+    [[nodiscard]] bool next_is(char expected) const
+    {
+        return (pos_ + 1) < input_.size() && input_[pos_ + 1] == expected;
+    }
+
     static bool is_ident_start(char c)
     {
         const unsigned char uc = static_cast<unsigned char>(c);
@@ -425,14 +435,14 @@ class Lexer
             const char c = peek();
 
             // whitespace
-            if (c == ' ' || c == '\t' || c == '\n' || c == '\r')
+            if (is_space_char(c))
             {
                 advance();
                 continue;
             }
 
             // line comment
-            if (c == '/' && (pos_ + 1) < input_.size() && input_[pos_ + 1] == '/')
+            if (c == '/' && next_is('/'))
             {
                 pos_ += 2;
                 while (!is_at_end() && peek() != '\n')
@@ -443,13 +453,13 @@ class Lexer
             }
 
             // block comment
-            if (c == '/' && (pos_ + 1) < input_.size() && input_[pos_ + 1] == '*')
+            if (c == '/' && next_is('*'))
             {
                 const std::size_t start = pos_;
                 pos_ += 2;
                 while (!is_at_end())
                 {
-                    if (peek() == '*' && (pos_ + 1) < input_.size() && input_[pos_ + 1] == '/')
+                    if (peek() == '*' && next_is('/'))
                     {
                         pos_ += 2;
                         break;
