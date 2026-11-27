@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for integer-bitwise, array, field, and narrowing-store
 // operand errors in the VM: empty-stack underflows, kind checks,

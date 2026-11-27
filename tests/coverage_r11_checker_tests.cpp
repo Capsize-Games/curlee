@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 11 (verification + checker scope): reachable
 // walk_expr_for_obligations arms left uncovered in /tmp/r11/coverage.json.
 // walk intercepts Index/Member (and Binary/Unary under strict_overflow)

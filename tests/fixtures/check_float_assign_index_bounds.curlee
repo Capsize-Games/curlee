@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression (issue #305 F1 review, blocker 1): a float-typed assignment RHS
 // must still be walked for obligations. `x = f64(q[i]);` must discharge the
 // bounds obligation on `q[i]` even though `x` is float-typed; before the fix

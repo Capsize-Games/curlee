@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 §4.3 step 6 (review B2): a float comparison in a condition
 // installs the MARGIN-CARRYING branch facts, never the exact relation. With
 // `v in [-1,1]` and `w in [0,1e15]`, `a = v + w` inside the taken branch of

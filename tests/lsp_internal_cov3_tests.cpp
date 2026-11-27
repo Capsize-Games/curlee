@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Rank-18 coverage for src/lsp/lsp.cpp: PredCall rendering in both
 // pred_to_string and pred_to_string_with_subst (multi-arg, so the

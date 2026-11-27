@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 # Keep workstation CI build products off the nearly full system volume.
 set -euo pipefail
-if [[ -z "${CURLEE_BUILD_STORAGE:-}" ]] && ! mountpoint -q /media/joe/Megatron; then
-  echo "external build volume is not mounted" >&2
+if [[ -z "${CURLEE_BUILD_STORAGE:-}" ]]; then
+  echo "CURLEE_BUILD_STORAGE is required (directory for isolated build storage)" >&2
   exit 1
 fi
-storage="${CURLEE_BUILD_STORAGE:-/media/joe/Megatron/curlee-ci-builds}"
+storage="${CURLEE_BUILD_STORAGE}"
 revision="${GITHUB_SHA:?GITHUB_SHA is required for isolated build storage}"
 if [[ ! "$revision" =~ ^[0-9a-f]{40,64}$ ]]; then
   echo "invalid build revision" >&2

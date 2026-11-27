@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
 #include <cstddef>
 #include <curlee/diag/render.h>
@@ -36,11 +36,6 @@ LineSlice slice_for_line(std::string_view text, std::size_t line_start)
     const std::size_t nl = text.find('\n', line_start);
     const std::size_t line_end = (nl == std::string_view::npos) ? text.size() : nl;
     return LineSlice{.start = line_start, .end = line_end};
-}
-
-std::size_t clamp(std::size_t value, std::size_t low, std::size_t high)
-{
-    return std::min(std::max(value, low), high);
 }
 
 } // namespace
@@ -98,9 +93,11 @@ std::string render(const Diagnostic& diagnostic, const curlee::source::SourceFil
     }
 
     // Clamp caret within the line.
-    const std::size_t safe_caret_start = clamp(caret_start, 0, line_len);
-    const std::size_t safe_caret_len =
-        clamp(caret_len, 1, std::max<std::size_t>(1, first_line_remaining));
+    const std::size_t safe_caret_start =
+        std::clamp(caret_start, std::size_t{0}, line_len);
+    const std::size_t safe_caret_len = std::clamp(
+        caret_len, std::size_t{1},
+        std::max<std::size_t>(1, first_line_remaining));
 
     out << "  | " << std::string(safe_caret_start, ' ') << std::string(safe_caret_len, '^') << "\n";
 

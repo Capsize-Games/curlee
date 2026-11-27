@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for parser_dumper_stmt.cpp separators and rare arms:
 // interfaces alongside items, functions alongside equivs,
 // single-segment paths, and static invariants.

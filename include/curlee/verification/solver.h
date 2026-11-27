@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 
 #include <optional>
@@ -96,12 +96,11 @@ class Solver
 
     // Unsat-core extraction for diagnosability (issue #264 M5): after
     // enable_unsat_core, a subsequent `check()` records the core and
-    // the non-const unsat_core() renders it as strings. A check run
+    // unsat_core() renders it as strings. A check run
     // under tracked assumptions records its core without this opt-in
     // (see assume); empty when the last result was not `Unsat`, or an
     // assumption-free Unsat ran without the opt-in.
     void enable_unsat_core();
-    [[nodiscard]] std::vector<std::string> unsat_core();
 
     // The solver's own reason for the last Unknown answer (for
     // example "timeout"); only meaningful after Unknown.

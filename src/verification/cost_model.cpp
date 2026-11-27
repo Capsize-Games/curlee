@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cstddef>
 #include <curlee/verification/cost_model.h>
 #include "cost_model_helpers.h"

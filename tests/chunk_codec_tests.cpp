@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -658,6 +658,36 @@ int main()
         auto bytes = encode_chunk_v1(c);
         bytes.resize(bytes.size() - 1);
         expect_decode_err(bytes, "truncated string constant");
+    }
+
+    // Hostile v2 length fields at the size_t ceiling (64-bit): the
+    // decoder must reject them as truncated, never wrap the bounds
+    // check or reserve from the unvalidated count.
+    if constexpr (sizeof(std::size_t) == sizeof(std::uint64_t))
+    {
+        const std::uint64_t huge =
+            std::numeric_limits<std::uint64_t>::max();
+        {
+            auto bytes = append_magic_and_ver(2);
+            append_u64(bytes, 0);
+            append_u64(bytes, huge);
+            expect_decode_err(bytes, "truncated code bytes");
+        }
+        {
+            auto bytes = append_magic_and_ver(2);
+            append_u64(bytes, 0);
+            append_u64(bytes, 0);
+            append_u64(bytes, huge);
+            expect_decode_err(bytes, "truncated span");
+        }
+        {
+            auto bytes = append_magic_and_ver(2);
+            append_u64(bytes, 0);
+            append_u64(bytes, 0);
+            append_u64(bytes, 0);
+            append_u64(bytes, huge);
+            expect_decode_err(bytes, "truncated constant kind");
+        }
     }
 
     std::cout << "OK\n";

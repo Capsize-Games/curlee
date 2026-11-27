@@ -8,9 +8,13 @@ owner's sibling repository at commit
 - `kernel/irq_snn_guard_test.curlee`
 
 Both files retain their original
-`SPDX-License-Identifier: LicenseRef-Capsize-Proprietary` notices. This is
-same-owner downstream integration; it does not claim independent authorship
-or third-party provenance. The source comments identify the fixed-point
+`SPDX-License-Identifier: LicenseRef-Capsize-Proprietary` notices, because
+any edit would break the SHA-256 pins below. License disposition: these are
+Capsize-owned sources, and this repository's Apache-2.0 terms apply to them
+regardless of the retained header line (see the carve-out in
+`LICENSE_SCOPE.md`); the retained line is a provenance record, not a
+separate license grant. This is same-owner downstream integration; it does
+not claim independent authorship or third-party provenance. The source comments identify the fixed-point
 weights as provisional calibration constants, not trained production weights.
 
 SHA-256 checksums:

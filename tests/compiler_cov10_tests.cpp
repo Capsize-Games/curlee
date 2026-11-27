@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 10 for src/compiler/emitter.cpp, citing /tmp/r4/targets.md:
 // emit_function (19 uncovered: 446,449,464,479-484,493-495,511-512,
 // 521-523,532,541), CallExpr lambda (18: 1961,1966,1970-1972,1975-1976,

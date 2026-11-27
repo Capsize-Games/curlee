@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for VM operand guards and value semantics: partial-stack
 // array underflows, null-array backing stores, non-Int array indexes,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 6a: construct a U64 from a pointer-sized
 // value via a cast/widen.
@@ -9,10 +9,11 @@
 // there is no address-of / array type / cast operator, so the closest probe is
 // widening an Int (holding a physical address) to U64.
 //
-// EXPECTED FAILURE: the README says "U64 widening is not yet supported", and
-// the type checker's LetStmt rule requires the initializer type to equal the
-// declared type (no Int -> U64 widening). Expected error:
-//   "type mismatch in let: expected U64, got Int"
+// WAS an expected failure at audit time ("type mismatch in let: expected
+// U64, got Int"): issue #277 has since landed value-preserving Int -> U64
+// widening, so this probe now passes `curlee check`. The `_fail` filename
+// is kept from the original audit; see tests/fixtures/check_u64_widen.curlee
+// for the harness-covered form of the same pattern.
 
 fn main() -> U64 {
   let base: Int = 1048576;    // a physical address as Int (0x100000)

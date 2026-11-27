@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 5 for checker.cpp: reachable lines left after
 // artifact (A) and shadowed (B) classification of the 624-line
 // full-run list in /tmp/r4/coverage.json. Targets: Greater and

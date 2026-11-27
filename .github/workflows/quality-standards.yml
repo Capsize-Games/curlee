@@ -7,29 +7,27 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
-  # Overridden per-run by the "Use all CPUs" step below; these are
-  # fallback defaults. run_limited.py aborts (exit 75) on swap growth,
-  # so full parallelism cannot freeze the runner.
-  CMAKE_BUILD_PARALLEL_LEVEL: "1"
-  CTEST_PARALLEL_LEVEL: "1"
+  CMAKE_BUILD_PARALLEL_LEVEL: "2"
+  CTEST_PARALLEL_LEVEL: "2"
 
 defaults:
   run:
-    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+    shell: bash
 
 jobs:
   cpp-quality-ratchet:
     name: C++ quality ratchet
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
-
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
 
       - name: Use all CPUs for build and test
         run: |

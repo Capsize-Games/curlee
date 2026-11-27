@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #278 expected-fail: a constant out-of-bounds index is rejected by the
 // type checker on BOTH element reads and element writes (acceptance #2: no

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 9: src/verification/* (except checker.cpp),
 // src/lexer/*, include/curlee/parser/*, include/curlee/verification/*.
 // Both-arm tests for reachable residuals in fresh gcovr JSON

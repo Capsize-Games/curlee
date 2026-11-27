@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 8b-layout (unsigned): a struct with
 // U32/U8 fields, constructed from UNSIGNED values sourced from port reads

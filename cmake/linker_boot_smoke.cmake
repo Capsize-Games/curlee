@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 # Link-boot smoke test for `curlee build --link` (issue #256).
 #
 # Usage:

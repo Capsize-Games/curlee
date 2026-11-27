@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 soundness regression (the four-operator x both-orientation
 // negation family, magnitude ~1). Each pair of literals straddles the midpoint
 // between 1.0 and its + neighbour: LO rounds down to 1.0, HI rounds up to

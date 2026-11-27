@@ -4,7 +4,7 @@ A self-contained syntax reference meant to be pasted directly into an
 LLM's system prompt to teach it Curlee — no other context needed. This is
 the deliverable for issue #237.
 
-Verified against a real build (see `.roo/rules/rules.md`, this repo's own
+Verified against a real build (see this repo's own
 CI, and `tests/**/*.curlee`) as of 2026-09-23. If a claim here ever
 contradicts `tests/**/*.curlee`, the tests are the source of truth — file
 an issue rather than trust this doc blindly.
@@ -439,10 +439,9 @@ Run with `curlee run --cap io.stdout <file>` to grant it.
 
 ## Notes for maintainers of this doc
 
-Pulled from `.roo/rules/rules.md` (this repo's own agent-facing rules
-file) and re-verified directly against a real build rather than copied
+Pulled from this repo's own agent-facing rules
+and re-verified directly against a real build rather than copied
 blind — in particular the `decreases` direction guidance and the
 early-return-vs-nested-if guidance for `ensures` came from live failures
 observed while fine-tuning a local model on this exact syntax (see
-w4ffl35/curlee#240 for the write-up). Keep this in sync with
-`.roo/rules/rules.md` when either changes.
+w4ffl35/curlee#240 for the write-up).

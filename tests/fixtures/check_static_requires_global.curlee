@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #287: like ensures, a `requires` clause that mentions module-level
 // mutable state is unprovable (each function sees a fresh opaque symbol per

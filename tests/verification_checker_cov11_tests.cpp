@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 6 for checker.cpp: the 27 executable lines left
 // uncovered after round 5 (multi-line statement continuations,
 // comparison/shift case labels, struct-array field reads and

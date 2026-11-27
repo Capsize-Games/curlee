@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 #
 # Verify that a same-named local array shadows a slice parameter's length
 # only inside its lexical block, then that the outer symbolic length returns.

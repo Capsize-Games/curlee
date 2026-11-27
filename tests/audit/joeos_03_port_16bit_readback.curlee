@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 3: 16-bit port readback validation on a
 // constant port (issues #269 + #274).

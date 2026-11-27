@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Gap tests for src/vm/vm_process_runner.ipp: the sub-50ms poll quantum
 // arm (line 271) and the extract_error_message escape matrix. The .ipp is

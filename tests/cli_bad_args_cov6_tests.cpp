@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for JSON narrowing diagnostics and the fuel accounting
 // oracle: strict narrowing-store failures render as JSON, a passing

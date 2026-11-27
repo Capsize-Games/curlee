@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 4b: does a `let`-bound value that is
 // never reassigned count as "constant" to the port-I/O verifier?

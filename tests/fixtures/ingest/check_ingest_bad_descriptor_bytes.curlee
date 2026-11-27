@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 phase I-A diagnostics: a descriptor carrying raw non-printable
 // bytes must be ESCAPED in the diagnostic, never echoed verbatim (a crafted

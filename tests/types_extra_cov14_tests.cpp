@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 14 for src/types/type_check.cpp, citing /tmp/r4/targets.md:
 // collect_globals (44 uncovered: 349,354,356,359,361,364,366,371-373,378,
 // 385,390-392,397,400,409,411-412,422,425,428,430,433,439,451,453,456,

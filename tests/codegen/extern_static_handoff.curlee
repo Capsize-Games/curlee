@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #297 external-linkage handoff — the kernel fixture used by both the
 // hosted smoke (handoff_stub.S + handoff_driver.c) and the qemu boot smoke

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 2 for checker.cpp top uncovered functions:
 // lower_expr UnaryExpr, lower_callee_snapshots, check_function
 // parameter binding, frame_violation_diagnostic,

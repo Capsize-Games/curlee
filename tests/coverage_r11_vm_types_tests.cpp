@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Round 11 (parser/lexer/vm/types scope): reachable branches left in
 // type.h/value.h/bytecode.h/type_check_helpers.h/vm_helpers.h/vm.cpp.
 // Parser/lexer files are already 100% in /tmp/r11/remaining.md.

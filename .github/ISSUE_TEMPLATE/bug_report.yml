@@ -1,0 +1,66 @@
+name: Bug report
+description: Report reproduced incorrect behavior against the docs or tests.
+title: "bug: "
+labels: ["type:bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. A bug report needs a reproducer the maintainer
+        can run without unpublished context. For a security vulnerability, do
+        not use this form — use the private reporting path linked from the
+        template chooser instead.
+  - type: textarea
+    id: reproducer
+    attributes:
+      label: Reproducer
+      description: Minimal Curlee source (or bundle/CLI input), the exact commands you ran, and your source revision (commit or tag).
+      placeholder: |
+        Revision: <commit or tag>
+        Input: <minimal source>
+        Command: curlee check <file>
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: What happened, including the full diagnostic or output.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+      description: What should have happened, and the doc page or test that says so.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Closest subsystem; the maintainer applies the matching `area:*` label at triage.
+      options:
+        - Compiler (frontend, verification, codegen, CLI)
+        - Runtime (VM, freestanding build, execution)
+        - Standard library or examples
+        - Documentation
+        - Tooling (CI, coverage, quality gates, scripts)
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, compiler, and whether Z3 came from the system package or the vendored build.
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues for the same reproducer.
+          required: true
+        - label: The reproducer is minimal and does not need unpublished files or context.
+          required: true

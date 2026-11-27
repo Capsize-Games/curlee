@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <curlee/verification/solver.h>
 #include <iostream>
 #include <string>
@@ -149,9 +149,10 @@ int main()
         }
     }
 
-    // A reason string is readable after a check (issue #264): the
-    // query stays decidable here, so only the API shape is asserted
-    // and no Unknown is forced.
+    // A reason string is readable after a check (issue #264): after a
+    // decided (Sat) check there is no Unknown reason, so the string
+    // must be empty. Unknown production itself is covered
+    // deterministically at the checker level via rlimit forcing.
     {
         Solver s;
         s.set_timeout_ms(60000);
@@ -162,7 +163,10 @@ int main()
         {
             fail("expected Sat before reading the reason");
         }
-        (void)s.reason_unknown();
+        if (!s.reason_unknown().empty())
+        {
+            fail("expected no Unknown reason after a Sat check");
+        }
     }
 
     // The const unsat_core() overload after a Sat check is empty

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 6 for parser: ast_walk.h for_each_subexpr over
 // every Expr variant (targets.md S1 items 1-40, previously fed
 // only String/Group) and the parser_dumper_stmt.cpp statement,

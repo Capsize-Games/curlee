@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
 #include "../src/verification/total_expr_totality.h"

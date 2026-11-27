@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 # Verify the provenance-pinned downstream Curlee proof corpus and a local
 # caller mutation that must violate an imported parameter precondition.
 set -euo pipefail

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // F1 (issue #305): a float-bearing function signature is accepted (so a
 // program that merely computes with floats passes `check`), but a contract on
 // it cannot be modelled yet — the verifier has no float carrier, so every

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #343: scalar-array bounds-check correspondence. Same shape as
 // struct_array_unproven.curlee but over `[Int; 8]`: a contract-less loop

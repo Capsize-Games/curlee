@@ -10,7 +10,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from coverage_gate import missing_metrics, read_state, read_total
+from coverage_gate import missing_metrics, percent, read_state, read_total
 from coverage_exclusions import (
     count_markers,
     merge_counts,
@@ -90,6 +90,12 @@ def test_read_state_rejects_boolean_coverage_counts(tmp_path: Path) -> None:
     )
 
     assert read_state(report) == {}
+
+
+def test_percent_rejects_a_boolean_value() -> None:
+    # bool is an int subclass; a JSON `true` percent is not 1.0.
+    assert percent({"line_percent": True}, "line") is None
+    assert percent({"line_percent": 42.5}, "line") == 42.5
 
 
 def test_read_state_rejects_impossible_counts(tmp_path: Path) -> None:

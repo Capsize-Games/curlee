@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "checker_literals.h"
 #include "checker_call_helpers.h"
 #include "checker_numeric.h"
@@ -758,6 +758,14 @@ class Verifier
         if (name.name == "Phys")
         {
             return TypeKind::Phys;
+        }
+
+        // Hosted vector handles are opaque to verification (like capability
+        // values): contracts may constrain the Int arguments around them,
+        // but no predicate may mention the handle itself.
+        if (name.name == "Vec")
+        {
+            return TypeKind::Unit;
         }
 
         auto t = curlee::types::core_type_from_name(name.name);

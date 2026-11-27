@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for `state(...)` predicate lowering
 // (predicate_lowering.cpp): every arm, both outcomes each.
 #include <cstdlib>

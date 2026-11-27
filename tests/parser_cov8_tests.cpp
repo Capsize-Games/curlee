@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 8 for parser.cpp, targeting the clusters listed in
 // /tmp/uncovered/parser.txt: Parser::parse_stmt (L3428, 105 lines),
 // Parser::parse_primary (L4774, 51 lines) and Parser::parse_call

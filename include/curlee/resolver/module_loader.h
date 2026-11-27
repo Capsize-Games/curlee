@@ -1,11 +1,10 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 
 #include <curlee/base/expected.h>
 #include <curlee/diag/diagnostic.h>
 #include <curlee/source/source_file.h>
 #include <filesystem>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>

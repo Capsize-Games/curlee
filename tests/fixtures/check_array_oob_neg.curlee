@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #278 expected-fail: a constant NEGATIVE index is always out of bounds
 // (the type checker's constant gate rejects it before the verifier runs).

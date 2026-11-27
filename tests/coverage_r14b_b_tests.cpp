@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 14b (bottom half of remaining checker.cpp
 // branches, lines >=4515): both-arm tests for the second
 // check_array_index_bounds overload and narrowing helpers, the

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 
 // Internal codegen helpers extracted from codegen.cpp to keep that

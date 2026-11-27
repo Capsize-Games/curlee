@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 #
 # Freestanding CI flow (issue #257): exercises the whole freestanding path
 # end-to-end the way the `freestanding` CI job does:

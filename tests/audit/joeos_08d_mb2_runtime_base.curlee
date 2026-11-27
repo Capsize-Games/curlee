@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 8b(iii): the mb2.c multiboot2 tag walk
 // with a RUNTIME base (issue #279). mb2.c parses the multiboot2 info

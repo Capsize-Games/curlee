@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 §5.2/§5.6: equality on a COMPUTED float has no interval
 // argument (an interval cannot prove equality), so it is a hard error with a
 // precise span rather than an obligation that silently degrades.

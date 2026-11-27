@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Round-2 rest: predicate_lowering.cpp + cost_model.cpp residuals through
 // the public verification APIs (predicate_lowering.h, cost_model.h,
 // checker.h verify). Happy / sad / bad for every case.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #310: float arrays execute in the VM (x86_64). A `[F64; 2]` repeat,
 // `[F32; 2]` and `[F64; 2]` lists lower through the chunk constant pool
 // (repeat and per-element forms); stores and reads round-trip each width

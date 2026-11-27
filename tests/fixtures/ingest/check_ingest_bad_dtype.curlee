@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §3.1/§4.3: big-endian descriptors are rejected (never silently
 // byte-swapped), as is every dtype outside {|u1, <u2, <u4, <u8, <i8}:

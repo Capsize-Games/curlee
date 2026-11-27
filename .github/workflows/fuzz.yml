@@ -6,40 +6,46 @@ on:
     # Weekly, opt-in/scheduled to avoid PR flakiness.
     - cron: "0 3 * * 0"
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 env:
-  # Overridden per-run by the "Use all CPUs" step below; these are
-  # fallback defaults. run_limited.py aborts (exit 75) on swap growth,
-  # so full parallelism cannot freeze the runner.
-  CMAKE_BUILD_PARALLEL_LEVEL: "1"
-  CTEST_PARALLEL_LEVEL: "1"
+  CMAKE_BUILD_PARALLEL_LEVEL: "2"
+  CTEST_PARALLEL_LEVEL: "2"
 
 defaults:
   run:
-    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+    shell: bash
 
 jobs:
   fuzz-linux:
     name: Bounded fuzz (linux-debug)
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Use all CPUs for build and test
         run: |
           printf 'CMAKE_BUILD_PARALLEL_LEVEL=%s\n' "$(nproc)" >> "$GITHUB_ENV"
           printf 'CTEST_PARALLEL_LEVEL=%s\n' "$(nproc)" >> "$GITHUB_ENV"
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build clang pkg-config libz3-dev
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja clang clang++ pkg-config; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
           test -r /usr/include/z3.h
           pkg-config --exists z3
@@ -54,9 +60,6 @@ jobs:
         run: cmake --build --preset linux-debug --target curlee_lexer_fuzz curlee_parser_fuzz curlee_bundle_fuzz curlee_chunk_codec_fuzz curlee_vm_fuzz curlee_emitter_fuzz
 
       - name: Run bounded fuzzing
-        # ASan reserves large virtual shadow ranges. Only this step gets the
-        # larger RLIMIT_AS; aggregate RSS and host reserve guards still apply.
-        shell: python3 scripts/run_limited.py --asan-fuzzer bash --noprofile --norc -e -o pipefail {0}
         env:
           ARTIFACT_DIR: ${{ runner.temp }}/curlee-fuzz-artifacts/
         run: |

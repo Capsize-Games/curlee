@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for bundle manifest-hash verification: a bundle whose
 // manifest_hash line is tampered with must be rejected with a

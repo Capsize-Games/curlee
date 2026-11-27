@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // A `struct` declaration, construction with named fields, and field
 // access. Struct emission uses natural C alignment (Int lowers to

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 8b-layout: does Curlee struct emission
 // use natural C alignment or packed layout? (No packing attribute exists in

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 
 // Internal predicate-text helpers for the verifier (issue #327 step 1).

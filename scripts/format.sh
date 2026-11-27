@@ -17,8 +17,10 @@ if [[ -z "${files}" ]]; then
   exit 0
 fi
 
-echo "running clang-format on:" 
-echo "${files}" | sed 's/^/  - /'
+echo "running clang-format on:"
+while IFS= read -r file; do
+  echo "  - ${file}"
+done <<< "${files}"
 
 echo "${files}" | xargs clang-format -i
 

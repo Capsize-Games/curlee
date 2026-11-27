@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 9 (compiler/cli/codegen/lsp/interop): both-arm
 // tests for reachable branches in include/curlee/cli/dependency_id.h,
 // src/codegen/codegen_helpers.h, src/lsp/lsp_json_writer.cpp,

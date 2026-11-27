@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Rank-20 coverage for src/interop/npy_reader.cpp: an unsupported
 // descriptor longer than the 48-byte diagnostic cap must be

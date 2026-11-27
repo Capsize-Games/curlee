@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // End-to-end `curlee check` over the issue fixtures (issues #263-#266,
 // #287, #305): the positive fixtures must verify cleanly through the full
@@ -103,6 +103,13 @@ int main()
     // Float contracts over linear state verify (issue #305 phase F3).
     check_passes("check_float_contract_linear.curlee");
 
+    // Bitwise and modulo verification verifies (issue #270). These
+    // fixtures were previously exercised only by scripts/smoke.sh, so
+    // a verifier regression here did not fail ctest.
+    check_passes("check_bitwise_ops.curlee");
+    check_passes("check_bitwise_modulo.curlee");
+    check_passes("check_bitwise_equivalence.curlee");
+
     // A closed file passed to a reader fails closed at type-check time.
     check_fails_with("check_state_close_then_read.curlee", "use-in-wrong-state");
 
@@ -123,6 +130,11 @@ int main()
 
     // A ghost-function equivalence whose own contract fails is rejected.
     check_fails_with("check_equiv_ensures_ghost_fn_fail.curlee", "ensures clause not satisfied");
+
+    // A call violating a callee requires clause fails (this fixture
+    // was previously referenced by no test harness).
+    check_fails_with("check_requires_fail.curlee",
+                     "requires clause not satisfied");
 
     // A contract over module-level mutable state is opaque (issue #287).
     check_fails_with("check_static_contract_global.curlee",

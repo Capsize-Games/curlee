@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "effect_recorder.h"
 
 #include <curlee/verification/body_effects.h>

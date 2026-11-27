@@ -1,6 +1,6 @@
 // A `fuel` bound written through a ghost function is still checked.
 // expect: fail
-// error: fuel
+// error: fuel bound may be exceeded
 
 ghost fn budget(n: Int) -> Int { return n + 1; }
 

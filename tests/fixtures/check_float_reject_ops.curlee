@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // F1 (issue #305): out-of-scope float constructs are span-precise hard errors.
 // There are no implicit numeric conversions (Int <-> F32/F64 and F32 <-> F64
 // must be written as f32()/f64()), `%` and the bitwise operators are not

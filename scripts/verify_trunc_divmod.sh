@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 #
 # Truncating `/`/`%` cross-check: for a table of Int sign/magnitude
 # combinations, the verifier's proof (an `ensures` on the exact result),
@@ -115,7 +115,11 @@ count=0
 for pair in "${pairs[@]}"; do
   read -r a b <<< "$pair"
   for op in "/" "%"; do
-    expected="$(( a $op b ))"
+    if [[ "$op" == "/" ]]; then
+      expected="$(( a / b ))"
+    else
+      expected="$(( a % b ))"
+    fi
     check_one "$a" "$op" "$b" "$expected"
     count=$((count + 1))
   done

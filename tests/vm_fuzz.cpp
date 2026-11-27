@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Fuzz target for the VM executor: arbitrary bytes are decoded as
 // a chunk and, on success, executed with a small fuel budget and

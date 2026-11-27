@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // F32/F64 freestanding C emission (issue #305 phase F2): F32 -> C `float` and
 // F64 -> C `double`, literals in the shortest round-tripping decimal spelling
 // (an F32 literal carries the `f` suffix so C never double-rounds it), and

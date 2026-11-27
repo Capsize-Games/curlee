@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression (issue #305 F1 review, "also worth checking"): the same
 // "argument not lowered -> obligation dropped" pattern with NO floats. A
 // callee with a non-Int/Bool (U8) parameter used to return from check_call

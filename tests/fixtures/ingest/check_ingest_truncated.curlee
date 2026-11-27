@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §4.3: the header declares 4096 `<u8` elements (32768 payload
 // bytes) but the file carries 32760 — a fail-closed truncation error, never a

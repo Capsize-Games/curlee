@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for vm.cpp uncovered clusters (stale-rank 3):
 // stack discipline, jumps and return handling.
 #include <cstdlib>

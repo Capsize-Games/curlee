@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
 #include <cassert>
 #include <cstdlib>
@@ -172,23 +172,6 @@ void Solver::enable_unsat_core()
     p.set("unsat_core", true);
     solver_.set(p);
     unsat_core_enabled_ = true;
-}
-
-std::vector<std::string> Solver::unsat_core()
-{
-    std::vector<std::string> out;
-    if (!last_result_.has_value() || *last_result_ != CheckResult::Unsat ||
-        (!unsat_core_enabled_ && !last_check_used_assumptions_))
-    {
-        return out;
-    }
-    const z3::expr_vector core = solver_.unsat_core();
-    out.reserve(core.size());
-    for (unsigned i = 0; i < core.size(); ++i)
-    {
-        out.push_back(core[i].to_string());
-    }
-    return out;
 }
 
 std::string Solver::format_model(const Model& model)

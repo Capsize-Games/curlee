@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for bundle verify opcode scanning: struct payloads are
 // threaded through the scan (an interop opcode after struct opcodes

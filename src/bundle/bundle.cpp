@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -25,15 +25,15 @@ CURLEE_NOINLINE int decode_base64_char(unsigned char c)
 {
     if (c >= 'A' && c <= 'Z')
     {
-        return static_cast<int>(c - 'A');
+        return c - 'A';
     }
     if (c >= 'a' && c <= 'z')
     {
-        return static_cast<int>(c - 'a' + 26);
+        return c - 'a' + 26;
     }
     if (c >= '0' && c <= '9')
     {
-        return static_cast<int>(c - '0' + 52);
+        return c - '0' + 52;
     }
     if (c == '+')
     {
@@ -65,11 +65,11 @@ CURLEE_NOINLINE std::optional<int> parse_int(std::string_view input)
 
 std::string to_hex(std::uint64_t value)
 {
-    static constexpr char kHex[] = "0123456789abcdef";
+    static constexpr std::string_view kHex = "0123456789abcdef";
     std::string out(16, '0');
     for (int i = 15; i >= 0; --i)
     {
-        out[i] = kHex[value & 0xF];
+        out[i] = kHex.at(value & 0xF);
         value >>= 4;
     }
     return out;

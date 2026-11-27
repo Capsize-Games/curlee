@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 9: src/vm/* + src/types/* + include/curlee/vm/* +
 // include/curlee/types/* residual both-arm/line cases (fresh gcovr
 // /tmp/r9/before.json, coverage.sh filters, no rebuild).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3: the non-trivial floating-point contract of §6 verifies
 // end to end. `v + bias` is the in-fragment linear shape; the literal-scaled
 // `3.0 * v` is the leak/decay shape (a literal factor keeps it linear). The

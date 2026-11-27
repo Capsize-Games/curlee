@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 12 (checker scope): the remaining never-called
 // functions in src/verification/checker.cpp. Sixteen are per-type
 // instantiations of the generic lambdas inside for_each_structural_

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for emitter.cpp uncovered clusters (stale-rank 5):
 // statements, float/int expressions and unsupported shapes.
 #include <cstdlib>

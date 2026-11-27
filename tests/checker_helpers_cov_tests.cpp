@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Unit coverage for checker_call_helpers.h and checker_literals.h:
 // every arm of each helper, both outcomes each.
 #include <cstdlib>

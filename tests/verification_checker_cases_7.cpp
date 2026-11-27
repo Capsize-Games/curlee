@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "verification_checker_test_support.h"
 using namespace checker_test_support;
 
@@ -678,10 +678,16 @@ fn main() -> Int {
 )";
         const auto verified =
             verify_program(source, "entry requires lowering fails");
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
-                verified))
+        const auto* diags =
+            std::get_if<std::vector<curlee::diag::Diagnostic>>(&verified);
+        if (diags == nullptr)
         {
             fail("expected verification to fail for entry requires");
+        }
+        if (!has_message_substr(*diags,
+                                "not a state-tracked binding in scope"))
+        {
+            fail("expected an untracked-state diagnostic for entry requires");
         }
     }
 }
@@ -711,10 +717,16 @@ fn main() -> Int {
 )";
         const auto verified =
             verify_program(source, "impl ensures lowering fails");
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
-                verified))
+        const auto* diags =
+            std::get_if<std::vector<curlee::diag::Diagnostic>>(&verified);
+        if (diags == nullptr)
         {
             fail("expected verification to fail for impl ensures");
+        }
+        if (!has_message_substr(*diags,
+                                "not a state-tracked binding in scope"))
+        {
+            fail("expected an untracked-state diagnostic for impl ensures");
         }
     }
 }
@@ -744,10 +756,16 @@ fn main() -> Int {
 )";
         const auto verified =
             verify_program(source, "entry ensures lowering fails");
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
-                verified))
+        const auto* diags =
+            std::get_if<std::vector<curlee::diag::Diagnostic>>(&verified);
+        if (diags == nullptr)
         {
             fail("expected verification to fail for entry ensures");
+        }
+        if (!has_message_substr(*diags,
+                                "not a state-tracked binding in scope"))
+        {
+            fail("expected an untracked-state diagnostic for entry ensures");
         }
     }
 }
@@ -798,10 +816,15 @@ fn main() -> Int {
 )";
         const auto verified =
             verify_program(source, "fuel bound lowering fails");
-        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
-                verified))
+        const auto* diags =
+            std::get_if<std::vector<curlee::diag::Diagnostic>>(&verified);
+        if (diags == nullptr)
         {
             fail("expected verification to fail for fuel bound");
+        }
+        if (!has_message_substr(*diags, "unknown ghost function 'h'"))
+        {
+            fail("expected an unknown-ghost diagnostic for fuel bound");
         }
     }
 }

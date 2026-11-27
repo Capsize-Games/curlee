@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Integer `/`/`%` never trap (issue #326): a zero divisor or the
 // `INT64_MIN / -1` overflow is a clean runtime error on the VM and a

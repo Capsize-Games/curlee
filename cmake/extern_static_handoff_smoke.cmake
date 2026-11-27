@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 # Issue #297 external-linkage handoff smoke test.
 #
 # Usage:

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 7 (branch) for src/parser/parser.cpp: both arms of
 // reachable branches left uncovered in /tmp/r7/coverage.json.
 // Each ok case exercises the success arm of a variant/get or

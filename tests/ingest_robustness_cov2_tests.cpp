@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for ingest path validation and header edges: empty and
 // bad-character paths, non-array ingest declarations, over-long
@@ -115,7 +115,7 @@ CapturedRun check_ingest(const fs::path& dir,
                          const std::string& ingest_path)
 {
     write_file(dir / "check.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n"
+               "// SPDX-License-Identifier: Apache-2.0\n"
                "static w: [U8; 4] = ingest(\"" +
                    ingest_path + "\");\n");
     return run_cli(
@@ -146,7 +146,7 @@ void test_empty_path()
     fs::remove_all(base, ec);
     fs::create_directories(base, ec);
     write_file(base / "check.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n"
+               "// SPDX-License-Identifier: Apache-2.0\n"
                "static w: [U8; 4] = ingest(\"\");\n");
     const CapturedRun run = run_cli(
         {"curlee", "check", (base / "check.curlee").string()});
@@ -174,7 +174,7 @@ void test_non_array_ingest()
     fs::remove_all(base, ec);
     fs::create_directories(base, ec);
     write_file(base / "check.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n"
+               "// SPDX-License-Identifier: Apache-2.0\n"
                "static x: Int = ingest(\"a.npy\");\n");
     const CapturedRun run = run_cli(
         {"curlee", "check", (base / "check.curlee").string()});
@@ -192,7 +192,7 @@ void test_long_declared_length()
     fs::remove_all(base, ec);
     fs::create_directories(base, ec);
     write_file(base / "check.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n"
+               "// SPDX-License-Identifier: Apache-2.0\n"
                "static w: [U8; 12345678901234567890] = "
                "ingest(\"a.npy\");\n");
     const CapturedRun run = run_cli(
@@ -210,7 +210,7 @@ void test_unknown_element_kind()
     fs::create_directories(base, ec);
     write_file(base / "real_u8.npy", u8_blob(4));
     write_file(base / "check.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n"
+               "// SPDX-License-Identifier: Apache-2.0\n"
                "static w: [Foo; 4] = ingest(\"real_u8.npy\");\n");
     const CapturedRun run = run_cli(
         {"curlee", "check", (base / "check.curlee").string()});
@@ -251,9 +251,9 @@ void test_ambiguous_import_hint()
         return;
     }
     write_file(dir_a / "foo.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n");
+               "// SPDX-License-Identifier: Apache-2.0\n");
     write_file(dir_b / "foo.curlee",
-               "// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary\n");
+               "// SPDX-License-Identifier: Apache-2.0\n");
 
     curlee::resolver::ModuleSearchOptions opts;
     opts.importing_file_dir = dir_a;

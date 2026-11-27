@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "verification_checker_test_support.h"
 #include <curlee/verification/contract_table_milestones.h>
 #include <curlee/verification/solver.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #287: module-level mutable state persists across SEPARATE function
 // calls in the VM. The scalar statics live in the low region of the VM's

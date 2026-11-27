@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 4 for checker.cpp. Targets (from
 // /tmp/r4/targets.md, gcovr checker.cpp 3994/4618, 624 uncovered):
 //  - #1 lower_checked_index/lower_expr span L3448-L4106 (46 lines):

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 10 (FINAL residual, lsp): PredCall arms of
 // pred_to_string / pred_to_string_with_subst (0, 1 and many args,
 // separator arm), the lex-error arm of collect_diagnostics, and

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Round-7 branch coverage for src/types/type_check.cpp.
 // Reachable both-arm cases via the public type_check() API.
 #include <cstdlib>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cctype>
 #include <cstddef>
 #include <curlee/lexer/lexer.h>
@@ -194,7 +194,6 @@ class Lexer
             {'&', TokenKind::Amp},       {'|', TokenKind::Pipe},
             {'^', TokenKind::Caret},     {'~', TokenKind::Tilde},
             {'%', TokenKind::Percent},
-            {'@', TokenKind::At},
         };
         for (const auto& op : kSingle)
         {
@@ -390,9 +389,7 @@ class Lexer
             {"const", TokenKind::KwConst},
             {"break", TokenKind::KwBreak},
             {"continue", TokenKind::KwContinue},
-            {"equiv", TokenKind::KwEquiv},
             {"phys", TokenKind::KwPhys},
-            {"interface", TokenKind::KwInterface},
         };
         for (const auto& kw : kKeywords)
         {

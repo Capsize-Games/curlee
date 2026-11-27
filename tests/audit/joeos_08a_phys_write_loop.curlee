@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 8a: MMIO Phys<T> read/write composing
 // with the new assignment feature — a loop that writes a run of pixels to a

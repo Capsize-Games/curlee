@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // A store into an unsigned array element (`U8`/`U16`/`U32`/`U64`) is a
 // proof obligation: `0 <= v` (and, except for U64, `v <= max`). This

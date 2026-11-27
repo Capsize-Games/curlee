@@ -22,7 +22,11 @@ METRICS = ("line", "function", "branch")
 
 def percent(data: dict, metric: str) -> float | None:
     value = data.get(f"{metric}_percent")
-    return float(value) if isinstance(value, (int, float)) else None
+    # Reject bool explicitly: it is an int subclass, so a JSON `true`
+    # would otherwise be read as 1.0 percent.
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return float(value)
 
 
 def counts(data: dict, metric: str) -> tuple[int, int] | None:

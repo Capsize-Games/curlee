@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Rank-16 coverage for src/codegen/codegen.cpp: the len() sizeof
 // fallback for a static array (not a reference-array length

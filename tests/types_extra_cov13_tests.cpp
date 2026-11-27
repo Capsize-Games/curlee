@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 13 for type_check.cpp: exact uncovered lines in
 // /tmp/uncovered/type_check.txt -- collect_globals (43 lines:
 // 354,356,359,361,364,366,371-373,378,385,390-392,397,400,409,411-412,

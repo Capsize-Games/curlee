@@ -1,0 +1,146 @@
+# Changelog
+
+All notable changes to Curlee are recorded here in
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) format. Versions
+follow the policy in
+[docs/Release-Checklist-and-Versioning.md](docs/Release-Checklist-and-Versioning.md):
+patch releases fix bugs, minor releases add compatible features, and
+breaking supported behavior requires a major version.
+
+This file was seeded at the public launch from the `v1.7.x` tag line only,
+using the tag messages and commit history in this repository. Earlier tags
+(`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
+"no changes".
+
+Licensing note: the entries below describe releases published before the
+Apache License 2.0 relicensing decision for the public launch. That
+decision does not retroactively change the license those releases were
+published under (then `LicenseRef-Capsize-Proprietary`; see
+[LICENSE_SCOPE.md](LICENSE_SCOPE.md)), and earlier grants preserved in
+[licenses/MIT-legacy.txt](licenses/MIT-legacy.txt) remain in force. The
+Apache-2.0 terms apply from the relicensed public tree onward, and
+compiler output and Curlee-written programs are not encumbered by the
+compiler's license.
+
+## [Unreleased]
+
+## [1.7.4] - 2026-11-27
+
+Open-source launch release.
+
+### Changed
+
+- Relicensed all Capsize-owned code from
+  `LicenseRef-Capsize-Proprietary` to the Apache License, Version 2.0
+  (see [LICENSE](LICENSE), [LICENSE_SCOPE.md](LICENSE_SCOPE.md), and
+  [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)). Compiler output and
+  Curlee-written programs are not encumbered. Earlier MIT grants and
+  separate written licenses are unaffected.
+- CI moved from workstation self-hosted runners to GitHub-hosted
+  runners only; release artifacts now bundle the license texts and are
+  published with an SBOM and build-provenance attestation.
+- Documentation is published with MkDocs (Read the Docs configuration
+  in `.readthedocs.yaml`), with a strict docs build gate.
+
+### Fixed
+
+- `std.vec` handles (`Vec`, `Vec<Int>`, `Vec<Bool>`) now resolve,
+  type-check, and run as documented; cross-element builtin use such as
+  `__vec_push_int` on a `Vec<Bool>` is rejected at check time instead
+  of failing at run time.
+- Bundle and chunk decoders reject hostile/truncated inputs with
+  bounded allocations; fuzz/e2e harnesses no longer pass vacuously on
+  empty fixture sets.
+
+## [1.7.3] - 2026-11-23
+
+Source revision `da19374` (tag `v1.7.3`).
+
+### Changed
+
+- Release checklist wording only: a failed gate blocks release unless
+  otherwise instructed (owner-authorized override for a non-green gate).
+  No behavior, version, or gate-threshold changes.
+
+## [1.7.2] - 2026-11-23
+
+Source revision `b95292d` (tag `v1.7.2`).
+
+### Changed
+
+- Documentation wording only: an internal codename was removed from
+  repository docs and instructions. No behavior, gate, or coverage
+  changes, and no version bump.
+
+## [1.7.1] - 2026-11-21
+
+Source revision `fd01d1d` (tag `v1.7.1`; includes `58f2b1b`, `7fafe10`,
+`a5b2c37`, `74ded4a`).
+
+### Added
+
+- Privilege separation groundwork (#345): the type checker now rejects
+  capability-typed struct fields, enum payloads, and static variables,
+  including transitive wrappers, so authority crosses module boundaries
+  only through explicit capability parameters or return types.
+
+### Changed
+
+- Checker internals (#327): the token/predicate string family moved out
+  of `checker.cpp` into `checker_pred_text.h`, with a new internal test
+  group covering zero-arg calls, shadowing, and hostile inputs.
+- Build (#334): shared LSP JSON and frontend sources now compile once
+  per configuration through object libraries, with
+  `build_once_per_config_tests` pinning the wiring.
+- Capability tests extended for the carrier collector, wrapper passes,
+  and stateful/plain mismatch details; bare coverage exclusions replaced
+  with reasoned ones.
+
+## [1.7.0] - 2026-11-19
+
+Source revision `ebf3522` (tag `v1.7.0`), integrating commit `49ae560`
+(20 backlog items shipped as one tested unit).
+
+### Added
+
+- Typestates with `@linear` consumption (#263), relational equivalence
+  checking via product construction (#264), and cross-module contract
+  composition with dependency-ordered verification (#265, epic #266).
+- Opt-in exact float verification (`CURLEE_VERIFY_FP`, #309), F32/F64
+  fixed-size arrays end to end (#310), verifier-visible constants for
+  immutable ingest-initialised statics (#312), and enum match-dispatch
+  accounting in static fuel bounds (#335).
+- x86_64 SSE freestanding boot path so float kernels agree with the VM
+  (#314), with float `--link` re-opened under `-msse2 -ffp-contract=off`.
+- Local filesystem bundle registry with publish/install and
+  verify-before-copy (#251); fuzz harnesses for the chunk codec, VM, and
+  emitter wired into CI (#246); nine external proof fixtures with
+  expect/error directives (#244).
+
+### Changed
+
+- Freestanding optimization: `--opt-level 0/1/2/3/s/z` with `-O2` as the
+  default for kernel/runtime builds (#291).
+- Vendored Z3 pin raised from 5.1.0 to 5.4.1 with a shallow clone (#247).
+- Shared compiler sources compile once per configuration through an
+  object library (build actions 2390 → 1221; #334 remains open for its
+  remaining acceptance formalities).
+- Coverage-exclusion marker count is now tracked by a ratchet gate that
+  fails on growth (#249); CI build storage is keyed by
+  revision/run/variant/toolchain with runner identity validation (#337).
+- README cleaned up (#294, follow-up remains open); governance anchors,
+  labels, and repository-governance tests landed (#248); the supported
+  fragment growth order is recorded against the JOE kernel/driver use
+  case (#243).
+
+### Removed
+
+- Python interop stub surface descoped (#241): `python_ffi` calls are now
+  a type-check/emission error. The VM opcode and runner protocol remain
+  as tested plumbing for future issue-gated work, not a usable surface.
+
+### Notes
+
+- Left open for follow-up at this release (per `49ae560`): #292, #334,
+  #327, #320, and #294. Already-complete items #267, #303, and #245 were
+  verified and left in place; #339/#340/#341/#345 were deferred.

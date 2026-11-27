@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Round-6 branches A: top branch-uncovered functions 1-12 from
 // /tmp/r6/targets.md section 2. Each case cites its target function and
 // drives both arms (happy / sad / bad) through public APIs:

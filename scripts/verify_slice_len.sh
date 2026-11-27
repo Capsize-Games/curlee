@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 #
 # Cross-check read-only slice lengths through verification, the VM and native
 # C. The fixture covers two different lengths, nested slice forwarding,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #309 opt-in exact path (`CURLEE_VERIFY_FP=1`): inequality on a
 // computed float discharges as the exact negated obligation (`!(r_a ==
 // r_b)`) instead of the default hard error. `v + 1.0 != v + 2.0` holds

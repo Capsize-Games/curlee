@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Round-6 uncovered FUNCTIONS: ast_walk.h, checker.cpp walkers,
 // cost_model and ghost paths via public/internal test APIs.
 // Dead-by-construction visit arms (emitter is_float_expr,

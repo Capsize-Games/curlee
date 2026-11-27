@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 soundness regression (executed false proof #2): the
 // `deny` side of a STRICT `>` comparison must be NON-strict. With
 // `a == b == 1.0`, `a > b` is false at runtime, so the else branch runs and

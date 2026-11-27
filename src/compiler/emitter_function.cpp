@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "emitter_internal.h"
 
 namespace curlee::compiler
@@ -86,11 +86,16 @@ namespace curlee::compiler
             // likewise one Value (ValueKind::Struct/Enum already carry
             // their own fields/payload — see value.h) in one local slot;
             // no VM change was needed beyond accepting the type name here.
+            // Vec values are likewise one Value in one slot (a shared
+            // handle), so hosted stdlib vec wrappers can run, not only
+            // check. String parameters stay rejected (see compiler_tests:
+            // only the listed types are runnable parameters).
             const bool scalar_param = // GCOVR_EXCL_LINE: decl head
                 p.type.name == "Int" || p.type.name == "Bool" ||
                 p.type.name == "F32" || p.type.name == "F64" ||
                 p.type.name == "U8" || p.type.name == "U16" ||
           p.type.name == "U32" || p.type.name == "U64" || // GCOVR_EXCL_BR_LINE
+                p.type.name == "Vec" ||
                 structs_.contains(p.type.name) || // GCOVR_EXCL_BR_LINE
                 enum_names_.contains(p.type.name);
             // `&[T; N]` / `&mut [T; N]` (this ticket): the VM already passes

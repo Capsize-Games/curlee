@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for type_check.cpp uncovered clusters (stale-rank 4):
 // signatures, fields, calls and literal checking.
 #include <cstdlib>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 10 (final residual) for parser + lexer + dumper:
 // ast_walk.h for_each_subexpr over every Expr variant, including
 // GroupExpr and StringExpr (the walk_count residual arms) and the

@@ -23,9 +23,16 @@ def gen_expr(rng: random.Random, depth: int) -> str:
     return expr
 
 
+def non_negative_int(value: str) -> int:
+    count = int(value)
+    if count < 0:
+        raise argparse.ArgumentTypeError("--count must not be negative")
+    return count
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--count", type=int, default=500)
+    parser.add_argument("--count", type=non_negative_int, default=500)
     parser.add_argument("--seed", type=int, default=1337)
     parser.add_argument("--out", type=Path, default=Path("tests/correct_samples"))
     # `training_data.txt` is a generated export; repository policy keeps it untracked (gitignored).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `/`/`%` truncate toward zero (C11 6.5.5), matching the VM and codegen —
 // not Z3's own Euclidean div/mod. The sign-combination table cross-checking

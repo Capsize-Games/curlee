@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 12 for type_check.cpp (364 uncovered): top clusters
 // collect_globals, type_from_ast, collect_structs_and_enums,
 // CallExpr, GhostLet/Assign/Let and constant index bounds.

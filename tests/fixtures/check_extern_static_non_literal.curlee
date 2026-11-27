@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #297: extern statics are validated exactly like `static` — the
 // initializer must be a compile-time literal. A non-literal initializer would

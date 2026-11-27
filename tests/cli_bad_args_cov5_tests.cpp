@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for CLI --stdlib-root forms, empty check --define=, and
 // JSON diagnostics rendering: escapable file names, duplicate-const

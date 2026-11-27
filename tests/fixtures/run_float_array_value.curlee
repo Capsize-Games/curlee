@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #310: the computed float-array value is observable — `main` returns
 // an F64 expression over F64/F32 array reads, so `curlee run` prints
 // `curlee run: result 4.75`.

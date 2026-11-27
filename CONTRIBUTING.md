@@ -100,14 +100,23 @@ replace that boundary with a release-enabled check and add a regression test.
   match the existing history.
 - CI must pass: debug+release build/test, coverage gate, quality audit,
   golden/orphan checks and the Curlee quality checks.
-- For agent-driven changes: see `.github/copilot-instructions.md` and the
-  prompts in `.github/prompts/`.
+- For agent-driven changes: follow the code style, tests and coverage
+  rules in this file; agent-specific instruction files are not published.
 
-## License
+## License and contributions (DCO)
 
-This is a private repository. Contributions require authorization from
-Capsize LLC and a separate written agreement covering their use. See
-`LICENSE` and `LICENSE_SCOPE.md`.
+Curlee is licensed under the Apache License, Version 2.0; see `LICENSE`,
+`NOTICE`, and `LICENSE_SCOPE.md`. Contributions are accepted under the
+Developer Certificate of Origin (DCO): by submitting a contribution you
+certify the DCO and license it on the same Apache-2.0 terms as the project
+(inbound = outbound). No separate contributor license agreement (CLA) or
+written agreement is required.
+
+Sign off every commit with `git commit -s`, which adds a line like:
+
+    Signed-off-by: Your Name <you@example.com>
+
+Commits without a `Signed-off-by` line may be asked to be resent with one.
 
 ## Repository administration
 

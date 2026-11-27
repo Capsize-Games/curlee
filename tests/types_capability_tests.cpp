@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Capability confinement, issue #345 phase 1: the isolation unit is a
 // source module and authority crosses a unit boundary only through an
 // explicit `cap` parameter or return type. Stored capabilities (struct

@@ -1,4 +1,4 @@
-# Canonical issue-label set for w4ffl35/curlee.
+# Canonical issue-label set for Capsize-Games/curlee.
 #
 # Apply these names verbatim when triaging. The triage step is
 # documented in docs/governance-plan.md ("First contribution
@@ -27,6 +27,12 @@
 - name: type:task
   description: Bounded change with acceptance checks.
   color: 0075ca
+- name: type:feature
+  description: Proposed new behavior; applied by the feature-request form.
+  color: 0075ca
+- name: status:needs-info
+  description: Waiting on a reproducer or detail from the reporter.
+  color: fbca04
 - name: status:ready
   description: Reproduced and scoped; awaiting a contributor.
   color: 0e8a16

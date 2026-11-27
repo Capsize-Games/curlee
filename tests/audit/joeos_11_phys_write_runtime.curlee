@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 11 (issue #285): runtime-address
 // physical memory WRITES. Mirrors fb.c's pixel-write half: the framebuffer

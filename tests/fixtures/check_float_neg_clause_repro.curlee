@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 soundness regression (executed false proof #4, the
 // negation role bug): `prove(!A)` was set to `deny(A)`, which is only a
 // NECESSARY consequence of `!A`, never a sufficient one. The two literals

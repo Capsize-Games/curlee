@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Gap tests for src/lsp/lsp.cpp: the lexer-error arm of
 // collect_diagnostics, multi-argument predicate calls (lines

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -78,7 +79,12 @@ struct Reader
     const std::vector<std::uint8_t>& in;
     std::size_t pos = 0;
 
-    [[nodiscard]] bool has(std::size_t n) const { return pos + n <= in.size(); }
+    [[nodiscard]] bool has(std::size_t n) const
+    {
+        // `pos` never exceeds the input size, so this cannot wrap the
+        // way `pos + n <= in.size()` does for a hostile length field.
+        return n <= in.size() - pos;
+    }
 
     [[nodiscard]] std::optional<std::uint8_t> read_u8()
     {
@@ -285,7 +291,11 @@ static std::variant<std::vector<curlee::source::Span>, ChunkDecodeError>
 read_spans(Reader& r, bool v1, std::size_t count)
 {
     std::vector<curlee::source::Span> spans;
-    spans.reserve(count);
+    // Never reserve from the unvalidated count: each span still needs
+    // 8 (v1) or 16 (v2) input bytes, which bounds what can follow.
+    const std::size_t max_spans =
+        (r.in.size() - r.pos) / (v1 ? 8 : 16) + 1;
+    spans.reserve(std::min(count, max_spans));
     for (std::size_t i = 0; i < count; ++i)
     {
         auto span = read_span(r, v1);
@@ -379,7 +389,8 @@ static std::variant<std::vector<Value>, ChunkDecodeError>
 read_constants(Reader& r, bool v1, std::size_t count)
 {
     std::vector<Value> constants;
-    constants.reserve(count);
+    // As in read_spans: every constant needs at least one input byte.
+    constants.reserve(std::min(count, r.in.size() - r.pos + 1));
     for (std::size_t i = 0; i < count; ++i)
     {
         auto value = read_constant(r, v1);

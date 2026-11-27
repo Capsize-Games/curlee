@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 8 (other files): both-arm tests for REACHABLE
 // branches in include/curlee/types/type.h,
 // src/types/type_check_helpers.h, src/verification/total_expr_pred.cpp

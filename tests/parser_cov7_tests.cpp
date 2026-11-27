@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round2 for parser.cpp top uncovered functions:
 // parse_stmt, parse_primary, parse_function, parse_call,
 // parse_pred_primary, parse_static_decl and parse_type.

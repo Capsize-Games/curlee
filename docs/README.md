@@ -5,10 +5,16 @@ been migrated into the repository; see [the migration provenance](wiki-migration
 for the source revision and author of each imported page. The wiki is no longer
 the documentation authority.
 
+The tables below are a curated index, not an exhaustive listing: the
+published documentation site's navigation (see `mkdocs.yml` at the
+repository root) is the canonical complete index of this directory.
+
 ## Current references
 
 | Page | Purpose |
 | --- | --- |
+| [`Getting-Started.md`](Getting-Started.md) | Build dependencies, configure/build, install, and first `check`/`run` commands |
+| [`adoption-roadmap.md`](adoption-roadmap.md) | Public adoption roadmap: fragment growth, external validation, downstream integration |
 | [`Stability-and-Supported-Fragment.md`](Stability-and-Supported-Fragment.md) | Implemented language and target support |
 | [`Language-Syntax.md`](Language-Syntax.md) | Syntax reference |
 | [`Verification-Scope.md`](Verification-Scope.md) | What verification proves and the limits of its logic |
@@ -20,6 +26,10 @@ the documentation authority.
 | [`verification-roadmap.md`](verification-roadmap.md) | Use case, scope rules, and tracked verification work |
 | [`Assurance-Registry.md`](Assurance-Registry.md) | Trusted components outside proofs, with owners and re-checks |
 | [`governance-plan.md`](governance-plan.md) | Maintainer decisions that remain open |
+| [`open-source-launch-architecture.md`](open-source-launch-architecture.md) | Open-source launch architecture and licensing decisions |
+| [`open-source-scrub-manifest.md`](open-source-scrub-manifest.md) | Pre-publication scrub manifest: what was removed or rewritten and why |
+| [`good-first-issues.md`](good-first-issues.md) | Bounded starter tasks for new contributors |
+| [`../THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md) | Third-party notices and license attributions |
 
 ## In-repository guides
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for equiv bound-variable parsing (parser.cpp): every arm
 // of the forall header, both outcomes each.
 #include <cstdlib>

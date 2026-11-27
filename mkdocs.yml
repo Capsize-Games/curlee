@@ -1,0 +1,181 @@
+# Curlee — MkDocs configuration (Read the Docs, W6)
+# Source of truth for https://curlee.readthedocs.io (once the RTD project is
+# registered — see .readthedocs.yaml and the W6 report for the owner UI steps).
+# Nav is built from the real maintained files under docs/ (see docs/README.md).
+# docs/archive/ (frozen wiki snapshot) is excluded from the build entirely.
+
+site_name: Curlee
+site_description: >-
+  Curlee is a C++23 verification-first language: contracts, loop invariants and
+  solver-checked bounds, compiled to a VM and freestanding native targets.
+site_author: Curlee contributors
+repo_url: https://github.com/Capsize-Games/curlee
+repo_name: GitHub
+# Branch shown by Material's "Edit this page" links. The repo's integration
+# branch is `master` (per .github/workflows/ci.yml).
+edit_uri: edit/master/docs/
+
+docs_dir: docs
+site_dir: site
+use_directory_urls: true
+
+# Frozen wiki snapshot under docs/archive/ is preserved in git for provenance
+# (see docs/wiki-migration-history.md) but is not published: it duplicates the
+# maintained top-level pages and uses legacy wiki link syntax.
+exclude_docs: |
+  archive/**
+  requirements.txt
+
+# Legacy content links to repository files outside docs/ (../CONTRIBUTING.md,
+# ../plans/…, ../src/…) and to the frozen archive snapshot. Those targets are
+# valid on GitHub but MkDocs cannot resolve them inside docs/, so link
+# validation for them is downgraded to info: --strict still fails on nav
+# errors and on any new warning from the maintained tree, while the
+# pre-existing cross-boundary links are reported (see scripts/docs_build.sh)
+# rather than silently hidden or rewritten here. Nav correctness stays at
+# warn so a typo'd nav entry breaks the strict build.
+validation:
+  nav:
+    not_found: warn
+    absolute_links: info
+    omitted_files: info
+  links:
+    not_found: info
+    absolute_links: info
+    unrecognized_links: info
+    anchors: info
+
+theme:
+  name: material
+  language: en
+  palette:
+    # Automatic light/dark following the OS, with a manual toggle.
+    - media: "(prefers-color-scheme)"
+      toggle:
+        icon: material/brightness-auto
+        name: Switch to light mode
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.expand
+    - navigation.top
+    - search.suggest
+    - search.highlight
+    - content.code.copy
+    - content.code.annotate
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+      toc_depth: 3
+  - pymdownx.arithmatex:
+      generic: true
+  - pymdownx.betterem:
+      smart_enable: all
+  - pymdownx.caret
+  - pymdownx.details
+  - pymdownx.emoji:
+      emoji_generator: !!python/name:material.extensions.emoji.to_svg
+      emoji_index: !!python/name:material.extensions.emoji.twemoji
+  - pymdownx.highlight:
+      anchor_linenums: true
+      line_spans: __span
+      pygments_lang_class: true
+  - pymdownx.inlinehilite
+  - pymdownx.keys
+  - pymdownx.mark
+  - pymdownx.smartsymbols
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true
+  - pymdownx.tilde
+
+plugins:
+  - search:
+      lang: en
+
+extra:
+  social:
+    - icon: fontawesome/brands/github
+      link: https://github.com/Capsize-Games/curlee
+
+# Every path below was verified against `ls docs/*.md` (42 maintained files).
+# Filenames containing parentheses are single-quoted YAML strings.
+# Homepage is the maintained docs index (docs/README.md -> served at /);
+# docs/Home.md is kept in nav as the legacy wiki landing stub.
+nav:
+  - Start Here:
+      - Documentation Home: README.md
+      - Getting Started: Getting-Started.md
+      - Glossary: Glossary.md
+      - Home (legacy): Home.md
+  - Language & Execution:
+      - Stability and Supported Fragment: Stability-and-Supported-Fragment.md
+      - Language Syntax: Language-Syntax.md
+      - Syntax Principles: Syntax-Principles.md
+      - Modules and Imports (overview): Modules-and-Imports.md
+      - Modules and Imports (reference): modules.md
+      - Running Programs: Running-Programs.md
+      - Stdlib and Capabilities: Stdlib-and-Capabilities.md
+  - Verification:
+      - Verification Scope: Verification-Scope.md
+      - Verification Roadmap: verification-roadmap.md
+      - Contract Language: contract-language.md
+      - Loop Contracts: loop-contracts.md
+      - Fuel Contracts: fuel-contracts.md
+      - Address-of (addr_of): addr-of.md
+      - Assurance Registry: Assurance-Registry.md
+  - Bundles & Platform:
+      - Bundles: Bundles.md
+      - Bundle Distribution: bundle-distribution.md
+      - Platform Support: platform-support.md
+  - Tooling & Quality:
+      - Language Server (LSP): LSP.md
+      - Python Runner Protocol: Python-Runner-Protocol.md
+      - Quality Checks: quality-checks.md
+      - Quality and Datasets: Quality-and-Datasets.md
+      - Compiler Test Inventory: compiler-test-inventory.md
+      - C++ Maintainability: cpp-maintainability.md
+      - C++23 Best Practices: cpp23-best-practices.md
+      - C++23 Code Quality Standards: 'C++23-Code-Quality-Standards.md'
+      - LLM System Prompt: llm-system-prompt.md
+  - Project:
+      - Governance Plan: governance-plan.md
+      - Open-Source Launch Architecture: open-source-launch-architecture.md
+      - Open-Source Scrub Manifest: open-source-scrub-manifest.md
+      - Good First Issues: good-first-issues.md
+      - Adoption Roadmap: adoption-roadmap.md
+      - Release Checklist and Versioning: Release-Checklist-and-Versioning.md
+      - RC Validation Report v1.0.0-rc1: RC-Validation-Report-v1.0.0-rc1.md
+      - Wiki Migration History: wiki-migration-history.md
+  - Proposals & Future Designs:
+      - AI-Native Vision: AI-Native-Vision.md
+      - Linear Types (Future): 'Linear-Types-(Future).md'
+      - LSP UX (Future): 'LSP-UX-(Future).md'
+      - Ontology (Future): 'Ontology-(Future).md'
+      - Python Interop (Future): 'Python-Interop-(Future).md'
+      - Structured Data (Future): 'Structured-Data-(Future).md'
+      - Tensor IR (Future): 'Tensor-IR-(Future).md'

@@ -1,7 +1,8 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <curlee/lexer/token.h>
 #include <curlee/source/span.h>
 #include <memory>

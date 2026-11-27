@@ -6,37 +6,56 @@ on:
       - "v*"
   workflow_dispatch:
 
+# Least privilege by default; only the artifact job that publishes a
+# release, generates an SBOM and attests provenance gets write scopes.
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
-  CMAKE_BUILD_PARALLEL_LEVEL: "1"
-  CTEST_PARALLEL_LEVEL: "1"
+  CMAKE_BUILD_PARALLEL_LEVEL: "2"
+  CTEST_PARALLEL_LEVEL: "2"
 
 defaults:
   run:
-    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+    shell: bash
 
 jobs:
   release-preflight:
     name: Release preflight (debug test + smoke + coverage)
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+      - name: Verify tag matches CMake version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(sed -n 's/^project(curlee VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          test -n "$version" || { echo "could not parse project version" >&2; exit 1; }
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match CMake project version $version" >&2
+            exit 1
+          fi
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ clang clang-format gcovr pkg-config \
+            ripgrep libz3-dev
+
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ clang-format clang clang++ gcovr pkg-config rg; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
           test -r /usr/include/z3.h
           pkg-config --exists z3
@@ -53,27 +72,49 @@ jobs:
       - name: Smoke (debug + release)
         run: bash scripts/smoke.sh --both
 
+      - name: Coverage gate override notice
+        if: vars.CURLEE_COVERAGE_OVERRIDE == 'true'
+        run: echo "::warning::Coverage gate skipped under owner-instructed override (CURLEE_COVERAGE_OVERRIDE=true); see docs/Release-Checklist-and-Versioning.md"
+
       - name: Coverage gate
+        if: vars.CURLEE_COVERAGE_OVERRIDE != 'true'
         run: bash scripts/coverage.sh --fail-under 100 --fail-under-branch 100 --fail-under-function 100
 
   linux-release-artifacts:
     name: Build linux-release artifacts
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
     needs: [release-preflight]
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+      - name: Verify tag matches CMake version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="$(sed -n 's/^project(curlee VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
+          test -n "$version" || { echo "could not parse project version" >&2; exit 1; }
+          if [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match CMake project version $version" >&2
+            exit 1
+          fi
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ clang clang-format pkg-config \
+            ripgrep libz3-dev
+
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ clang-format clang clang++ pkg-config rg; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
           test -r /usr/include/z3.h
           pkg-config --exists z3
@@ -88,7 +129,6 @@ jobs:
         run: bash scripts/smoke.sh --preset linux-release --skip-build
 
       - name: Package
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
         run: |
           set -euo pipefail
 
@@ -97,10 +137,11 @@ jobs:
 
           mkdir -p dist
           cp -v "build/linux-release/curlee" "dist/curlee"
+          cp -v LICENSE NOTICE THIRD_PARTY_NOTICES.md "dist/"
           chmod +x "dist/curlee"
 
           tarball="curlee-${tag}-linux-${arch}.tar.gz"
-          tar -C dist -czf "dist/${tarball}" curlee
+          tar -C dist -czf "dist/${tarball}" curlee LICENSE NOTICE THIRD_PARTY_NOTICES.md
 
           (cd dist && sha256sum "${tarball}" curlee > SHA256SUMS.txt)
 
@@ -126,7 +167,7 @@ jobs:
 
           ## Artifacts
 
-          Built from the CMake preset `linux-release` on the repository-scoped workstation runner (Linux x86_64).
+          Built from the CMake preset `linux-release` on a GitHub-hosted `ubuntu-24.04` runner (Linux x86_64).
 
           ### Checksums (SHA-256)
 
@@ -154,14 +195,16 @@ jobs:
           PY
 
       - name: Generate SBOM (SPDX JSON)
-        uses: anchore/sbom-action@v0
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0
         with:
           path: dist
           format: spdx-json
           output-file: dist/SBOM.spdx.json
 
       - name: Attest build provenance
-        uses: actions/attest-build-provenance@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/attest-build-provenance@96b4a1ef7235a096b17240c259729fdd70c83d45 # v2
         with:
           subject-path: |
             dist/curlee
@@ -169,8 +212,40 @@ jobs:
             dist/SHA256SUMS.txt
             dist/SBOM.spdx.json
 
+      - name: Upload dispatch artifacts (no SBOM/attestation)
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: curlee-${{ github.ref_name }}-linux
+          path: |
+            dist/curlee
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+            dist/RELEASE_NOTES.md
+            dist/LICENSE
+            dist/NOTICE
+            dist/THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+
+      - name: Upload release artifacts
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: curlee-${{ github.ref_name }}-linux
+          path: |
+            dist/curlee
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
+            dist/SBOM.spdx.json
+            dist/RELEASE_NOTES.md
+            dist/LICENSE
+            dist/NOTICE
+            dist/THIRD_PARTY_NOTICES.md
+          if-no-files-found: error
+
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           body_path: dist/RELEASE_NOTES.md
           files: |
@@ -178,4 +253,7 @@ jobs:
             dist/*.tar.gz
             dist/SHA256SUMS.txt
             dist/SBOM.spdx.json
+            dist/LICENSE
+            dist/NOTICE
+            dist/THIRD_PARTY_NOTICES.md
           fail_on_unmatched_files: true

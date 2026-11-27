@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 8 for src/parser/parser.cpp and
 // src/parser/parser_dumper_stmt.cpp. Each case drives both arms of a
 // genuine source-level branch left uncovered in the gcovr branch

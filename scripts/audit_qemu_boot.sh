@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 #
 # QEMU boot smoke for the joeos port-readiness audit fixtures
 # (see plans/joeos-port-readiness.md).

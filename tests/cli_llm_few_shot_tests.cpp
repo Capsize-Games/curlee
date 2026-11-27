@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // The `examples/llm-few-shot/` teaching set keeps passing `curlee
 // check` and `curlee check --strict-loops` (issue #325): agent workers

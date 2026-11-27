@@ -27,11 +27,10 @@ gate verdict comes from the completing run under the guard:
 ctest 308/308, then gcovr at 100.0%/100.0%/100.0%
 (line/function/branch), exit 0 (see “Full CTest suite run”).
 
-`build` is a symlink to
-`/media/joe/Megatron/curlee-agent-builds/20261022/integration/build`;
+`build` is a local build directory;
 `build/linux-debug-coverage` is the `linux-debug-coverage` CMake
 preset (Ninja, Debug, `--coverage`); `build/linux-debug` is the
-`linux-debug` preset. No source or `KANBAN.md` files were edited
+`linux-debug` preset. No source files were edited
 for this inventory.
 
 ## CTest suites (build/linux-debug-coverage)
@@ -253,7 +252,7 @@ branch and function coverage, including
   the new binaries until its next configure.
 - CI confirmation of the gate pass is not verified
   here; only the local real-gate run was executed.
-- No `src/`, `tests/` or `KANBAN.md` files were
+- No `src/` or `tests/` files were
   edited for this inventory; the only edit is this
   document. The working tree's pre-existing
   `CMakeLists.txt` modification, modified

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Focused VM coverage for the F32/F64 opcodes (issue #305 phase F2). The F2
 // verification review found that the committed suite never exercised F32 `-`,

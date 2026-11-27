@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 void run_cost_model_case_group_1();
 void run_cost_model_case_group_2();
 void run_cost_model_case_group_3();

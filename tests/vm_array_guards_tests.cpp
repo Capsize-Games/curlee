@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cstdlib>
 #include <curlee/vm/bytecode.h>
 #include <curlee/vm/vm.h>

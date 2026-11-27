@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #278 expected-fail: arrays are freestanding-local `let` bindings only
 // in the MVP; they cannot be struct fields (no value-copy of arrays yet).

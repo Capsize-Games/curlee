@@ -4,7 +4,7 @@
   "description": "Syntax highlighting and editor configuration for the Curlee programming language.",
   "version": "0.1.0",
   "publisher": "w4ffl35",
-  "license": "SEE LICENSE IN LICENSE",
+  "license": "Apache-2.0",
   "engines": {
     "vscode": "^1.85.0"
   },

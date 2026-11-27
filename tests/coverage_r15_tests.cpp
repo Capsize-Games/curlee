@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 15: the one remaining counted function,
 // Verifier::declare_struct_array_var (checker.cpp). Direct calls
 // drive it with a registered struct, an unknown struct, the

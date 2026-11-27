@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for deps lockfile parser edges: unknown keys are ignored,
 // empty import hashes are rejected, blank/junk lines and empty CSV

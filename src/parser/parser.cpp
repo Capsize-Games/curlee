@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "parser_dumper.h"
 #include "parser_helpers.h"
 #include <cassert>
@@ -1614,15 +1614,15 @@ class Parser
     {
         if (name == "U8")
         {
-            return 255;
+            return std::numeric_limits<std::uint8_t>::max();
         }
         if (name == "U16")
         {
-            return 65535;
+            return std::numeric_limits<std::uint16_t>::max();
         }
         if (name == "U32")
         {
-            return 4294967295ULL;
+            return std::numeric_limits<std::uint32_t>::max();
         }
         return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined template/variant branch artifact; no distinct source arm
     }

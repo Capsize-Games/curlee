@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: Apache-2.0
+# Gitleaks config for the public-launch secret gate.
+# Working tree:  gitleaks dir --config .gitleaks.toml --redact --verbose .
+# Full history (launch gate, publish-blocking):
+#   gitleaks git --config .gitleaks.toml --redact --verbose .
+# On a true finding: rotate the credential first. Never rewrite history
+# as a substitute for rotation; history rewrite is not authorized.
+title = "curlee"
+
+[[rules]]
+id = "aws-access-key"
+regex = '''AKIA[0-9A-Z]{16}'''
+
+[[rules]]
+id = "github-token"
+regex = '''(ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}'''
+
+[[rules]]
+id = "github-pat"
+regex = '''github_pat_[A-Za-z0-9_]{20,}'''
+
+[[rules]]
+id = "private-key"
+regex = '''-----BEGIN [A-Z ]*PRIVATE KEY-----'''
+
+[[rules]]
+id = "slack-token"
+regex = '''xox[bpas]-[A-Za-z0-9-]{10,}'''
+
+[[rules]]
+id = "generic-api-key"
+regex = '''(?i)(api[_-]?key|secret|password|passwd|token)\s*[:=]\s*['"][A-Za-z0-9_./+=-]{16,}['"]'''
+
+[allowlist]
+description = "Example/placeholder shapes only; no real credential may be allowlisted."
+regexes = ['''(0{16,}|example|placeholder|changeme|xxxx|redacted)''']

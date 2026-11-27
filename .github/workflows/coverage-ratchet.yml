@@ -7,40 +7,46 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
-  # Overridden per-run by the "Use all CPUs" step below; these are
-  # fallback defaults. run_limited.py aborts (exit 75) on swap growth,
-  # so full parallelism cannot freeze the runner.
-  CMAKE_BUILD_PARALLEL_LEVEL: "1"
-  CTEST_PARALLEL_LEVEL: "1"
+  CMAKE_BUILD_PARALLEL_LEVEL: "2"
+  CTEST_PARALLEL_LEVEL: "2"
 
 defaults:
   run:
-    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+    shell: bash
 
 jobs:
   coverage-ratchet:
     name: Coverage ratchet
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Prepare build storage
         id: prepare
-        run: bash scripts/prepare_build_storage.sh
+        run: mkdir -p build/coverage
 
       - name: Use all CPUs for build and test
         run: |
           printf 'CMAKE_BUILD_PARALLEL_LEVEL=%s\n' "$(nproc)" >> "$GITHUB_ENV"
           printf 'CTEST_PARALLEL_LEVEL=%s\n' "$(nproc)" >> "$GITHUB_ENV"
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ gcovr pkg-config ripgrep libz3-dev
+
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ gcovr pkg-config rg; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
           test -r /usr/include/z3.h
           pkg-config --exists z3
@@ -50,7 +56,7 @@ jobs:
 
       - name: Upload coverage summary
         if: ${{ always() && steps.prepare.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: coverage-summary
           path: |

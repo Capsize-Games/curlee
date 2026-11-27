@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #297: `run` (VM bytecode) must reject extern statics exactly like
 // extern functions and array statics — the VM has no external code/linker, so

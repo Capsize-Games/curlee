@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `curlee check --strict-loops` / `curlee build`'s runtime narrowing
 // guard for U8: a loop-carried value stored into an unsigned array

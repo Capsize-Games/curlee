@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Positive control for the strict-margin fix (issue #305 phase F3): the
 // NON-strict `>=` / `<=` margins are unchanged by the correction, so a contract
 // that verified before still verifies. Any change here would mean the

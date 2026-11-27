@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Unit tests for the strict `.npy` reader (issue #311 / #306 track 1, phase I-A).
 //

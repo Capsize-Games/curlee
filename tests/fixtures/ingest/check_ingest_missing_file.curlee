@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §4.3: a missing blob is a hard error naming the path as written:
 //   ingest: cannot open 'does_not_exist.npy'

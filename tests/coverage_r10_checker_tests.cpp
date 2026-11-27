@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 10 (FINAL residual, checker + verification rest):
 // reachable arms left uncovered in the fresh gcovr JSON
 // (/tmp/r10/checker_before.json, coverage.sh filters, full ctest).

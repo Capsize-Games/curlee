@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <curlee/verification/contract_static_mentions.h>
 #include <memory>
 #include <string_view>

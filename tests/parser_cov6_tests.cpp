@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for parser.cpp uncovered clusters (stale-rank 1):
 // array literals, ingest forms, contracts and statement errors.
 #include <cstdlib>

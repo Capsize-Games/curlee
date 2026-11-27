@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 (issue #306 track 1, phase I-A): the `.npy` round trip. `w` is a
 // module-level static array initialised from the checked-in `|u1` blob

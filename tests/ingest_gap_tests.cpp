@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Gap tests for src/resolver/ingest.cpp. Every case drives the public
 // apply_ingest entry with a forged AST: the parser rejects these shapes

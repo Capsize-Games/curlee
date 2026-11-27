@@ -1,4 +1,4 @@
-/* SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+/* SPDX-License-Identifier: Apache-2.0
  *
  * curlee x86-64 kernel linker script (linker.ld)
  *

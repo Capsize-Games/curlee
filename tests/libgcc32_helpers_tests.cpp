@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Host unit tests for the bundled 32-bit libgcc-ABI helpers
 // (runtime/libgcc32_helpers.c, issue #288).

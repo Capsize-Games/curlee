@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 3 for checker.cpp. Targets (uncovered lines in
 // /tmp/uncovered/checker.txt):
 //  - lower_expr visit (L3567 lambda): UnaryExpr-attributed lines

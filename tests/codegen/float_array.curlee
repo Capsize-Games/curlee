@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #310: fixed-size float arrays in the freestanding C target (x86_64).
 // `[F64; N]` lowers to `double name[N]` and `[F32; N]` to `float name[N]`;

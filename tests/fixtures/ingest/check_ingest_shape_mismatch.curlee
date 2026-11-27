@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §4.1: the declared `[T; N]` is authoritative for shape and the blob
 // for data; a mismatch is a hard error naming both sides:

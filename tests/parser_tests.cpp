@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
@@ -600,6 +600,38 @@ static void check_state_predicate_parses()
     }
 }
 
+// Truncated and otherwise malformed programs must produce a parse
+// diagnostic, never crash or silently parse as a shorter program. An
+// empty program is the one exception: it parses to an empty Program.
+static void check_truncated_programs_rejected()
+{
+    if (!parse_fails_with("fn", "expected function name"))
+    {
+        fail("expected a lone 'fn' to be rejected");
+    }
+    if (!parse_fails_with("fn main() -> Int {", "expected '}' to end block"))
+    {
+        fail("expected an unterminated function body to be rejected");
+    }
+    if (!parse_fails_with("fn main() -> Int { return 1 }", "expected ';' after return statement"))
+    {
+        fail("expected a missing return semicolon to be rejected");
+    }
+    if (!parse_fails_with("fn main() -> Int { let x: Int = ; return x; }", "expected expression"))
+    {
+        fail("expected a missing let initializer to be rejected");
+    }
+    if (!parse_fails_with("import ;\nfn main() -> Int { return 0; }", "expected module name after 'import'"))
+    {
+        fail("expected an empty import path to be rejected");
+    }
+    const auto prog = parse_ok("", "empty program");
+    if (!prog.functions.empty() || !prog.structs.empty() || !prog.enums.empty())
+    {
+        fail("expected an empty program to have no declarations");
+    }
+}
+
 // Array-length constant errors: too large, overflow, and bad factors.
 void run_parser_added_cases();
 void check_for_induction_assignment_cases();
@@ -620,6 +652,7 @@ int main()
     check_equiv_decl_parses_milestones();
     check_interface_decl_parses();
     check_state_predicate_parses();
+    check_truncated_programs_rejected();
     run_parser_added_cases();
 
     auto expect_parse_error_contains = [](const std::string& src, const std::string& needle)

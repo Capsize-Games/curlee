@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 12 (issue #286): address-of a
 // Curlee-owned fixed-size array, round-tripped through the runtime phys

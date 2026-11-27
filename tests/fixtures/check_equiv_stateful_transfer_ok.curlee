@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 fn copy_fwd(src: &[Int; 4], dst: &mut [Int; 4]) -> Unit {
   dst[0] = src[0];
   dst[1] = src[1];

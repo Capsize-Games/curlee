@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §4.1: absolute paths are rejected (no ambient authority; this is a
 // build-time read under the same local-root rule as imports):

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage for the CLI interface-merge region (cli_impl.ipp): every
 // arm of the imported-interface loop, both outcomes each.
 #include <cstdlib>

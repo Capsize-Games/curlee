@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 5 for parser.cpp. The executable statement heads
 // cited below (else, while(true), (void) casts, Stmt{ heads) execute
 // in these programs — proven by the neighbouring continuation lines

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Rank-17 coverage for src/verification/cost_model_helpers.h:
 // recursive_call_in_fuel_graph on a two-function cycle that closes

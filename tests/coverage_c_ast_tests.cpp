@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Worker C rank 14: include/curlee/parser/ast.h builtin-name predicates.
 #include <cstdlib>
 #include <curlee/parser/ast.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 8b(i): how would mb2.c's packed
 // `struct mb2_fb_tag` (u64 addr + 3 x u32 + 2 x u8 at fixed byte offsets) be
@@ -24,16 +24,16 @@ struct Mb2FbTag {
 }
 
 fn main() -> Int {
-  // Decimal (hex only parses in phys/port/write-value positions). The U64
-  // `addr` field cannot be initialized from an Int literal (see items 6a/6b)
-  // — expect "type mismatch in let: expected U64, got Int" once the literal
-  // parses.
+  // Decimal (hex only parses in phys/port/write-value positions). Since
+  // issue #277 the U64 `addr` field DOES widen from an Int literal, so it
+  // type-checks; the U32/U8 fields still do not adapt in struct literals
+  // (unlike Phys.write/port_out*), so this probe still fails `check` with
+  // "field 'pitch' type mismatch: expected U32, got Int" (and likewise for
+  // width/height/bpp/fb_type). The struct LAYOUT question is answered by
+  // the parser/codegen even though the literal initializer is rejected —
+  // see joeos_08b_layout_unsigned.curlee for the passing unsigned form.
   let t: Mb2FbTag = Mb2FbTag{ addr: 4244635648, pitch: 2560, width: 640,
                               height: 480, bpp: 32, fb_type: 1 };
-  // (addr is U64 -> cannot be built from an Int literal; see items 6a/6b.
-  //  This probe's literal will itself fail to type-check unless U64 literals
-  //  adapt; the struct LAYOUT question is answered by the parser/codegen even
-  //  if the literal initializer is rejected — see the report.)
   let p: Int = t.pitch + t.width + t.height + t.bpp + t.fb_type;
   return p;
 }

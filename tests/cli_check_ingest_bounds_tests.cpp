@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Every read of an ingested array assumes `min <= a[j] <= max` from the
 // actual decoded data, not just the declared element kind's own width —

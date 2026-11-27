@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 10 (vm + types + compiler/emitter + codegen):
 // direct both-arm tests for header helpers and VM error arms left
 // after round 9 (fresh gcovr, coverage.sh filters, no rebuild).

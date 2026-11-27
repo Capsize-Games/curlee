@@ -1,13 +1,14 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 6b: can a U64 be constructed from a
 // literal at all? (The vring descriptor's `addr` field is a uint64_t; the
 // driver needs SOME way to make a U64 value.)
 //
-// EXPECTED FAILURE: an Int literal does not adapt to an unsigned declared type
-// in a `let` (the adaptation rules only exist in operator positions, issue
-// #274). Expected error:
-//   "type mismatch in let: expected U64, got Int"
+// WAS an expected failure at audit time ("type mismatch in let: expected
+// U64, got Int"): issue #277 has since landed U64 literal adaptation in
+// `let` initializers (0 <= value < 2^32), so this probe now passes
+// `curlee check`. The `_fail` filename is kept from the original audit;
+// see tests/fixtures/check_u64_widen.curlee for the harness-covered form.
 
 fn main() -> U64 {
   let addr: U64 = 1048576;   // 0x100000

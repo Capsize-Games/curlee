@@ -55,6 +55,21 @@ def test_a_directory_name_or_a_path_excludes() -> None:
     assert not is_excluded(Path("c/e.curlee"), exclude)
 
 
+def test_a_boolean_is_not_a_number(tmp_path: Path) -> None:
+    # TOML `true` parses to Python bool, which isinstance() accepts as int;
+    # it must fall back to the defaults, not become a limit of 1.
+    (tmp_path / "quality.toml").write_text(
+        "[limits]\nfunction_lines = true\nfile_lines = 5.5\n"
+        'line_chars = "wide"\nallowed_literals = [true, 3, 2.5, "x"]\n',
+        encoding="utf-8",
+    )
+    config = load_config(tmp_path)
+    assert config.function_lines == 20
+    assert config.file_lines == 150
+    assert config.line_chars == 79
+    assert config.allowed == {3}
+
+
 def test_all_runs_every_check(tmp_path: Path) -> None:
     source = "fn f() -> Int { return 7; }\n"
     root = project(tmp_path, source, None, "unused.txt")

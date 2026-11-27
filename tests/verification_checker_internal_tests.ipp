@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cstdlib>
 #include <curlee/lexer/token.h>
 #include <curlee/parser/ast.h>
@@ -1410,10 +1410,12 @@ int main()
     }
 
     {
-        // check_obligation: attempt to hit the Unknown branch deterministically via Z3 rlimit.
-        // If Z3 still returns Sat/Unsat, we don't fail the test (to avoid flakiness), but
-        // in practice with an extremely low rlimit and non-linear constraints it should return
-        // Unknown.
+        // check_obligation: hit the Unknown branch deterministically via Z3 rlimit.
+        // An unproven obligation must fail closed: with the resource limit
+        // exhausted the solver returns Unknown and check_obligation emits
+        // the Unknown-suffixed diagnostic (the same forcing technique the
+        // cov11 suite asserts on the bounds/float checkers). Accepting a
+        // silent pass here would hide an Unknown-as-pass regression.
         const curlee::source::Span s{.start = 0, .end = 1};
 
         z3::params p(v.solver_.context());
@@ -1436,10 +1438,15 @@ int main()
         const std::size_t before = v.diags_.size();
         v.check_obligation(pred, ctx, ctx.int_vars.at("x") > 0, s, extra, "unknown branch");
 
-        if (v.diags_.size() > before)
+        if (v.diags_.size() != before + 1)
         {
-            // If we did add a diagnostic, accept either Sat or Unknown branch.
-            (void)v.diags_.back();
+            fail("expected check_obligation to fail closed on solver Unknown");
+        }
+        if (v.diags_.back().message !=
+            "unknown branch (solver returned unknown)")
+        {
+            fail("expected the Unknown-suffixed diagnostic for an "
+                 "unproven obligation");
         }
     }
 
@@ -2984,13 +2991,20 @@ int main()
             make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "opaque_noargs"}));
         // arg is opaque but the call has zero args; expr_is_opaque_read is only true if the
         // arg itself is a read — use a direct read as a synthetic arg with no args stored.
+        const std::size_t before_empty = v.diags_.size();
         v.check_call(call);
-        // With no args, arg_is_opaque stays false, so no diagnostic is expected; this just
-        // exercises the arg-count guard path (line 1022) with the empty-args span fallback.
+        // With no args, arg_is_opaque stays false, so no diagnostic is
+        // expected from the arg-count guard path.
+        if (v.diags_.size() != before_empty)
+        {
+            fail("expected no diagnostic for a call with no arguments");
+        }
         v.functions_.erase("opaque_noargs");
 
-        // Also exercise the arg_count mismatch early-return with an opaque argument present,
-        // which is the path that leads to the empty-args span fallback being compiled.
+        // An opaque argument to a callee with a non-modelled (U32)
+        // parameter cannot be contracted on and must be rejected. The
+        // callee erased above is restored so this call resolves it.
+        v.functions_.insert_or_assign("opaque_noargs", sig);
         curlee::parser::CallExpr call2;
         call2.callee =
             make_expr_ptr(make_expr(s, curlee::parser::NameExpr{.name = "opaque_noargs"}));
@@ -3000,7 +3014,15 @@ int main()
         call2.args.push_back(std::move(read_arg));
         const std::size_t before2 = v.diags_.size();
         v.check_call(call2);
-        (void)before2;
+        if (v.diags_.size() != before2 + 1)
+        {
+            fail("expected an opaque-argument diagnostic for the call");
+        }
+        if (v.diags_.back().message !=
+            "cannot prove call contract on opaque MMIO read argument")
+        {
+            fail("expected the opaque MMIO call-contract diagnostic");
+        }
         v.functions_.erase("opaque_noargs");
     }
 

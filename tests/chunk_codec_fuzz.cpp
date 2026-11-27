@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Fuzz target for the bytecode chunk decoder (decode_chunk).
 // Encoded chunks are untrusted input by design (agents exchange

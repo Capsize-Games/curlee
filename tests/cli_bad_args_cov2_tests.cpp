@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for CLI --define value validation and module const
 // collisions: digit-leading names, uppercase-hex and leading-zero

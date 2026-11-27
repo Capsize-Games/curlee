@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 
 CostResult CostModel::cost_match(
     const MatchStmt& match, const LoweringContext& ctx,

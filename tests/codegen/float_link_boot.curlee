@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Float-kernel qemu boot fixture (issue #314): the F32 arithmetic chain from
 // the issue (all F32 locals, `a * b + c`). The verified VM computes the F32
 // result bits 0x00000000e254d850; an x87 compile (`-mno-sse -mno-sse2`,

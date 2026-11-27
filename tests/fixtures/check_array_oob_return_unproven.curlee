@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression for issue #313: a returned array access must discharge its
 // bounds obligation even when the function has no `ensures` clause.
 

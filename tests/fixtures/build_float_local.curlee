@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // F2 (issue #305): a float local now has a freestanding C representation
 // (`double` for F64), so emitting it succeeds. The x86_64 golden asserts the
 // exact text; the i386 target rejects it (tests/cli_diagnostics/

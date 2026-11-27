@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for float-literal edge arms in the lexer: a float at end
 // of input, a '.' followed by a non-digit, an exponent with no

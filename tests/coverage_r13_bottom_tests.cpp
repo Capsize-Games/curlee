@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 13 (bottom third of checker.cpp, lines >= 6970,
 // plus every remaining uncovered line/function repo-wide):
 // reachable branch arms driven through the public verify API and,

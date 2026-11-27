@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 7b: the EXPRESSIBLE half of the ring
 // buffer — the head/count/index bookkeeping arithmetic with modulo wraparound

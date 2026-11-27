@@ -1,0 +1,54 @@
+name: Feature request
+description: Propose a bounded language, runtime, or tooling change.
+title: "feat: "
+labels: ["type:feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Curlee is verification-first: a feature proposal should say how the
+        new behavior is checked, not only what it computes. Unbounded design
+        proposals are triaged as discussion first; the maintainer may ask for
+        a smaller bounded task (see the bounded task form) before applying
+        `status:ready`.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and motivating example
+      description: The program or workflow that is impossible or awkward today, with a concrete example.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed change and scope
+      description: The smallest change that solves the example, and what it explicitly does not change.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification and acceptance checks
+      description: Positive and negative cases a reviewer can reproduce, including how incorrect use is rejected.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      description: Closest subsystem; the maintainer applies the matching `area:*` label at triage.
+      options:
+        - Compiler (frontend, verification, codegen, CLI)
+        - Runtime (VM, freestanding build, execution)
+        - Standard library or examples
+        - Documentation
+        - Tooling (CI, coverage, quality gates, scripts)
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Existing workarounds or smaller designs, and why they are not enough.
+    validations:
+      required: false

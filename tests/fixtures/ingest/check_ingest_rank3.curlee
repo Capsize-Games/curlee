@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §4.3: Curlee has only 1-D fixed-size arrays (`[T; N]`), so rank 3
 // has no mapping (rank 1 `(N,)` and rank 2 `(R, C)` are accepted):

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // libgcc32_helpers.c — bundled 32-bit libgcc-ABI helpers for the curlee
 // freestanding target (runtime/).

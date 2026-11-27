@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `strict_overflow` (issue #338): the marker is a contract, so it fails
 // closed on signatures outside the verification model.

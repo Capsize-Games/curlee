@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `strict_overflow` (issue #338): a strict ghost function is not expanded,
 // so it proves nothing about its arguments.

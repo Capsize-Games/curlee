@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Worker B (ranks 6-10): predicate_lowering.cpp + cost_model.cpp.
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>

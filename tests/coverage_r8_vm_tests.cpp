@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 8: src/vm/vm.cpp + src/vm/vm_helpers.h both-arm cases.
 // Reachable arms left uncovered in the round-8 gcovr union (/tmp/r8.json):
 // fits_unsigned_element U16/U32 arms (L75/L79), ArrayNew second-operand

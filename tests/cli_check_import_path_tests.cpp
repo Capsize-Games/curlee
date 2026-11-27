@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <array>
 #include <cstdlib>
 #include <curlee/cli/cli.h>
@@ -310,6 +310,166 @@ int main()
         }
         expect_empty(ok.out, "stdout");
         expect_empty(ok.err, "stderr");
+    }
+
+    // check: stdlib vec wrappers take a Vec value (not an Int handle).
+    {
+        const fs::path root =
+            fs::temp_directory_path() / "curlee_cli_tests" /
+            ("check_stdlib_vec_" + std::to_string(pid));
+        const fs::path entry = root / "main.curlee";
+        const fs::path entry_ok = root / "main_ok.curlee";
+
+        std::error_code ec;
+        fs::remove_all(root, ec);
+
+        write_text(entry,
+                   "import std.vec as vec;\n\n"
+                   "fn main() -> Int {\n"
+                   "  return vec.get_int(7, 0);\n"
+                   "}\n");
+
+        write_text(entry_ok,
+                   "import std.vec as vec;\n\n"
+                   "fn main() -> Int {\n"
+                   "  let v: Vec = vec.new_int(4);\n"
+                   "  vec.push_int(v, 7);\n"
+                   "  return vec.get_int(v, 0);\n"
+                   "}\n");
+
+        ::setenv("CURLEE_STDLIB_ROOT", stdlib_v1_root.string().c_str(), 1);
+        const RunResult wrong_type = run_check(entry);
+        const RunResult ok = run_check(entry_ok);
+        const RunResult ran = run_cli({"curlee", "run", entry_ok.string()});
+        ::unsetenv("CURLEE_STDLIB_ROOT");
+
+        if (wrong_type.rc != 1)
+        {
+            die("expected check to fail for invalid stdlib vec argument type");
+        }
+        expect_contains(wrong_type.err, "argument type mismatch for call to 'get_int'");
+
+        if (ok.rc != 0)
+        {
+            die("expected check to succeed when stdlib vec value is provided:\n" + ok.err);
+        }
+        expect_empty(ok.out, "stdout");
+        expect_empty(ok.err, "stderr");
+
+        // The same program must also run: a checked Vec program that the
+        // emitter rejects is a frontend/runtime surface mismatch.
+        if (ran.rc != 0)
+        {
+            die("expected run to succeed for stdlib vec program:\n" + ran.err);
+        }
+        expect_contains(ran.out, "result 7");
+    }
+
+    // check: stdlib rng signatures require explicit cap rng.seeded values.
+    {
+        const fs::path root =
+            fs::temp_directory_path() / "curlee_cli_tests" /
+            ("check_stdlib_rng_" + std::to_string(pid));
+        const fs::path entry = root / "main.curlee";
+        const fs::path entry_ok = root / "main_ok.curlee";
+
+        std::error_code ec;
+        fs::remove_all(root, ec);
+
+        write_text(entry,
+                   "import std.rng as rng;\n\n"
+                   "fn main() -> Int {\n"
+                   "  return rng.next_int(10, 7);\n"
+                   "}\n");
+
+        write_text(entry_ok,
+                   "import std.rng as rng;\n\n"
+                   "fn main(r: cap rng.seeded) -> Int {\n"
+                   "  return rng.next_int(10, r);\n"
+                   "}\n");
+
+        ::setenv("CURLEE_STDLIB_ROOT", stdlib_v1_root.string().c_str(), 1);
+        const RunResult missing_cap = run_check(entry);
+        const RunResult ok = run_check(entry_ok);
+        const RunResult ran = run_cli({"curlee", "run", "--seed", "42", "--cap", "rng.seeded",
+                                       entry_ok.string()});
+        ::unsetenv("CURLEE_STDLIB_ROOT");
+
+        if (missing_cap.rc != 1)
+        {
+            die("expected check to fail for invalid stdlib rng capability argument type");
+        }
+        expect_contains(missing_cap.err, "argument type mismatch for call to 'next_int'");
+
+        if (ok.rc != 0)
+        {
+            die("expected check to succeed when stdlib rng capability value is provided");
+        }
+        expect_empty(ok.out, "stdout");
+        expect_empty(ok.err, "stderr");
+
+        if (ran.rc != 0)
+        {
+            die("expected run to succeed for stdlib rng program:\n" + ran.err);
+        }
+        expect_contains(ran.out, "curlee run: result");
+    }
+
+    // check: stdlib tty signatures require explicit cap io.tty values.
+    {
+        const fs::path root =
+            fs::temp_directory_path() / "curlee_cli_tests" /
+            ("check_stdlib_tty_" + std::to_string(pid));
+        const fs::path entry = root / "main.curlee";
+        const fs::path entry_ok = root / "main_ok.curlee";
+
+        std::error_code ec;
+        fs::remove_all(root, ec);
+
+        write_text(entry,
+                   "import std.tty as tty;\n\n"
+                   "fn main() -> Unit {\n"
+                   "  tty.clear(7);\n"
+                   "  return;\n"
+                   "}\n");
+
+        write_text(entry_ok,
+                   "import std.tty as tty;\n\n"
+                   "fn main(t: cap io.tty) -> Unit {\n"
+                   "  tty.clear(t);\n"
+                   "  tty.write_at(0, 0, \"x\", t);\n"
+                   "  tty.flush(t);\n"
+                   "  return;\n"
+                   "}\n");
+
+        ::setenv("CURLEE_STDLIB_ROOT", stdlib_v1_root.string().c_str(), 1);
+        const RunResult missing_cap = run_check(entry);
+        const RunResult ok = run_check(entry_ok);
+        const RunResult ran = run_cli({"curlee", "run", "--cap", "io.tty", entry_ok.string()});
+        ::unsetenv("CURLEE_STDLIB_ROOT");
+
+        if (missing_cap.rc != 1)
+        {
+            die("expected check to fail for invalid stdlib tty capability argument type");
+        }
+        expect_contains(missing_cap.err, "argument type mismatch for call to 'clear'");
+
+        if (ok.rc != 0)
+        {
+            die("expected check to succeed when stdlib tty capability value is provided");
+        }
+        expect_empty(ok.out, "stdout");
+        expect_empty(ok.err, "stderr");
+
+        // write_at takes a String parameter, which runnable code
+        // intentionally rejects (compiler_tests pins that contract), so
+        // std.tty is check-only today: pin the exact rejection instead
+        // of expecting a run.
+        if (ran.rc == 0)
+        {
+            die("expected run to reject stdlib tty program (String parameter)");
+        }
+        expect_contains(ran.err, "parameter type not supported in runnable code: 'String'");
     }
 
     // check: unsafe rules are enforced for stdlib module implementations.

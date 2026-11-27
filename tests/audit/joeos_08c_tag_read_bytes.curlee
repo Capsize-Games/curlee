@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 8c: the byte-at-a-time workaround for
 // reading a fixed-layout packed struct from a raw physical address, the way

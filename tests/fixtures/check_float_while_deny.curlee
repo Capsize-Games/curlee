@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 soundness regression (the `while` exit path): a loop
 // condition's `deny` side is installed at loop exit, so a strict `>` condition
 // must install the NON-strict deny `r_a - e_a <= r_b + e_b`. With `a == b == 1.0`

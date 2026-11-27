@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // List literals `[e0, e1, ..., eN]` for `let` arrays and for immutable
 // module-level `const` arrays: the literal's length must equal the

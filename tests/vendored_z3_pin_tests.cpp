@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Guards the vendored-Z3 FetchContent fallback (GitHub issue #247):
 // the pin must track a known upstream tag, the clone must stay

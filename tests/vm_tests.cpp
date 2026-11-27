@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cerrno>
 #include <cstdlib>
 #include <curlee/source/span.h>
@@ -2447,6 +2447,20 @@ int main(int argc, char** argv)
         {
             fail("expected print to succeed with io.stdout capability");
         }
+
+        // Near-miss capability spellings must not grant access: matching is
+        // exact, so case variants and padded names stay denied.
+        for (const char* near_miss : {"IO.STDOUT", "io.stdout ", " io.stdout", "io.std"})
+        {
+            VM::Capabilities miss_caps;
+            miss_caps.insert(near_miss);
+            const auto miss = vm.run(chunk, miss_caps);
+            if (miss.ok || miss.error != "missing capability io.stdout")
+            {
+                fail(std::string("expected near-miss capability '") + near_miss +
+                     "' to be denied");
+            }
+        }
     }
 
     {
@@ -2459,6 +2473,14 @@ int main(int argc, char** argv)
         if (res.ok || res.error != "out of fuel")
         {
             fail("expected fuel exhaustion to halt deterministically");
+        }
+
+        // Exact boundary: Constant + Return is two steps, so fuel=2 is
+        // exactly enough and must succeed with the chunk's value.
+        const auto exact = vm.run(chunk, 2);
+        if (!exact.ok || !(exact.value == Value::int_v(1)))
+        {
+            fail("expected fuel exactly covering the chunk to succeed");
         }
     }
 

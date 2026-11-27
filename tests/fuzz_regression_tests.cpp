@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
 #include <cstdint>
 #include <curlee/compiler/emitter.h>
@@ -213,6 +213,24 @@ int main(int argc, char** argv)
     const auto ingest_files = collect_files(root / "ingest");
     const auto chunk_codec_files = collect_files(root / "chunk_codec");
     const auto emitter_files = collect_files(root / "emitter");
+
+    // Anti-vacuous guard: an empty or missing fixture category must fail
+    // loudly instead of passing while exercising nothing.
+    const auto require_nonempty = [&root](const char* name, std::size_t count)
+    {
+        if (count == 0)
+        {
+            std::cerr << "FAIL: no fuzz regression fixtures in " << (root / name) << "\n";
+            std::exit(1);
+        }
+    };
+    require_nonempty("lexer", lexer_files.size());
+    require_nonempty("parser", parser_files.size());
+    require_nonempty("verification", verification_files.size());
+    require_nonempty("vm", vm_files.size());
+    require_nonempty("ingest", ingest_files.size());
+    require_nonempty("chunk_codec", chunk_codec_files.size());
+    require_nonempty("emitter", emitter_files.size());
 
     for (const auto& path : lexer_files)
     {

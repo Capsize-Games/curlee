@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 # Freestanding compile-smoke test for the curlee runtime (runtime/rt.c).
 #
 # Usage:

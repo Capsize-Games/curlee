@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 12 (bottom-half slice): uncovered lines in the
 // second half of src/verification/checker.cpp (from
 // walk_expr_for_obligations at L5223 to the while-loop checkers at

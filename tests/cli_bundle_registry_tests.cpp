@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // End-to-end tests for `curlee bundle publish/install` (issue #251):
 // the local filesystem distribution workflow.

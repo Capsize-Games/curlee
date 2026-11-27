@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // F2 (issue #305): `f32(...)`/`f64(...)` execute in the VM — Int -> F32/F64
 // (round-to-nearest-even), F32 -> F64 widening and the deliberately lossy
 // F64 -> F32 narrowing. `main` returns the computed F32 value.

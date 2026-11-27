@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 13 (top third of checker.cpp): both-arm tests for
 // the phys/port uninterpreted-function caches and dispatchers
 // (phys_write_fn / phys_write_at_fn / port_out_fn,

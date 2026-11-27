@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #297 extern-static handoff — qemu boot smoke stub (handoff_crt0.S)
 //

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Host-visible unit tests for the freestanding runtime's compiler builtins.
 //
 // These exercise the same memset/memcpy/memcmp definitions in runtime/rt.c

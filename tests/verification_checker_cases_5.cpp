@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "verification_checker_test_support.h"
 using namespace checker_test_support;
 void run_added_verification_checker_cases_1();

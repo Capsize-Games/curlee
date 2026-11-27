@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311: every accepted integer element kind round-trips through the VM,
 // including a rank-2 `|u1` blob (row-major flattening) and a negative `<i8`

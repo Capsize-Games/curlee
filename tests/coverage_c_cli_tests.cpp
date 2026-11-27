@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Worker C rank 13: src/cli/cli_impl.ipp bundle-run coverage.
 #include <curlee/bundle/bundle.h>
 #include <curlee/cli/cli.h>

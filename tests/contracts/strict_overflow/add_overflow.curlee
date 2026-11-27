@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `strict_overflow` (issue #338): an unbounded addition is rejected instead
 // of passing silently under the default unbounded-`Int` model.

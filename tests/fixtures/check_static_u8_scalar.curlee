@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #287: unsigned SCALAR statics reject an Int-literal initializer,
 // mirroring the existing `let` rule (`let x: U8 = 0;` is rejected; unsigned

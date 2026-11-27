@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cstdlib>
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>
@@ -474,6 +474,11 @@ int main()
         if (!std::holds_alternative<curlee::diag::Diagnostic>(lowered))
         {
             fail("expected non-linear multiplication to be rejected");
+        }
+        const auto& d = std::get<curlee::diag::Diagnostic>(lowered);
+        if (d.message != "non-linear multiplication is not supported")
+        {
+            fail("unexpected diagnostic for non-linear multiplication");
         }
     }
 

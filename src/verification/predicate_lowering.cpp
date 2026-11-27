@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "predicate_lowering_float.h"
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>

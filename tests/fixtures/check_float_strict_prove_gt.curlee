@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 soundness regression (executed false proof #1): the
 // `prove` margin of a STRICT `>` comparison must itself be strict. `v` is
 // pinned to exactly 0.0, so `result > 0.0` is false at runtime — the VM

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for CLI build/check option edges: the over-deep import
 // chain limit, the extern-boundary note, bare-hex --define values,

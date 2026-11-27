@@ -14,7 +14,7 @@ requirements are in [platform support](platform-support.md).
 | Integer and Boolean expressions | Arithmetic, bitwise operations and comparisons | `tests/codegen/bitwise.curlee`, `scripts/verify_trunc_divmod.sh` |
 | Fixed-size integer arrays | Local and module bindings, indexed reads/writes; reference parameters have separate alias rules | [Contracts](contract-language.md), `scripts/verify_ref_array.sh` |
 | Scalar constants and array list literals | Compile-time constants; a list-initialized `static` remains mutable | `tests/cli_check_const_*`, `tests/cli_check_static_list_tests.cpp` |
-| `F32` and `F64` scalars | VM and x86-64 C emission; float arrays, i386 floats and linked float kernels remain unsupported | [Float design](../plans/issues/10-float-type-verification.md) |
+| `F32` and `F64` scalars | VM and x86-64 C emission; fixed-size float arrays in x86-64 C emission; i386 floats and linked float kernels remain unsupported | [Float design](../plans/issues/10-float-type-verification.md) |
 | Integer `.npy` ingestion | Build-time loading into fixed-size module arrays | `tests/ingest_robustness_tests.cpp`, [ingestion design](../plans/issues/11-constant-array-ingestion.md) |
 | Physical memory, port I/O and extern functions | Freestanding trust boundaries; require the documented capabilities and unsafe context | `tests/audit/`, [execution](Running-Programs.md) |
 | Hosted I/O and containers | Supported VM builtins and standard-library wrappers; unavailable to freestanding C | `stdlib/v1/std/`, `tests/vm_tests.cpp` |

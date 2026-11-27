@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <iostream>
@@ -52,7 +52,7 @@ int main()
             TokenKind::KwFuel,        TokenKind::KwUnsafe,
             TokenKind::KwCap,         TokenKind::KwImport,
             TokenKind::KwAs,          TokenKind::KwPhys,
-            TokenKind::KwInterface,
+            TokenKind::KwState,       TokenKind::KwInterface,
             TokenKind::KwStruct,      TokenKind::KwEnum,
             TokenKind::KwMatch,       TokenKind::KwStatic,
             TokenKind::KwConst,
@@ -176,6 +176,38 @@ int main()
         if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
         {
             fail("expected error for dangling '0x'");
+        }
+    }
+
+    {
+        // A non-hex digit right after `0x` is the same lex error, never a
+        // crash or a silently shortened literal.
+        const std::string src = "0xG";
+        const auto res = lex(src);
+        if (!std::holds_alternative<curlee::diag::Diagnostic>(res))
+        {
+            fail("expected error for '0xG'");
+        }
+        const auto& d = std::get<curlee::diag::Diagnostic>(res);
+        if (d.message.find("invalid hex literal") == std::string::npos)
+        {
+            fail("unexpected diagnostic message for '0xG'");
+        }
+    }
+
+    {
+        // Empty input lexes to a single EOF token (no tokens, no error):
+        // the parser, not the lexer, decides an empty program is valid.
+        const auto res = lex("");
+        if (!std::holds_alternative<std::vector<Token>>(res))
+        {
+            fail("expected success for empty input");
+        }
+        const auto& toks = std::get<std::vector<Token>>(res);
+        expect_token(toks, 0, TokenKind::Eof, "");
+        if (toks.size() != 1)
+        {
+            fail("expected exactly one EOF token for empty input");
         }
     }
 

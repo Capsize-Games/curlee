@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `curlee check --strict-loops` / `curlee build`'s runtime bounds guard:
 // the write-access shapes, plus a correctly-invariant loop that needs

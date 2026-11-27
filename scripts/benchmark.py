@@ -15,10 +15,17 @@ def iter_samples(dirs: list[Path]) -> list[Path]:
     return files
 
 
+def positive_int(value: str) -> int:
+    runs = int(value)
+    if runs < 1:
+        raise argparse.ArgumentTypeError("--runs must be at least 1")
+    return runs
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--curlee", type=Path, default=Path("build/linux-debug/curlee"))
-    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--runs", type=positive_int, default=1)
     parser.add_argument("--dirs", nargs="*", type=Path, default=[Path("tests/run")])
     args = parser.parse_args()
 

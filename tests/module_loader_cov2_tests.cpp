@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for module resolution and dependency-id edges: an
 // ambiguous import across two roots fails with a remove/rename hint,

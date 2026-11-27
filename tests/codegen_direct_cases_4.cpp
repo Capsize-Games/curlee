@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "../src/codegen/codegen_helpers.h"
 #include "codegen_direct_test_support.h"
 

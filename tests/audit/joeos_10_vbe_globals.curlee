@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // JOE OS port-readiness audit — item 10: the vbe_state.c shim's exact shape
 // in pure Curlee (issue #287). kernel/vbe_state.c (gh issue #11) holds the

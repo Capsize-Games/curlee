@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for run/check argument validation: the gfx.window grant
 // hint, the missing-main diagnostic, malformed --fuel values, and

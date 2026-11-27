@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #312: an immutable `ingest`-initialised static array is
 // verifier-visible constant data, while genuinely mutable module state

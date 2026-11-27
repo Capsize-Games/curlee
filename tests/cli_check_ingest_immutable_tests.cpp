@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // An ingested array's content is fixed at compile time (the resolver's
 // ingestion pass is its only writer, and it runs once, before

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §3.2: the VM stores array elements as `int64_t`, so a `<u8` payload
 // value >= 2^63 is not representable on the `curlee run` path:

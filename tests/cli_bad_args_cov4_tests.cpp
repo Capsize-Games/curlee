@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for CLI build path edges: missing --root values, the
 // --root space/= forms, missing/empty --stdlib-root values, and the

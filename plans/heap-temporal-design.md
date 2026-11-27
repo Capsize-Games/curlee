@@ -2,7 +2,7 @@
 
 Deferred from first-image delivery by the owner on October 28, 2026.
 Implementation remains paused; this design is retained as a separate backlog.
-Follow the [deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md).
+Follow the [deployment plan](private deployment plan, retained outside this repository).
 Do not start heap work automatically after slice coverage or discard its plans
 and collateral during the pause.
 

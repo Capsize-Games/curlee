@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 12 (checker branch scope, parallel slice 2):
 // reachable branch arms in src/verification/checker.cpp left partial
 // in the regenerated gcovr JSON (float binary ops, integer bitwise /

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Guards GitHub issue #334 (build once per configuration): the LSP JSON
 // layer and the shared frontend subset must be compiled once per

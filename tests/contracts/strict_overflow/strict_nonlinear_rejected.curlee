@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `strict_overflow` (issue #338): nonlinear multiplication cannot be
 // proved in range, so it fails closed instead of passing silently.

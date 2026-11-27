@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Worker C rank 15: include/curlee/vm/bytecode.h Chunk builders.
 #include <cstdint>
 #include <cstdlib>

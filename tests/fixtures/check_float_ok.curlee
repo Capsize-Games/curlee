@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Floating-point support (issue #305): F32/F64 types resolve, float literals
 // are contextually typed, arithmetic and comparisons type-check, and
 // f32()/f64() are the only conversions. Nothing here needs the verifier to

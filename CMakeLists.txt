@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(curlee VERSION 1.7.1 LANGUAGES C CXX)
+project(curlee VERSION 1.7.4 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 
@@ -1177,6 +1177,28 @@ curlee_add_build_info(curlee_llm_few_shot_tests)
 
 add_test(NAME curlee_llm_few_shot_tests
         COMMAND curlee_llm_few_shot_tests ${CMAKE_SOURCE_DIR}/examples/llm-few-shot)
+
+add_executable(curlee_examples_tests
+  tests/examples_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_examples_tests PRIVATE include)
+target_link_libraries(curlee_examples_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_examples_tests)
+
+add_test(NAME curlee_examples_tests
+        COMMAND curlee_examples_tests ${CMAKE_SOURCE_DIR}/examples)
+
+add_executable(curlee_audit_tests
+  tests/audit_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_audit_tests PRIVATE include)
+target_link_libraries(curlee_audit_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_audit_tests)
+
+add_test(NAME curlee_audit_tests
+        COMMAND curlee_audit_tests ${CMAKE_SOURCE_DIR}/tests/audit)
 
 add_executable(curlee_cli_divmod_guard_tests
   tests/cli_divmod_guard_tests.cpp

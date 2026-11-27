@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for strict-loops-adjacent check shapes: a String `let`
 // inside a loop body still passes plain `check`, and a mutual

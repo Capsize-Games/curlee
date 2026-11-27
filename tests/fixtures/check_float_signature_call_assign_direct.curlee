@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression (issue #305 F1 follow-up FU-2, assignment RHS path): a direct,
 // clause-free float-signature call RHS leaves the Int binding unconstrained and
 // is accepted (the assignment counterpart of

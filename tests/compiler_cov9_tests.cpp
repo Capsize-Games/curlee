@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Round-2 coverage: emitter.cpp + parser_dumper_stmt.cpp residuals.
 // Public APIs only: lexer::lex, parser::parse/dump, compiler::emit_bytecode.
 #include <cstdlib>

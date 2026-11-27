@@ -5,20 +5,31 @@ on:
     branches: ["master"]
   pull_request:
 
+# Least privilege: CI only reads the repository. No secrets are used and
+# nothing here needs a privileged trigger, so fork pull requests are safe.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
-  CMAKE_BUILD_PARALLEL_LEVEL: "1"
-  CTEST_PARALLEL_LEVEL: "1"
+  CMAKE_BUILD_PARALLEL_LEVEL: "2"
+  CTEST_PARALLEL_LEVEL: "2"
 
 defaults:
   run:
-    shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+    shell: bash
 
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.preset }})
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
     env:
       CURLEE_BUILD_VARIANT: ${{ matrix.preset }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     strategy:
       fail-fast: false
       matrix:
@@ -26,23 +37,34 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ clang clang-format pkg-config \
+            ripgrep libz3-dev ccache
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Cache compiler output
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ github.workspace }}/.ccache
+          key: ccache-${{ runner.os }}-${{ matrix.preset }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ runner.os }}-${{ matrix.preset }}-
+
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ clang-format clang clang++ pkg-config rg; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
           test -r /usr/include/z3.h
           pkg-config --exists z3
 
       - name: Configure
-        run: cmake --preset ${{ matrix.preset }}
+        run: cmake --preset ${{ matrix.preset }} -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
         run: cmake --build --preset ${{ matrix.preset }}
@@ -66,21 +88,23 @@ jobs:
     # build curlee -> codegen -> gcc -ffreestanding -fno-builtin -nostdlib -c ->
     # link -> (qemu boot when available, skipped visibly otherwise).
     name: Freestanding target (codegen + link + boot)
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ gcc pkg-config libz3-dev qemu-system-x86
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ gcc pkg-config ld qemu-system-x86_64; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
           test -r /usr/include/z3.h
           pkg-config --exists z3
@@ -100,24 +124,34 @@ jobs:
 
   vendored-z3-build:
     name: Vendored Z3 build (no system Z3)
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     # The FetchContent fallback path is what new contributors hit when they do
     # NOT have libz3-dev installed. CI must prove that path works, otherwise it
     # only ever exercises the system-Z3 setup. Do NOT install libz3-dev here.
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+      - name: Install build tools (no system Z3)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ pkg-config git
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Cache vendored Z3 sources
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: build/linux-debug/_deps
+          key: vendored-z3-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
+          restore-keys: |
+            vendored-z3-${{ runner.os }}-
+
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ pkg-config; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
 
       - name: Configure (force vendored Z3)
@@ -131,22 +165,24 @@ jobs:
 
   coverage-gate:
     name: Coverage Gate (linux-debug-coverage)
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
     if: github.event_name == 'pull_request'
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build g++ gcovr pkg-config ripgrep libz3-dev
 
-      - name: Verify provisioned workstation tools
-        shell: python3 scripts/run_limited.py bash --noprofile --norc -e -o pipefail {0}
+      - name: Verify build tools
         run: |
           set -euo pipefail
           for tool in cmake ninja g++ gcovr pkg-config rg; do
-            command -v "$tool" >/dev/null || { echo "missing workstation tool: $tool" >&2; exit 1; }
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
           done
           test -r /usr/include/z3.h
           pkg-config --exists z3
@@ -157,14 +193,11 @@ jobs:
 
   release-workflow-contract:
     name: Release workflow contract
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Verify release preflight contract
         run: |
@@ -183,14 +216,11 @@ jobs:
 
   compatibility-policy-contract:
     name: Compatibility policy contract
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Verify compatibility policy artifact
         run: |
@@ -246,15 +276,15 @@ jobs:
 
   quality-audit:
     name: Quality audit gate
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Prepare build storage
         id: prepare
-        run: bash scripts/prepare_build_storage.sh
+        run: mkdir -p build
 
       - name: Run quality audit (deterministic JSON)
         run: |
@@ -291,21 +321,18 @@ jobs:
 
       - name: Upload quality audit report
         if: ${{ always() && steps.prepare.outcome == 'success' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: quality-audit-report
           path: build/quality-audit-report.json
 
   quality-audit-contract:
     name: Quality audit contract
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Verify blocking failure behavior
         run: |
@@ -350,14 +377,11 @@ jobs:
 
   orphan-golden-check:
     name: Orphan golden check
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Detect orphan golden/expected files
         run: |
@@ -366,17 +390,14 @@ jobs:
 
   quality-checks:
     name: Curlee quality checks
-    runs-on: [self-hosted, Linux, X64, curlee-ci]
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - name: Prepare build storage
-        run: bash scripts/prepare_build_storage.sh
-
-      - name: Verify uv is available
-        run: command -v uv
+      - name: Install uv
+        uses: astral-sh/setup-uv@e58605a9b6da7c637471fab8847a5e5a6b8df081 # v5
 
       - name: Create Python environment
         run: uv venv .venv

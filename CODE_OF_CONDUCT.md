@@ -51,9 +51,11 @@ an individual is officially representing the community in public spaces.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the community leaders responsible for enforcement at the repository
-owner's contact address. All complaints will be reviewed and investigated
-promptly and fairly.
+reported to the community leaders responsible for enforcement through the
+repository owner's GitHub profile at
+[github.com/w4ffl35](https://github.com/w4ffl35) (use the contact route
+listed there; do not open a public issue for a conduct report). All
+complaints will be reviewed and investigated promptly and fairly.
 
 ## Attribution
 

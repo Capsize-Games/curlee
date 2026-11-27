@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <algorithm>
 #include <cstdlib>
 #include <curlee/compiler/emitter.h>
@@ -156,6 +156,10 @@ static void run_dir(const fs::path& dir, bool run_vm)
     }
 
     std::sort(paths.begin(), paths.end());
+    if (paths.empty())
+    {
+        fail("no .curlee programs found in directory: " + dir.string());
+    }
     for (const auto& path : paths)
     {
         check_program(path, run_vm);

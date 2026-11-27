@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for the remaining find_* null-pointer branches: every
 // optional child is null here, so each `if (child)` takes its skip

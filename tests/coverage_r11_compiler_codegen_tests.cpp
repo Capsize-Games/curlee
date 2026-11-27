@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 11 (compiler/codegen + checker functions):
 // reachable checker functions left in /tmp/r11/remaining.md.
 // Dead/shadowed std::visit instantiations are proven in the

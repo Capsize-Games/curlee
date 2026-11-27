@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Worker B (ranks 6-10): direct header coverage for type.h / value.h.
 #include <cmath>
 #include <cstdlib>

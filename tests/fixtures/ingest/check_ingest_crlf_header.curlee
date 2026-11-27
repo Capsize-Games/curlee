@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 phase I-A strictness: the accepted header subset is a space-padded
 // ASCII dict terminated by a single `\n` (spec §3.1). A CRLF-terminated header

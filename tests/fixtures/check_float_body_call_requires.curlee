@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression (issue #305 review): a call-site precondition obligation inside a
 // float-bearing function must still be discharged. The unused F32 parameter
 // must not cause the body to be skipped, which would silently drop the

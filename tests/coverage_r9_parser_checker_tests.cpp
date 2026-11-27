@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 9 for src/parser/* and src/verification/checker.cpp.
 // Drives both arms of genuine source branches left uncovered in the
 // round-9 gcovr report through lex -> parse -> dump and through

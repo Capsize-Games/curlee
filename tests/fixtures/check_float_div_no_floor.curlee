@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 §4.3 step 3 (review I5): division requires a POSITIVE
 // divisor floor `|r_b| - e_b >= rho > 0` proven from the facts. A `0.0` divisor
 // has no such floor, so the obligation fails as a VERIFICATION failure (with the

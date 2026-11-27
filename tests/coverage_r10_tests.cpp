@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 10 (FINAL residual, cli/lsp/interop + remaining):
 // reachable arms in src/cli/cli_impl.ipp (deps lockfile pins, build
 // --link runtime lookup, --define names), include/curlee/cli/

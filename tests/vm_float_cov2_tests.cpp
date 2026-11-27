@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for float opcode operand guards: mixed-width operands on
 // both sides of arithmetic and comparison opcodes, and binary float

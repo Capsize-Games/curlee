@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Worker C rank 12: src/verification/static_frames.cpp direct coverage.
 #include <cstdlib>
 #include <iostream>

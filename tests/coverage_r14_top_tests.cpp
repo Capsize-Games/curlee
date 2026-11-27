@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 14 (top half of remaining checker.cpp branches,
 // lines 1735-4103): both-arm tests for the array/phys/port symbol
 // caches, the predicate-child visitors and mention walkers, the

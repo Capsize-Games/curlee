@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <curlee/bundle/bundle.h>
 #include <filesystem>
 #include <fstream>
@@ -487,6 +487,79 @@ int main()
 
         std::filesystem::remove(path_1);
         std::filesystem::remove(path_2);
+    }
+
+    {
+        // Untrusted input: a negative format version parses as an integer
+        // but is not the supported version, so it fails closed.
+        const auto negative_version = temp_path("curlee_bundle_negative_version.bundle");
+        std::filesystem::remove(negative_version);
+        write_text_file(negative_version, std::string("CURLEE_BUNDLE\n") +
+                                              "format_version=-1\n" +
+                                              "bytecode_hash=deadbeef\n" + "bytecode=AQ==\n");
+        expect_read_error(negative_version,
+                          "unsupported bundle format version: -1 (supported: " +
+                              std::to_string(kBundleFormatVersion) + ")");
+        std::filesystem::remove(negative_version);
+    }
+
+    {
+        // Untrusted input: a format version that overflows int must be
+        // rejected as invalid, never wrapped or truncated into acceptance.
+        const auto overflow_version = temp_path("curlee_bundle_overflow_version.bundle");
+        std::filesystem::remove(overflow_version);
+        write_text_file(overflow_version, std::string("CURLEE_BUNDLE\n") +
+                                              "format_version=99999999999999999999\n" +
+                                              "bytecode_hash=deadbeef\n" + "bytecode=AQ==\n");
+        expect_read_error(overflow_version, "invalid bundle format version");
+        std::filesystem::remove(overflow_version);
+    }
+
+    {
+        // Untrusted input: a CRLF header is not the bundle magic; the file
+        // is rejected rather than partially parsed.
+        const auto crlf_header = temp_path("curlee_bundle_crlf_header.bundle");
+        std::filesystem::remove(crlf_header);
+        write_text_file(crlf_header, std::string("CURLEE_BUNDLE\r\n") +
+                                         "format_version=" +
+                                         std::to_string(kBundleFormatVersion) +
+                                         "\n" + "bytecode_hash=deadbeef\n" + "bytecode=AQ==\n");
+        expect_read_error(crlf_header, "invalid bundle header");
+        std::filesystem::remove(crlf_header);
+    }
+
+    {
+        // Untrusted input: a NUL byte in the header line is not the magic.
+        const auto nul_header = temp_path("curlee_bundle_nul_header.bundle");
+        std::filesystem::remove(nul_header);
+        {
+            std::ofstream out(nul_header, std::ios::binary);
+            out << std::string("CURLEE_BUNDLE\0X\n", 16);
+            out << "format_version=" << kBundleFormatVersion << "\n";
+            out << "bytecode_hash=deadbeef\nbytecode=AQ==\n";
+        }
+        expect_read_error(nul_header, "invalid bundle header");
+        std::filesystem::remove(nul_header);
+    }
+
+    {
+        // Truncated bundle: header only, no manifest lines at all.
+        const auto header_only = temp_path("curlee_bundle_header_only.bundle");
+        std::filesystem::remove(header_only);
+        write_text_file(header_only, "CURLEE_BUNDLE\n");
+        expect_read_error(header_only, "missing bundle format version");
+        std::filesystem::remove(header_only);
+    }
+
+    {
+        // An explicitly empty bytecode value counts as missing bytecode.
+        const auto empty_bytecode = temp_path("curlee_bundle_empty_bytecode.bundle");
+        std::filesystem::remove(empty_bytecode);
+        write_text_file(empty_bytecode, std::string("CURLEE_BUNDLE\n") + "format_version=" +
+                                            std::to_string(kBundleFormatVersion) + "\n" +
+                                            "bytecode_hash=deadbeef\n" + "bytecode=\n");
+        expect_read_error(empty_bytecode, "missing bytecode");
+        std::filesystem::remove(empty_bytecode);
     }
 
     std::cout << "OK\n";

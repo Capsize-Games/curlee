@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression (issue #305 F1 follow-up FU-2, the "is needed" rule): a direct
 // float-signature call whose callee also has a modelled (Int) parameter is
 // needed — the unmodelled result is partly a function of a value the fragment

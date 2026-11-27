@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 4 for vm.cpp VM::run (460 uncovered): happy paths
 // for arithmetic, locals, control flow, Vec/Set/Array/Struct/Enum,
 // float ops and capability ops; sad/bad guards for the same.

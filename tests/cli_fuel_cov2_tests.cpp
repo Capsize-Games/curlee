@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for fuel-adjacent verifier edges: a repeat-hidden call to
 // a fuel-less function fails closed, a siteless frame violation is

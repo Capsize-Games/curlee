@@ -31,7 +31,11 @@ the generated C is linked against `runtime/rt.c` + `runtime/crt0.S` +
   — let-bound/runtime-computed port I/O (issue #276).
 - `joeos_05_bitwise_pack_pci.curlee` — bitwise packing for PCI config (issue #270).
 - `joeos_06a_u64_from_int_fail.curlee` / `joeos_06b_u64_literal_fail.curlee` /
-  `joeos_06c_u64_phys_ok.curlee` — U64 construction (issue #277).
+  `joeos_06c_u64_phys_ok.curlee` — U64 construction (issue #277). The two
+  `_fail` probes now pass `curlee check` since #277 landed Int -> U64
+  widening and U64 literal adaptation; their filenames keep the original
+  audit naming (see each file's header). Only
+  `joeos_08b2_struct_phys_read_fail.curlee` is still expected to fail.
 - `joeos_07a_array_ring.curlee` / `joeos_07b_ring_bookkeeping.curlee` —
   fixed-size arrays + ring bookkeeping (issue #278).
 - `joeos_08a_phys_write_loop.curlee` / `joeos_08b*` / `joeos_08c` / `joeos_08d`

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 8: src/types/type_check.cpp both-arm cases via the
 // public type_check() API. Genuine source arms left uncovered in the
 // round-8 gcovr union (/tmp/r8.json): failing index expressions in

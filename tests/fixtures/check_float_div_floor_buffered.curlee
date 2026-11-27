@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 regression (buffered obligation never discharged): the
 // §4.3 step-3 divisor-floor obligation of `a / 0.0` is buffered when the
 // initializer is lowered, and the function returns Int with no float clause to

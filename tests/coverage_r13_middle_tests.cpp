@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 13 (middle third of checker.cpp, L3485-L6969):
 // both-arm drives for lower_expr error/success arms (unary, binary,
 // float-mix, Phys/PortIO/RuntimePhys, AddrOf len/call, Index),

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Worker B (ranks 6-10): parser_dumper_stmt.cpp via parser::dump.
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #327 step 1 tests: predicate-text family in checker_pred_text.h.
 // Covers zero-arg calls, forall bound-variable exclusion, deep-nesting
 // depth guard, hostile empty lexemes, and model-var int/result arms so

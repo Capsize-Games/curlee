@@ -3,13 +3,13 @@
 The deferred language-backlog order is to finish all of #339, then #340,
 #341 and #345. The owner revised priorities on October 28, 2026: these
 optional features are not first-image prerequisites, and implementation remains
-paused. Follow the [deployment plan](../../joe/plans/hetzner-replacement/deployment-plan.md).
+paused. Follow the [deployment plan](private deployment plan, retained outside this repository).
 This file records designs for later work; none of the features below is
 implemented or qualified by this file.
 
 The issue acceptance criteria were read on October 29 UTC (October 28 local).
 The private snapshot is
-`/media/joe/Megatron/joeos-server/20261028-language-adoption/remaining-issue-snapshot.json`.
+a private issue-snapshot JSON retained outside this repository.
 Keep the existing #342 taxonomy, #343 trust path and #344 registry, and update
 their affected rows when behavior actually changes. Documentation is not a
 substitute for the code and failing/passing collateral required by the owner.

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #pragma once
 
 // Helpers for the type checker (issue #345, phase 1): the pure,
@@ -18,7 +18,6 @@
 // lives in the surrounding comment instead.
 #include <string>
 #include <string_view>
-#include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
 #include <variant>

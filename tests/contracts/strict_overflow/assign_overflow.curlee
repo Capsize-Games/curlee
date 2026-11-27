@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // `strict_overflow` (issue #338): arithmetic on the right-hand side of
 // an assignment is executed, so an unbounded assignment is rejected.

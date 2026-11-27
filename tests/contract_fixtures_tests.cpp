@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Runs every `tests/contracts/**/*.curlee` fixture through `curlee check`
 // and compares the outcome with the directives in the file's leading

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 (spec §4.4): the VM lowering of an ingested array pushes one
 // constant per element index and one per element value, so the u16 constant

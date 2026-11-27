@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Coverage for profile-adjacent verification edges: a repeat-hidden
 // call without fuel fails closed, a run without the required

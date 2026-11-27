@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 #
 # code_standards_report.sh -- read-only status report for this repo's
 # agent-facing code standards. It runs nothing that modifies the tree
@@ -8,22 +8,19 @@
 #
 # Standards sources (this repo):
 #   CONTRIBUTING.md ("Code style", "Tests", coverage 100%)
-#   .github/copilot-instructions.md (verification-first, scope, gates)
-#   AGENTS.md (resource limits, 100% coverage gate, local-only hosting)
 #   docs/quality-checks.md + quality.toml (Curlee checks + ledgers)
 #   .clang-format / .clang-tidy (C++ style + lint)
 #   scripts/quality_audit.py (C++ audit thresholds)
 #   scripts/quality_gate.py (ratchet over changed files)
 #   scripts/coverage.sh (100% line/function/branch gate)
-# Fleet context: ~/Projects/hq/standards/CAPSIZE_PROJECT_STANDARDS.md,
-#   ~/Projects/hq/agent-platform/SHARED_RULES.md and TESTING_STANDARD.md
-#   (happy/sad/bad, real coverage; Curlee holds the stricter 100% bar).
+# Test standard: happy/sad/bad paths with real coverage; Curlee holds
+#   the stricter 100% bar (see CONTRIBUTING.md).
 #
 # Usage: bash scripts/code_standards_report.sh [--help]
 
 set -uo pipefail
 
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 ROOT="$PWD"
 
 PASS=0
@@ -180,14 +177,14 @@ for m in ("line", "function", "branch"):
   print(f"{m}: {d[m+'_covered']}/{d[m+'_total']} "
         f"({d[m+'_percent']}%)")
 EOF
-  python3 - "$SUMMARY" <<'EOF' 2>/dev/null
+  if python3 - "$SUMMARY" <<'EOF' 2>/dev/null
 import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["line_percent"] == 100.0
 assert d["function_percent"] == 100.0
 assert d["branch_percent"] == 100.0
 EOF
-  if [[ $? -eq 0 ]]; then
+  then
     ok "last coverage report is 100% line/function/branch"
   else
     bad "last coverage report is below 100%"

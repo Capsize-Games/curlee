@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import shlex
 import subprocess
 from pathlib import Path
 
@@ -37,7 +36,9 @@ def format_issue_body(path: str, violations: list[dict], parent_issue: int | Non
     lines.append("## Findings")
     for v in violations:
         line_part = f" (line {v['line']})" if "line" in v else ""
-        lines.append(f"- **{v['rule']}**{line_part}: {v['message']}")
+        rule = v.get("rule", "unknown")
+        message = v.get("message", "")
+        lines.append(f"- **{rule}**{line_part}: {message}")
 
     lines.append("")
     lines.append("## Acceptance Criteria")

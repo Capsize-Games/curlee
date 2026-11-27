@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression (issue #305 F1 review, blocker 2): a float-signature callee with
 // an Int RESULT bound to an Int `let`. The argument list `(1.5, q[i])` must
 // still be lowered (bounds obligation on `q[i]`), and the unmodellable

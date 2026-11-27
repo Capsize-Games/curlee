@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #300: module-level (static) arrays run in the VM (curlee run), the
 // exact repro from the issue body — `static buf: [Int; 4] = [0; 4]; ... buf[0]

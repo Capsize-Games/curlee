@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/ast.h>
@@ -1082,6 +1082,71 @@ int main()
         if (!saw)
         {
             fail("expected unknown type diagnostic on span `Nope`");
+        }
+    }
+
+    {
+        // Hosted vector handles: bare `Vec` and `Vec<Int>`/`Vec<Bool>`
+        // resolve as the type the `__vec_*` builtins produce, so values
+        // can be bound, passed and returned (the stdlib wrappers name
+        // this type in their signatures).
+        (void)type_check_should_succeed(
+            "fn main() -> Int { let v: Vec = __vec_new_int(4); "
+            "__vec_push_int(v, 7); return __vec_get_int(v, 0); }",
+            "bare Vec binding test");
+        (void)type_check_should_succeed(
+            "fn main() -> Int { let v: Vec<Int> = __vec_new_int(4); "
+            "__vec_push_int(v, 7); return __vec_get_int(v, 0); }",
+            "Vec<Int> binding test");
+        (void)type_check_should_succeed(
+            "fn main() -> Int { let v: Vec<Bool> = __vec_new_bool(4); "
+            "__vec_push_bool(v, true); if (__vec_get_bool(v, 0)) { return 1; } return 0; }",
+            "Vec<Bool> binding test");
+
+        // A Vec of anything else is rejected at the type name.
+        const auto diags = type_check_should_fail(
+            "fn main() -> Int { let v: Vec<String> = __vec_new_int(4); return 0; }",
+            "Vec<String> element test");
+        bool saw = false;
+        for (const auto& d : diags)
+        {
+            if (d.message.find("unsupported Vec element type") != std::string::npos)
+            {
+                saw = true;
+            }
+        }
+        if (!saw)
+        {
+            fail("expected unsupported Vec element type diagnostic");
+        }
+
+        // Cross-element builtin use is rejected at check time, not left
+        // for the VM to reject at run time: an Int builtin applied to a
+        // Vec<Bool> handle (and vice versa) is a type error.
+        for (const char* cross_source :
+             {"fn main() -> Int { let v: Vec<Bool> = __vec_new_bool(4); "
+              "__vec_push_int(v, 7); return 0; }",
+              "fn main() -> Int { let v: Vec<Bool> = __vec_new_bool(4); "
+              "return __vec_get_int(v, 0); }",
+              "fn main() -> Int { let v: Vec<Int> = __vec_new_int(4); "
+              "__vec_push_bool(v, true); return 0; }",
+              "fn main() -> Int { let v: Vec<Int> = __vec_new_int(4); "
+              "return __vec_len_bool(v); }"})
+        {
+            const auto cross_diags =
+                type_check_should_fail(cross_source, "cross-element Vec builtin test");
+            bool cross_saw = false;
+            for (const auto& d : cross_diags)
+            {
+                if (d.message.find("vec argument must be Vec<") != std::string::npos)
+                {
+                    cross_saw = true;
+                }
+            }
+            if (!cross_saw)
+            {
+                fail("expected vec argument element-kind diagnostic");
+            }
         }
     }
 

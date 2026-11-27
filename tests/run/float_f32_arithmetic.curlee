@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // F2 follow-up (issue #305, F2 verification review): the committed suite only
 // exercised F32 `+` (tests/run/float_conversions.curlee). This fixture runs the
 // whole F32 opcode set — `-`, `*`, `/` and unary neg — through the VM, all at

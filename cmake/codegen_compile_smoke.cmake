@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+# SPDX-License-Identifier: Apache-2.0
 # Compile-smoke test for the freestanding C codegen target.
 #
 # Usage:

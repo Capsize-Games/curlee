@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Fuzz target for the bytecode emitter (emit_bytecode): arbitrary
 // source text is lexed, parsed and emitted. The emitter consumes

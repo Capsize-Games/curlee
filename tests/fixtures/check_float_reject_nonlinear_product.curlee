@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Issue #305 phase F3 §4.2/§4.6: a product of two SYMBOLIC floats — the
 // synaptic weight x state shape — is out of fragment and is a span-precise hard
 // error, never a silently non-linear solver query (or an approximation).

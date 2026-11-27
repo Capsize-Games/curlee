@@ -18,7 +18,7 @@ supports it. Assume only the latest tagged release is supported.
 Use the repository's private vulnerability reporting path:
 
 - GitHub: **Security → Report a vulnerability** on this repository
-  (https://github.com/w4ffl35/curlee/security/advisories)
+  (https://github.com/Capsize-Games/curlee/security/advisories)
 
 Please include:
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include "codegen_control_flow.h"
 #include "codegen_helpers.h"
 #include <curlee/base/float_format.h>

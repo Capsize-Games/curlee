@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 7 (branch file 2): src/vm/vm.cpp both-arm cases.
 // Reachable arms not in the full-suite union (/tmp/r7/branches.md):
 // div/mod overflow (L417), Vec* wrong-kind/nullptr operands

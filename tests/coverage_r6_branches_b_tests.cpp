@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Round 6 (branches 13-25 + lines outside top-5 files).
 // Branches: checker check_float_call_requires/discharge_struct_
 // array_member/add_narrowing_diagnostic/verify, parser parse_call/

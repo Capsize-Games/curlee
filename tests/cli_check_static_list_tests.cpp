@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // A list-initialised `static` array is mutable (issue #318): only
 // `const` arrays are immutable, so a store into one checks, takes

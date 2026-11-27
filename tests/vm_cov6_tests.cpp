@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 6 for vm.cpp VM::run, citing /tmp/r4/targets.md
 // (src/vm/vm.cpp: 460 gcovr-uncovered lines, VM::run L245-L2014).
 // Round 3's vm_cov5 targeted the error arms, but its own gcda still

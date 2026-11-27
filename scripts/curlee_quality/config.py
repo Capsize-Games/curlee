@@ -44,7 +44,9 @@ def _text_list(value: object, default: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _number(value: object, default: int) -> int:
-    return value if isinstance(value, int) else default
+    # `type(...) is int`, not isinstance: TOML booleans are Python bools,
+    # an int subclass, and must not become a limit of 0/1.
+    return value if type(value) is int else default
 
 
 def _ledger(value: object, default: Path) -> Path:
@@ -54,7 +56,7 @@ def _ledger(value: object, default: Path) -> Path:
 def _limits(config: Config, data: dict[str, object]) -> Config:
     limits = _section(data, "limits")
     literals = limits.get("allowed_literals", sorted(config.allowed))
-    allowed = [v for v in literals if isinstance(v, int)]
+    allowed = [v for v in literals if type(v) is int]
     return replace(
         config,
         function_lines=_number(

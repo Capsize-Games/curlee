@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 #include <curlee/diag/diagnostic.h>
 #include <curlee/diag/render.h>
 #include <curlee/source/source_file.h>

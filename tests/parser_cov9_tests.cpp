@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 9 for parser.cpp, targeting the top uncovered
 // functions in /tmp/r4/targets.md: Parser::parse_stmt (L3389),
 // Parser::parse_primary (L4735), Parser::parse_call (L4257),

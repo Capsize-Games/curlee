@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Regression (issue #305 review): a float-typed binding or parameter referenced
 // from a predicate must fail closed with an explicit, span-precise diagnostic —
 // never the incidental "unknown predicate name" that an unregistered name would

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #311 §4.1: `ingest(...)` is valid ONLY as the initializer of a
 // module-level `static` ARRAY. A local `let` is a hard error with the

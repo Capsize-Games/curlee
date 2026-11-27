@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #297: externally-linkable module state — `extern static name: Type =
 // expr;`. Same module-level state semantics as `static` (readable and

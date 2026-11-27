@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 5 for vm.cpp VM::run (L259, 448 uncovered lines in
 // /tmp/uncovered/vm.txt): error/guard arms per opcode. Each section
 // cites the uncovered vm.cpp lines it drives. Lines not listed here

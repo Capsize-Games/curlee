@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 // Coverage round 15 for src/types/type_check.cpp: #263 M4 typestate
 // and @linear flow gaps (loop-body name collection, call shapes,
 // branch/loop joins, state bindings, operand shapes, equiv tails).

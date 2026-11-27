@@ -36,7 +36,7 @@ real diagnostic output.
 | `01_array_fill_assign.curlee` | Fixed-size array, fill-then-assign (array literals are repeat-fill only) |
 | `02_loop_contract.curlee` | `while` loop with `invariant`/`decreases` |
 | `03_fn_contract.curlee` | `requires`/`ensures`, nested if/else over early returns |
-| `04_nested_if_else.curlee` | Control flow: `if`/`else` nested by hand (see `17_` for `else if`) |
+| `04_nested_if_else.curlee` | Control flow: `if`/`else` nested by hand (see `19_` for `else if`) |
 | `05_modulo.curlee` | `%` operator |
 | `06_u8_array.curlee` | `U8` array element type |
 | `07_refinement_where.curlee` | Binding refinement (`let x: Int where ... = ...`) |

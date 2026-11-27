@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: LicenseRef-Capsize-Proprietary
+// SPDX-License-Identifier: Apache-2.0
 //
 // Issue #300: fixed-size arrays run in the VM (curlee run) — local arrays
 // (the VM half of #278's freestanding-local `let q: [T; N] = [v; N];`).
