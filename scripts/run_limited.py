@@ -16,9 +16,15 @@ MIB = 1024 ** 2
 # running job is stopped below the lower stop reserve.
 ROOT_START_RESERVE = 512 * MIB
 ROOT_STOP_RESERVE = 256 * MIB
-# The job is stopped when system swap use grows by more than this amount,
-# regardless of which workload caused the change.
+# The job is stopped when ITS OWN swap use (task tree VmSwap total) grows
+# by more than this amount. System-wide swap churn from unrelated
+# workloads must not kill the task: attributing it to the task was a
+# misattribution bug (stale swap + concurrent sessions tripped it
+# constantly). True system exhaustion keeps its own backstop below.
 SWAP_GROWTH_BUDGET = 64 * MIB
+# System backstop: stop the job when the whole box is nearly out of
+# swap, whatever caused it. This is the OOM-avoidance floor.
+SWAP_FREE_FLOOR = 512 * MIB
 # TMPDIR differs between CI jobs; it must not create independent build slots.
 LOCK = Path('/tmp') / f'curlee-heavy-job-{os.getuid()}.lock'
 
@@ -80,6 +86,21 @@ def task_processes(group):
 def group_rss(group):
     return sum(task_processes(group).values())
 
+
+def group_swap(group):
+    """Task-tree swap use in bytes (sum of VmSwap; races read as zero)."""
+    total = 0
+    for pid in task_processes(group):
+        try:
+            with open(f'/proc/{pid}/status') as handle:
+                for line in handle:
+                    if line.startswith('VmSwap:'):
+                        total += int(line.split()[1]) * 1024
+                        break
+        except (OSError, ValueError):
+            continue
+    return total
+
 def stop(process):
     descendants = task_processes(process.pid)
     for pid in descendants:
@@ -131,16 +152,20 @@ def main():
             temporary = build.resolve() / '.task-tmp'
             temporary.mkdir(exist_ok=True)
             env['TMPDIR'] = str(temporary)
-        swap_start = swap_free()
         child_setup = functools.partial(setup, asan_fuzzer=asan_fuzzer)
         process = subprocess.Popen(['ionice', '-c', '2', '-n', '7', *command],
                                    env=env, start_new_session=True,
                                    preexec_fn=child_setup)
+        task_swap_start = None
         try:
             while process.poll() is None:
+                task_swap = group_swap(process.pid)
+                if task_swap_start is None:
+                    task_swap_start = task_swap
                 if (available() < 5 * GIB
                         or group_rss(process.pid) > 2 * GIB
-                        or swap_start - swap_free() > SWAP_GROWTH_BUDGET
+                        or task_swap - task_swap_start > SWAP_GROWTH_BUDGET
+                        or swap_free() < SWAP_FREE_FLOOR
                         or root_free() < ROOT_STOP_RESERVE):
                     print('Resource guard: budget reached;',
                           'stopping task job.', flush=True)
