@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(curlee VERSION 1.7.4 LANGUAGES C CXX)
+project(curlee VERSION 1.8.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 

@@ -24,9 +24,25 @@ compiler's license.
 
 ## [Unreleased]
 
-## [1.7.4] - 2026-11-27
+## [1.8.0] - 2026-11-28
 
-Open-source launch release.
+Open-source launch release (supersedes the unreleased 1.7.4 line;
+the version is a minor bump because the supported surface grew).
+
+### Added
+
+- Read-only `&[T]` slices with `len()` are a supported, verified
+  surface; scalar `Box<[T]>` single-owner heap allocation with a
+  pre-Z3 ownership pass, VM execution, and bounded-arena freestanding
+  C codegen with native parity tests.
+- Struct scalar field projection in contracts, including `where`
+  refinements over struct fields (previously silently dropped).
+- Local packages: `curlee.package` manifests, `pkg.<name>.<module>`
+  imports, `deps.lock` pins, `curlee package verify`; canonical-path
+  symlink confinement. Local paths only; no registry yet.
+- String contracts: `==`/`!=` and `len()` over String values in
+  `requires`/`ensures` via Z3 sequences; other String predicates
+  fail closed.
 
 ### Changed
 
@@ -44,6 +60,8 @@ Open-source launch release.
 
 ### Fixed
 
+- `strict_overflow` now also covers `<<` (lossless-shift obligation);
+  cross-element `__vec_*` builtin use is rejected at check time.
 - `std.vec` handles (`Vec`, `Vec<Int>`, `Vec<Bool>`) now resolve,
   type-check, and run as documented; cross-element builtin use such as
   `__vec_push_int` on a `Vec<Bool>` is rejected at check time instead
