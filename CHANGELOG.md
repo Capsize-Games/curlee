@@ -24,7 +24,7 @@ compiler's license.
 
 ## [1.9.0] - 2026-11-28
 
-(tag `v1.9.0`). Closes #292, #294, #320, #341,
+(tag `v1.9.0`, superseded by `v1.9.1` for a release-gate fix). Closes #292, #294, #320, #341,
 #346, #347, #348, #349, #351, #352, #353, #354; progress recorded on
 #327, #334, #339, #340, #345, #350, #355.
 
@@ -47,6 +47,14 @@ compiler's license.
   twin. Follow-up narrowing optimization tracked in #358.
 - Branch-lineage decision record for issue #320 (`docs/branch-lineage.md`):
   `master` is the line of development; stale copies must not be merged.
+
+## [1.9.1] - 2026-11-28
+
+Patch release: reasoned coverage exclusions in
+`src/verification/cost_model_loop_bindings.ipp` (bare `GCOVR_EXCL_BR_LINE`
+markers fail the release coverage gate). No behavior change; full debug
+suite 338/338. Release artifacts publish from this tag after the `v1.9.0`
+tag's preflight was blocked by the marker violation.
 
 ## [1.8.0] - 2026-11-28
 
