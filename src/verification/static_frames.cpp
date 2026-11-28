@@ -88,9 +88,13 @@ std::optional<StaticNames> declared_frame( // GCOVR_EXCL_BR_LINE: r10 attributio
     StaticNames names; // GCOVR_EXCL_BR_LINE: unwind-only
     for (const auto& entry : *f.modifies) // GCOVR_EXCL_BR_LINE: unwind-only
     {
-        if (statics.contains(entry.name))
+        // Physical ranges are not statics; phys_frames handles them.
+        if (const auto* name = std::get_if<curlee::parser::ModifiesName>(&entry))
         {
-            names.insert(entry.name);
+            if (statics.contains(name->name))
+            {
+                names.insert(name->name);
+            }
         }
     }
     return names;

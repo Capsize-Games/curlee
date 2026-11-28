@@ -1,0 +1,35 @@
+// The `START..BASE+LEN` form and nested/adjacent ranges: a write must fit
+// its complete access width in a single listed range. The callee's range
+// nests inside the caller's; the adjacent range holds the boundary write.
+// expect: pass
+// parse: phys[0x3000..0x3000+64]
+// parse: phys[0x4000..0x4040]
+
+fn inner(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x3010..0x3020]; ]
+{
+  unsafe {
+    let reg: Phys<U16> = phys<U16>(0x3010);
+    reg.write(7);
+  }
+  return;
+}
+
+fn edge(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x4000..0x4040]; ]
+{
+  unsafe {
+    phys_write_u16(0x403E, 9);
+  }
+  return;
+}
+
+fn outer(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x3000..0x3000+64], phys[0x4000..0x4040]; ]
+{
+  unsafe {
+    inner(pm);
+    edge(pm);
+  }
+  return;
+}

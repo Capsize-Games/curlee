@@ -140,6 +140,23 @@ int main()
     check_fails_with("check_static_contract_global.curlee",
                      "cannot prove ensures on module-level mutable state");
 
+    // A `forall`-bound variable is not visible inside `old(...)` (issue
+    // #320 known gap): per-element framing cannot be written, and checking
+    // fails closed instead of accepting silently.
+    check_fails_with("check_forall_old_rejected.curlee",
+                     "unknown predicate name");
+
+    // Provenance-preserving `addr_of` derefs (issue #340, slice 1):
+    // in-bounds offset chains verify, constant and symbolic out-of-bounds
+    // accesses fail with a span-precise diagnostic naming the object.
+    check_passes("check_ptr_provenance_ok.curlee");
+    check_fails_with("check_ptr_provenance_oob_read.curlee",
+                     "physical memory read out of bounds for 'q'");
+    check_fails_with("check_ptr_provenance_oob_write.curlee",
+                     "physical memory write out of bounds for 'q' (object size 8 bytes)");
+    check_fails_with("check_ptr_provenance_unproved.curlee",
+                     "physical memory read out of bounds for 'q'");
+
     std::cout << "OK\n";
     return 0;
 }

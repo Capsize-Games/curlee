@@ -59,6 +59,7 @@ int main(int argc, char** argv)
     expect_contains(readme, "production-readiness stabilization", "status positioning");
     expect_contains(readme, "Production support matrix", "support policy anchor");
     expect_contains(readme, "Exit-alpha criteria", "exit-alpha policy anchor");
+    expect_contains(readme, "curlee deps lock", "deps lock workflow");
 
     // Guard against a few known-stale claims.
     expect_not_contains(readme, "Calls: simple **no-arg** calls", "no-arg calls limitation");

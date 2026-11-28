@@ -236,6 +236,21 @@ struct GlobalMeta
     std::string_view struct_name{};
 };
 
+// Provenance of an Int-sort binding derived from `addr_of` (issue #340,
+// slice 1): the array object the value addresses, its size in bytes, and
+// the opaque per-binding base constant `addr_of` lowers to. Offsets are NOT
+// stored: the deref obligation is proved directly on the lowered address
+// term against the base, so `addr + k` needs no offset bookkeeping, and any
+// non-offset operation simply has no entry (erased → trusted, as before).
+struct AddrProvenance
+{
+    std::string_view array_name;
+    std::uint64_t num_bytes = 0;
+    z3::expr base;
+    AddrProvenance(std::string_view name, std::uint64_t bytes, z3::expr b)
+        : array_name(name), num_bytes(bytes), base(std::move(b)) {}
+};
+
 struct ScopeState
 {
     std::unordered_map<std::string_view, z3::expr> int_vars;
@@ -280,7 +295,13 @@ struct ScopeState
         struct_field_vars;
     std::unordered_map<std::string_view,
                        std::unordered_map<std::string_view, z3::expr>>
-        array_field_vars; std::size_t facts_size = 0;
+        array_field_vars;
+    // `addr_of` provenance (issue #340, slice 1): Int-sort binding name ->
+    // the array object its value addresses. Saved/restored with scope so
+    // shadowing and branches see the right object; cleared per function.
+    // Absence means erased/unknown: derefs stay trusted, as before.
+    std::unordered_map<std::string_view, AddrProvenance> addr_provenance;
+    std::size_t facts_size = 0;
 };
 
 class Verifier
@@ -457,6 +478,9 @@ class Verifier
     // uninterpreted (trusted/opaque). Cleared per function like the other
     // binding tables.
     std::unordered_map<std::uint64_t, z3::expr> addr_of_consts_; // GCOVR_EXCL_LINE: member decl (used L695)
+    // `addr_of` provenance for Int-sort bindings (issue #340, slice 1),
+    // scoped like array_meta_ (restored by push/pop for shadowing).
+    std::unordered_map<std::string_view, AddrProvenance> addr_provenance_;
 
     // The opaque Int constant for an array binding's
     // Created on first use per function; the value is
@@ -474,6 +498,229 @@ class Verifier
         auto [inserted_it, _] = addr_of_consts_.emplace(
             binding_id, solver_.context().int_const(const_name.c_str()));
         return inserted_it->second;
+    }
+
+    // Byte size of one fixed-size array element for `addr_of` provenance
+    // (issue #340, slice 1). The deref obligation is a byte range, so the
+    // object's size is `len * elem_size`. Struct arrays have no scalar
+    // width here and yield no provenance (trusted, as before).
+    [[nodiscard]] static std::optional<std::uint64_t>
+    addr_elem_byte_size(curlee::types::TypeKind kind)
+    {
+        using curlee::types::TypeKind;
+        switch (kind)
+        {
+        case TypeKind::U8:
+            return 1;
+        case TypeKind::U16:
+            return 2;
+        case TypeKind::U32:
+            return 4;
+        case TypeKind::U64:
+            return 8;
+        case TypeKind::Int:
+            return 8;
+        case TypeKind::F32:
+            return 4;
+        case TypeKind::F64:
+            return 8;
+        default:
+            return std::nullopt;
+        }
+    }
+
+    // Byte width of one runtime-phys access. The caller already rejected
+    // unknown builtins, so `elem` is one of U8/U16/U32/U64 by construction.
+    [[nodiscard]] static std::uint64_t phys_access_width(std::string_view elem)
+    {
+        if (elem == "U16")
+        {
+            return 2;
+        }
+        if (elem == "U32")
+        {
+            return 4;
+        }
+        if (elem == "U64")
+        {
+            return 8;
+        }
+        return 1; // U8: the only remaining element kind the front-end admits.
+    }
+
+    // Provenance of an address expression (issue #340, slice 1): the array
+    // object the value addresses, when it is provably `addr_of`-derived.
+    // `addr_of(q)` carries its binding's (base, size) directly; a plain
+    // Int-sort name carries its binding's entry; `+`/`-` offset chains keep
+    // the base (the deref check proves the VALUE against it, so offsets need
+    // no bookkeeping). Grouping parens are transparent. Anything else —
+    // including `*`, `&`, `>>`, comparisons, calls, and loaded addresses —
+    // erases provenance (trusted, as before).
+    [[nodiscard]] std::optional<AddrProvenance> addr_provenance_of(const Expr& e)
+    {
+        if (const auto* group = std::get_if<curlee::parser::GroupExpr>(&e.node);
+            group != nullptr)
+        {
+            if (group->inner == nullptr)
+            {
+                return std::nullopt;
+            }
+            return addr_provenance_of(*group->inner);
+        }
+        if (const auto* addr_of = std::get_if<curlee::parser::AddrOfExpr>(&e.node);
+            addr_of != nullptr)
+        {
+            if (addr_of->target == nullptr)
+            {
+                return std::nullopt;
+            }
+            const Expr* target = addr_of->target.get();
+            while (const auto* inner =
+                       std::get_if<curlee::parser::GroupExpr>(&target->node))
+            {
+                if (inner->inner == nullptr)
+                {
+                    return std::nullopt;
+                }
+                target = inner->inner.get();
+            }
+            const auto* target_name = std::get_if<curlee::parser::NameExpr>(&target->node);
+            if (target_name == nullptr)
+            {
+                return std::nullopt;
+            }
+            const auto meta_it = array_meta_.find(target_name->name);
+            if (meta_it == array_meta_.end())
+            {
+                return std::nullopt;
+            }
+            if (meta_it->second.symbolic_len.has_value() || meta_it->second.is_box)
+            {
+                return std::nullopt;
+            }
+            const auto elem_size = addr_elem_byte_size(meta_it->second.elem_kind);
+            if (!elem_size.has_value())
+            {
+                return std::nullopt;
+            }
+            if (meta_it->second.len > UINT64_MAX / *elem_size)
+            {
+                return std::nullopt;
+            }
+            return AddrProvenance{target_name->name,
+                                 meta_it->second.len * *elem_size,
+                                 addr_of_const(target_name->name,
+                                               meta_it->second.binding_id)};
+        }
+        if (const auto* name = std::get_if<curlee::parser::NameExpr>(&e.node);
+            name != nullptr)
+        {
+            const auto it = addr_provenance_.find(name->name);
+            if (it == addr_provenance_.end())
+            {
+                return std::nullopt;
+            }
+            return it->second;
+        }
+        if (const auto* binary = std::get_if<curlee::parser::BinaryExpr>(&e.node);
+            binary != nullptr)
+        {
+            using curlee::lexer::TokenKind;
+            if (binary->op != TokenKind::Plus && binary->op != TokenKind::Minus)
+            {
+                return std::nullopt;
+            }
+            if (binary->lhs == nullptr)
+            {
+                return std::nullopt;
+            }
+            if (auto lhs_prov = addr_provenance_of(*binary->lhs);
+                lhs_prov.has_value())
+            {
+                return lhs_prov;
+            }
+            if (binary->op == TokenKind::Plus && binary->rhs != nullptr)
+            {
+                return addr_provenance_of(*binary->rhs);
+            }
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    // Refresh `addr_of` provenance for an Int-sort (re)binding from its
+    // source expression: `addr_of`-derived shapes keep the object's (base,
+    // size); anything else erases (trusted, as before).
+    void track_addr_assignment(std::string_view name, const Expr& rhs)
+    {
+        if (auto prov = addr_provenance_of(rhs); prov.has_value())
+        {
+            addr_provenance_.insert_or_assign(name, std::move(*prov));
+        }
+        else
+        {
+            addr_provenance_.erase(name);
+        }
+    }
+
+    // Bounds obligation for one runtime-phys dereference of an
+    // `addr_of`-derived address (issue #340, slice 1): the access
+    // `[addr, addr + width)` must lie inside the addressed object
+    // `[base, base + num_bytes)`. Same-object by construction — the base is
+    // the opaque per-binding constant, so a value computed from a DIFFERENT
+    // array's address cannot prove against this one. Unknown-provenance
+    // addresses never reach here (trusted, as before); the caller gates on
+    // `bounds_check_enabled_` so cost-model re-lowering stays silent.
+    void check_phys_deref_bounds(Span span, const Expr& addr_expr,
+                                 const z3::expr& addr, std::uint64_t width,
+                                 bool is_write)
+    {
+        const auto prov = addr_provenance_of(addr_expr);
+        if (!prov.has_value())
+        {
+            return;
+        }
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        auto& ctx = solver_.context();
+        const z3::expr total =
+            ctx.int_val(std::to_string(prov->num_bytes).c_str());
+        const z3::expr access = ctx.int_val(std::to_string(width).c_str());
+        const z3::expr obligation =
+            (addr >= prov->base) && (addr + access <= prov->base + total);
+        solver_.add(!obligation);
+        const auto res = solver_.check();
+        if (res == CheckResult::Sat)
+        {
+            Diagnostic d =
+                error_at(span, std::string(is_write ? "physical memory write out of bounds for '"
+                                                   : "physical memory read out of bounds for '") +
+                                   std::string(prov->array_name) + "' (object size " +
+                                   std::to_string(prov->num_bytes) + " bytes)");
+            add_model_note(d, {addr});
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        else if (res == CheckResult::Unknown)
+        {
+            Diagnostic d = error_at(
+                span, std::string(is_write ? "physical memory write out of bounds for '"
+                                           : "physical memory read out of bounds for '") +
+                           std::string(prov->array_name) +
+                           "' (solver returned unknown; cannot prove access within " +
+                           std::to_string(prov->num_bytes) + " bytes)");
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+
+        if (single_pass_depth_ > 0)
+        {
+            unproven_array_accesses_.push_back(span);
+        }
+        solver_.pop();
     }
     // Uniform contract index over local and imported functions (issue #265
     // M6): entry-program functions plus explicit `interface` seams, keyed
@@ -677,6 +924,7 @@ class Verifier
         state.state_sym_vars = lower_ctx_.state_vars;
         state.struct_field_vars = lower_ctx_.struct_field_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.array_field_vars = lower_ctx_.array_field_vars;
+        state.addr_provenance = addr_provenance_;
         state.facts_size = facts_.size();
     }
 
@@ -701,6 +949,7 @@ class Verifier
         lower_ctx_.state_vars = state.state_sym_vars;
         lower_ctx_.struct_field_vars = state.struct_field_vars;
         lower_ctx_.array_field_vars = state.array_field_vars;
+        addr_provenance_ = state.addr_provenance;
         if (facts_.size() > state.facts_size)
         {
             facts_.erase(facts_.begin() + static_cast<std::ptrdiff_t>(state.facts_size),
@@ -1966,6 +2215,7 @@ class Verifier
         if (kind == TypeKind::Int)
         {
             lower_ctx_.int_vars.insert_or_assign(name, fresh_symbol(name, TypeKind::Int));
+            addr_provenance_.erase(name);
             return; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
         }
         // U8/U16/U32/U64 values lower to their Int value
@@ -1980,6 +2230,7 @@ class Verifier
         if (is_widening_unsigned(kind)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             lower_ctx_.int_vars.insert_or_assign(name, fresh_symbol(name, TypeKind::Int));
+            addr_provenance_.erase(name);
             return;
         }
         if (kind == TypeKind::Bool)
@@ -2009,6 +2260,7 @@ class Verifier
         {
             auto fresh = fresh_symbol(name, TypeKind::Int);
             lower_ctx_.int_vars.insert_or_assign(name, fresh);
+            addr_provenance_.erase(name);
             facts_.push_back(fresh == value);
             return;
         }
@@ -4702,6 +4954,18 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         return error_at(e.span,
                                         "runtime phys read address must be an integer expression"); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                     }
+                    if (bounds_check_enabled_)
+                    {
+                        // Provenance-carrying deref: the access must prove
+                        // inside the addressed object (issue #340, slice 1).
+                        // Unknown-provenance addresses stay trusted, and the
+                        // failure (if any) is recorded, not returned: the
+                        // lowering continues exactly like an out-of-bounds
+                        // array index does.
+                        check_phys_deref_bounds(e.span, *node.addr, addr.expr,
+                                                phys_access_width(elem),
+                                                /*is_write=*/false);
+                    }
                     const z3::expr at_read_val =
                         phys_read_at_fn(elem)(addr.expr);
                     const auto at_range_kind = range_fact_kind_for_tag(elem); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -4747,6 +5011,16 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     {
                         return error_at(e.span, // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
                                         "runtime phys write address must be an integer expression"); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                    }
+                    if (bounds_check_enabled_)
+                    {
+                        // Provenance-carrying deref: the store must prove
+                        // inside the addressed object (issue #340, slice 1).
+                        // Recorded, not returned, like an out-of-bounds
+                        // array index.
+                        check_phys_deref_bounds(e.span, *node.addr, addr.expr,
+                                                phys_access_width(elem),
+                                                /*is_write=*/true);
                     }
                     auto value_res = lower_expr(*node.value);
                     if (std::holds_alternative<Diagnostic>(value_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -5434,6 +5708,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 {
                     auto c = solver_.context().int_const(snap_name.c_str());
                     ctx.int_vars.insert_or_assign(g->name, c);
+                    // Ghost snapshots never carry `addr_of` provenance (issue
+                    // #340, slice 1): the snapshot is a fresh symbol, and
+                    // erasing falls back to trusted, as before.
+                    addr_provenance_.erase(g->name);
                     facts_.push_back(c == value.expr);
                 }
                 else if (value.kind == TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -5641,6 +5919,20 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
     }
 
+    // Lower a runtime-phys dereference purely to discharge its bounds
+    // obligation (issue #340, slice 1): the statement-position write (and
+    // either form in a no-`ensures` return) is never lowered for a value,
+    // so the walk is the only path that proves its access. Mirrors
+    // discharge_index_obligation (issue #313 for the return shape).
+    void discharge_phys_deref_obligation(const Expr& e)
+    {
+        auto lowered = lower_expr(e);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+        }
+    }
+
     // Discharge a `a[i].x` obligation on an array of
     // whether `member` had that shape. Such a base
     // bounds obligation discharged, but NOT as a scalar
@@ -5698,6 +5990,16 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         {
             discharge_index_obligation(e); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
             return; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
+        }
+        // A runtime-phys dereference carries its own bounds obligation when
+        // its address is `addr_of`-derived (issue #340, slice 1). Positions
+        // that lower the node for a value already discharged it; the walk
+        // covers the rest (statement writes, no-`ensures` returns).
+        if (std::holds_alternative<RuntimePhysReadExpr>(e.node) ||
+            std::holds_alternative<RuntimePhysWriteExpr>(e.node))
+        {
+            discharge_phys_deref_obligation(e);
+            return;
         }
         if (const auto* member = std::get_if<MemberExpr>(&e.node);
             member != nullptr) // GCOVR_EXCL_LINE: same stmt L5030
@@ -5971,8 +6273,37 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
     }
 
+    // Physical frame violations (issue #341): a constant write names its
+    // half-open interval; an unknown-address write can name nothing.
+    static Diagnostic phys_frame_violation_diagnostic(const FrameViolation& v)
+    {
+        const std::string fn(v.function);
+        const std::string what =
+            v.range_unknown
+                ? "an unknown physical address"
+                : "physical addresses [" + std::to_string(v.range_start) +
+                      ".." + std::to_string(v.range_end) + ")";
+        const std::string message =
+            v.callee.empty()
+                ? "'" + fn + "' writes " + what +
+                      ", which its 'modifies' clause does not cover"
+                : "'" + fn + "' calls '" + std::string(v.callee) +
+                      "', which may write " + what +
+                      ", and its 'modifies' clause does not cover it";
+        Diagnostic d = error_at(v.span, message);
+        d.notes.push_back(Related{
+            .message = "list a covering 'phys[START..END]' range in the "
+                       "'modifies' clause, or stop writing it",
+            .span = std::nullopt});
+        return d;
+    }
+
     static Diagnostic frame_violation_diagnostic(const FrameViolation& v) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     {
+        if (v.is_phys)
+        {
+            return phys_frame_violation_diagnostic(v);
+        }
         const std::string fn(v.function); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         const std::string name(v.static_name);
         const std::string message = // GCOVR_EXCL_LINE: runs L5272 x9
@@ -8133,6 +8464,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         {
             auto snap = solver_.context().int_const(snap_key.c_str());
             ctx.int_vars.insert_or_assign(s.name, snap);
+            // Ghost snapshots never carry `addr_of` provenance (issue #340,
+            // slice 1): the snapshot is a fresh symbol, and erasing falls
+            // back to trusted, as before.
+            addr_provenance_.erase(s.name);
             facts_.push_back(snap == value.expr);
             return snap;
         }
@@ -8664,6 +8999,11 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                             {
                                 facts_.push_back(it->second == value.expr);
                             }
+                            // The widened binding holds the same address value
+                            // (issue #340, slice 1): `let x: U64 = addr_of(q)`
+                            // keeps the object's provenance, while any other
+                            // shape erases it.
+                            track_addr_assignment(s.name, s.value);
                         }
                     }
                 }
@@ -8744,6 +9084,13 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             if (std::holds_alternative<ExprValue>(lowered))
             {
                 auto value = std::get<ExprValue>(std::move(lowered)); // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
+                if (value.kind == TypeKind::Int && core_t->kind == TypeKind::Int)
+                {
+                    // An Int `let` from an `addr_of`-derived shape keeps the
+                    // addressed object (issue #340, slice 1); anything else
+                    // erases (trusted, as before).
+                    track_addr_assignment(s.name, s.value);
+                }
                 if (value.kind == core_t->kind) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                 {
                     if (auto it = lower_ctx_.int_vars.find(s.name); it != lower_ctx_.int_vars.end()) // GCOVR_EXCL_BR_LINE: r13 both arms driven in coverage_r13_bottom_tests; gcovr attribution/min-merge reports one arm 0
@@ -8795,6 +9142,18 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     void check_stmt_node(const ExprStmt& s, Span, TypeKind)
     {
         check_expr_for_calls(s.expr);
+        // A statement-position runtime-phys dereference is never lowered
+        // for a value, and the call-child walk above only visits its
+        // operands: discharge its own bounds obligation here (issue #340,
+        // slice 1). Skipped under `strict_overflow`: the arithmetic walk
+        // below reaches the same node through the walk discharge, and each
+        // position must report at most once.
+        if (!strict_overflow_enabled() &&
+            (std::holds_alternative<RuntimePhysReadExpr>(s.expr.node) ||
+             std::holds_alternative<RuntimePhysWriteExpr>(s.expr.node)))
+        {
+            discharge_phys_deref_obligation(s.expr);
+        }
         // `strict_overflow` (issue #338): a discarded value still executes,
         // so its arithmetic carries the same obligations. The walk ignores
         // non-arithmetic by default (unbounded model).
@@ -8825,13 +9184,25 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
         if (is_handled_direct_call(rhs))
         {
+            // The rebinding is invisible to the model here, so any `addr_of`
+            // provenance the name carried must go too (issue #340, slice 1):
+            // keeping it could check a new value against an old object.
+            // Erasing only ever falls back to trusted, as before.
+            addr_provenance_.erase(name);
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
         auto lowered = lower_expr(rhs); // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
         if (std::holds_alternative<ExprValue>(lowered))
         {
+            auto rhs_value = std::get<ExprValue>(std::move(lowered));
             assign_var(name, kind, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                       std::get<ExprValue>(std::move(lowered)).expr); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                       rhs_value.expr); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+            if (kind == TypeKind::Int)
+            {
+                // Reassignment refreshes provenance from the new right-hand
+                // side (issue #340, slice 1); non-derived shapes erase.
+                track_addr_assignment(name, rhs);
+            }
         }
         else if (rhs_has_float_call)
         {
@@ -9902,6 +10273,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         if (const auto pre = pre_int.find(name); pre != pre_int.end())
         {
             const auto fresh = [&] { return fresh_symbol(name, TypeKind::Int); }; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+            // A joined name may hold a different value per path, so no
+            // single object describes it (issue #340, slice 1): erase and
+            // fall back to trusted, as before. Names untouched by every
+            // path never reach this join and keep their provenance.
+            addr_provenance_.erase(name);
             if (auto j = join_term_binding(name, pre->second, post_int, fresh, terms)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
                 lower_ctx_.int_vars.insert_or_assign(name, *j);
@@ -10844,6 +11220,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             auto itf = state.float_vars.find(name);
             if (it != state.int_vars.end())
             {
+                // Loop-carried names are rebound to their post-body value,
+                // which the invariant may move per iteration (issue #340,
+                // slice 1): erase provenance and fall back to trusted, as
+                // before. Names the loop never assigns keep theirs.
+                addr_provenance_.erase(name);
                 lower_ctx_.int_vars.insert_or_assign(name, it->second);
             }
             else if (itb != state.bool_vars.end())
@@ -11208,7 +11589,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         lower_ctx_.result_struct_fields.clear();
         lower_ctx_.array_field_vars.clear(); phys_vars_.clear();
         state_vars_.clear(); array_meta_.clear();
-        addr_of_consts_.clear(); lower_ctx_.float_vars.clear();
+        addr_of_consts_.clear(); addr_provenance_.clear();
+        lower_ctx_.float_vars.clear();
         lower_ctx_.float_terms.clear(); lower_ctx_.state_vars.clear();
         lower_ctx_.state_codes = state_code_exprs_;
         pending_float_obligations_.clear();

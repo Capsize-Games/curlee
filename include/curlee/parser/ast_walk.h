@@ -59,13 +59,27 @@ template <class F> void subexprs_of(const GroupExpr& n, F& visit) // GCOVR_EXCL_
 
 template <class F> void subexprs_of(const PhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
-    for_each_subexpr(*n.base, visit);
+    // A null base is invalid AST (the type checker reports "missing Phys
+    // base in read()"); skipping it here keeps robustness probes
+    // diagnostic-only instead of crashing the walk.
+    if (n.base != nullptr)
+    {
+        for_each_subexpr(*n.base, visit);
+    }
 }
 
 template <class F> void subexprs_of(const PhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
-    for_each_subexpr(*n.base, visit);
-    for_each_subexpr(*n.value, visit);
+    // Null sides are invalid AST; skipping them keeps robustness probes
+    // diagnostic-only instead of crashing the walk.
+    if (n.base != nullptr)
+    {
+        for_each_subexpr(*n.base, visit);
+    }
+    if (n.value != nullptr)
+    {
+        for_each_subexpr(*n.value, visit);
+    }
 }
 
 template <class F> void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
@@ -79,13 +93,26 @@ template <class F> void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL
 
 template <class F> void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
-    for_each_subexpr(*n.addr, visit);
+    // A null address is invalid AST; skipping it keeps robustness probes
+    // diagnostic-only instead of crashing the walk.
+    if (n.addr != nullptr)
+    {
+        for_each_subexpr(*n.addr, visit);
+    }
 }
 
 template <class F> void subexprs_of(const RuntimePhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
-    for_each_subexpr(*n.addr, visit);
-    for_each_subexpr(*n.value, visit);
+    // Null sides are invalid AST; skipping them keeps robustness probes
+    // diagnostic-only instead of crashing the walk.
+    if (n.addr != nullptr)
+    {
+        for_each_subexpr(*n.addr, visit);
+    }
+    if (n.value != nullptr)
+    {
+        for_each_subexpr(*n.value, visit);
+    }
 }
 
 template <class F> void subexprs_of(const AddrOfExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)

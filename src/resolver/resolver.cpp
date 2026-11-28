@@ -421,12 +421,27 @@ class Resolver
 
     // Every name in a `modifies` clause is a mutable module-level static (an
     // `extern static`, for an `extern fn`, whose host code can only reach
-    // those).
+    // those). `phys[START..END]` ranges (issue #341) name no static; they
+    // only need a well-formed interval, checked here so later passes can
+    // rely on `end >= start`.
     void resolve_modifies(const Function& f)
     {
         for (const auto& entry : *f.modifies)
         {
-            const auto problem = modifies_problem(f, entry.name);
+            if (const auto* range = std::get_if<curlee::parser::ModifiesPhysRange>(&entry))
+            {
+                if (range->end < range->start)
+                {
+                    Diagnostic d;
+                    d.severity = Severity::Error;
+                    d.message = "physical range end is before its start";
+                    d.span = range->span;
+                    diagnostics_.push_back(std::move(d));
+                }
+                continue;
+            }
+            const auto& name_entry = std::get<curlee::parser::ModifiesName>(entry);
+            const auto problem = modifies_problem(f, name_entry.name);
             if (problem.empty())
             {
                 continue;
@@ -434,7 +449,7 @@ class Resolver
             Diagnostic d;
             d.severity = Severity::Error;
             d.message = problem;
-            d.span = entry.span;
+            d.span = name_entry.span;
             diagnostics_.push_back(std::move(d));
         }
     }
@@ -1080,9 +1095,12 @@ class Resolver
         // `len` is a pure contract builtin and does not need a declaration.
         // `state(f)` (issue #263 M4) is the typestate predicate/lattice
         // accessor: `state` names no function, so only its argument
-        // resolves. Other names, including effectful builtins, must
+        // resolves. `box_ok(b)` (issue #351) is the allocation-success
+        // predicate over a Box owner: like `len`, the verifier lowers it
+        // from the owner's `array_meta_` entry, so it names no function
+        // either. Other names, including effectful builtins, must
         // resolve as ghost fns.
-        if (p.callee != "len" && p.callee != "state")
+        if (p.callee != "len" && p.callee != "state" && p.callee != "box_ok")
         {
             use_name(p.callee, span);
         }

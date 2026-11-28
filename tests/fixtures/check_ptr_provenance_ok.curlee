@@ -1,0 +1,53 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340, slice 1: provenance-preserving `addr_of` derefs (happy path).
+//
+// A dereference of an `addr_of`-derived address through the runtime phys
+// builtins must prove the access lies inside the addressed array object:
+// the same object (the opaque per-binding base constant) and the byte
+// range `[base, base + len * elem_size)`. `+`/`-` offset chains keep the
+// object; any other operation erases provenance and the address stays
+// trusted, exactly as before (issue #286).
+//
+// This fixture must verify cleanly: every dereference below is in bounds,
+// and every erased address is only compared, never dereferenced.
+
+static sbuf: [U8; 16] = [0; 16];
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    // Offset zero and small provable offsets read and write in bounds.
+    let addr: Int = addr_of(sbuf);
+    let back0: U8 = phys_read_u8(addr);
+    let alias: Int = addr + 4;
+    let back4: U8 = phys_read_u8(alias);
+    phys_write_u8(addr + 15, 0x7F);
+    let back15: U8 = phys_read_u8(addr + 15);
+    // An inline `addr_of` carries provenance without a binding.
+    let inlined: U8 = phys_read_u8(addr_of(sbuf));
+    phys_write_u8(addr_of(sbuf), 0x41);
+    // A wider element kind scales the object: [U32; 4] is 16 bytes.
+    let words: [U32; 4] = [0; 4];
+    let waddr: Int = addr_of(words);
+    let last: U32 = phys_read_u32(waddr + 12);
+    phys_write_u16(waddr + 14, 0x1234);
+    // A U64 copy of the address keeps the object (same value, same base).
+    let wide: U64 = addr_of(sbuf);
+    let wback: U8 = phys_read_u8(wide);
+    // Non-offset operations erase provenance: the values stay usable as
+    // ordinary trusted Ints (PFN arithmetic, alignment round-up), exactly
+    // as before this slice.
+    let pfn: Int = addr >> 12;
+    let masked: Int = (addr + 4095) & 0xFFFFF000;
+    // Reassignment refreshes provenance from the new right-hand side.
+    addr = 5;
+    addr = addr_of(sbuf);
+    let refreshed: U8 = phys_read_u8(addr);
+    if (back0 == 0 && back4 == 0 && back15 == 0x7F && inlined == 0 &&
+        last == 0 && wback == 0x41 && refreshed == 0x41 && pfn == pfn &&
+        masked == masked) {
+      return 0;
+    }
+    return 1;
+  }
+}

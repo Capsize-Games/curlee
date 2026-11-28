@@ -2,6 +2,7 @@
 #include "parser_dumper.h"
 
 #include <cstddef>
+#include <variant>
 
 namespace curlee::parser
 {
@@ -408,7 +409,21 @@ void Dumper::dump_function_contract(const Function& f)
         const char* separator = " ";
         for (const auto& entry : *f.modifies)
         {
-            out_ << separator << entry.name;
+            out_ << separator;
+            if (const auto* name = std::get_if<ModifiesName>(&entry))
+            {
+                out_ << name->name;
+            }
+            else
+            {
+                const auto& range = std::get<ModifiesPhysRange>(entry);
+                out_ << "phys[" << range.start_lexeme << ".." << range.end_lexeme;
+                if (!range.len_lexeme.empty())
+                {
+                    out_ << "+" << range.len_lexeme;
+                }
+                out_ << "]";
+            }
             separator = ", ";
         }
         out_ << ";";

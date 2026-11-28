@@ -1,0 +1,13 @@
+// An empty range is well-formed but covers nothing: not even the address
+// it names. The write needs a non-empty covering range.
+// expect: fail
+// error: 'writer' writes physical addresses [8192..8193)
+
+fn writer(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x2000..0x2000]; ]
+{
+  unsafe {
+    phys_write_u8(0x2000, 1);
+  }
+  return;
+}

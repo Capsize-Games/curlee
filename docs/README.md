@@ -21,6 +21,7 @@ repository root) is the canonical complete index of this directory.
 | [`Modules-and-Imports.md`](Modules-and-Imports.md) | Import resolution, visibility, and module linking |
 | [`Running-Programs.md`](Running-Programs.md) | VM, freestanding build, capabilities, and execution behavior |
 | [`Bundles.md`](Bundles.md) | Bundle format and local bundle commands |
+| [`Packages.md`](Packages.md) | Local source packages and pinned dependencies (`curlee deps lock` / `verify`) |
 | [`bundle-distribution.md`](bundle-distribution.md) | Distribution status and deferral rationale |
 | [`platform-support.md`](platform-support.md) | Host-platform boundary and build evidence |
 | [`verification-roadmap.md`](verification-roadmap.md) | Use case, scope rules, and tracked verification work |

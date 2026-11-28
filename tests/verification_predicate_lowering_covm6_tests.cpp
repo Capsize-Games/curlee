@@ -129,7 +129,7 @@ static void add_writer_bad(curlee::parser::Program& program)
     using namespace curlee::verification;
     curlee::parser::Function writer;
     writer.name = "writer";
-    writer.modifies = std::vector<curlee::parser::ModifiesName>();
+    writer.modifies = std::vector<curlee::parser::ModifiesEntry>();
     writer.modifies->push_back(
         curlee::parser::ModifiesName{.name = "s"});
     writer.body.stmts.push_back(assigns("s", "1"));
@@ -139,7 +139,7 @@ static void add_writer_bad(curlee::parser::Program& program)
     program.functions.push_back(std::move(writer));
     curlee::parser::Function bad;
     bad.name = "bad";
-    bad.modifies = std::vector<curlee::parser::ModifiesName>();
+    bad.modifies = std::vector<curlee::parser::ModifiesEntry>();
     bad.body.stmts.push_back(assigns("s", "2"));
     program.functions.push_back(std::move(bad));
 }
@@ -149,7 +149,7 @@ static void add_caller_relay(curlee::parser::Program& program)
     using namespace curlee::verification;
     curlee::parser::Function caller;
     caller.name = "caller";
-    caller.modifies = std::vector<curlee::parser::ModifiesName>();
+    caller.modifies = std::vector<curlee::parser::ModifiesEntry>();
     caller.modifies->push_back(
         curlee::parser::ModifiesName{.name = "e"});
     caller.body.stmts.push_back(calls("writer"));
@@ -185,7 +185,7 @@ static void add_shad_rest(curlee::parser::Program& program)
     program.functions.push_back(std::move(selfy));
     curlee::parser::Function pickey;
     pickey.name = "pickey";
-    pickey.modifies = std::vector<curlee::parser::ModifiesName>();
+    pickey.modifies = std::vector<curlee::parser::ModifiesEntry>();
     pickey.modifies->push_back(
         curlee::parser::ModifiesName{.name = "nosuch"});
     program.functions.push_back(std::move(pickey));

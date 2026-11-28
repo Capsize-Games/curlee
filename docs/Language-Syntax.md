@@ -66,8 +66,9 @@ owner borrows as `&b` into a `&[T]` parameter for one call. Owners
 cannot be stored in structs, enums, globals, or ghost bindings, nor
 cross extern boundaries; allocation, `box_free`, and owning calls must
 be a whole statement, initializer, or return. Box programs run on the
-VM only in this slice: freestanding C codegen rejects them with an
-explicit diagnostic.
+VM and in freestanding C over the bounded 1 MiB / 64-slot arena (see
+the [supported fragment](Stability-and-Supported-Fragment.md));
+stored, nested, and extern Box remain rejected.
 
 Typestates track compile-time object state (issue #263). `state File { Open,
 Closed }` declares a state machine and its nominal type; `File<Open>` and

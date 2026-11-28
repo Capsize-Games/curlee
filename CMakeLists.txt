@@ -188,6 +188,7 @@ set(CURLEE_COMPILER_SOURCES
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -1563,6 +1564,7 @@ add_executable(curlee_coverage_r6_functions_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -1601,6 +1603,16 @@ target_link_libraries(curlee_coverage_c_static_frames_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_coverage_c_static_frames_tests)
 add_test(NAME curlee_coverage_c_static_frames_tests
   COMMAND curlee_coverage_c_static_frames_tests)
+
+add_executable(curlee_coverage_phys_frame_tests
+  tests/coverage_phys_frame_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_coverage_phys_frame_tests PRIVATE include)
+target_link_libraries(curlee_coverage_phys_frame_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_phys_frame_tests)
+add_test(NAME curlee_coverage_phys_frame_tests
+  COMMAND curlee_coverage_phys_frame_tests)
 
 add_executable(curlee_coverage_c_cli_tests
   tests/coverage_c_cli_tests.cpp
@@ -1673,6 +1685,7 @@ add_executable(curlee_verification_checker_internal_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -1891,6 +1904,20 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
   )
   set_tests_properties(curlee_i386_link_smoke PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
+
+  # Int->int64_t 32-bit-target cost measurement (issue #292): emit the
+  # freestanding C for a verified Int loop kernel and report i386 vs
+  # counterfactual-int32 .text bytes plus undefined 64-bit helper symbols.
+  # Measurement only, always exits 0; skips visibly when the C toolchain
+  # lacks -m32 support. Same gating as the other C-toolchain tests here.
+  add_test(
+    NAME curlee_measure_int64_32bit_cost
+    COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/measure_int64_32bit_cost.sh --binary $<TARGET_FILE:curlee>
+  )
+  set_tests_properties(curlee_measure_int64_32bit_cost PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    TIMEOUT 180
   )
 
   # Freestanding CI flow (issue #257): codegen -> gcc -ffreestanding -c ->
@@ -2850,6 +2877,7 @@ add_executable(curlee_coverage_r11_compiler_codegen_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -2882,6 +2910,7 @@ add_executable(curlee_coverage_r11_checker_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -2904,6 +2933,7 @@ add_executable(curlee_coverage_r12_checker_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -2926,6 +2956,7 @@ add_executable(curlee_coverage_r12_bottom_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -2949,6 +2980,7 @@ add_executable(curlee_coverage_r13_bottom_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -2972,6 +3004,7 @@ add_executable(curlee_coverage_r13_top_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -2995,6 +3028,7 @@ add_executable(curlee_coverage_r13_middle_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3018,6 +3052,7 @@ add_executable(curlee_coverage_r14_top_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3041,6 +3076,7 @@ add_executable(curlee_coverage_r14b_b_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3064,6 +3100,7 @@ add_executable(curlee_coverage_r15_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3097,6 +3134,7 @@ add_executable(curlee_verification_checker_internal_cov2_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3118,6 +3156,7 @@ add_executable(curlee_verification_checker_internal_cov3_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3139,6 +3178,7 @@ add_executable(curlee_verification_checker_internal_cov4_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3160,6 +3200,7 @@ add_executable(curlee_verification_checker_internal_cov5_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3181,6 +3222,7 @@ add_executable(curlee_verification_checker_internal_cov6_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3202,6 +3244,7 @@ add_executable(curlee_verification_checker_internal_cov7_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3223,6 +3266,7 @@ add_executable(curlee_verification_checker_internal_cov8_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3244,6 +3288,7 @@ add_executable(curlee_verification_checker_internal_cov9_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3265,6 +3310,7 @@ add_executable(curlee_verification_checker_internal_cov10_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3286,6 +3332,7 @@ add_executable(curlee_verification_checker_internal_cov11_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3307,6 +3354,7 @@ add_executable(curlee_verification_checker_internal_cov12_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3328,6 +3376,7 @@ add_executable(curlee_verification_checker_internal_cov13_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
@@ -3349,6 +3398,7 @@ add_executable(curlee_verification_checker_internal_covm1_tests
   src/verification/predicate_lowering.cpp
   src/verification/static_effects.cpp
   src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
   src/verification/static_touches.cpp
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp

@@ -1,0 +1,14 @@
+// `box_ok` in a contract still needs a Box owner: naming a non-Box
+// binding is a fail-closed contract error.
+// expect: fail
+// error: box_ok expects a Box<[T]> binding
+
+fn f(x: Int) -> Int
+  [ requires box_ok(x); ]
+{
+  return x;
+}
+
+fn main() -> Int {
+  return f(1);
+}

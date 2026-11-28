@@ -1,0 +1,10 @@
+// A range whose end is before its start wraps: rejected at resolve time,
+// before any frame reasoning runs.
+// expect: fail
+// error: physical range end is before its start
+
+fn writer(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x2000..0x1000]; ]
+{
+  return;
+}

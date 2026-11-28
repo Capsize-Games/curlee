@@ -49,6 +49,11 @@ CI policy (v1):
 
 This keeps enforcement strict for high-risk regressions while allowing incremental cleanup of warning-level debt.
 
+Current enforcement additionally runs `scripts/quality_gate.py` (see
+`.github/workflows/quality-standards.yml`) and
+`scripts/curlee_quality/check.py` against `quality.toml` (see
+[Quality checks](quality-checks.md)) on every push and pull request.
+
 ## Fuzzing (optional)
 
 Curlee includes an optional lexer fuzz target intended for deterministic, capability-safe fuzzing.

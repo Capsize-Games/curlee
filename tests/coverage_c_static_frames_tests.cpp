@@ -8,7 +8,9 @@
 
 namespace det = curlee::verification::detail;
 using curlee::parser::Function;
+using curlee::parser::ModifiesEntry;
 using curlee::parser::ModifiesName;
+using curlee::parser::ModifiesPhysRange;
 using curlee::parser::Program;
 using curlee::verification::BodyEffects;
 using curlee::verification::StaticNames;
@@ -38,14 +40,21 @@ static void check_declared_frame()
     expect(!det::declared_frame(no_clause, statics).has_value(),
            "no modifies gives nullopt");
     Function with = make_fn("b");
-    with.modifies = std::vector<ModifiesName>{
-        ModifiesName{.name = "x"}, ModifiesName{.name = "nope"},
-        ModifiesName{.name = "y"}};
+    with.modifies = std::vector<ModifiesEntry>{
+        ModifiesName{.span = {}, .name = "x"},
+        ModifiesName{.span = {}, .name = "nope"},
+        ModifiesName{.span = {}, .name = "y"},
+        ModifiesPhysRange{.span = {},
+                           .start_lexeme = "0x1000",
+                           .end_lexeme = "0x1100",
+                           .len_lexeme = {},
+                           .start = 0x1000,
+                           .end = 0x1100}};
     auto frame = det::declared_frame(with, statics);
     expect(frame.has_value() && frame->size() == 2, "frame filters");
     expect(frame->contains("x") && frame->contains("y"), "frame contents");
     Function empty = make_fn("c");
-    empty.modifies = std::vector<ModifiesName>{};
+    empty.modifies = std::vector<ModifiesEntry>{};
     auto empty_frame = det::declared_frame(empty, statics);
     expect(empty_frame.has_value() && empty_frame->empty(), "empty frame");
 }

@@ -32,7 +32,7 @@ production integration has shipped.
 | Bounded universal predicates | `forall v in lo..hi: p` ranges over the half-open interval; it is bounded, not unrestricted first-order quantification. | [Contract language](contract-language.md) |
 | Array reads | Reads in contracts require a proof of `0 <= index < length`. Static-array invariants and frame clauses provide the documented state reasoning. | [Contract language](contract-language.md) |
 | Read-only slices and `len()` | A `&[T]` parameter binds a fresh symbolic length; a fixed `[T; N]` argument adds `len(param) == N`. Reads require `0 <= i < len(a)` proved in Z3, and `len(x)` in contracts is that same symbol. Mutable/stored slices and slicing expressions are rejected. | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee` |
-| Single-owner `Box<[T]>` (issue #351) | Scalar `Box<[Int]>`/`U8`/`U16`/`U32`/`U64` owners from `box_new::<T>(len, init)`: a pre-Z3 ownership pass in the type checker makes use-after-move/free, double move/free, discarded owners, branch-join mismatches, loop back-edge changes, and live owners at scope exit type errors before Z3 runs. The verifier models each live owner with a length that is the requested length when `box_ok` holds and zero otherwise; element reads/writes carry the slice bounds obligation against that length, and `len`/`box_ok` are usable in contracts. Runs on the VM and in freestanding C (issues #353/#354): both use bounded allocation, failed allocations are consumable owners with `box_ok == false` and length 0, and the generated C lowers owners to descriptors over a 1 MiB / 64-slot first-fit arena whose accesses validate slot, generation and bounds at runtime. Stored/nested/extern/ghost Box, `&mut` Box borrows, and Box contract inheritance into a caller's fresh owner are rejected or unmodelled (fail closed). | [Heap temporal design](../plans/heap-temporal-design.md), `tests/contracts/box/*.curlee` |
+| Single-owner `Box<[T]>` (issue #351) | Scalar `Box<[Int]>`/`U8`/`U16`/`U32`/`U64` owners from `box_new::<T>(len, init)`: a pre-Z3 ownership pass in the type checker makes use-after-move/free, double move/free, discarded owners, branch-join mismatches, loop back-edge changes, and live owners at scope exit type errors before Z3 runs. The verifier models each live owner with a length that is the requested length when `box_ok` holds and zero otherwise; element reads/writes carry the slice bounds obligation against that length, and `len`/`box_ok` are usable in `requires`/`ensures`: the flag is assumed in the body and discharged at calls, so a fresh owner from a Box-returning call cannot satisfy `requires box_ok` until guarded. Runs on the VM and in freestanding C (issues #353/#354): both use bounded allocation, failed allocations are consumable owners with `box_ok == false` and length 0, and the generated C lowers owners to descriptors over a 1 MiB / 64-slot first-fit arena whose accesses validate slot, generation and bounds at runtime. Stored/nested/extern/ghost Box, `&mut` Box borrows, and Box contract inheritance into a caller's fresh owner are rejected or unmodelled (fail closed). | [Heap temporal design](../plans/heap-temporal-design.md), `tests/contracts/box/*.curlee` |
 | Immutable `ingest` constants | An `ingest`-initialised `static` array no construct can write contributes its exact per-element values at constant indices; all other statics keep the #287 opacity. | [Contract language](contract-language.md) |
 | Ghost functions | A limited single-return expression can be expanded in contracts; other ghost calls do not reveal their body to callers. | [Contract language](contract-language.md) |
 | Relational equivalence | `equiv f == g forall xs [where w];` is discharged by product construction over both bodies; a satisfying assignment is reported as a counterexample input. The fragment is straight-line only and loops fail closed. | [Contract language](contract-language.md) |
@@ -62,11 +62,13 @@ implies a guarantee from another column.
 | Slice (`&[T]`) index obligations against symbolic `len()` | Spatial memory safety | Proved within the model (borrowed view only; no ownership or temporal guarantee) |
 | Static invariants and frame clauses | Functional correctness of shared state | Proved within the model |
 | Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
-| `addr_of` values, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
+| `addr_of` values used as plain `Int`s, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
+| Dereferences of `addr_of`-derived addresses | Spatial memory safety | Proved within the model: a `phys_read_u8` / `phys_write_u8` (and the other widths) over `addr_of(q)` with `+` / `-` offsets must prove the access `[addr, addr + width)` inside the same binding's `[base, base + len * elem_size)` ([issue #340](https://github.com/w4ffl35/curlee/issues/340), slice 1). Any other operation (including `&`, `>>`, `*`, comparisons, calls, and ghost snapshots) erases provenance and the address stays trusted, as before; a `U64` copy keeps it (same value, same base) |
 | Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)) |
 | Heap use-after-free / double-free | Temporal memory safety | Proved within the model for the scalar `Box<[T]>` fragment (issue #351, wave 2 of [issue #339](https://github.com/w4ffl35/curlee/issues/339)): ownership errors are pre-Z3 type errors and Z3 only sees live owners. The VM bounds-checks every element access, so a failed allocation has no accessible elements. Freestanding C (issues #353/#354) validates descriptor slot/generation and bounds on every access over its bounded arena. Stored or nested owners and general heap reasoning remain a gap in #339. |
-| Cross-object pointer arithmetic | Spatial memory safety | Gap in [issue #340](https://github.com/w4ffl35/curlee/issues/340) |
+| General `Ptr<T>` provenance (pointer comparison/difference, loans, escape, stored and returned pointers) | Spatial memory safety | Gap in [issue #340](https://github.com/w4ffl35/curlee/issues/340) beyond the landed `addr_of`-deref slice above |
 | Stored capabilities (struct fields, enum payloads, statics, wrappers) | Privilege separation | Rejected at type check: authority flows only through explicit `cap` parameters and returns ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 1) |
+| Capabilities on extern/ghost signatures | Privilege separation | Rejected at type check: no `cap` parameter or return on `extern fn`, `ghost fn`, or interface entries, so unchecked code can neither mint nor receive authority ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 2) |
 | Capability confinement across units | Privilege separation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) (per-unit allowlists, target manifest, default-deny transfers) |
 | Multi-driver address-space sharing | Tenant isolation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) |
 | Executable behavior of verified source | Correspondence, not proof | Gap in [issue #343](https://github.com/w4ffl35/curlee/issues/343) |
@@ -160,11 +162,23 @@ implied.
   external function body.
 - Physical-memory reads, port reads, and extern results are trusted inputs or
   opaque values. Their numeric values are not inferred by contracts.
+  Constant-address physical writes are frame-checked against the listed
+  `modifies phys[START..END]` ranges (issue #341). Values stay opaque and
+  only framing improves: an `extern fn` that lists only physical ranges is
+  trusted to write no statics, so facts outside the listed ranges stay
+  known across the call.
 - Dynamically sized arrays, general pointer arithmetic, and unrestricted heap reasoning
   are outside the documented fragment. Fixed-size arrays have per-access
   bounds obligations. Read-only `&[T]` slice parameters are the one
   length-symbolic exception: they borrow a fixed array, never allocate, and
-  carry no ownership or temporal guarantee.
+  carry no ownership or temporal guarantee. The one checked-pointer
+  exception is a dereference of an `addr_of`-derived address through the
+  runtime phys builtins (issue #340, slice 1): the access must prove inside
+  the addressed array object — same binding (shadowing a name does not
+  conflate objects), byte range `[base, base + len * elem_size)`. Offsets
+  stay in the `+` / `-` family; anything else erases provenance and the
+  resulting `Int` is trusted exactly as before, as is every address the
+  verifier cannot trace to `addr_of`.
 - `Box<[T]>` (issue #351) is the single-owner heap exception, scalar
   elements only (`Int`/`U8`/`U16`/`U32`/`U64`). Owners live only as
   `let` bindings, by-value parameters, assignment targets, and returns;
@@ -173,7 +187,8 @@ implied.
   binding names. Loop bodies must preserve outer ownership state.
   A caller's fresh owner from a Box-returning call carries no inherited
   element/length facts from the callee's `ensures` in this slice, so
-  reads after such a call must re-establish bounds (e.g. with `len`).
+  reads after such a call must re-establish bounds (e.g. with `len`), and
+  a `requires box_ok` callee cannot take it unguarded (`box_contract_unproved`).
   Box runs on the VM and in freestanding C over the bounded arena (issues #353/#354); stored, nested and extern Box remain rejected.
 - Cross-module contracts compose by induction over the import graph
   ([issue #265](https://github.com/w4ffl35/curlee/issues/265)): the resolver
@@ -207,6 +222,15 @@ implied.
   operators in predicates fail closed with a diagnostic. Clause-free hosted
   String functions remain accepted by the typechecker and supported runtime
   paths, and are not registered with the verifier.
+- Capability values flow only through explicit `cap` parameters and
+  returns between checked functions: struct fields, enum payloads and
+  statics cannot store them, and `extern fn` / `ghost fn` signatures
+  (including interface entries) cannot declare them, so unchecked code
+  can neither mint nor receive authority
+  ([issue #345](https://github.com/w4ffl35/curlee/issues/345)). What a
+  capability authorizes past the checked source (native bodies, MMIO,
+  hardware) is trusted, not proved, and per-unit allowlists with a
+  target manifest and default-deny transfers remain future work.
 - Contract integer arithmetic is unbounded despite fixed-width runtime
   arithmetic. This known gap was reproduced during review and remains in
   [issue #338](https://github.com/w4ffl35/curlee/issues/338) for functions
@@ -223,6 +247,13 @@ implied.
   Int/Bool ([issue #264](https://github.com/w4ffl35/curlee/issues/264)).
   Loop-bearing and non-total bodies fail closed; relational queries run
   under a bounded solver timeout and report `Unknown` diagnosably.
+- A `forall`-bound variable is not visible inside `old(...)`: a clause such
+  as `ensures forall i in 0..4: a[i] == old(a[i])` is rejected with
+  `unknown predicate name 'i'` instead of framing each element against its
+  entry value (known gap, [issue #320](https://github.com/w4ffl35/curlee/issues/320)).
+  Per-element post-state framing must be written one index at a time
+  (`ensures a[0] == old(a[0]) + 1; ...`) until bound-variable capture in
+  `old(...)` is implemented.
 - State-tracked values (`File<Open>`) have no runtime representation in
   the MVP: they verify under `curlee check` but are not storable for
   `curlee run` / `curlee build` ([issue #263](https://github.com/w4ffl35/curlee/issues/263)).

@@ -1083,15 +1083,14 @@ class Checker
             return std::nullopt;
         }
 
-        // Box owners cannot cross an extern or ghost boundary (issue
-        // #351): an unchecked callee could retain or duplicate the owner.
-        if ((f.is_extern || f.is_ghost) &&
-            (f.return_type->is_box ||
-             std::any_of(f.params.begin(), f.params.end(),
-                         [](const Function::Param& p) { return p.type.is_box; })))
+        // Box owners (issue #351) and capabilities (issue #345,
+        // phase 2) cannot cross an extern or ghost boundary: an
+        // unchecked callee could retain or duplicate an owner, or mint
+        // or retain a capability the program was never granted.
+        if (const auto boundary_error =
+                type_check_detail::extern_ghost_boundary_error(f))
         {
-            error_at(f.span, "Box<[T]> cannot cross an extern or ghost "
-                             "function boundary");
+            error_at(f.span, *boundary_error);
             return std::nullopt;
         }
 

@@ -121,6 +121,24 @@ reports the raw alignments observed (`OKABc` in the serial log: `A` = static
 `% 16 == 0`, `B` = static happened to be page-aligned in that build, `C` =
 local `% 16 == 0` — none of which is a language guarantee).
 
+## Provenance-preserving derefs (issue #340, slice 1)
+
+A dereference of an `addr_of`-derived address through the runtime phys
+builtins (`phys_read_u8` / `phys_write_u8`, all widths) must prove the
+access `[addr, addr + width)` lies inside the addressed array object:
+the same binding (the opaque per-binding base — shadowing a name does not
+conflate objects) and the byte range `[base, base + len * elem_size)`.
+`+` / `-` offset chains keep the object; any other operation erases
+provenance and the address stays trusted, exactly as before. Provenance
+does not survive control-flow joins (re-derive after the join), loop-carried
+rebindings, ghost snapshots, or `Int`-returning calls; `U64` copies keep it.
+Unprovable and provably-violated accesses fail with a span-precise
+`physical memory read/write out of bounds for '<array>'` diagnostic.
+Executable correspondence for the emitted raw volatile access stays trusted
+([issue #343](https://github.com/w4ffl35/curlee/issues/343)); a general
+`Ptr<T>` with comparison/difference, loans, and escape remains future work
+([issue #340](https://github.com/w4ffl35/curlee/issues/340)).
+
 ## Fixtures
 
 - Type/verifier: `tests/fixtures/check_addr_of.curlee` (positive),
@@ -129,7 +147,11 @@ local `% 16 == 0` — none of which is a language guarantee).
   goldens. Shadowing (review round 1): `check_addr_of_shadow_static` /
   `check_addr_of_shadow_local` (negative — the conflation regression),
   `check_addr_of_shadow_scoped` / `check_addr_of_shadow_honest` (positive —
-  no scope leakage / no over-rejection).
+  no scope leakage / no over-rejection). Provenance (issue #340, slice 1):
+  `check_ptr_provenance_ok` (positive — in-bounds offsets, erasure, refresh),
+  `check_ptr_provenance_oob_read` / `check_ptr_provenance_oob_write`
+  (negative — constant out-of-bounds; the write names the shadowing-local
+  object), `check_ptr_provenance_unproved` (negative — symbolic offset).
 - Codegen: `tests/codegen/addr_of.curlee` + `shadow_arrays.curlee` (nested
   shadowed arrays emit valid scoped C) + `.expected` + freestanding
   compile-smoke.

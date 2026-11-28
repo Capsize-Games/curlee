@@ -391,6 +391,62 @@ void check_shadow_member_variant()
     }
 }
 
+void check_shadow_in_doubly_nested_block()
+{
+    auto typed = parse_and_typecheck("fn main() -> Int {\n"
+                                     "  let i: Int = 0;\n"
+                                     "  let n: Int = 10;\n"
+                                     "  while (i < n)\n"
+                                     "    [ decreases n - i; ]\n"
+                                     "  {\n"
+                                     "    { { let n: Int = 2; } }\n"
+                                     "    i = i + 1;\n"
+                                     "  }\n"
+                                     "  return i;\n"
+                                     "}\n");
+    z3::context context;
+    curlee::verification::LoweringContext lowering(context);
+    curlee::verification::CostModel model(context);
+    const std::unordered_map<std::string_view,
+                             curlee::verification::CostModel::FuelEntry>
+        fuel_table;
+    const auto cost = model.cost_function(typed.program.functions.back(),
+                                          lowering, fuel_table);
+    if (!cost_is_diagnostic(cost, "shadowed"))
+    {
+        fail("a decreases name shadowed in a doubly nested block must "
+             "fail closed");
+    }
+}
+
+void check_shadow_nested_binary_variant()
+{
+    auto typed = parse_and_typecheck("fn main() -> Int {\n"
+                                     "  let i: Int = 0;\n"
+                                     "  let n: Int = 10;\n"
+                                     "  while (i < n)\n"
+                                     "    [ decreases ((n - i) + 0); ]\n"
+                                     "  {\n"
+                                     "    let n: Int = 2;\n"
+                                     "    i = i + 1;\n"
+                                     "  }\n"
+                                     "  return i;\n"
+                                     "}\n");
+    z3::context context;
+    curlee::verification::LoweringContext lowering(context);
+    curlee::verification::CostModel model(context);
+    const std::unordered_map<std::string_view,
+                             curlee::verification::CostModel::FuelEntry>
+        fuel_table;
+    const auto cost = model.cost_function(typed.program.functions.back(),
+                                          lowering, fuel_table);
+    if (!cost_is_diagnostic(cost, "shadowed"))
+    {
+        fail("a nested binary variant over a shadowed name must fail "
+             "closed");
+    }
+}
+
 void run_cost_model_case_group_4()
 {
     check_runtime_write_value_call_without_fuel();
@@ -407,4 +463,6 @@ void run_cost_model_case_group_4()
     check_shadow_called_variant();
     check_shadow_indexed_variant();
     check_shadow_member_variant();
+    check_shadow_in_doubly_nested_block();
+    check_shadow_nested_binary_variant();
 }

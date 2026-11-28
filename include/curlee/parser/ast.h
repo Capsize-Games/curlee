@@ -808,6 +808,28 @@ struct ModifiesName
 };
 
 /**
+ * @brief One `phys[START..END]` range in a `modifies` clause (issue #341).
+ *
+ * A half-open byte interval `[start, end)`: a physical write at address `a`
+ * with access width `w` is covered exactly when some listed range has
+ * `start <= a` and `a + w <= end`. The lexemes preserve the source spelling
+ * (`len_lexeme` is empty unless the `START..BASE+LEN` form was used) so the
+ * dumper round-trips; `end` is already the exclusive bound in both forms.
+ */
+struct ModifiesPhysRange
+{
+    curlee::source::Span span;
+    std::string_view start_lexeme;
+    std::string_view end_lexeme;
+    std::string_view len_lexeme;
+    std::uint64_t start = 0;
+    std::uint64_t end = 0;
+};
+
+/** @brief One entry in a `modifies` clause: a static name or a phys range. */
+using ModifiesEntry = std::variant<ModifiesName, ModifiesPhysRange>;
+
+/**
  * @brief Top-level function definition with parameters, body and contracts.
  */
 struct Function
@@ -862,12 +884,14 @@ struct Function
     std::optional<Pred> fuel_bound;
 
     // Optional frame clause `modifies a, b;`: the module-level statics this
-    // function may write, directly or through the functions it calls. Present
-    // (possibly empty) when the clause appears. The verifier rejects a body
-    // that writes anything else, and callers treat every other static as
+    // function may write, directly or through the functions it calls. Entries
+    // may also be `phys[START..END]` (or `phys[START..BASE+LEN]`) physical
+    // byte ranges covering `phys` writes (issue #341). Present (possibly
+    // empty) when the clause appears. The verifier rejects a body that
+    // writes anything else, and callers treat every other static as
     // unchanged by a call. For an `extern fn` the list is a *trusted*
     // annotation of the opaque body's effect.
-    std::optional<std::vector<ModifiesName>> modifies;
+    std::optional<std::vector<ModifiesEntry>> modifies;
 
     // Optional `strict_overflow;` marker (issue #338): every executed
     // `Int` expression in the function body (`+`, `-`, `*`, `/`, `%`,

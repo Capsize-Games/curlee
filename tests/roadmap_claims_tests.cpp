@@ -30,6 +30,17 @@ static void expect_contains(const std::string& haystack,
     }
 }
 
+static void expect_not_contains(const std::string& haystack,
+                                const std::string& needle, const char* what)
+{
+    if (haystack.find(needle) != std::string::npos)
+    {
+        std::cerr << "FAIL: contains stale " << what << " (unexpected: '"
+                  << needle << "')\n";
+        std::exit(1);
+    }
+}
+
 int main(int argc, char** argv)
 {
     if (argc != 2)
@@ -55,6 +66,12 @@ int main(int argc, char** argv)
     expect_contains(roadmap, "issues/265", "cross-module backlog anchor");
     expect_contains(roadmap, "issues/339", "deferred heap backlog anchor");
     expect_contains(roadmap, "issues/345", "deferred isolation backlog");
+
+    // Issue #294: issues #263/#264/#265/#312 have landed, so the roadmap
+    // must not present them as open or future work.
+    expect_not_contains(roadmap, "Their open status", "landed-issues open-status caveat");
+    expect_not_contains(roadmap, "remain separate work recorded in",
+                         "landed-issues separate-work phrasing");
 
     std::cout << "OK\n";
     return 0;

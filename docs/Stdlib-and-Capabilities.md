@@ -93,7 +93,7 @@ that restriction is enforced by the front-end/emitter, not by the capability gat
 - If a required capability value is not in scope, type checking fails with a precise-span error:
   - `missing capability value '<cap>' (add a parameter of type cap <cap>)`
 
-### Confinement rules (issue #345, phase 1)
+### Confinement rules (issue #345, phases 1-2)
 
 The isolation unit is a source module. Authority crosses a unit boundary
 only through an explicit `cap <name>` parameter or return type on the
@@ -109,6 +109,17 @@ authority inside a value whose type does not declare it:
   or enum type that itself carries a capability);
 - module-level `static` variables admit only scalars and fixed-size arrays,
   so they cannot store capabilities either.
+
+Checked-unit boundaries are rejected too: a `cap` parameter or return on
+an `extern fn` or `ghost fn` signature is a type error. Native code
+behind `extern` and verification-only code behind `ghost` are trust
+units the checker cannot see, so an unchecked return could mint
+authority the entry was never granted (a later `print` would then
+exercise a capability no `cap` parameter declares), and an unchecked
+parameter would hand held authority to code outside the checked unit.
+Interface entries are parsed as `extern` signatures and inherit the
+same rule. Signatures without capabilities cross these boundaries
+freely; the rule stops authority, not calls.
 
 Per-unit capability allowlists, a checked target manifest mapping drivers
 and tenants to units, and default-deny cross-unit transfer policy remain

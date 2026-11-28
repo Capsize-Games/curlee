@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340, slice 1: constant out-of-bounds `addr_of` read (bad path).
+//
+// `addr + 16` addresses the one-past position of a 16-byte object, so the
+// single-byte read `[addr + 16, addr + 17)` cannot lie inside it. `curlee
+// check` must fail with a span-precise out-of-bounds diagnostic naming the
+// object.
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 16] = [0; 16];
+    let addr: Int = addr_of(q);
+    let v: U8 = phys_read_u8(addr + 16);
+    return v;
+  }
+}

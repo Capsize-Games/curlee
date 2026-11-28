@@ -1,0 +1,14 @@
+// `box_ok` in a contract takes exactly one argument, like its body
+// counterpart: the arity mismatch is a fail-closed contract error.
+// expect: fail
+// error: box_ok expects exactly one argument
+
+fn f(x: Int) -> Int
+  [ requires box_ok(); ]
+{
+  return x;
+}
+
+fn main() -> Int {
+  return f(1);
+}

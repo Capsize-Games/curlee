@@ -60,6 +60,7 @@ Do not infer support for a construct from an example sketch alone; the [supporte
 - Check function contracts, refinements, array bounds and declared loop/fuel obligations within the [verification scope](docs/Verification-Scope.md).
 - Run supported programs on the fuel-bounded VM.
 - Emit freestanding C and link x86-64 or i386 kernel images, subject to the [target restrictions](docs/Stability-and-Supported-Fragment.md).
+- Manage local packages with pinned dependencies (`curlee deps lock` / `curlee deps verify`); see [Packages](docs/Packages.md).
 
 The compiler resolves imports, checks types and sends proof obligations to Z3 before VM bytecode or C generation. [CONTRIBUTING.md](CONTRIBUTING.md) contains the full build and test commands.
 

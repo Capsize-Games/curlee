@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-// Capability confinement, issue #345 phase 1: the isolation unit is a
-// source module and authority crosses a unit boundary only through an
-// explicit `cap` parameter or return type. Stored capabilities (struct
-// fields, enum payloads, statics) would smuggle authority through a
-// value whose type does not declare it, so the type checker rejects
-// them here, before the verifier. Wrapping a carrier in another
-// nominal does not launder it. Malformed `cap` names never reach this
-// pass; the parser rejects them at the use site.
+// Capability confinement, issue #345 phases 1-2: the isolation unit is
+// a source module and authority crosses a unit boundary only through
+// an explicit `cap` parameter or return type. Stored capabilities
+// (struct fields, enum payloads, statics) would smuggle authority
+// through a value whose type does not declare it, so the type checker
+// rejects them here, before the verifier. Wrapping a carrier in
+// another nominal does not launder it. Phase 2 adds the trust-unit
+// edge: capabilities cannot cross an extern or ghost boundary either,
+// so unchecked code can neither mint authority through a return nor
+// receive it through a parameter. Malformed `cap` names never reach
+// this pass; the parser rejects them at the use site.
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
@@ -173,6 +176,64 @@ static void check_wrappers()
         "'B' carries a capability");
 }
 
+// Phase 2 (issue #345): an extern (native code) or ghost
+// (verification-only) boundary is a different trust unit from the
+// checked functions, so a `cap` on either side is rejected. Without
+// this, `native_mint` below would let `main` exercise `io.stdout` it
+// was never granted, and `native_sink` would hand held authority to
+// unchecked code. Box owners keep their issue #351 diagnostic.
+static void check_extern_ghost_boundary()
+{
+    expect_diag(
+        run_confine("extern fn native_mint() -> cap io.stdout;\n"
+                    "fn main() -> Unit { return; }\n"),
+        "capability types cannot cross an extern or ghost function "
+        "boundary");
+    expect_diag(
+        run_confine(
+            "extern fn native_sink(c: cap io.stdout) -> Unit;\n"
+            "fn main(p: cap io.stdout) -> Unit {\n"
+            "  native_sink(p);\n"
+            "  return;\n"
+            "}\n"),
+        "capability types cannot cross an extern or ghost function "
+        "boundary");
+    expect_diag(
+        run_confine("ghost fn g(c: cap io.stdout) -> Int {\n"
+                    "  return 1;\n"
+                    "}\n"
+                    "fn main(p: cap io.stdout) -> Int {\n"
+                    "  return 1;\n"
+                    "}\n"),
+        "capability types cannot cross an extern or ghost function "
+        "boundary");
+    expect_diag(
+        run_confine("ghost fn g(c: cap io.stdout) -> cap io.stdout {\n"
+                    "  return c;\n"
+                    "}\n"
+                    "fn main(p: cap io.stdout) -> Int {\n"
+                    "  return 1;\n"
+                    "}\n"),
+        "capability types cannot cross an extern or ghost function "
+        "boundary");
+    expect_diag(
+        run_confine("extern fn ext(b: Box<[Int]>) -> Int;\n"
+                    "fn main() -> Int { return 0; }\n"),
+        "Box<[T]> cannot cross an extern or ghost function boundary");
+}
+
+// Checked functions without capabilities still cross extern and ghost
+// boundaries freely: the rule only stops authority, not calls.
+static void check_plain_extern_ghost_ok()
+{
+    expect_ok(run_confine(
+        "extern fn curlee_halt() -> Unit;\n"
+        "fn main() -> Int { return 0; }\n"));
+    expect_ok(run_confine(
+        "ghost fn ok(i: Int) -> Bool { return i >= 0; }\n"
+        "fn main() -> Int { return 0; }\n"));
+}
+
 static void check_malformed_names()
 {
     run_parse("fn main(p: cap) -> Unit { return; }\n",
@@ -270,6 +331,8 @@ int main()
     check_enum_payloads();
     check_statics();
     check_wrappers();
+    check_extern_ghost_boundary();
+    check_plain_extern_ghost_ok();
     check_malformed_names();
     check_loop_statement_coverage();
     check_skipped_declaration_tolerance();

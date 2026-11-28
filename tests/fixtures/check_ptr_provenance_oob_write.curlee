@@ -1,0 +1,22 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340, slice 1: out-of-bounds `addr_of` write through a shadowed
+// binding (bad path).
+//
+// The local `q` ([U8; 8]) shadows the static `q` ([U8; 16]). Provenance is
+// keyed by binding, not by name, so `a_local + 12` is checked against the
+// 8-byte local object — even though offset 12 would still land inside the
+// 16-byte static. `curlee check` must fail with a span-precise
+// out-of-bounds diagnostic naming the 8-byte object.
+
+static q: [U8; 16] = [0; 16];
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let a_static: Int = addr_of(q);
+    let q: [U8; 8] = [0; 8];
+    let a_local: Int = addr_of(q);
+    phys_write_u8(a_local + 12, 0x41);
+    return a_static;
+  }
+}

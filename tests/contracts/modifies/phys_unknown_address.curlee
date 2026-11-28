@@ -1,0 +1,13 @@
+// A runtime address (a `let`-bound base plus cursor) is not constant, so
+// no listed range can cover it: fail closed. Values stay opaque either way.
+// expect: fail
+// error: 'writer' writes an unknown physical address
+
+fn writer(pm: cap phys.mem, base: Int) -> Unit
+  [ modifies phys[0x1000..0x2000]; ]
+{
+  unsafe {
+    phys_write_u8(base, 1);
+  }
+  return;
+}

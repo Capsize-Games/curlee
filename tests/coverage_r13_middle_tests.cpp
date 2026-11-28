@@ -6,6 +6,7 @@
 // with no current function, and struct-field lookup misses. Direct
 // AST drives use the include-the-TU idiom (typechecker-shadowed arms
 // are reachable here); surface programs re-drive success paths.
+#include <cstdint>
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/ast.h>
@@ -507,6 +508,326 @@ static void check_calls_misc(V& v)
           "r13m literal field known");
 }
 
+static void check_ptr_provenance()
+{
+    // Issue #340, slice 1: `addr_of` provenance tracking and the
+    // same-object byte-range deref obligation. Each scenario uses a fresh
+    // Verifier so facts established for one shape cannot leak into another.
+    curlee::types::TypeInfo type_info;
+    const curlee::source::Span s{.start = 0, .end = 1};
+    auto seed_array = [](V& target, const char* arr, TKind kind,
+                         std::uint64_t len, std::uint64_t id)
+    {
+        target.array_meta_.insert_or_assign(
+            arr, ArrayMeta{.elem_kind = kind, .len = len, .binding_id = id});
+    };
+    auto track_aof = [](V& target, const char* bind, const char* arr)
+    {
+        curlee::parser::AddrOfExpr aof;
+        aof.target = name_p(arr);
+        Expr src = mk(std::move(aof));
+        target.track_addr_assignment(bind, src);
+    };
+    auto seed_eq_base = [](V& target, const char* bind, const z3::expr& base)
+    {
+        z3::expr sym = target.solver_.context().int_const(bind);
+        target.lower_ctx_.int_vars.insert_or_assign(bind, sym);
+        target.facts_.push_back(sym == base);
+        return sym;
+    };
+    auto read_pa = []()
+    {
+        return mk(curlee::parser::RuntimePhysReadExpr{.op = "phys_read_u8",
+                                                     .addr = name_p("pa")});
+    };
+    // Seed and track: `pa` addresses `pq: [U8; 16]`.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        check(v.addr_provenance_.contains("pa"), "r13m prov insert");
+        seed_eq_base(v, "pa", v.addr_of_const("pq", 41));
+        expect_value(v, read_pa(), "r13m prov deref ok");
+        check(v.diags_.empty(), "r13m prov deref clean");
+    }
+    // Alias chains keep the object; re-tracking from a plain value erases.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        Expr alias = mk(curlee::parser::NameExpr{.name = "pa"});
+        v.track_addr_assignment("pb", alias);
+        check(v.addr_provenance_.contains("pb"), "r13m prov alias");
+        Expr plain = mk(curlee::parser::IntExpr{.lexeme = "7"});
+        v.track_addr_assignment("pa", plain);
+        check(!v.addr_provenance_.contains("pa"), "r13m prov erase");
+    }
+    // Offset chains keep the object; anything else erases.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        v.track_addr_assignment("pc", bin(TK::Plus, name_p("pa"), int_p("1")));
+        check(v.addr_provenance_.contains("pc"), "r13m prov plus lhs");
+        v.track_addr_assignment("pd", bin(TK::Plus, int_p("1"), name_p("pa")));
+        check(v.addr_provenance_.contains("pd"), "r13m prov plus rhs");
+        v.track_addr_assignment("pe", bin(TK::Minus, name_p("pa"), int_p("1")));
+        check(v.addr_provenance_.contains("pe"), "r13m prov minus");
+        v.track_addr_assignment("pf", bin(TK::Amp, name_p("pa"), int_p("255")));
+        check(!v.addr_provenance_.contains("pf"), "r13m prov erase amp");
+        Expr neg = mk(curlee::parser::UnaryExpr{.op = TK::Minus,
+                                               .rhs = name_p("pa")});
+        v.track_addr_assignment("pg", neg);
+        check(!v.addr_provenance_.contains("pg"), "r13m prov erase unary");
+        curlee::parser::GroupExpr grp;
+        grp.inner = name_p("pa");
+        v.track_addr_assignment("ph", mk(std::move(grp)));
+        check(v.addr_provenance_.contains("ph"), "r13m prov group");
+    }
+    // Shapes with no object erase: nulls, non-names, unknown arrays,
+    // slices, boxes, struct elements, overflowed sizes, missing names,
+    // null binary operands.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        Expr null_target =
+            mk(curlee::parser::AddrOfExpr{.target = nullptr});
+        v.track_addr_assignment("n1", null_target);
+        Expr noname = mk(curlee::parser::AddrOfExpr{.target = int_p("1")});
+        v.track_addr_assignment("n2", noname);
+        track_aof(v, "n3", "nope");
+        curlee::parser::AddrOfExpr grouped;
+        {
+            curlee::parser::GroupExpr outer;
+            outer.inner = nullptr;
+            grouped.target =
+                std::make_unique<Expr>(mk(std::move(outer)));
+        }
+        Expr grouped_e = mk(std::move(grouped));
+        v.track_addr_assignment("n4", grouped_e);
+        curlee::parser::GroupExpr null_grp;
+        null_grp.inner = nullptr;
+        v.track_addr_assignment("n5", mk(std::move(null_grp)));
+        curlee::parser::BinaryExpr null_lhs;
+        null_lhs.op = TK::Plus;
+        null_lhs.lhs = nullptr;
+        null_lhs.rhs = name_p("pa");
+        v.track_addr_assignment("n6", mk(std::move(null_lhs)));
+        Expr missing = mk(curlee::parser::NameExpr{.name = "ghost_xyz"});
+        v.track_addr_assignment("n7", missing);
+        curlee::parser::BinaryExpr plus_null_rhs;
+        plus_null_rhs.op = TK::Plus;
+        plus_null_rhs.lhs = int_p("1");
+        plus_null_rhs.rhs = nullptr;
+        v.track_addr_assignment("n8", mk(std::move(plus_null_rhs)));
+        v.track_addr_assignment("n9", bin(TK::Minus, int_p("1"), name_p("pa")));
+        curlee::parser::AddrOfExpr grouped_ok;
+        curlee::parser::GroupExpr inner_ok;
+        inner_ok.inner = name_p("pq");
+        grouped_ok.target = std::make_unique<Expr>(mk(std::move(inner_ok)));
+        v.track_addr_assignment("g10", mk(std::move(grouped_ok)));
+        check(v.addr_provenance_.contains("g10"), "r13m prov group unwrap");
+        for (const char* n : {"n1", "n2", "n3", "n4", "n5", "n6", "n7", "n8",
+                              "n9"})
+        {
+            check(!v.addr_provenance_.contains(n), "r13m prov null arm");
+        }
+        v.array_meta_.insert_or_assign(
+            "sl", ArrayMeta{.elem_kind = TKind::U8,
+                            .len = 0,
+                            .symbolic_len = v.solver_.context().int_const("slen"),
+                            .binding_id = 42});
+        track_aof(v, "s1", "sl");
+        v.array_meta_.insert_or_assign(
+            "bx", ArrayMeta{.elem_kind = TKind::U8, .len = 4, .binding_id = 43});
+        v.array_meta_.at("bx").is_box = true;
+        track_aof(v, "s2", "bx");
+        v.array_meta_.insert_or_assign(
+            "st", ArrayMeta{.elem_kind = TKind::Struct, .len = 4, .binding_id = 44});
+        track_aof(v, "s3", "st");
+        v.array_meta_.insert_or_assign(
+            "hg", ArrayMeta{.elem_kind = TKind::U64,
+                            .len = 18446744073709551615ULL,
+                            .binding_id = 45});
+        track_aof(v, "s4", "hg");
+        for (const char* n : {"s1", "s2", "s3", "s4"})
+        {
+            check(!v.addr_provenance_.contains(n), "r13m prov meta arm");
+        }
+    }
+    // Element widths and access widths cover every admitted kind.
+    {
+        V v(type_info);
+        check(v.addr_elem_byte_size(TKind::U8).value_or(0) == 1, "r13m width u8");
+        check(v.addr_elem_byte_size(TKind::U16).value_or(0) == 2, "r13m width u16");
+        check(v.addr_elem_byte_size(TKind::U32).value_or(0) == 4, "r13m width u32");
+        check(v.addr_elem_byte_size(TKind::U64).value_or(0) == 8, "r13m width u64");
+        check(v.addr_elem_byte_size(TKind::Int).value_or(0) == 8, "r13m width int");
+        check(v.addr_elem_byte_size(TKind::F32).value_or(0) == 4, "r13m width f32");
+        check(v.addr_elem_byte_size(TKind::F64).value_or(0) == 8, "r13m width f64");
+        check(!v.addr_elem_byte_size(TKind::Struct).has_value(), "r13m width struct");
+        check(!v.addr_elem_byte_size(TKind::Bool).has_value(), "r13m width bool");
+        check(v.phys_access_width("U8") == 1, "r13m access u8");
+        check(v.phys_access_width("U16") == 2, "r13m access u16");
+        check(v.phys_access_width("U32") == 4, "r13m access u32");
+        check(v.phys_access_width("U64") == 8, "r13m access u64");
+    }
+    // A constant out-of-bounds read records the object diagnostic and
+    // lowering continues with the value, exactly like an out-of-bounds
+    // array index.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        z3::expr base = v.addr_of_const("pq", 41);
+        seed_eq_base(v, "pa", base + 16);
+        const std::size_t before = v.diags_.size();
+        expect_value(v, read_pa(), "r13m prov oob read lowers");
+        check(v.diags_.size() == before + 1, "r13m prov oob read diag");
+        check(v.diags_.back().message.find(
+                  "physical memory read out of bounds for 'pq' (object size 16 bytes)") !=
+                  std::string::npos,
+              "r13m prov oob read text");
+    }
+    // A constant out-of-bounds write records the write diagnostic.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        z3::expr base = v.addr_of_const("pq", 41);
+        seed_eq_base(v, "pa", base + 16);
+        Expr w = mk(curlee::parser::RuntimePhysWriteExpr{.op = "phys_write_u8",
+                                                         .addr = name_p("pa"),
+                                                         .value = int_p("1")});
+        const std::size_t before = v.diags_.size();
+        expect_value(v, std::move(w), "r13m prov oob write lowers");
+        check(v.diags_.size() == before + 1, "r13m prov oob write diag");
+        check(v.diags_.back().message.find(
+                  "physical memory write out of bounds for 'pq' (object size 16 bytes)") !=
+                  std::string::npos,
+              "r13m prov oob write text");
+    }
+    // An erased address stays trusted: no obligation, no diagnostic.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        Expr lit = mk(curlee::parser::RuntimePhysReadExpr{.op = "phys_read_u8",
+                                                          .addr = int_p("16")});
+        expect_value(v, std::move(lit), "r13m prov erased ok");
+    }
+    // A solver-unknown answer fails closed with the unknown diagnostic.
+    {
+        V v(type_info);
+        z3::params p(v.solver_.context());
+        p.set("rlimit", static_cast<unsigned>(1));
+        v.solver_.solver_.set(p);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        z3::expr base = v.addr_of_const("pq", 41);
+        seed_eq_base(v, "pa", base);
+        z3::expr goal = v.solver_.context().bool_val(true);
+        for (int i = 0; i < 200; ++i)
+        {
+            z3::expr xi = v.solver_.context().int_const(
+                ("gap_n" + std::to_string(i)).c_str());
+            goal = goal && ((xi * xi) == (i + 1));
+        }
+        v.facts_.push_back(goal);
+        const std::size_t before = v.diags_.size();
+        expect_value(v, read_pa(), "r13m prov unknown lowers");
+        check(v.diags_.size() == before + 1, "r13m prov unknown diag");
+        check(v.diags_.back().message.find("solver returned unknown") !=
+                  std::string::npos,
+              "r13m prov unknown suffix");
+    }
+    // In a single-pass loop body the proven access is recorded for the
+    // strict-loops consumer, exactly like an array index access.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        seed_eq_base(v, "pa", v.addr_of_const("pq", 41));
+        v.single_pass_depth_ = 1;
+        expect_value(v, read_pa(), "r13m prov single pass lowers");
+        check(!v.unproven_array_accesses_.empty(), "r13m prov single pass tracked");
+    }
+    // The cost-model re-lowering suppresses the obligation entirely.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        z3::expr base = v.addr_of_const("pq", 41);
+        seed_eq_base(v, "pa", base + 16);
+        v.bounds_check_enabled_ = false;
+        expect_value(v, read_pa(), "r13m prov cost model silent");
+        check(v.diags_.empty(), "r13m prov cost model clean");
+    }
+    // The obligation walk discharges a deref that is never lowered for a
+    // value, in both the diagnostic and the clean case.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        Expr bad = mk(curlee::parser::RuntimePhysReadExpr{.op = "phys_read_u8",
+                                                          .addr = str_p()});
+        const std::size_t before = v.diags_.size();
+        v.walk_expr_for_obligations(bad);
+        check(v.diags_.size() == before + 1, "r13m prov walk diag");
+        check(v.diags_.back().message.find("must be an integer") !=
+                  std::string::npos,
+              "r13m prov walk diag text");
+    }
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        seed_eq_base(v, "pa", v.addr_of_const("pq", 41));
+        v.walk_expr_for_obligations(read_pa());
+        check(v.diags_.empty(), "r13m prov walk clean");
+    }
+    // A statement-position write discharges exactly once: directly in the
+    // default mode, and through the walk under `strict_overflow`.
+    {
+        V v(type_info);
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        z3::expr base = v.addr_of_const("pq", 41);
+        seed_eq_base(v, "pa", base + 16);
+        curlee::parser::ExprStmt stmt;
+        stmt.expr = mk(curlee::parser::RuntimePhysWriteExpr{.op = "phys_write_u8",
+                                                            .addr = std::make_unique<Expr>(bin(TK::Plus, name_p("pa"), int_p("0"))),
+                                                            .value = int_p("1")});
+        v.check_stmt_node(stmt, s, TKind::Unit);
+        check(v.diags_.size() == 1, "r13m prov stmt once");
+        check(v.diags_.back().message.find(
+                  "physical memory write out of bounds for 'pq'") !=
+                  std::string::npos,
+              "r13m prov stmt text");
+    }
+    {
+        V v(type_info);
+        v.strict_overflow_active_ = true;
+        seed_array(v, "pq", TKind::U8, 16, 41);
+        track_aof(v, "pa", "pq");
+        z3::expr base = v.addr_of_const("pq", 41);
+        seed_eq_base(v, "pa", base + 16);
+        curlee::parser::ExprStmt stmt;
+        stmt.expr = mk(curlee::parser::RuntimePhysWriteExpr{.op = "phys_write_u8",
+                                                            .addr = std::make_unique<Expr>(bin(TK::Plus, name_p("pa"), int_p("0"))),
+                                                            .value = int_p("1")});
+        v.check_stmt_node(stmt, s, TKind::Unit);
+        std::size_t oob_count = 0;
+        for (const auto& d : v.diags_)
+        {
+            if (d.message.find("physical memory write out of bounds for 'pq'") !=
+                std::string::npos)
+            {
+                ++oob_count;
+            }
+        }
+        check(oob_count == 1, "r13m prov stmt strict once");
+    }
+}
+
 int main()
 {
     curlee::types::TypeInfo type_info;
@@ -517,6 +838,7 @@ int main()
     check_port_runtime(v);
     check_index_addrof(v);
     check_calls_misc(v);
+    check_ptr_provenance();
     std::cout << "coverage_r13_middle_tests: all passed\n";
     return 0;
 }

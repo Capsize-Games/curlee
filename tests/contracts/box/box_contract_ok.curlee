@@ -1,0 +1,23 @@
+// A callee can require allocation success: `box_ok(b)` is assumed in the
+// body and discharged at the guarded call site.
+// expect: pass
+// run: result 5
+
+fn use_box(b: Box<[Int]>) -> Int
+  [ requires box_ok(b);
+    requires len(b) > 1; ]
+{
+  let v: Int = b[0];
+  box_free(b);
+  return v;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(2, 5);
+  if (box_ok(b)) {
+    let v: Int = use_box(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}

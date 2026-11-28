@@ -1378,7 +1378,11 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
         {
             return error_at(pred.span, "box_ok expects a Box<[T]> binding");
         }
-        return TypedExpr{*meta->second.box_ok, PredType::Bool, false};
+        // An exact Bool leaf (§4.3 step 6): assume/prove/deny are the flag
+        // itself, so `requires box_ok(b)` both assumes the flag in the body
+        // and discharges it at call sites like any other Bool predicate.
+        const z3::expr ok = *meta->second.box_ok;
+        return TypedExpr{ok, PredType::Bool, false, std::nullopt, exact_facts(ok)};
     }
     // Calls in predicates are restricted to ghost functions, which lower to
     // uninterpreted function applications (mirroring the phys_read

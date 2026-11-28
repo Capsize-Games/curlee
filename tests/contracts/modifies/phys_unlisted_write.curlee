@@ -1,0 +1,13 @@
+// A constant-address write outside every listed range is rejected, even
+// when the range is close: the 4-byte access would spill past the end.
+// expect: fail
+// error: 'writer' writes physical addresses [4355..4359)
+
+fn writer(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x1000..0x1103]; ]
+{
+  unsafe {
+    phys_write_u32(0x1103, 1);
+  }
+  return;
+}

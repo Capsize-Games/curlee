@@ -1,0 +1,18 @@
+// A listed `phys[START..END]` range covers constant-address writes, both
+// the typed `handle.write(v)` form and the runtime `phys_write_*` form.
+// Values stay opaque; only the frame is checked.
+// expect: pass
+// parse: modifies phys[0x1000..0x1100], phys[0x2000..0x2040];
+
+fn writer(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x1000..0x1100], phys[0x2000..0x2040]; ]
+{
+  unsafe {
+    phys_write_u8(0x1000, 1);
+    phys_write_u32(0x10FC, 2);
+    phys_write_u64(0x2000, 3);
+    let fb: Phys<U8> = phys<U8>(0x203F);
+    fb.write(4);
+  }
+  return;
+}

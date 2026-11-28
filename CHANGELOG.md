@@ -24,6 +24,14 @@ compiler's license.
 
 ## [Unreleased]
 
+### Added
+
+- `modifies` clauses accept physical byte ranges (`phys[START..END]`,
+  `phys[START..BASE+LEN]`, issue #341). Constant-address `phys` writes must
+  fit a listed range; runtime-address writes fail closed. An `extern fn`
+  that lists only physical ranges is trusted to write no statics, so static
+  facts outside the listed ranges survive the call. Values stay opaque.
+
 ## [1.8.0] - 2026-11-28
 
 Open-source launch release (supersedes the unreleased 1.7.4 line;

@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: Apache-2.0
+// Issue #320 known verifier gap: a `forall`-bound variable is not visible
+// inside `old(...)`, so per-element framing (`a[i] == old(a[i])`) cannot be
+// written. Checking this fixture must fail closed with "unknown predicate
+// name", never accept silently.
+static a: [Int; 4] = [0; 4];
+
+fn f() -> Unit
+  [ ensures forall i in 0..4: a[i] == old(a[i]); ]
+{
+  return;
+}

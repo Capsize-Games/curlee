@@ -1,0 +1,21 @@
+// A fresh owner from a Box-returning call carries no success fact, so an
+// unguarded call into a `requires box_ok(b)` callee fails closed.
+// expect: fail
+// error: requires clause not satisfied
+
+fn make() -> Box<[Int]> {
+  return box_new::<Int>(2, 4);
+}
+
+fn consume(b: Box<[Int]>) -> Int
+  [ requires box_ok(b); ]
+{
+  box_free(b);
+  return 1;
+}
+
+fn main() -> Int {
+  let c: Box<[Int]> = make();
+  let v: Int = consume(c);
+  return v;
+}

@@ -2639,18 +2639,127 @@ class Parser
         return error_at(peek(), "expected predicate"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
     }
 
-    // The names after `modifies`, up to (not including) the `;`. May be
-    // empty.
-    [[nodiscard]] std::variant<std::vector<ModifiesName>,
+    // Parses a `phys` bound literal (decimal `IntLiteral` or hex/underscore
+    // `PhysAddrLiteral`) into its numeric value. Bounds must fit an address
+    // (`std::uint64_t`); anything wider is a user error, not a silent wrap.
+    [[nodiscard]] std::variant<std::uint64_t, curlee::diag::Diagnostic>
+    parse_phys_range_bound()
+    {
+        if (!check(TokenKind::IntLiteral) && !check(TokenKind::PhysAddrLiteral))
+        {
+            return error_at(peek(), "expected an address literal in 'phys[..]' range");
+        }
+        const Token bound = advance();
+        std::string cleaned;
+        cleaned.reserve(bound.lexeme.size());
+        for (const char c : bound.lexeme)
+        {
+            if (c != '_')
+            {
+                cleaned.push_back(c);
+            }
+        }
+        std::uint64_t value = 0;
+        const char* begin = cleaned.data();
+        const char* end = cleaned.data() + cleaned.size();
+        int base = 10;
+        if (cleaned.size() > 2 && cleaned[0] == '0' &&
+            (cleaned[1] == 'x' || cleaned[1] == 'X'))
+        {
+            base = 16;
+            begin += 2;
+        }
+        const auto res = std::from_chars(begin, end, value, base);
+        if (res.ec != std::errc{} || res.ptr != end)
+        {
+            return error_at(bound, "physical range bound is out of range");
+        }
+        return value;
+    }
+
+    // Parses one `phys[START..END]` (or `phys[START..BASE+LEN]`) range entry,
+    // with the `phys` identifier already consumed. The end is the exclusive
+    // bound; the `+LEN` form adds the length with wrap detection.
+    [[nodiscard]] std::variant<ModifiesPhysRange, curlee::diag::Diagnostic>
+    parse_modifies_phys_range(const Token& phys)
+    {
+        // The caller verified `[` follows, so this cannot fail.
+        advance();
+        auto start_res = parse_phys_range_bound();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(start_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(start_res));
+        }
+        const Token start_tok = previous();
+        const std::uint64_t start = std::get<std::uint64_t>(start_res);
+        if (auto err = consume(TokenKind::DotDot, "expected '..' in 'phys[..]' range");
+            err.has_value())
+        {
+            return *err;
+        }
+        auto end_res = parse_phys_range_bound();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(end_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(end_res));
+        }
+        const Token end_tok = previous();
+        std::uint64_t end = std::get<std::uint64_t>(end_res);
+        std::string_view len_lexeme;
+        if (match(TokenKind::Plus))
+        {
+            auto len_res = parse_phys_range_bound();
+            if (std::holds_alternative<curlee::diag::Diagnostic>(len_res))
+            {
+                return std::get<curlee::diag::Diagnostic>(std::move(len_res));
+            }
+            const Token len_tok = previous();
+            len_lexeme = len_tok.lexeme;
+            const std::uint64_t len = std::get<std::uint64_t>(len_res);
+            if (end > std::numeric_limits<std::uint64_t>::max() - len)
+            {
+                return error_at(len_tok, "physical range wraps around the address space");
+            }
+            end += len;
+        }
+        if (auto err = consume(TokenKind::RBracket, "expected ']' to end 'phys[..]' range");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token rbracket = previous();
+        return ModifiesPhysRange{.span = span_cover(phys.span, rbracket.span),
+                                 .start_lexeme = start_tok.lexeme,
+                                 .end_lexeme = end_tok.lexeme,
+                                 .len_lexeme = len_lexeme,
+                                 .start = start,
+                                 .end = end};
+    }
+
+    // The entries after `modifies`, up to (not including) the `;`. May be
+    // empty. Each entry is a static name or a `phys[START..END]` range
+    // (issue #341). `phys` is a keyword, so without a following `[` it is
+    // not a valid entry at all.
+    [[nodiscard]] std::variant<std::vector<ModifiesEntry>,
                                curlee::diag::Diagnostic>
     parse_modifies_names()
     {
-        std::vector<ModifiesName> names;
+        std::vector<ModifiesEntry> entries;
         while (!check(TokenKind::Semicolon))
         {
-            if (!names.empty() && !match(TokenKind::Comma))
+            if (!entries.empty() && !match(TokenKind::Comma))
             {
                 return error_at(peek(), "expected ',' or ';' in 'modifies'"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            }
+            if (check(TokenKind::KwPhys) && check_next(TokenKind::LBracket))
+            {
+                const Token phys = advance();
+                auto range_res = parse_modifies_phys_range(phys);
+                if (std::holds_alternative<curlee::diag::Diagnostic>(range_res))
+                {
+                    return std::get<curlee::diag::Diagnostic>(std::move(range_res));
+                }
+                entries.push_back(std::get<ModifiesPhysRange>(std::move(range_res)));
+                continue;
             }
             if (!check(TokenKind::Identifier))
             {
@@ -2658,16 +2767,16 @@ class Parser
                                 "expected a static name in 'modifies'");
             }
             const Token name = advance();
-            names.push_back(ModifiesName{name.span, name.lexeme}); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            entries.push_back(ModifiesName{name.span, name.lexeme}); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
-        return names;
+        return entries;
     }
 
     // `modifies a, b`: the clause a contract block may hold once, with the
     // `modifies` identifier still to be consumed and the `;` left for the
     // caller. The list may be empty (`modifies;`).
     [[nodiscard]] std::optional<curlee::diag::Diagnostic>
-    parse_modifies_clause(std::optional<std::vector<ModifiesName>>& out)
+    parse_modifies_clause(std::optional<std::vector<ModifiesEntry>>& out)
     {
         const Token keyword = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         if (out.has_value())
@@ -2680,7 +2789,7 @@ class Parser
         {
             return std::get<curlee::diag::Diagnostic>(std::move(names));
         }
-        out = std::get<std::vector<ModifiesName>>(std::move(names));
+        out = std::get<std::vector<ModifiesEntry>>(std::move(names));
         return std::nullopt;
     }
 
@@ -2866,7 +2975,7 @@ class Parser
         std::vector<Pred> ensures;
         std::vector<GhostLetStmt> ghost_lets;
         std::optional<Pred> fuel_bound;
-        std::optional<std::vector<ModifiesName>> modifies;
+        std::optional<std::vector<ModifiesEntry>> modifies;
         bool strict_overflow = false;
         if (match(TokenKind::LBracket))
         {

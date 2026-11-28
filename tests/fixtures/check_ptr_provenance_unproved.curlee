@@ -1,0 +1,24 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340, slice 1: unprovable `addr_of` offset (sad path).
+//
+// The offset `i` is an unconstrained parameter: the verifier can neither
+// prove `addr + i` stays inside the 16-byte object nor rule it out, so the
+// dereference must fail closed with a span-precise out-of-bounds
+// diagnostic. Strengthening the caller (e.g. a `requires` bounding `i`)
+// is the documented way to discharge it.
+
+fn read_at(pm: cap phys.mem, i: Int) -> U8 {
+  unsafe {
+    let q: [U8; 16] = [0; 16];
+    let addr: Int = addr_of(q);
+    return phys_read_u8(addr + i);
+  }
+}
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let v: U8 = read_at(pm, 0);
+    return v;
+  }
+}

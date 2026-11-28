@@ -103,9 +103,13 @@ StaticNames contract_static_mentions(const curlee::parser::Function& f,
     {
         for (const auto& entry : *f.modifies)
         {
-            if (statics.contains(entry.name))
+            // Physical ranges name no static.
+            if (const auto* name = std::get_if<curlee::parser::ModifiesName>(&entry))
             {
-                out.insert(entry.name);
+                if (statics.contains(name->name))
+                {
+                    out.insert(name->name);
+                }
             }
         }
     }

@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
-// Helpers for the type checker (issue #345, phase 1): the pure,
+// Helpers for the type checker (issues #345, #351): the pure,
 // long-standing helpers extracted from type_check.cpp (reserved-name
 // table, constant-initializer checks, name collectors, mismatch
-// detail) plus the capability-confinement carrier analysis. Keeps that
-// translation unit from growing past its size budget. Not a public
-// interface.
+// detail) plus the capability-confinement carrier analysis and the
+// extern/ghost boundary check. Keeps that translation unit from
+// growing past its size budget. Not a public interface.
 //
 // Namespace: type_check_detail, matching type_check_helpers.h. Callers
 // reach these through using-declarations in type_check.cpp.
@@ -16,6 +16,8 @@
 // at most 79 columns. Justification tails on gcovr exclusion markers
 // are trimmed to the marker token for that column limit; the reason
 // lives in the surrounding comment instead.
+#include <algorithm>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -519,6 +521,67 @@ inline void reject_wrapped_enum_payloads(
             }
         }
     }
+}
+
+// Boundary diagnostics (issue #345, phase 2). The checked unit is the
+// set of checked (non-extern, non-ghost) functions: authority enters
+// only through an explicit `cap` parameter or return on a checked
+// signature. An extern (native code) or ghost (verification-only)
+// boundary is a different trust unit the checker cannot see, so a
+// `cap` on either side would mint authority through a return or hand
+// it to unchecked code through a parameter. Mirrors the Box rule
+// (issue #351): an unchecked callee could retain or duplicate an
+// owner; here it could mint or retain a capability.
+inline std::string cap_boundary_message()
+{
+    return "capability types cannot cross an extern or ghost "
+           "function boundary (pass capabilities between checked "
+           "functions instead)";
+}
+
+// The Box form of the boundary message (issue #351), kept here so the
+// single boundary check below reports both without duplicating text.
+inline std::string box_boundary_message()
+{
+    return "Box<[T]> cannot cross an extern or ghost function boundary";
+}
+
+// Rejects values that must not cross an extern/ghost boundary: Box
+// owners first (preserves the issue #351 diagnostic priority), then
+// capabilities. Returns the diagnostic message, or nullopt when the
+// signature stays inside the checked unit. A missing return type is
+// reported by the caller, so an absent return counts as no crossing.
+inline std::optional<std::string> extern_ghost_boundary_error(
+    const curlee::parser::Function& f)
+{
+    if (!f.is_extern && !f.is_ghost)
+    {
+        return std::nullopt;
+    }
+    const bool box_crosses =
+        (f.return_type.has_value() && f.return_type->is_box) ||
+        std::any_of(f.params.begin(), f.params.end(),
+                    [](const curlee::parser::Function::Param& p)
+                    {
+                        return p.type.is_box;
+                    });
+    if (box_crosses)
+    {
+        return box_boundary_message();
+    }
+    const bool cap_crosses =
+        (f.return_type.has_value() &&
+         f.return_type->is_capability) ||
+        std::any_of(f.params.begin(), f.params.end(),
+                    [](const curlee::parser::Function::Param& p)
+                    {
+                        return p.type.is_capability;
+                    });
+    if (cap_crosses)
+    {
+        return cap_boundary_message();
+    }
+    return std::nullopt;
 }
 
 } // namespace curlee::types::type_check_detail

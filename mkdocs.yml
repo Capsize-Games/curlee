@@ -150,6 +150,7 @@ nav:
       - Assurance Registry: Assurance-Registry.md
   - Bundles & Platform:
       - Bundles: Bundles.md
+      - Packages: Packages.md
       - Bundle Distribution: bundle-distribution.md
       - Platform Support: platform-support.md
   - Tooling & Quality:

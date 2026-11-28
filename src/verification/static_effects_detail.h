@@ -19,6 +19,7 @@ namespace curlee::verification::detail
 
 using Bodies = std::unordered_map<std::string_view, BodyEffects>;
 using Sets = std::unordered_map<std::string_view, StaticNames>;
+using PhysSets = std::unordered_map<std::string_view, PhysFrame>;
 
 /** @brief Statics that can be written (`extern` ones only, when asked). */
 StaticNames static_names(const curlee::parser::Program& program,
@@ -39,6 +40,33 @@ void close_over_calls(const Bodies& bodies, Sets& sets,
 std::vector<FrameViolation>
 frame_violations(const curlee::parser::Program& program, const Bodies& bodies,
                  const Sets& declared, const Sets& writes);
+
+/**
+ * @brief The `phys[..]` ranges each function with a `modifies` clause
+ * lists (issue #341). Present (possibly empty) exactly for those functions.
+ */
+PhysSets declared_phys_frames(const curlee::parser::Program& program);
+
+/**
+ * @brief Follows the call graph until no function's set grows. A function
+ * in `fixed` keeps the set it started with.
+ */
+void close_phys_over_calls(const Bodies& bodies, PhysSets& sets,
+                           const StaticNames& fixed);
+
+/**
+ * @brief What a caller must assume a call writes physically: the frame it
+ * declares, else its body's constant writes and callees' ranges. An
+ * `extern fn` without a clause may write anywhere (`unknown`).
+ */
+PhysSets effective_phys_writes(const curlee::parser::Program& program,
+                              const Bodies& bodies, const PhysSets& declared);
+
+/** @brief Every physical write a `modifies` clause does not cover. */
+std::vector<FrameViolation>
+phys_frame_violations(const curlee::parser::Program& program,
+                      const Bodies& bodies, const PhysSets& declared,
+                      const PhysSets& effective);
 
 /** @brief The statics each function's contract names. */
 Sets contract_statics(const curlee::parser::Program& program,

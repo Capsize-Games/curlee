@@ -100,14 +100,14 @@ static void add_frame_writers(curlee::parser::Program& program)
     program.statics.push_back(frame_static("s2"));
     curlee::parser::Function writer1;
     writer1.name = "writer1";
-    writer1.modifies = std::vector<curlee::parser::ModifiesName>();
+    writer1.modifies = std::vector<curlee::parser::ModifiesEntry>();
     writer1.modifies->push_back(
         curlee::parser::ModifiesName{.name = "s1"});
     writer1.body.stmts.push_back(assigns("s1", "1"));
     program.functions.push_back(std::move(writer1));
     curlee::parser::Function writer2;
     writer2.name = "writer2";
-    writer2.modifies = std::vector<curlee::parser::ModifiesName>();
+    writer2.modifies = std::vector<curlee::parser::ModifiesEntry>();
     writer2.modifies->push_back(
         curlee::parser::ModifiesName{.name = "s2"});
     writer2.body.stmts.push_back(assigns("s2", "2"));
@@ -119,7 +119,7 @@ static void add_frame_callers(curlee::parser::Program& program)
     using namespace curlee::verification;
     curlee::parser::Function caller2;
     caller2.name = "caller2";
-    caller2.modifies = std::vector<curlee::parser::ModifiesName>();
+    caller2.modifies = std::vector<curlee::parser::ModifiesEntry>();
     caller2.modifies->push_back(
         curlee::parser::ModifiesName{.name = "s2"});
     caller2.body.stmts.push_back(calls("missing_fn"));
@@ -127,7 +127,7 @@ static void add_frame_callers(curlee::parser::Program& program)
     program.functions.push_back(std::move(caller2));
     curlee::parser::Function caller3;
     caller3.name = "caller3";
-    caller3.modifies = std::vector<curlee::parser::ModifiesName>();
+    caller3.modifies = std::vector<curlee::parser::ModifiesEntry>();
     caller3.modifies->push_back(
         curlee::parser::ModifiesName{.name = "s2"});
     caller3.body.stmts.push_back(calls("writer2"));
@@ -135,7 +135,7 @@ static void add_frame_callers(curlee::parser::Program& program)
     program.functions.push_back(std::move(caller3));
     curlee::parser::Function framed;
     framed.name = "framed";
-    framed.modifies = std::vector<curlee::parser::ModifiesName>();
+    framed.modifies = std::vector<curlee::parser::ModifiesEntry>();
     framed.modifies->push_back(
         curlee::parser::ModifiesName{.name = "s1"});
     framed.body.stmts.push_back(calls("writer1"));
@@ -143,7 +143,7 @@ static void add_frame_callers(curlee::parser::Program& program)
     curlee::parser::Function ext2;
     ext2.name = "ext2";
     ext2.is_extern = true;
-    ext2.modifies = std::vector<curlee::parser::ModifiesName>();
+    ext2.modifies = std::vector<curlee::parser::ModifiesEntry>();
     ext2.modifies->push_back(
         curlee::parser::ModifiesName{.name = "s1"});
     program.functions.push_back(std::move(ext2));

@@ -133,8 +133,8 @@ static void check_has_contracts()
     {
         curlee::parser::Function fn;
         fn.name = "f";
-        fn.modifies =
-            std::vector<curlee::parser::ModifiesName>{{{}, "s"}};
+        fn.modifies = std::vector<curlee::parser::ModifiesEntry>{
+            curlee::parser::ModifiesName{{}, "s"}};
         if (!detail::has_signature_contracts(fn))
         {
             fail("expected modifies to report");

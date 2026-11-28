@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "effect_recorder.h"
 
+#include <cstdint>
 #include <curlee/verification/body_effects.h>
 #include <memory>
 #include <string_view>
+#include <unordered_map>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -25,6 +28,7 @@ class BodyWalker
     BodyWalker(const StaticNames& statics, const Function& f)
         : rec_(statics, f)
     {
+        rec_.set_phys_handles(&phys_handles_);
     }
 
     BodyEffects walk(const Function& f)
@@ -36,10 +40,23 @@ class BodyWalker
   private:
     EffectRecorder rec_;
     curlee::source::Span stmt_span_{};
+    // `let`-bound `phys<T>(literal)` handles by name: (address, width).
+    // Rebinding or `&mut` borrowing the name drops the entry, so later
+    // `name.write(v)` resolves to a constant range only while the binding
+    // provably still holds the literal handle.
+    std::unordered_map<std::string_view, std::pair<std::uint64_t, std::uint64_t>> phys_handles_;
 
     void expr(const Expr& e) { rec_.expr(e); }
-    void declare(std::string_view name) { rec_.locals().declare(name); }
-    void write(std::string_view name) { rec_.write(name, stmt_span_); }
+    void declare(std::string_view name)
+    {
+        phys_handles_.erase(name);
+        rec_.locals().declare(name);
+    }
+    void write(std::string_view name)
+    {
+        phys_handles_.erase(name);
+        rec_.write(name, stmt_span_);
+    }
 
     void block(const Block& b)
     {
@@ -69,6 +86,7 @@ class BodyWalker
     {
         expr(s.value);
         declare(s.name);
+        note_phys_handle(s.name, s.value);
     }
 
     void node_effects(const curlee::parser::GhostLetStmt& s)
@@ -99,6 +117,24 @@ class BodyWalker
     }
 
     void node_effects(const curlee::parser::ExprStmt& s) { expr(s.expr); }
+
+    // `let p = phys<T>(literal)`: remember the handle so `p.write(v)`
+    // resolves to a constant range. Anything else leaves the (already
+    // erased) map alone: later writes through the name stay unknown.
+    void note_phys_handle(std::string_view name, const Expr& value)
+    {
+        const auto* phys = std::get_if<curlee::parser::PhysExpr>(&value.node);
+        if (phys == nullptr)
+        {
+            return;
+        }
+        const auto addr = parse_phys_address_lexeme(phys->lexeme);
+        if (!addr.has_value())
+        {
+            return;
+        }
+        phys_handles_.emplace(name, std::make_pair(*addr, phys_element_width(phys->element_kind)));
+    }
 
     void node_effects(const curlee::parser::BlockStmt& s)
     {

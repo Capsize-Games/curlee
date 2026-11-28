@@ -76,6 +76,7 @@ namespace
 {
 
 using detail::Bodies;
+using detail::PhysSets;
 using detail::Sets;
 
 /// What a caller must assume a call to each function writes: the frame it
@@ -126,6 +127,13 @@ const StaticNames& StaticEffects::writes_of(std::string_view callee) const
     return it == writes.end() ? none : it->second;
 }
 
+const PhysFrame& StaticEffects::phys_writes_of(std::string_view callee) const
+{
+    static const PhysFrame none;
+    const auto it = phys_writes.find(callee);
+    return it == phys_writes.end() ? none : it->second;
+}
+
 const StaticNames& StaticEffects::touches_of(std::string_view callee) const
 {
     static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary attribution; hit/miss driven in coverage_r10_checker_tests
@@ -159,6 +167,14 @@ StaticEffects compute_static_effects(const curlee::parser::Program& program)
         program, bodies, detail::static_names(program, true), declared);
     out.frame_violations =
         detail::frame_violations(program, bodies, declared, out.writes);
+    const PhysSets declared_phys = detail::declared_phys_frames(program);
+    out.phys_writes =
+        detail::effective_phys_writes(program, bodies, declared_phys);
+    const std::vector<FrameViolation> phys_violations =
+        detail::phys_frame_violations(program, bodies, declared_phys,
+                                      out.phys_writes);
+    out.frame_violations.insert(out.frame_violations.end(),
+                                phys_violations.begin(), phys_violations.end());
     out.contract_statics = detail::contract_statics(program, statics);
     out.mentions = detail::mentioned_statics(bodies, out.contract_statics);
     out.touches = detail::touched_statics(bodies, out.writes, out.mentions);

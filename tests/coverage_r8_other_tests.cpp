@@ -236,7 +236,9 @@ static void check_static_frames()
     curlee::parser::Function f;
     f.name = "fn1";
     check(!d::declared_frame(f, {}).has_value(), "L80 no modifies");
-    f.modifies = std::vector<curlee::parser::ModifiesName>{{{}, "s1"}, {{}, "s2"}};
+    f.modifies = std::vector<curlee::parser::ModifiesEntry>{
+        curlee::parser::ModifiesName{{}, "s1"},
+        curlee::parser::ModifiesName{{}, "s2"}};
     auto frame = d::declared_frame(f, {"s1"});
     check(frame.has_value() && frame->contains("s1") && !frame->contains("s2"),
           "declared frame filter");

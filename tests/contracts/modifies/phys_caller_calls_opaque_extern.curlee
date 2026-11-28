@@ -1,0 +1,15 @@
+// An `extern fn` without a clause may write anywhere, so a caller with a
+// clause cannot cover the call: rejected as unknown.
+// expect: fail
+// error: 'driver' calls 'blast', which may write an unknown physical address
+
+extern fn blast() -> Unit;
+
+fn driver(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x6000..0x6100]; ]
+{
+  unsafe {
+    blast();
+  }
+  return;
+}

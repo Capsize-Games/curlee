@@ -1,0 +1,19 @@
+// An `extern fn` that lists only physical ranges is trusted to write no
+// statics: the caller's static facts survive the call. Physical values stay
+// opaque (no `ensures` can name them); only framing improves.
+// expect: pass
+
+extern static ticks: [Int; 4] = [0; 4];
+extern static flags: [Int; 4] = [0; 4];
+
+extern fn host_tick() -> Unit
+  [ modifies phys[0x3000..0x3100]; ];
+
+fn f() -> Int
+  [ modifies flags, phys[0x3000..0x3100];
+    ensures result == 4; ]
+{
+  flags[0] = 4;
+  host_tick();
+  return flags[0];
+}

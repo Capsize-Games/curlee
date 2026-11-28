@@ -174,6 +174,12 @@ out-of-bounds error. `len(x)` requires an array or slice binding name.
 Slices are read-only and parameter-only; writes, `&mut [T]`, stored slices,
 and `a[lo..hi]` slicing expressions are rejected (issue #339 phase 1).
 
+Over a `Box<[T]>` parameter, `len(b)` is its actual length and `box_ok(b)`
+reports allocation success, in bodies and in `requires`/`ensures`. A
+`requires box_ok(b)` callee only accepts a `box_ok`-guarded owner: a fresh
+owner from a Box-returning call carries no success fact, so the unguarded
+call fails closed (`tests/contracts/box/box_contract_*.curlee`).
+
 A contract can read an element of a static array or of a `&[T; N]` /
 `&mut [T; N]` parameter with `name[index]`:
 
@@ -481,6 +487,28 @@ list only `extern static`s:
 ```curlee
 extern static ticks: [Int; 4] = [0; 4];
 extern fn host_tick() -> Unit [ modifies ticks; ];
+```
+
+Entries may also be physical byte ranges (issue #341):
+`modifies phys[0x1000..0x1100]` (or `phys[0x1000..0x1000+256]`, a base plus
+a length) covers constant-address `phys` writes whose whole access fits
+inside one listed range. A typed `handle.write(v)` counts when the handle
+is `phys<T>(literal)` or a `let`-bound copy of one; a `phys_write_*` call
+counts when its address is a literal. Anything else — a runtime base, a
+rebound handle, arithmetic on an address — is an unknown write and fails
+the check, as does a write no listed range covers. The same covering rule
+applies through calls: a caller must list a range covering every range its
+callees may write. An `extern fn` without a clause may write anywhere, so a
+caller with a clause cannot cover that call.
+
+Ranges frame only the check, not values: physical memory contents stay
+opaque (reads are trusted inputs, as before), and the verifier keeps no
+physical state across a call. What the ranges buy is selectivity — an
+`extern fn` that lists only physical ranges is trusted to write no statics,
+so facts about unlisted statics survive the call:
+
+```curlee
+extern fn host_tick() -> Unit [ modifies phys[0x3000..0x3100]; ];
 ```
 
 Like other contract clauses, `modifies` is erased from the compiled program.

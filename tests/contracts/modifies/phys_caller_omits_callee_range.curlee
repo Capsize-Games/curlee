@@ -1,0 +1,22 @@
+// The caller lists a range, but not the one its callee writes: the call
+// is rejected at the call site.
+// expect: fail
+// error: 'driver' calls 'device', which may write physical addresses [20488..20496)
+
+fn device(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x5008..0x5010]; ]
+{
+  unsafe {
+    phys_write_u16(0x5008, 1);
+  }
+  return;
+}
+
+fn driver(pm: cap phys.mem) -> Unit
+  [ modifies phys[0x5000..0x5008]; ]
+{
+  unsafe {
+    device(pm);
+  }
+  return;
+}
