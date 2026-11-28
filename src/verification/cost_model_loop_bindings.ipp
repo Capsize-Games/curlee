@@ -10,7 +10,7 @@ void CostModel::collect_let_bindings(
 {
     // The loop iterates (all loop-body stmt-kind tests) and exits
     // immediately (empty-body test); residual is the iterator cold edge.
-    for (const auto& stmt : block.stmts) // GCOVR_EXCL_BR_LINE
+    for (const auto& stmt : block.stmts) // GCOVR_EXCL_BR_LINE: iterator cold edge; taken path covered by loop-body and empty-body tests
     {
         std::visit(
             // The lambda runs for every collected statement kind;
@@ -73,7 +73,7 @@ void CostModel::collect_let_bindings(
             },
             // Every collect walk returns through here; the residual is the
             // visit machinery's exceptional edge.
-            stmt.node); // GCOVR_EXCL_BR_LINE
+            stmt.node); // GCOVR_EXCL_BR_LINE: visit machinery exceptional edge; every collect walk returns normally
     }
 }
 
