@@ -70,7 +70,7 @@ static void require_empty(const std::string& text, std::string_view channel)
 static fs::path write_temp_curlee(const std::string& stem, const std::string& contents)
 {
     const auto pid = static_cast<unsigned long>(::getpid());
-    const fs::path dir = fs::temp_directory_path() / "curlee_cli_tests";
+    const fs::path dir = fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_order";
 
     std::error_code ec;
     fs::create_directories(dir, ec);

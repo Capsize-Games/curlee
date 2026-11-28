@@ -144,7 +144,7 @@ int main()
     // check: parser rejects "import a.;" (missing identifier after '.')
     {
         const fs::path entry =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_import_path_" + std::to_string(pid) + ".curlee");
 
         write_text(entry, "import a.;\n\nfn main() -> Int {\n  return 0;\n}\n");
@@ -163,7 +163,7 @@ int main()
     // check: imports can resolve from CURLEE_STDLIB_ROOT (colon-separated list).
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_import_stdlib_env_" + std::to_string(pid));
         const fs::path entry = root / "main.curlee";
         const fs::path stdlib_root = root / "stdlib";
@@ -201,7 +201,7 @@ int main()
         }
 
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_import_repo_stdlib_" + std::to_string(pid));
         const fs::path entry = root / "main.curlee";
 
@@ -230,7 +230,7 @@ int main()
     // check: stdlib IO signatures require explicit cap io.stdout values.
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_stdlib_io_cap_" + std::to_string(pid));
         const fs::path entry = root / "main.curlee";
         const fs::path entry_ok = root / "main_ok.curlee";
@@ -272,7 +272,7 @@ int main()
     // check: stdlib FS signatures require explicit fs capability values.
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_stdlib_fs_cap_" + std::to_string(pid));
         const fs::path entry = root / "main.curlee";
         const fs::path entry_ok = root / "main_ok.curlee";
@@ -315,7 +315,7 @@ int main()
     // check: stdlib vec wrappers take a Vec value (not an Int handle).
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_stdlib_vec_" + std::to_string(pid));
         const fs::path entry = root / "main.curlee";
         const fs::path entry_ok = root / "main_ok.curlee";
@@ -368,7 +368,7 @@ int main()
     // check: stdlib rng signatures require explicit cap rng.seeded values.
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_stdlib_rng_" + std::to_string(pid));
         const fs::path entry = root / "main.curlee";
         const fs::path entry_ok = root / "main_ok.curlee";
@@ -418,7 +418,7 @@ int main()
     // check: stdlib tty signatures require explicit cap io.tty values.
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_stdlib_tty_" + std::to_string(pid));
         const fs::path entry = root / "main.curlee";
         const fs::path entry_ok = root / "main_ok.curlee";
@@ -475,7 +475,7 @@ int main()
     // check: unsafe rules are enforced for stdlib module implementations.
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("check_stdlib_unsafe_gate_" + std::to_string(pid));
         const fs::path stdlib_root = root / "stdlib";
         const fs::path bad_module = stdlib_root / "std" / "badpython.curlee";
@@ -513,7 +513,7 @@ int main()
     // filesystem::absolute and abort the process.
     {
         const fs::path root =
-            fs::temp_directory_path() / "curlee_cli_tests" /
+            fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_path" /
             ("bare_relative_import_" + std::to_string(pid));
         std::error_code ec;
         fs::remove_all(root, ec);

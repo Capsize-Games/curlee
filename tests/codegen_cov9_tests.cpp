@@ -310,7 +310,7 @@ static void check_codegen_long_spellings()
 // nested same-path-different-alias import (the dedup guard).
 static void check_cli_gap_build_shapes_p1()
 {
-    const fs::path dir = fs::temp_directory_path() / "curlee_gap_build_shapes";
+    const fs::path dir = fs::temp_directory_path() / "curlee_gap_build_shapes_cov9";
     fs::remove_all(dir);
     fs::create_directories(dir / "mymod");
     fs::create_directories(dir / "lib");
@@ -344,7 +344,7 @@ static void check_cli_gap_build_shapes_p1()
 static void check_cli_gap_build_shapes_p2()
 {
     const fs::path dir = fs::temp_directory_path() /
-        "curlee_gap_build_shapes";
+        "curlee_gap_build_shapes_cov9";
     // A body error in the second imported module scans past the first file
     // before attributing the diagnostic.
     {

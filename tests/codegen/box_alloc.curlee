@@ -1,0 +1,15 @@
+// SPDX-License-Identifier: Apache-2.0
+// Box<[Int]> freestanding arena: allocation, element read/write and
+// free lower to the bounded arena descriptor helpers.
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(3, 7);
+  if (box_ok(b)) {
+    b[1] = 42;
+    let v: Int = b[1] + b[0];
+    box_free(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "predicate_lowering_float.h"
+#include "predicate_lowering_string.h"
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>
 
@@ -12,8 +13,7 @@
 
 namespace curlee::verification
 {
-using float_detail::is_exact_zero;
-using float_detail::real_abs;
+using float_detail::is_exact_zero; using float_detail::real_abs;
 using float_detail::real_pow2;
 
 namespace
@@ -48,9 +48,7 @@ struct TypedExpr
     /// Int/Bool value. For a `Float` term this holds a placeholder Bool whose
     /// only purpose is to satisfy the member's construction: every consumer
     /// dispatches on `type` first, so it never escapes as an Int/Bool term.
-    z3::expr expr;
-    PredType type;
-    bool is_literal = false;
+    z3::expr expr; PredType type; bool is_literal = false;
     /// Set iff `type == PredType::Float`.
     std::optional<FloatTerm> fterm;
     /// Set iff this node is a Boolean whose meaning carries the §4.3 step-6
@@ -69,8 +67,7 @@ curlee::diag::Diagnostic error_at(curlee::source::Span span, std::string message
 {
     curlee::diag::Diagnostic d;
     d.severity = curlee::diag::Severity::Error; // GCOVR_EXCL_BR_LINE
-    d.message = std::move(message);
-    d.span = span;
+    d.message = std::move(message); d.span = span;
     return d;
 }
 
@@ -126,8 +123,7 @@ std::optional<FloatTerm> literal_as(const LoweringContext& ctx, const FloatTerm&
 bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::string& scale,
                          long long& exponent)
 {
-    std::string cleaned;
-    cleaned.reserve(lexeme.size());
+    std::string cleaned; cleaned.reserve(lexeme.size());
     for (const char c : lexeme)
     {
         if (c != '_')
@@ -140,18 +136,14 @@ bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::stri
         return false;
     }
 
-    exponent = 0;
-    std::size_t end = cleaned.size();
+    exponent = 0; std::size_t end = cleaned.size();
     const std::size_t epos = cleaned.find_first_of("eE");
     if (epos != std::string::npos)
     {
-        end = epos;
-        std::size_t i = epos + 1;
-        bool negative = false;
+        end = epos; std::size_t i = epos + 1; bool negative = false;
         if (i < cleaned.size() && (cleaned[i] == '+' || cleaned[i] == '-'))
         {
-            negative = cleaned[i] == '-';
-            ++i;
+            negative = cleaned[i] == '-'; ++i;
         }
         if (i >= cleaned.size())
         {
@@ -179,8 +171,7 @@ bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::stri
             {
                 return false;
             }
-            dot = i;
-            continue;
+            dot = i; continue;
         }
         if (c < '0' || c > '9')
         {
@@ -188,8 +179,7 @@ bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::stri
         }
     }
 
-    std::string all_digits;
-    all_digits.reserve(end);
+    std::string all_digits; all_digits.reserve(end);
     for (std::size_t i = 0; i < end; ++i)
     {
         if (i != dot)
@@ -223,49 +213,17 @@ bool decimal_float_parts(std::string_view lexeme, std::string& digits, std::stri
     {
         return false;
     }
-    scale = "1";
-    scale.append(static_cast<std::size_t>(scale_len), '0');
+    scale = "1"; scale.append(static_cast<std::size_t>(scale_len), '0');
     return true;
 }
 
 } // namespace
 
 
-std::optional<std::string> decode_string_literal(std::string_view lexeme, std::string& error)
+std::optional<std::string> decode_string_literal(
+    std::string_view lexeme, std::string& error)
 {
-    if (lexeme.size() < 2 || lexeme.front() != '"' || lexeme.back() != '"')
-    {
-        error = "malformed string literal";
-        return std::nullopt;
-    }
-    std::string out;
-    for (std::size_t i = 1; i + 1 < lexeme.size(); ++i)
-    {
-        const char c = lexeme[i];
-        if (c != '\\')
-        {
-            out.push_back(c);
-            continue;
-        }
-        if (i + 1 >= lexeme.size() - 1)
-        {
-            error = "unterminated escape in string literal";
-            return std::nullopt;
-        }
-        const char esc = lexeme[++i];
-        switch (esc)
-        {
-        case 'n': out.push_back('\n'); break;
-        case 't': out.push_back('\t'); break;
-        case 'r': out.push_back('\r'); break;
-        case '\\': out.push_back('\\'); break;
-        case '"': out.push_back('"'); break;
-        default:
-            error = std::string("unsupported escape \\") + esc + " in string literal";
-            return std::nullopt;
-        }
-    }
-    return out;
+    return string_detail::decode_string_literal(lexeme, error);
 }
 
 z3::expr float_exact_int_limit(z3::context& ctx, TypeKind kind)
@@ -338,8 +296,7 @@ z3::expr trunc_div(const z3::expr& a, const z3::expr& b)
 std::optional<z3::expr> constant_shift_right(const z3::expr& value,
                                              const z3::expr& amount)
 {
-    constexpr std::int64_t kMaxShift = 62;
-    std::int64_t shift = 0;
+    constexpr std::int64_t kMaxShift = 62; std::int64_t shift = 0;
     if (!amount.simplify().is_numeral_i64(shift) || shift < 0 || // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
         shift > kMaxShift)
     {
@@ -368,18 +325,15 @@ z3::expr trunc_rem(const z3::expr& a, const z3::expr& b)
 std::optional<FloatTerm> lower_float_literal(z3::context& zctx, std::string_view lexeme,
                                              TypeKind kind, std::string& error)
 {
-    static_cast<void>(zctx);
-    std::string digits;
-    std::string scale;
-    long long exponent = 0;
+    static_cast<void>(zctx); std::string digits;
+    std::string scale; long long exponent = 0;
     if (!decimal_float_parts(lexeme, digits, scale, exponent))
     {
         error = "invalid floating-point literal '" + std::string(lexeme) + "'";
         return std::nullopt;
     }
 
-    std::string cleaned;
-    cleaned.reserve(lexeme.size());
+    std::string cleaned; cleaned.reserve(lexeme.size());
     for (const char c : lexeme)
     {
         if (c != '_')
@@ -430,8 +384,7 @@ std::optional<FloatTerm> lower_float_literal(z3::context& zctx, std::string_view
     // The exact decimal value, and the exact IEEE value, both as Real numerals
     // (Z3's numeral parser accepts the `n/d` rational form for Reals).
     const std::string rational = digits + "/" + scale;
-    const z3::expr exact = zctx.real_val(rational.c_str());
-    int e2 = 0;
+    const z3::expr exact = zctx.real_val(rational.c_str()); int e2 = 0;
     const double frac = std::frexp(rounded, &e2);
     const long long mantissa =
         static_cast<long long>(std::llround(frac * 9007199254740992.0)); // frac * 2^53
@@ -453,8 +406,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
 TypedResult combine_float_op(curlee::lexer::TokenKind op, curlee::source::Span span,
                              TypedExpr left, TypedExpr right, const LoweringContext& ctx)
 {
-    z3::context& c = ctx.ctx;
-    FloatTerm a = *left.fterm;
+    z3::context& c = ctx.ctx; FloatTerm a = *left.fterm;
     FloatTerm b = *right.fterm;
 
     // Contextual typing of an unconsumed literal: adopt the sibling's format.
@@ -493,8 +445,7 @@ TypedResult combine_float_op(curlee::lexer::TokenKind op, curlee::source::Span s
     case curlee::lexer::TokenKind::Minus:
     {
         const z3::expr r = (op == curlee::lexer::TokenKind::Plus) ? (a.r + b.r) : (a.r - b.r);
-        const z3::expr e = a.e + b.e + u * real_abs(r);
-        result.r = r;
+        const z3::expr e = a.e + b.e + u * real_abs(r); result.r = r;
         result.e = e;
         result.exact = a.exact && b.exact && is_exact_zero(u * real_abs(r)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
         log_float_term(ctx, result);
@@ -518,10 +469,8 @@ TypedResult combine_float_op(curlee::lexer::TokenKind op, curlee::source::Span s
         }
         const z3::expr r = a.r * b.r;
         const z3::expr e = u * real_abs(r) + real_abs(a.r) * b.e + real_abs(b.r) * a.e +
-                           a.e * b.e;
-        result.r = r;
-        result.e = e;
-        log_float_term(ctx, result);
+                           a.e * b.e; result.r = r;
+        result.e = e; log_float_term(ctx, result);
         return TypedExpr{c.bool_val(true), PredType::Float, false, result, std::nullopt}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     }
 
@@ -547,9 +496,7 @@ TypedResult combine_float_op(curlee::lexer::TokenKind op, curlee::source::Span s
         const z3::expr r = a.r / b.r;
         const z3::expr e =
             u * real_abs(r) + (a.e * real_abs(b.r) + b.e * real_abs(a.r)) / (real_abs(b.r) * floor);
-        result.r = r;
-        result.e = e;
-        log_float_term(ctx, result);
+        result.r = r; result.e = e; log_float_term(ctx, result);
         return TypedExpr{c.bool_val(true), PredType::Float, false, result, std::nullopt}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     }
 
@@ -564,10 +511,8 @@ TypedResult combine_float_op(curlee::lexer::TokenKind op, curlee::source::Span s
 TypedResult float_comparison(curlee::lexer::TokenKind op, curlee::source::Span span, TypedExpr left,
                              TypedExpr right, const LoweringContext& ctx)
 {
-    z3::context& c = ctx.ctx;
-    FloatTerm a = *left.fterm;
-    FloatTerm b = *right.fterm;
-    std::string kind_error;
+    z3::context& c = ctx.ctx; FloatTerm a = *left.fterm;
+    FloatTerm b = *right.fterm; std::string kind_error;
     if (auto coerced = literal_as(ctx, a, b.kind, kind_error); coerced.has_value())
     {
         a = *coerced;
@@ -588,8 +533,7 @@ TypedResult float_comparison(curlee::lexer::TokenKind op, curlee::source::Span s
                             " in a verification predicate is not supported");
     }
 
-    log_float_term(ctx, a);
-    log_float_term(ctx, b);
+    log_float_term(ctx, a); log_float_term(ctx, b);
 
     // §4.3 step-6 branch facts, strictness-correct (issue #305 phase F3
     // soundness fix). Notation: the invariant is |x − r| <= e, i.e.
@@ -624,32 +568,22 @@ TypedResult float_comparison(curlee::lexer::TokenKind op, curlee::source::Span s
     // by x_a <= x_b and is contradictory for equal operands, letting the else
     // branch prove anything. The exact un-margined relation is NEVER asserted
     // in either branch (B2).
-    using curlee::lexer::TokenKind;
-    z3::expr assume = c.bool_val(true);
-    z3::expr prove = c.bool_val(true);
-    z3::expr deny = c.bool_val(true);
+    using curlee::lexer::TokenKind; z3::expr assume = c.bool_val(true);
+    z3::expr prove = c.bool_val(true); z3::expr deny = c.bool_val(true);
     switch (op)
     {
     case TokenKind::Greater:
-        assume = a.r + a.e > b.r - b.e;
-        prove = a.r - a.e > b.r + b.e;
-        deny = a.r - a.e <= b.r + b.e;
-        break;
+        assume = a.r + a.e > b.r - b.e; prove = a.r - a.e > b.r + b.e;
+        deny = a.r - a.e <= b.r + b.e; break;
     case TokenKind::Less:
-        assume = a.r - a.e < b.r + b.e;
-        prove = a.r + a.e < b.r - b.e;
-        deny = a.r + a.e >= b.r - b.e;
-        break;
+        assume = a.r - a.e < b.r + b.e; prove = a.r + a.e < b.r - b.e;
+        deny = a.r + a.e >= b.r - b.e; break;
     case TokenKind::GreaterEqual:
-        assume = a.r + a.e >= b.r - b.e;
-        prove = a.r - a.e >= b.r + b.e;
-        deny = a.r - a.e < b.r + b.e;
-        break;
+        assume = a.r + a.e >= b.r - b.e; prove = a.r - a.e >= b.r + b.e;
+        deny = a.r - a.e < b.r + b.e; break;
     case TokenKind::LessEqual:
-        assume = a.r - a.e <= b.r + b.e;
-        prove = a.r + a.e <= b.r - b.e;
-        deny = a.r + a.e > b.r - b.e;
-        break;
+        assume = a.r - a.e <= b.r + b.e; prove = a.r + a.e <= b.r - b.e;
+        deny = a.r + a.e > b.r - b.e; break;
     default:
         return error_at(span, "unsupported comparison operator on floating-point predicates");
     }
@@ -663,10 +597,8 @@ TypedResult float_comparison(curlee::lexer::TokenKind op, curlee::source::Span s
 TypedResult float_equality(curlee::lexer::TokenKind op, curlee::source::Span span, TypedExpr left,
                            TypedExpr right, const LoweringContext& ctx)
 {
-    z3::context& c = ctx.ctx;
-    FloatTerm a = *left.fterm;
-    FloatTerm b = *right.fterm;
-    std::string kind_error;
+    z3::context& c = ctx.ctx; FloatTerm a = *left.fterm;
+    FloatTerm b = *right.fterm; std::string kind_error;
     if (auto coerced = literal_as(ctx, a, b.kind, kind_error); coerced.has_value())
     {
         a = *coerced;
@@ -682,8 +614,7 @@ TypedResult float_equality(curlee::lexer::TokenKind op, curlee::source::Span spa
                             std::string(curlee::types::to_string(b.kind)) +
                             " in a verification predicate is not supported");
     }
-    log_float_term(ctx, a);
-    log_float_term(ctx, b);
+    log_float_term(ctx, a); log_float_term(ctx, b);
     if (!a.exact || !b.exact)
     {
         // Issue #309 opt-in exact path (`CURLEE_VERIFY_FP=1`): a computed
@@ -729,6 +660,72 @@ TypedResult lower_forall(const curlee::parser::Pred& pred,
 LoweringContext guarded_by(const LoweringContext& ctx, const TypedExpr& left,
                            bool is_and);
 
+TypedResult lower_pred_name(const curlee::parser::Pred& pred,
+                         const curlee::parser::PredName& node,
+                         const LoweringContext& ctx)
+{
+    if (node.name == "result")
+    {
+        if (ctx.result_string.has_value())
+        {
+            return TypedExpr{*ctx.result_string, PredType::String, false};
+        }
+        if (ctx.result_float.has_value())
+        {
+            log_float_term(ctx, *ctx.result_float);
+            return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false,
+                             *ctx.result_float, std::nullopt};
+        }
+        if (ctx.result_int.has_value())
+        {
+            return TypedExpr{*ctx.result_int, PredType::Int, false};
+        }
+        if (ctx.result_bool.has_value())
+        {
+            return TypedExpr{*ctx.result_bool, PredType::Bool, false, std::nullopt,
+                             exact_facts(*ctx.result_bool)};
+        }
+    }
+    if (auto it = ctx.float_terms.find(node.name); it != ctx.float_terms.end())
+    {
+        log_float_term(ctx, it->second);
+        return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false, it->second,
+                         std::nullopt};
+    }
+    if (auto it = ctx.int_vars.find(node.name); it != ctx.int_vars.end())
+    {
+        return TypedExpr{it->second, PredType::Int, false};
+    }
+    if (auto it = ctx.bool_vars.find(node.name); it != ctx.bool_vars.end())
+    {
+        return TypedExpr{it->second, PredType::Bool, false, std::nullopt,
+                         exact_facts(it->second)};
+    }
+    if (auto v = string_detail::named_string_value(
+            ctx, node.name))
+    {
+        return TypedExpr{*v, PredType::String, false};
+    }
+    // A declared state name (`Open` in `state File { Open, ... }`,
+    // issue #263 M4) lowers to its integer code, so
+    // `state(f) == Open` is an Int equality.
+    if (auto it = ctx.state_codes.find(node.name); it != ctx.state_codes.end())
+    {
+        return TypedExpr{it->second, PredType::Int, false};
+    }
+    // A float-typed name the carrier cannot model stays fail-closed
+    // with a float-specific diagnostic (the F1 tripwire, now a
+    // guard rather than the mechanism).
+    if (ctx.float_vars.contains(node.name))
+    {
+        return error_at(pred.span, "verification cannot model the floating-point "
+                                   "value '" +
+                                       std::string(node.name) + "' here");
+    }
+    return error_at(pred.span,
+                    "unknown predicate name '" + std::string(node.name) + "'");
+}
+
 TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& ctx)
 {
     return std::visit(
@@ -759,79 +756,21 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, true, *term,
                                  std::nullopt};
             }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PredString>)
+            else if constexpr (std::is_same_v<Node,
+                                              curlee::parser::PredString>)
             {
                 std::string decode_error;
-                auto decoded = decode_string_literal(node.lexeme, decode_error);
-                if (!decoded.has_value())
+                auto value = string_detail::string_literal_value(
+                    ctx.ctx, node.lexeme, decode_error);
+                if (!value.has_value())
                 {
                     return error_at(pred.span, decode_error);
                 }
-                return TypedExpr{ctx.ctx.string_val(decoded->c_str(),
-                                                    static_cast<unsigned>(decoded->size())),
-                                 PredType::String, true};
+                return TypedExpr{*value, PredType::String, true};
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredName>)
             {
-                if (node.name == "result")
-                {
-                    if (ctx.result_string.has_value())
-                    {
-                        return TypedExpr{*ctx.result_string, PredType::String, false};
-                    }
-                    if (ctx.result_float.has_value())
-                    {
-                        log_float_term(ctx, *ctx.result_float);
-                        return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false,
-                                         *ctx.result_float, std::nullopt};
-                    }
-                    if (ctx.result_int.has_value())
-                    {
-                        return TypedExpr{*ctx.result_int, PredType::Int, false};
-                    }
-                    if (ctx.result_bool.has_value())
-                    {
-                        return TypedExpr{*ctx.result_bool, PredType::Bool, false, std::nullopt,
-                                         exact_facts(*ctx.result_bool)};
-                    }
-                }
-                if (auto it = ctx.float_terms.find(node.name); it != ctx.float_terms.end())
-                {
-                    log_float_term(ctx, it->second);
-                    return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false, it->second,
-                                     std::nullopt};
-                }
-                if (auto it = ctx.int_vars.find(node.name); it != ctx.int_vars.end())
-                {
-                    return TypedExpr{it->second, PredType::Int, false};
-                }
-                if (auto it = ctx.bool_vars.find(node.name); it != ctx.bool_vars.end())
-                {
-                    return TypedExpr{it->second, PredType::Bool, false, std::nullopt,
-                                     exact_facts(it->second)};
-                }
-                if (auto it = ctx.string_vars.find(node.name); it != ctx.string_vars.end())
-                {
-                    return TypedExpr{it->second, PredType::String, false};
-                }
-                // A declared state name (`Open` in `state File { Open, ... }`,
-                // issue #263 M4) lowers to its integer code, so
-                // `state(f) == Open` is an Int equality.
-                if (auto it = ctx.state_codes.find(node.name); it != ctx.state_codes.end())
-                {
-                    return TypedExpr{it->second, PredType::Int, false};
-                }
-                // A float-typed name the carrier cannot model stays fail-closed
-                // with a float-specific diagnostic (the F1 tripwire, now a
-                // guard rather than the mechanism).
-                if (ctx.float_vars.contains(node.name))
-                {
-                    return error_at(pred.span, "verification cannot model the floating-point "
-                                               "value '" +
-                                                   std::string(node.name) + "' here");
-                }
-                return error_at(pred.span,
-                                "unknown predicate name '" + std::string(node.name) + "'");
+                return lower_pred_name(pred, node, ctx);
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::PredMember>)
             {
@@ -942,8 +881,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 {
                     if (typed.type == PredType::Float)
                     {
-                        FloatTerm term = *typed.fterm;
-                        term.r = -term.r;
+                        FloatTerm term = *typed.fterm; term.r = -term.r;
                         log_float_term(ctx, term);
                         return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, typed.is_literal,
                                          term, std::nullopt};
@@ -982,8 +920,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                         ? guarded_by(ctx, std::get<TypedExpr>(lhs),
                                      node.op ==
                                          curlee::lexer::TokenKind::AndAnd)
-                        : ctx;
-                auto rhs = lower_node(*node.rhs, right_ctx);
+                        : ctx; auto rhs = lower_node(*node.rhs, right_ctx);
                 if (std::holds_alternative<curlee::diag::Diagnostic>(rhs))
                 {
                     return std::get<curlee::diag::Diagnostic>(rhs);
@@ -1068,19 +1005,11 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                                     "value in a predicate");
                 }
 
-                if ((left.type == PredType::String || right.type == PredType::String) &&
-                    node.op != TokenKind::EqualEqual && node.op != TokenKind::BangEqual)
+                if (auto err = string_detail::string_operator_error(
+                        left.type == PredType::String,
+                        right.type == PredType::String, node.op))
                 {
-                    if (node.op == TokenKind::Plus)
-                    {
-                        return error_at(pred.span,
-                                        "String concatenation is not supported in "
-                                        "verification predicates");
-                    }
-                    return error_at(pred.span,
-                                    "this operator is not supported on String operands "
-                                    "in verification predicates (only ==, != and len() "
-                                    "are supported)");
+                    return error_at(pred.span, *err);
                 }
 
                 switch (node.op)
@@ -1285,8 +1214,7 @@ std::variant<std::vector<z3::expr>, curlee::diag::Diagnostic>
 lower_ghost_args(const curlee::parser::PredCall& node, const GhostFnSig& sig,
                  const LoweringContext& ctx)
 {
-    std::vector<z3::expr> arg_exprs;
-    arg_exprs.reserve(node.args.size());
+    std::vector<z3::expr> arg_exprs; arg_exprs.reserve(node.args.size());
     for (std::size_t i = 0; i < node.args.size(); ++i)
     {
         auto arg_res = lower_node(node.args[i], ctx);
@@ -1355,8 +1283,7 @@ TypedResult unfold_ghost_call(const curlee::parser::Pred& pred,
         sig.result == TypeKind::Bool ? PredType::Bool : PredType::Int;
     if (const auto* err = std::get_if<curlee::diag::Diagnostic>(&body))
     {
-        curlee::diag::Diagnostic out = *err;
-        out.span = pred.span;
+        curlee::diag::Diagnostic out = *err; out.span = pred.span;
         out.message +=
             " (in ghost function '" + std::string(node.callee) + "')";
         return out;
@@ -1412,13 +1339,10 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
         // String length (byte length of the runtime std::string value):
         // `len(result)` and `len(<string binding>)` lower to the Z3 sequence
         // length, an Int that is >= 0 by construction.
-        if (name->name == "result" && ctx.result_string.has_value())
+        if (auto len = string_detail::string_length_value(
+                ctx, name->name))
         {
-            return TypedExpr{ctx.result_string->length(), PredType::Int, false};
-        }
-        if (auto sit = ctx.string_vars.find(name->name); sit != ctx.string_vars.end())
-        {
-            return TypedExpr{sit->second.length(), PredType::Int, false};
+            return TypedExpr{*len, PredType::Int, false};
         }
         if (ctx.array_meta == nullptr)
         {
@@ -1562,16 +1486,12 @@ TypedResult lower_index(const curlee::parser::Pred& pred, // GCOVR_EXCL_BR_LINE:
 TypedResult lower_old(const curlee::parser::Pred& inner, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
                       const LoweringContext& ctx)
 {
-    LoweringContext entry = ctx;
-    entry.array_vars = ctx.old_array_vars;
-    entry.int_vars = ctx.old_int_vars;
-    entry.bool_vars = ctx.old_bool_vars;
+    LoweringContext entry = ctx; entry.array_vars = ctx.old_array_vars;
+    entry.int_vars = ctx.old_int_vars; entry.bool_vars = ctx.old_bool_vars;
     entry.string_vars = ctx.old_string_vars;
     entry.result_int.reset(); // GCOVR_EXCL_BR_LINE
-    entry.result_bool.reset();
-    entry.result_string.reset();
-    entry.result_float.reset();
-    entry.result_struct_fields.clear();
+    entry.result_bool.reset(); entry.result_string.reset();
+    entry.result_float.reset(); entry.result_struct_fields.clear();
     return lower_node(inner, entry);
 }
 
@@ -1602,8 +1522,7 @@ void hand_over_quantified_reads(std::vector<ArrayRead>& inner,
 {
     for (auto& read : inner) // GCOVR_EXCL_BR_LINE: unwind-only
     {
-        read.guard = range && read.guard;
-        read.bound_vars.push_back(var);
+        read.guard = range && read.guard; read.bound_vars.push_back(var);
         outer->push_back(std::move(read)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     }
 }

@@ -88,6 +88,11 @@ struct UnprovenNarrowingStore
  *    each other in any order (the type checker allows forward references);
  *    definitions are emitted in dependency order so by-value members are
  *    complete.
+ *  - `Box<[T]>` owners (issues #353/#354) lower to a descriptor over a
+ *    bounded static arena (1 MiB, 64 live slots, 8-byte budget unit per
+ *    element) emitted into the prologue; failed allocations are
+ *    consumable descriptors with `box_ok == false` and length 0, and
+ *    element accesses validate slot/generation and bounds at runtime.
  *  - A trailing fallback `return 0;` is emitted only when the function body
  *    does not provably terminate in a return (the verifier proves
  *    reachability of explicit final returns).

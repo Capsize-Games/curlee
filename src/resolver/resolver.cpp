@@ -4,6 +4,7 @@
 #include <curlee/parser/parser.h>
 #include <curlee/resolver/module_loader.h>
 #include <curlee/resolver/resolver.h>
+#include "resolver_package_helpers.h"
 #include <curlee/source/source_file.h>
 #include <filesystem>
 #include <optional>
@@ -45,45 +46,9 @@ using curlee::parser::StructLiteralExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
 using curlee::source::Span;
-
-static std::string join_path(const std::vector<std::string_view>& parts)
-{
-    std::string out;
-    for (std::size_t i = 0; i < parts.size(); ++i)
-    {
-        out += std::string(parts[i]);
-        if (i + 1 < parts.size())
-        {
-            out += '.';
-        }
-    }
-    return out;
-}
-
-static bool collect_member_chain(const Expr& expr, std::vector<std::string_view>& out)
-{
-    if (const auto* name = std::get_if<NameExpr>(&expr.node))
-    {
-        out.push_back(name->name);
-        return true;
-    }
-
-    if (const auto* mem = std::get_if<MemberExpr>(&expr.node))
-    {
-        if (mem->base == nullptr) // GCOVR_EXCL_LINE
-        {
-            return false; // GCOVR_EXCL_LINE
-        }
-        if (!collect_member_chain(*mem->base, out)) // GCOVR_EXCL_LINE
-        {
-            return false; // GCOVR_EXCL_LINE
-        }
-        out.push_back(mem->member);
-        return true;
-    }
-
-    return false;
-}
+using detail::collect_member_chain;
+using detail::join_path;
+using detail::make_search_options;
 
 struct Def
 {
@@ -105,7 +70,8 @@ class Resolver
              std::span<const curlee::parser::BuildDefine> defines = {},
              std::vector<PackageRoot> packages = {})
         : base_path_(std::move(base_path)), entry_dir_(std::move(entry_dir)),
-          stdlib_roots_(std::move(stdlib_roots)), defines_(defines.begin(), defines.end()),
+          stdlib_roots_(std::move(stdlib_roots)),
+          defines_(defines.begin(), defines.end()),
           packages_(std::move(packages))
     {
     }
@@ -279,15 +245,8 @@ class Resolver
                 continue;
             }
 
-            ModuleSearchOptions opts;
-            opts.importing_file_dir = *base_path_;
-            if (entry_dir_.has_value())
-            {
-                opts.entry_dir = *entry_dir_;
-            }
-            opts.stdlib_roots = stdlib_roots_;
-            opts.packages = packages_;
-            opts.debug_trace = std::getenv("CURLEE_DEBUG_IMPORTS") != nullptr;
+            const auto opts = make_search_options(
+                *base_path_, entry_dir_, stdlib_roots_, packages_);
 
             auto found = resolve_module_path(imp.path, opts);
             if (!found)
@@ -1263,9 +1222,9 @@ ResolveResult resolve(const curlee::parser::Program& program,
                       std::span<const BuildDefine> defines,
                       std::vector<PackageRoot> packages)
 {
-    auto with_registry = resolve_with_registry(program, source, std::move(entry_dir),
-                                               std::move(stdlib_roots), defines,
-                                               std::move(packages));
+    auto with_registry = resolve_with_registry(
+        program, source, std::move(entry_dir),
+        std::move(stdlib_roots), defines, std::move(packages));
     if (std::holds_alternative<std::vector<Diagnostic>>(with_registry))
     {
         return std::get<std::vector<Diagnostic>>(std::move(with_registry));
@@ -1284,7 +1243,8 @@ ResolveModulesResult resolve_with_registry(
     {
         base = std::filesystem::path(source.path).parent_path();
     }
-    Resolver r(std::move(base), std::move(entry_dir), std::move(stdlib_roots), defines,
+    Resolver r(std::move(base), std::move(entry_dir),
+               std::move(stdlib_roots), defines,
                std::move(packages));
     ResolveResult resolved = r.run(program);
     if (std::holds_alternative<std::vector<Diagnostic>>(resolved))

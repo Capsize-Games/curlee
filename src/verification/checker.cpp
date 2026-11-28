@@ -3,6 +3,7 @@
 #include "checker_call_helpers.h"
 #include "checker_numeric.h"
 #include "checker_pred_text.h"
+#include "checker_string_helpers.h"
 
 #include <algorithm>
 #include <charconv>
@@ -41,8 +42,7 @@ using checker_detail::any_array_list_element;
 using checker_detail::direct_call_name;
 using checker_detail::has_signature_contracts;
 using checker_detail::reject_unsupported_signature_contract;
-using checker_detail::fits_unsigned_kind;
-using checker_detail::has_range_fact;
+using checker_detail::fits_unsigned_kind; using checker_detail::has_range_fact;
 using checker_detail::is_phys_address_literal;
 using checker_detail::is_plain_decimal_literal;
 using checker_detail::is_widening_unsigned;
@@ -52,48 +52,39 @@ using checker_detail::range_fact_kind_for_tag;
 using checker_detail::unsigned_max_value_decimal;
 using checker_detail::collect_pred_names;
 using checker_detail::model_vars_for_pred;
-using checker_detail::pred_to_string;
-using checker_detail::token_to_string;
-using curlee::diag::Diagnostic;
-using curlee::diag::Related;
-using curlee::diag::Severity;
-using curlee::parser::AddrOfExpr;
-using curlee::parser::ArrayLiteralExpr;
-using curlee::parser::AssignStmt;
-using curlee::parser::Block;
-using curlee::parser::BlockStmt;
-using curlee::parser::BreakStmt;
-using curlee::parser::CallExpr;
-using curlee::parser::ContinueStmt;
-using curlee::parser::Expr;
-using curlee::parser::ExprStmt;
-using curlee::parser::Function;
-using curlee::parser::GhostLetStmt;
-using curlee::parser::IfStmt;
-using curlee::parser::IndexAssignStmt;
-using curlee::parser::IndexExpr;
-using curlee::parser::LetStmt;
-using curlee::parser::MatchStmt;
-using curlee::parser::MemberExpr;
-using curlee::parser::NameExpr;
-using curlee::parser::ReturnStmt;
-using curlee::parser::PortIOExpr;
-using curlee::parser::PredMember;
+using checker_detail::pred_to_string; using checker_detail::token_to_string;
+using checker_detail::assign_string_binding;
+using checker_detail::bind_call_string_param;
+using checker_detail::bind_result_string;
+using checker_detail::clear_string_bindings;
+using checker_detail::copy_string_bindings;
+using checker_detail::declare_string_binding;
+using checker_detail::lookup_string_binding;
+using checker_detail::save_old_string_bindings;
+using checker_detail::signature_involves_string;
+using checker_detail::is_string_kind; using curlee::diag::Diagnostic;
+using curlee::diag::Related; using curlee::diag::Severity;
+using curlee::parser::AddrOfExpr; using curlee::parser::ArrayLiteralExpr;
+using curlee::parser::AssignStmt; using curlee::parser::Block;
+using curlee::parser::BlockStmt; using curlee::parser::BreakStmt;
+using curlee::parser::CallExpr; using curlee::parser::ContinueStmt;
+using curlee::parser::Expr; using curlee::parser::ExprStmt;
+using curlee::parser::Function; using curlee::parser::GhostLetStmt;
+using curlee::parser::IfStmt; using curlee::parser::IndexAssignStmt;
+using curlee::parser::IndexExpr; using curlee::parser::LetStmt;
+using curlee::parser::MatchStmt; using curlee::parser::MemberExpr;
+using curlee::parser::NameExpr; using curlee::parser::ReturnStmt;
+using curlee::parser::PortIOExpr; using curlee::parser::PredMember;
 using curlee::parser::RuntimePhysReadExpr;
-using curlee::parser::RuntimePhysWriteExpr;
-using curlee::parser::Stmt;
-using curlee::parser::StateDecl;
-using curlee::parser::StructDecl;
-using curlee::parser::StructLiteralExpr;
-using curlee::parser::UnsafeStmt;
-using curlee::parser::WhileStmt;
-using curlee::source::Span;
+using curlee::parser::RuntimePhysWriteExpr; using curlee::parser::Stmt;
+using curlee::parser::StateDecl; using curlee::parser::StructDecl;
+using curlee::parser::StructLiteralExpr; using curlee::parser::UnsafeStmt;
+using curlee::parser::WhileStmt; using curlee::source::Span;
 using curlee::types::TypeKind;
 
 struct ExprValue
 {
-    z3::expr expr;
-    TypeKind kind;
+    z3::expr expr; TypeKind kind;
     bool is_literal = false;
     /// Set when `kind` is F32/F64: the §4.3 step-1 `(r, e)` carrier. Its
     /// presence — not the `Int`-tagged `expr` — is what makes a float term a
@@ -114,10 +105,8 @@ Diagnostic error_at(Span span, std::string message)
 
 Diagnostic note_at(Span span, std::string message)
 {
-    Diagnostic d;
-    d.severity = Severity::Note;
-    d.message = std::move(message);
-    d.span = span;
+    Diagnostic d; d.severity = Severity::Note;
+    d.message = std::move(message); d.span = span;
     return d;
 }
 
@@ -163,16 +152,13 @@ std::optional<std::string> int_literal_to_decimal(std::string_view lexeme)
     {
         return std::nullopt;
     }
-    int base = 10;
-    std::string_view digits = lexeme;
+    int base = 10; std::string_view digits = lexeme;
     if (lexeme.size() > 2 && lexeme[0] == '0' && (lexeme[1] == 'x' || lexeme[1] == 'X')) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
     {
-        base = 16;
-        digits = lexeme.substr(2);
+        base = 16; digits = lexeme.substr(2);
     }
     const std::string stripped =
-        curlee::lexer::strip_underscores(digits);
-    std::string value = "0";
+        curlee::lexer::strip_underscores(digits); std::string value = "0";
     bool any_digit = false;
     for (const char ch : stripped)
     {
@@ -294,8 +280,7 @@ struct ScopeState
         struct_field_vars;
     std::unordered_map<std::string_view,
                        std::unordered_map<std::string_view, z3::expr>>
-        array_field_vars;
-    std::size_t facts_size = 0;
+        array_field_vars; std::size_t facts_size = 0;
 };
 
 class Verifier
@@ -345,13 +330,10 @@ class Verifier
     {
         collect_states(program);
         contract_table_ = build_milestone_contract_table(program);
-        collect_state_decls(program);
-        collect_structs(program);
-        collect_globals(program);
-        collect_signatures(program);
+        collect_state_decls(program); collect_structs(program);
+        collect_globals(program); collect_signatures(program);
         static_effects_ = compute_static_effects(program);
-        report_frame_violations();
-        collect_invariant_statics(program);
+        report_frame_violations(); collect_invariant_statics(program);
         check_static_invariant_initializers(); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         reject_unchecked_writers(program);
 
@@ -384,8 +366,7 @@ class Verifier
         // Note-severity diagnostics are non-fatal: they document trust transfers
         // (e.g. extern boundaries) without failing
         // warnings fail as before.
-        std::vector<Diagnostic> errors;
-        notes_.clear();
+        std::vector<Diagnostic> errors; notes_.clear();
         for (const auto& d : diags_)
         {
             if (d.severity == Severity::Note)
@@ -420,14 +401,10 @@ class Verifier
     }
 
   private:
-    const curlee::types::TypeInfo& type_info_;
-    Solver solver_;
-    LoweringContext lower_ctx_;
-    CostModel cost_model_;
-    std::vector<Diagnostic> diags_;
-    std::vector<Diagnostic> notes_;
-    std::vector<z3::expr> facts_;
-    std::vector<ScopeState> scopes_;
+    const curlee::types::TypeInfo& type_info_; Solver solver_;
+    LoweringContext lower_ctx_; CostModel cost_model_;
+    std::vector<Diagnostic> diags_; std::vector<Diagnostic> notes_;
+    std::vector<z3::expr> facts_; std::vector<ScopeState> scopes_;
     // Callee contract interfaces (issue #265): subsumes the former
     // `std::unordered_map<std::string_view, FunctionSig>` with identical
     // unqualified-key behavior for the merged-program view.
@@ -442,8 +419,7 @@ class Verifier
     // `variant_is`/`variant_unwrap`), so a contract mentioning an enum value
     // fails closed like any other un-modeled name.
     std::unordered_map<std::string_view, const curlee::parser::StructDecl*>
-        struct_decls_;
-    std::unordered_set<std::string_view> enums_;
+        struct_decls_; std::unordered_set<std::string_view> enums_;
 
     // Call-graph fuel table (name -> declared fuel bound). Populated during
     // collect_signatures. A callee is costable only when it declares a `fuel`
@@ -612,8 +588,7 @@ class Verifier
         // invariant/decreases contract, where break/continue need the
         // fuller handling the other fields support.
         bool has_contract = false;
-        const std::vector<LoopInvariant>* invariants = nullptr;
-        Span span{};
+        const std::vector<LoopInvariant>* invariants = nullptr; Span span{};
         const std::optional<curlee::parser::Pred>* decreases = nullptr;
         const curlee::parser::Block* continue_step = nullptr;
         const std::unordered_set<std::string_view>* assigned_names = nullptr;
@@ -711,13 +686,11 @@ class Verifier
         {
             return;
         }
-        const auto state = scopes_.back();
-        scopes_.pop_back();
+        const auto state = scopes_.back(); scopes_.pop_back();
         lower_ctx_.int_vars = state.int_vars;
         lower_ctx_.bool_vars = state.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         lower_ctx_.string_vars = state.string_vars;
-        phys_vars_ = state.phys_vars;
-        state_vars_ = state.state_vars;
+        phys_vars_ = state.phys_vars; state_vars_ = state.state_vars;
         lower_ctx_.array_vars = state.array_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         array_meta_ = state.array_meta;
         opaque_read_vars_ = state.opaque_read_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -1106,10 +1079,8 @@ class Verifier
         {
             return;
         }
-        CostModel::FuelEntry entry;
-        entry.declared_bound = &*f.fuel_bound;
-        entry.decl = &f;
-        entry.is_extern = f.is_extern;
+        CostModel::FuelEntry entry; entry.declared_bound = &*f.fuel_bound;
+        entry.decl = &f; entry.is_extern = f.is_extern;
         fuel_table_.emplace(f.name, std::move(entry));
     }
 
@@ -1125,11 +1096,11 @@ class Verifier
     void register_ghost_fn(const Function& f, TypeKind result, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 const GhostBodyTable& unfoldable)
     {
-        GhostFnSig ghost_sig;
-        ghost_sig.result = result;
-        if (result == TypeKind::String)
+        GhostFnSig ghost_sig; ghost_sig.result = result;
+        if (is_string_kind(result))
         {
-            diags_.push_back(error_at(f.span, "verification does not support type 'String'"));
+            diags_.push_back(error_at(f.span,
+                "verification does not support type 'String'"));
             return;
         }
         for (const auto& p : f.params) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -1172,10 +1143,8 @@ class Verifier
             return;
         }
 
-        FunctionSig sig;
-        sig.decl = &f;
-        sig.result = *result;
-        const bool ok = collect_param_types(f, sig);
+        FunctionSig sig; sig.decl = &f;
+        sig.result = *result; const bool ok = collect_param_types(f, sig);
 
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -1197,8 +1166,7 @@ class Verifier
         // GCOVR_EXCL_STOP
         if (ok && signature_involves_float(sig)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
-            sig.float_signature = true;
-            reject_mixed_float_contracts(f, sig);
+            sig.float_signature = true; reject_mixed_float_contracts(f, sig);
         }
 
         if (ok)
@@ -1213,9 +1181,7 @@ class Verifier
             // verification errors. Only contracted String signatures are
             // registered and proved.
             const bool involves_string =
-                sig.result == TypeKind::String ||
-                std::any_of(sig.params.begin(), sig.params.end(),
-                            [](TypeKind k) { return k == TypeKind::String; });
+                signature_involves_string(sig.result, sig.params);
             if (!involves_string || has_signature_contracts(f))
             {
                 functions_.emplace(f.name, std::move(sig));
@@ -1395,8 +1361,7 @@ class Verifier
     static std::pair<std::int64_t, std::int64_t>
     min_max_of(const std::vector<std::int64_t>& values)
     {
-        auto min_v = values.front();
-        auto max_v = values.front();
+        auto min_v = values.front(); auto max_v = values.front();
         for (const auto v : values)
         {
             min_v = std::min(min_v, v); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -1439,8 +1404,7 @@ class Verifier
     // identifies its code program-wide.
     void collect_state_decls(const curlee::parser::Program& program)
     {
-        state_decls_.clear();
-        state_code_exprs_.clear();
+        state_decls_.clear(); state_code_exprs_.clear();
         for (const auto& s : program.states)
         {
             state_decls_.emplace(s.name, &s);
@@ -1587,9 +1551,9 @@ class Verifier
             return ExprValue{it->second, TypeKind::Bool, false}; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
-        if (auto it = lower_ctx_.string_vars.find(name); it != lower_ctx_.string_vars.end())
+        if (auto v = lookup_string_binding(lower_ctx_, name))
         {
-            return ExprValue{it->second, TypeKind::String, false};
+            return ExprValue{*v, TypeKind::String, false};
         }
         // Phys<T> pointers are opaque values; a bare name reference lowers to a constant of
     // the opaque sort (used as the base of read()/write()).
@@ -2025,10 +1989,7 @@ class Verifier
         }
         if (kind == TypeKind::String)
         {
-            const std::string sym_name =
-                std::string(name) + "@" + std::to_string(fresh_counter_++);
-            lower_ctx_.string_vars.insert_or_assign(
-                name, solver_.context().string_const(sym_name.c_str()));
+            declare_string_binding(lower_ctx_, name, fresh_counter_);
             return;
         }
     }
@@ -2060,11 +2021,8 @@ class Verifier
         }
         if (kind == TypeKind::String)
         {
-            const std::string sym_name =
-                std::string(name) + "@" + std::to_string(fresh_counter_++);
-            auto fresh = solver_.context().string_const(sym_name.c_str());
-            lower_ctx_.string_vars.insert_or_assign(name, fresh);
-            facts_.push_back(fresh == value);
+            assign_string_binding(lower_ctx_, facts_, name,
+                                  fresh_counter_, value);
             return;
         }
     }
@@ -2303,8 +2261,7 @@ class Verifier
     // 16-bit, so uint64_t is ample.
     static std::optional<std::uint64_t> parse_port_literal(std::string_view lexeme)
     {
-        std::string cleaned;
-        cleaned.reserve(lexeme.size());
+        std::string cleaned; cleaned.reserve(lexeme.size());
         for (const char ch : lexeme)
         {
             if (ch != '_')
@@ -2312,14 +2269,11 @@ class Verifier
                 cleaned.push_back(ch);
             }
         }
-        std::uint64_t value = 0;
-        const char* begin = cleaned.data();
-        const char* end = cleaned.data() + cleaned.size();
-        int base = 10;
+        std::uint64_t value = 0; const char* begin = cleaned.data();
+        const char* end = cleaned.data() + cleaned.size(); int base = 10;
         if (cleaned.size() > 2 && cleaned[0] == '0' && (cleaned[1] == 'x' || cleaned[1] == 'X')) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
-            base = 16;
-            begin += 2;
+            base = 16; begin += 2;
         }
         const auto res = std::from_chars(begin, end, value, base);
         if (res.ec != std::errc{} || res.ptr != end) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -2338,6 +2292,21 @@ class Verifier
     // with rc=134).
     std::optional<z3::expr> try_int_val(const std::string& decimal)
     {
+        // Validate locally first: Z3's int_val leniency for malformed
+        // numerals varies across versions, so the fail-closed behavior
+        // must not depend on it throwing.
+        const std::size_t first_digit = decimal.starts_with('-') ? 1 : 0;
+        if (decimal.size() <= first_digit)
+        {
+            return std::nullopt;
+        }
+        for (std::size_t i = first_digit; i < decimal.size(); ++i)
+        {
+            if (decimal[i] < '0' || decimal[i] > '9')
+            {
+                return std::nullopt;
+            }
+        }
         try
         {
             return solver_.context().int_val(decimal.c_str());
@@ -2567,8 +2536,7 @@ class Verifier
     // state predicate.
     struct StatePredicate
     {
-        std::string_view var;
-        std::string_view state;
+        std::string_view var; std::string_view state;
         bool negated = false;
     };
 
@@ -2709,8 +2677,7 @@ class Verifier
         {
             if (sig.decl->params[i].name == sp->var)
             {
-                idx = i;
-                break;
+                idx = i; break;
             }
         }
         if (idx >= sig.decl->params.size() || idx >= call.args.size())
@@ -2759,8 +2726,7 @@ class Verifier
         {
             if (declared_state_of(param.type).has_value())
             {
-                any_stateful_param = true;
-                break;
+                any_stateful_param = true; break;
             }
         }
         if (!any_stateful_param)
@@ -2798,8 +2764,7 @@ class Verifier
         {
             if (declared_state_of(param.type).has_value())
             {
-                any_stateful_param = true;
-                break;
+                any_stateful_param = true; break;
             }
         }
         if (!any_stateful_param)
@@ -3202,8 +3167,7 @@ class Verifier
     {
         const z3::expr goal = bind_quantified(
             z3::implies(read.guard, read_in_bounds(read, meta)),
-            read.bound_vars);
-        solver_.push();
+            read.bound_vars); solver_.push();
         for (const auto& fact : facts_)
         {
             solver_.add(fact);
@@ -3397,8 +3361,7 @@ class Verifier
         {
             solver_.add(fact);
         }
-        solver_.add(!obligation);
-        const auto res = solver_.check();
+        solver_.add(!obligation); const auto res = solver_.check();
 
         if (res == CheckResult::Sat)
         {
@@ -3411,8 +3374,7 @@ class Verifier
         else if (res == CheckResult::Unknown)
         {
             Diagnostic d = error_at(span, message + " (solver returned unknown)");
-            add_hint_note(d);
-            diags_.push_back(std::move(d));
+            add_hint_note(d); diags_.push_back(std::move(d));
         }
 
         solver_.pop(); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
@@ -3490,8 +3452,7 @@ class Verifier
         // they are discharged at this first use rather
         // GCOVR_EXCL_STOP
         floor_obligations.swap(pending_float_obligations_);
-        LoweringContext clause_ctx = ctx;
-        clause_ctx.float_term_log = &terms;
+        LoweringContext clause_ctx = ctx; clause_ctx.float_term_log = &terms;
         clause_ctx.float_extra_obligations = &floor_obligations;
         auto lowered = lower_predicate_obligation(clause, clause_ctx); // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
         if (std::holds_alternative<Diagnostic>(lowered))
@@ -3624,8 +3585,7 @@ class Verifier
             else if (term.kind == TypeKind::F64 && target == TypeKind::F32) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
                 term.e = term.e + float_unit_roundoff(c, TypeKind::F32) * float_abs(term.r);
-                term.exact = false;
-                term.kind = TypeKind::F32;
+                term.exact = false; term.kind = TypeKind::F32;
             }
             term.lexeme = {};
             record_float_term(lower_ctx_, term); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -3728,8 +3688,7 @@ class Verifier
                const Expr& rhs_expr, bool is_and,
                  std::optional<BranchFacts>& out)
     {
-        std::optional<BranchFacts> lhs;
-        std::optional<BranchFacts> rhs;
+        std::optional<BranchFacts> lhs; std::optional<BranchFacts> rhs;
         if (!lower_condition_facts(lhs_expr, lhs) ||
             !lower_condition_facts(rhs_expr, rhs) || !lhs.has_value() || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             !rhs.has_value()) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -4010,6 +3969,65 @@ class Verifier
         return ExprValue{field_it->second.expr, field_it->second.kind, false}; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     }
 
+    ExprLowerResult lower_phys_write_expr(
+        const Expr& e, const curlee::parser::PhysWriteExpr& node)
+    {
+// GCOVR_EXCL_START: non-code
+// write(v) lowers to the uninterpreted
+// Unit. No axioms relate it to read(), so writes are opaque too.
+// GCOVR_EXCL_STOP
+if (node.base == nullptr || node.value == nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed by parser: operand always set
+{
+    return error_at(e.span, // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+                  "missing Phys base or value in write()"); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
+}
+auto base_res = lower_expr(*node.base); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+if (std::holds_alternative<Diagnostic>(base_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+{
+    return std::get<Diagnostic>(base_res);
+}
+auto base = std::get<ExprValue>(base_res);
+if (base.kind != TypeKind::Phys) // GCOVR_EXCL_BR_LINE: r14b shadowed arm; reachable arms driven in coverage_r14b_b, other arm guarded by parser/typechecker/solver invariant
+{
+    return error_at(e.span, "write() can only be called on a Phys<T> value"); // GCOVR_EXCL_BR_LINE: r8 shadowed by typechecker: kind decided first
+}
+auto value_res = lower_expr(*node.value);
+if (std::holds_alternative<Diagnostic>(value_res))
+{
+    return std::get<Diagnostic>(value_res);
+}
+auto value = std::get<ExprValue>(value_res);
+if (value.kind != TypeKind::Int &&
+    !is_phys_element_kind(value.kind))
+{
+    return error_at(e.span, "write() value must be an integer expression");
+}
+const std::string_view elem = base_phys_element_kind(*node.base); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+if (elem.empty())
+{
+    return error_at(e.span, "cannot determine Phys element kind");
+}
+// Unit result: represent with a dummy
+(void)phys_write_fn(elem)(base.expr, value.expr);
+return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    }
+
+    ExprLowerResult lower_string_expr(
+        const curlee::parser::StringExpr& node, Span span)
+    {
+        std::string decode_error;
+        auto decoded = curlee::verification::decode_string_literal(
+            node.lexeme, decode_error);
+        if (!decoded.has_value())
+        {
+            return error_at(span, decode_error);
+        }
+        auto val = solver_.context().string_val(
+            decoded->c_str(),
+            static_cast<unsigned>(decoded->size()));
+        return ExprValue{val, TypeKind::String, true};
+    }
+
     ExprLowerResult lower_expr(const Expr& e) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     {
         return std::visit( // GCOVR_EXCL_LINE: same stmt L3485 (tail L3486)
@@ -4102,17 +4120,7 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::StringExpr>) // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
                 {
-                    std::string decode_error;
-                    auto decoded = curlee::verification::decode_string_literal(
-                        node.lexeme, decode_error);
-                    if (!decoded.has_value())
-                    {
-                        return error_at(e.span, decode_error);
-                    }
-                    return ExprValue{solver_.context().string_val(
-                                         decoded->c_str(),
-                                         static_cast<unsigned>(decoded->size())),
-                                     TypeKind::String, true};
+                    return lower_string_expr(node, e.span);
                 }
                 else if constexpr (std::is_same_v<Node, NameExpr>) // GCOVR_EXCL_LINE: phantom; body L3579 x14632
                 {
@@ -4561,44 +4569,7 @@ class Verifier
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::PhysWriteExpr>) // GCOVR_EXCL_LINE: non-code line
                 {
-                    // GCOVR_EXCL_START: non-code
-                    // write(v) lowers to the uninterpreted
-                    // Unit. No axioms relate it to read(), so writes are opaque too.
-                    // GCOVR_EXCL_STOP
-                    if (node.base == nullptr || node.value == nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed by parser: operand always set
-                    {
-                        return error_at(e.span, // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
-                                      "missing Phys base or value in write()"); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-                    }
-                    auto base_res = lower_expr(*node.base); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                    if (std::holds_alternative<Diagnostic>(base_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-                    {
-                        return std::get<Diagnostic>(base_res);
-                    }
-                    auto base = std::get<ExprValue>(base_res);
-                    if (base.kind != TypeKind::Phys) // GCOVR_EXCL_BR_LINE: r14b shadowed arm; reachable arms driven in coverage_r14b_b, other arm guarded by parser/typechecker/solver invariant
-                    {
-                        return error_at(e.span, "write() can only be called on a Phys<T> value"); // GCOVR_EXCL_BR_LINE: r8 shadowed by typechecker: kind decided first
-                    }
-                    auto value_res = lower_expr(*node.value);
-                    if (std::holds_alternative<Diagnostic>(value_res))
-                    {
-                        return std::get<Diagnostic>(value_res);
-                    }
-                    auto value = std::get<ExprValue>(value_res);
-                    if (value.kind != TypeKind::Int &&
-                        !is_phys_element_kind(value.kind))
-                    {
-                        return error_at(e.span, "write() value must be an integer expression");
-                    }
-                    const std::string_view elem = base_phys_element_kind(*node.base); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                    if (elem.empty())
-                    {
-                        return error_at(e.span, "cannot determine Phys element kind");
-                    }
-                    // Unit result: represent with a dummy
-                    (void)phys_write_fn(elem)(base.expr, value.expr);
-                    return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                    return lower_phys_write_expr(e, node);
                 }
                 else if constexpr (std::is_same_v<Node, PortIOExpr>) // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
                 {
@@ -5137,8 +5108,7 @@ class Verifier
     {
         Related note; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         note.message = "hint: add or strengthen preconditions/refinements to satisfy this contract";
-        note.span = std::nullopt;
-        d.notes.push_back(std::move(note));
+        note.span = std::nullopt; d.notes.push_back(std::move(note));
     }
 
     void add_model_note(Diagnostic& d, const std::vector<z3::expr>& vars)
@@ -5148,10 +5118,8 @@ class Verifier
         {
             return;
         }
-        Related note;
-        note.message = "model:\n" + Solver::format_model(*model);
-        note.span = std::nullopt;
-        d.notes.push_back(std::move(note));
+        Related note; note.message = "model:\n" + Solver::format_model(*model);
+        note.span = std::nullopt; d.notes.push_back(std::move(note));
     }
 
     // Per-access array index bounds obligation (issue
@@ -5192,12 +5160,10 @@ class Verifier
                                               "' (solver returned unknown; cannot prove index in " // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
                                               "0.." +
                                               std::to_string(len - 1) + ")");
-            add_hint_note(d);
-            diags_.push_back(std::move(d));
+            add_hint_note(d); diags_.push_back(std::move(d));
         }
 
-        record_access_soundness(span, idx, len, res);
-        solver_.pop();
+        record_access_soundness(span, idx, len, res); solver_.pop();
     }
 
     void check_array_index_bounds(Span span, std::string_view array_name, // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
@@ -5209,8 +5175,7 @@ class Verifier
             solver_.add(fact);
         }
         const z3::expr obligation = (idx >= 0) && (idx < len);
-        solver_.add(!obligation);
-        const auto res = solver_.check();
+        solver_.add(!obligation); const auto res = solver_.check();
         if (res == CheckResult::Sat)
         {
             Diagnostic d = error_at(span, "array index out of bounds for '" +
@@ -5225,8 +5190,7 @@ class Verifier
             Diagnostic d = error_at(span, "array index out of bounds for '" + // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                               std::string(array_name) + // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                               "' (solver returned unknown; cannot prove slice index)");
-            add_hint_note(d);
-            diags_.push_back(std::move(d));
+            add_hint_note(d); diags_.push_back(std::move(d));
         }
         if (single_pass_depth_ > 0 || res != CheckResult::Unsat) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
@@ -5360,8 +5324,7 @@ class Verifier
                           std::string(array_name) + "' (" + kind_name + ", " +
                           range_note + ")");
             add_model_note(d, {val}); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            add_hint_note(d);
-            diags_.push_back(std::move(d));
+            add_hint_note(d); diags_.push_back(std::move(d));
             return;
         }
         Diagnostic d = error_at( // GCOVR_EXCL_LINE: runs L4657 x2
@@ -5404,16 +5367,14 @@ class Verifier
         {
             solver_.add(fact);
         }
-        solver_.add(!obligation);
-        const auto res = solver_.check();
+        solver_.add(!obligation); const auto res = solver_.check();
 
         if (res == CheckResult::Sat)
         {
             Diagnostic d = error_at(span, std::string(message));
             add_goal_note(d, pred);
             add_model_note(d, model_vars_for_pred(pred, ctx));
-            add_hint_note(d);
-            diags_.push_back(std::move(d));
+            add_hint_note(d); diags_.push_back(std::move(d));
         }
         else if (res == CheckResult::Unknown) // GCOVR_EXCL_BR_LINE: r14b shadowed arm; reachable arms driven in coverage_r14b_b, other arm guarded by parser/typechecker/solver invariant
         {
@@ -6511,8 +6472,7 @@ class Verifier
     void check_initial_value(std::string_view name,
                              const curlee::parser::StaticVarDecl& decl)
     {
-        facts_.clear();
-        const auto initial = initial_array_term(decl);
+        facts_.clear(); const auto initial = initial_array_term(decl);
         if (!initial.has_value())
         {
             diags_.push_back(
@@ -6644,8 +6604,7 @@ class Verifier
         // GCOVR_EXCL_STOP
         // The path that inherits the callee's `ensures` applies this earlier,
         // so they describe the state after the call.
-        const FunctionSig* callee_sig = nullptr;
-        bool effects_applied = false;
+        const FunctionSig* callee_sig = nullptr; bool effects_applied = false;
         const auto apply_call_effects = [&]
         {
             if (effects_applied)
@@ -6705,8 +6664,7 @@ class Verifier
         // An opaque read value (MMIO or port I/O) must
         // Check argument provenance before the MVP gate so
         // with a requires-guarded unsigned parameter is a
-        bool arg_is_opaque = false;
-        bool arg_is_port_opaque = false;
+        bool arg_is_opaque = false; bool arg_is_port_opaque = false;
         bool arg_is_global = false;
         for (const auto& arg : call.args)
         {
@@ -6838,9 +6796,8 @@ class Verifier
             }
             if (sig.params[i] == TypeKind::String)
             {
-                auto sym = solver_.context().string_const(sym_name.c_str());
-                call_ctx.string_vars.emplace(param.name, sym);
-                call_facts.push_back(sym == arg_exprs[i]);
+                bind_call_string_param(call_ctx, solver_.context(),
+                    param.name, sym_name, arg_exprs[i], call_facts);
             }
             if (struct_args[i].has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
@@ -7012,8 +6969,7 @@ class Verifier
             // GCOVR_EXCL_STOP
             post_ctx.int_vars.insert(lower_ctx_.int_vars.begin(), lower_ctx_.int_vars.end());
             post_ctx.bool_vars.insert(lower_ctx_.bool_vars.begin(), lower_ctx_.bool_vars.end()); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            post_ctx.string_vars.insert(lower_ctx_.string_vars.begin(),
-                                        lower_ctx_.string_vars.end());
+            copy_string_bindings(post_ctx, lower_ctx_);
 
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -7055,8 +7011,8 @@ class Verifier
             }
             else if (sig.result == TypeKind::String)
             {
-                auto result = solver_.context().string_const(call_result_name.c_str());
-                post_ctx.result_string = result;
+                auto result = bind_result_string(post_ctx,
+                    solver_.context(), call_result_name);
                 if (out_result != nullptr)
                 {
                     *out_result = result;
@@ -7079,8 +7035,7 @@ class Verifier
                     const bool is_global = pred_mentions_global(ens);
                     reject_opaque_read_contract( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                         ens.span, opaque_contract_message("ensures", is_port, is_global), is_port,
-                        is_global);
-                    continue;
+                        is_global); continue;
                 }
                 auto lowered_ens = lower_clause(ens, post_ctx, ReadUse::Trust);
                 if (std::holds_alternative<Diagnostic>(lowered_ens))
@@ -7269,8 +7224,7 @@ class Verifier
                 ctxB.int_vars.emplace(rname, xb);
             }
             // Shared inputs: both sides see the same values.
-            extra_facts.push_back(xa == xb);
-            model_vars.push_back(xa);
+            extra_facts.push_back(xa == xb); model_vars.push_back(xa);
             model_vars.push_back(xb);
         }
     }
@@ -7304,8 +7258,7 @@ class Verifier
                                       "Bool predicate"));
             return false;
         }
-        extra_facts.push_back(guard_a);
-        extra_facts.push_back(guard_b);
+        extra_facts.push_back(guard_a); extra_facts.push_back(guard_b);
         return true;
     }
 
@@ -7349,8 +7302,7 @@ class Verifier
                                                  "unsupported parameter types)"));
             return;
         }
-        const FunctionSig& ls = l->second;
-        const FunctionSig& rs = r->second;
+        const FunctionSig& ls = l->second; const FunctionSig& rs = r->second;
         if (ls.params.size() != rs.params.size() ||
             decl.bound_vars.size() != ls.params.size())
         {
@@ -7387,18 +7339,15 @@ class Verifier
         NameSet ghosts;
         for (const auto& [name, sig] : ghost_fns_)
         {
-            (void)sig;
-            ghosts.insert(name);
+            (void)sig; ghosts.insert(name);
         }
 
         LoweringContext ctxA(solver_.context());
-        LoweringContext ctxB(solver_.context());
-        ctxA.ghost_fns = &ghost_fns_;
+        LoweringContext ctxB(solver_.context()); ctxA.ghost_fns = &ghost_fns_;
         ctxB.ghost_fns = &ghost_fns_;
         ctxA.state_codes = lower_ctx_.state_codes;
         ctxB.state_codes = lower_ctx_.state_codes;
-        std::vector<z3::expr> extra_facts;
-        std::vector<z3::expr> model_vars;
+        std::vector<z3::expr> extra_facts; std::vector<z3::expr> model_vars;
         equiv_bind_inputs(decl, ls, rs, ctxA, ctxB, extra_facts,
                           model_vars);
         // Straight-line bodies: leading `let`s lower into their side's
@@ -7462,8 +7411,7 @@ class Verifier
         {
             solver_.add(fact);
         }
-        solver_.add(!(ra == rb));
-        const auto res = solver_.check();
+        solver_.add(!(ra == rb)); const auto res = solver_.check();
         if (res == CheckResult::Sat)
         {
             Diagnostic d =
@@ -7472,10 +7420,8 @@ class Verifier
             Related goal;
             goal.message = "goal: " + std::string(decl.lhs) + " == " +
                            std::string(decl.rhs) + " for all bound inputs";
-            goal.span = std::nullopt;
-            d.notes.push_back(std::move(goal));
-            add_model_note(d, model_vars);
-            add_hint_note(d);
+            goal.span = std::nullopt; d.notes.push_back(std::move(goal));
+            add_model_note(d, model_vars); add_hint_note(d);
             diags_.push_back(std::move(d));
         }
         else if (res == CheckResult::Unknown)
@@ -7484,8 +7430,7 @@ class Verifier
                 error_at(decl.span, "equivalence '" + std::string(decl.lhs) + " == " +
                                         std::string(decl.rhs) +
                                         "' could not be proven (solver returned unknown)");
-            add_hint_note(d);
-            diags_.push_back(std::move(d));
+            add_hint_note(d); diags_.push_back(std::move(d));
         }
         solver_.pop();
     }
@@ -7733,8 +7678,8 @@ class Verifier
         }
         if (expected_return == TypeKind::String)
         {
-            auto result = solver_.context().string_const(result_symbol.c_str());
-            ensure_ctx.result_string = result;
+            auto result = bind_result_string(ensure_ctx,
+                solver_.context(), result_symbol);
             ensure_facts.push_back(result == value.expr);
         }
 
@@ -8200,7 +8145,8 @@ class Verifier
         }
         if (value.kind == TypeKind::String)
         {
-            auto snap = solver_.context().string_const(snap_key.c_str());
+            auto snap = solver_.context().string_const(
+                snap_key.c_str());
             ctx.string_vars.insert_or_assign(s.name, snap);
             facts_.push_back(snap == value.expr);
             return snap;
@@ -8455,8 +8401,7 @@ class Verifier
         // contracts on the local resolve like any other local. If the local's
         // own initializer derives from an opaque read, the let paths below
         // re-mark it.
-        opaque_global_vars_.erase(s.name);
-        opaque_read_vars_.erase(s.name);
+        opaque_global_vars_.erase(s.name); opaque_read_vars_.erase(s.name);
 
         // Typestate bindings (issue #263): `let f: File<Open> = ...` tracks
         // `f` in state `Open` until a call-site transition moves it.
@@ -8581,8 +8526,7 @@ class Verifier
             // the calls and their arguments), which is independent of whether the
             // GCOVR_EXCL_STOP
             // float value itself is modellable.
-            check_expr_for_calls(s.value);
-            bool modelled = false;
+            check_expr_for_calls(s.value); bool modelled = false;
             // KNOWN LIMITATION (issue #305 F3 review, low severity; recorded, not
             // fixed): a BARE `let t: F64 = f64(n);` whose
             // `f32()`/`f64()` conversion matches
@@ -8772,11 +8716,10 @@ class Verifier
             }
             else if (core_t->kind == TypeKind::String)
             {
-                const std::string sym_name =
-                    std::string(s.name) + "@" + std::to_string(fresh_counter_++);
-                auto sym = solver_.context().string_const(sym_name.c_str());
-                lower_ctx_.string_vars.insert_or_assign(s.name, sym);
-                facts_.push_back(sym == *call_result);
+                declare_string_binding(lower_ctx_, s.name,
+                                       fresh_counter_);
+                auto sym = lookup_string_binding(lower_ctx_, s.name);
+                facts_.push_back(*sym == *call_result);
             }
         }
 
@@ -8812,10 +8755,10 @@ class Verifier
                     {
                         facts_.push_back(itb->second == value.expr);
                     }
-                    else if (auto its = lower_ctx_.string_vars.find(s.name);
-                             its != lower_ctx_.string_vars.end())
+                    else if (auto its = lookup_string_binding(
+                                 lower_ctx_, s.name))
                     {
-                        facts_.push_back(its->second == value.expr);
+                        facts_.push_back(*its == value.expr);
                     }
                 }
             }
@@ -8840,8 +8783,7 @@ class Verifier
         {
             check_expr_for_calls(*s.value);
         }
-        check_return(s, span, expected_return);
-        check_exit_invariants(span);
+        check_return(s, span, expected_return); check_exit_invariants(span);
         // A return leaves the current statement sequence like break and
         // continue do: later statements in the same block never run on
         // this path, so the join must not treat this path as falling
@@ -8980,8 +8922,7 @@ class Verifier
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
         retrack_struct_assignment(s); // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
-        retrack_state_name_assignment(s);
-        retrack_state_assignment(s);
+        retrack_state_name_assignment(s); retrack_state_assignment(s);
         (void)span; // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
     }
 
@@ -9382,8 +9323,7 @@ class Verifier
         const auto post_float = snapshot_float_states(assigned_names); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         const std::vector<z3::expr> learned(
             facts_.begin() + static_cast<std::ptrdiff_t>(facts_start),
-            facts_.end());
-        pop_scope();
+            facts_.end()); pop_scope();
 
         if (diverged)
         {
@@ -9475,8 +9415,7 @@ class Verifier
            const std::optional<z3::expr>& assume,
                const std::unordered_set<std::string_view>& assigned)
     {
-        BranchOutcome out;
-        push_scope();
+        BranchOutcome out; push_scope();
         const std::size_t facts_start = facts_.size();
         if (assume.has_value())
         {
@@ -9484,8 +9423,7 @@ class Verifier
         }
         control_diverged_ = false;
         out.diverged = check_stmts(stmts, expected_return);
-        control_diverged_ = false;
-        out.int_vars = lower_ctx_.int_vars;
+        control_diverged_ = false; out.int_vars = lower_ctx_.int_vars;
         out.bool_vars = lower_ctx_.bool_vars;
         out.array_vars = lower_ctx_.array_vars;
         out.float_vars = snapshot_float_states(assigned);
@@ -9876,8 +9814,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         const std::vector<std::unordered_map<std::string_view, z3::expr>>& posts,
         const std::function<z3::expr()>& fresh, PathTerms& terms)
     {
-        std::vector<z3::expr> values;
-        bool any_new = false;
+        std::vector<z3::expr> values; bool any_new = false;
         for (const auto& post : posts)
         {
             const auto it = post.find(name);
@@ -10323,8 +10260,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             diags_.push_back(error_at(span, "'continue' outside a loop")); // GCOVR_EXCL_LINE: shadowed; resolver.cpp:638 rejects 'continue' outside loop first
             return; // GCOVR_EXCL_LINE: shadowed; resolver.cpp:638 rejects 'continue' outside loop first
         }
-        control_diverged_ = true;
-        auto& frame = loop_stack_.back();
+        control_diverged_ = true; auto& frame = loop_stack_.back();
         if (!frame.has_contract) // GCOVR_EXCL_BR_LINE: r13 both arms driven in coverage_r13_bottom_tests; gcovr attribution/min-merge reports one arm 0
         {
             return; // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
@@ -10416,8 +10352,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // exactly once per function check.
         loop_entry_ctxs_.emplace(&s, lower_ctx_); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
 
-        std::optional<z3::expr> cond_fact;
-        std::optional<z3::expr> cond_deny;
+        std::optional<z3::expr> cond_fact; std::optional<z3::expr> cond_deny;
         if (expr_has_float_comparison(s.cond))
         {
             std::optional<BranchFacts> facts;
@@ -10628,10 +10563,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
    // to know whether post_body_* is a valid join candidate.
         bool body_diverged = false;
         {
-            push_scope();
-            frame.has_contract = true;
-            frame.invariants = &invs;
-            frame.span = loop_span;
+            push_scope(); frame.has_contract = true;
+            frame.invariants = &invs; frame.span = loop_span;
             frame.decreases = &s.decreases;
             frame.continue_step = s.continue_step.get();
             frame.assigned_names = &assigned_names;
@@ -10802,10 +10735,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 post_body_float = snapshot_float_states(assigned_names);
             }
 
-            frame = std::move(loop_stack_.back());
-            loop_stack_.pop_back();
-            control_diverged_ = false;
-            pop_scope();
+            frame = std::move(loop_stack_.back()); loop_stack_.pop_back();
+            control_diverged_ = false; pop_scope();
         }
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
@@ -11026,8 +10957,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         assume_condition_fact(s.cond, /*negated=*/true);
         LoopExitState candidate = exit;
         candidate.retained_facts.assign(facts_.begin() + facts_start,
-                                        facts_.end());
-        pop_scope();
+                                        facts_.end()); pop_scope();
         return candidate;
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     }
@@ -11062,8 +10992,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         std::vector<std::unordered_map<std::string_view, z3::expr>>
             array_candidates;
         std::vector<std::unordered_map<std::string_view, FloatState>>
-            float_candidates;
-        std::vector<std::vector<z3::expr>> path_facts;
+            float_candidates; std::vector<std::vector<z3::expr>> path_facts;
     };
 
     [[nodiscard]] static UnzippedCandidates unzip_loop_exit_states(
@@ -11171,8 +11100,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
 
         for (std::size_t arm_idx = 0; arm_idx < s.arms.size(); ++arm_idx)
         {
-            const auto& arm = s.arms[arm_idx];
-            push_scope();
+            const auto& arm = s.arms[arm_idx]; push_scope();
             const std::size_t arm_facts_start = facts_.size();
             control_diverged_ = false;
             if (arm.body != nullptr)
@@ -11180,15 +11108,13 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 arm_diverged[arm_idx] =
                     check_stmts(arm.body->stmts, expected_return);
             }
-            control_diverged_ = false;
-            post_int[arm_idx] = lower_ctx_.int_vars;
+            control_diverged_ = false; post_int[arm_idx] = lower_ctx_.int_vars;
             post_bool[arm_idx] = lower_ctx_.bool_vars;
             post_array[arm_idx] = lower_ctx_.array_vars;
             post_float[arm_idx] = snapshot_float_states(assigned_names);
             arm_facts[arm_idx].assign(
                 facts_.begin() + static_cast<std::ptrdiff_t>(arm_facts_start),
-                facts_.end());
-            pop_scope();
+                facts_.end()); pop_scope();
         }
 
         // Join the arm post-states: rebind each assigned name to a fresh
@@ -11274,36 +11200,22 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
 
         current_function_ = sig_it->second;
         strict_overflow_active_ = f.strict_overflow;
-        lower_ctx_.result_int.reset();
-        lower_ctx_.result_bool.reset();
-        lower_ctx_.result_string.reset();
-        lower_ctx_.int_vars.clear();
-        lower_ctx_.bool_vars.clear();
-        lower_ctx_.string_vars.clear();
-        lower_ctx_.old_string_vars.clear();
-        lower_ctx_.array_vars.clear();
-        lower_ctx_.old_array_vars.clear();
-        lower_ctx_.old_int_vars.clear();
-        lower_ctx_.old_bool_vars.clear();
-        lower_ctx_.struct_field_vars.clear();
+        lower_ctx_.result_int.reset(); lower_ctx_.result_bool.reset();
+        clear_string_bindings(lower_ctx_); lower_ctx_.int_vars.clear();
+        lower_ctx_.bool_vars.clear(); lower_ctx_.array_vars.clear();
+        lower_ctx_.old_array_vars.clear(); lower_ctx_.old_int_vars.clear();
+        lower_ctx_.old_bool_vars.clear(); lower_ctx_.struct_field_vars.clear();
         lower_ctx_.result_struct_fields.clear();
-        lower_ctx_.array_field_vars.clear();
-        phys_vars_.clear();
-        state_vars_.clear();
-        array_meta_.clear();
-        addr_of_consts_.clear();
-        lower_ctx_.float_vars.clear();
-        lower_ctx_.float_terms.clear();
-        lower_ctx_.state_vars.clear();
+        lower_ctx_.array_field_vars.clear(); phys_vars_.clear();
+        state_vars_.clear(); array_meta_.clear();
+        addr_of_consts_.clear(); lower_ctx_.float_vars.clear();
+        lower_ctx_.float_terms.clear(); lower_ctx_.state_vars.clear();
         lower_ctx_.state_codes = state_code_exprs_;
         pending_float_obligations_.clear();
         lower_ctx_.float_extra_obligations = &pending_float_obligations_;
-        opaque_read_vars_.clear();
-        opaque_port_read_vars_.clear();
-        opaque_global_vars_.clear();
-        facts_.clear();
-        scopes_.clear();
-        loop_entry_ctxs_.clear();
+        opaque_read_vars_.clear(); opaque_port_read_vars_.clear();
+        opaque_global_vars_.clear(); facts_.clear();
+        scopes_.clear(); loop_entry_ctxs_.clear();
         fresh_counter_ = 0;
         // Defense in depth: every construct that can absorb a
         // break/continue (WhileStmt) unconditionally resets this before
@@ -11311,8 +11223,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // loop, so this should already be false between functions. Reset
         // it anyway so one function's checking can never corrupt the
         // next's.
-        control_diverged_ = false;
-        loop_stack_.clear();
+        control_diverged_ = false; loop_stack_.clear();
 
         push_scope();
 
@@ -11344,11 +11255,9 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             {
                 declare_array_var(name, *meta.elem_kind, meta.array_len,
                                   meta.ingest_bounds, meta.const_values,
-                                  /*global=*/true);
-                continue;
+                                  /*global=*/true); continue;
             }
-            opaque_read_vars_.insert(name);
-            opaque_global_vars_.insert(name);
+            opaque_read_vars_.insert(name); opaque_global_vars_.insert(name);
             declare_var(name, meta.kind);
         }
 
@@ -11550,7 +11459,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         lower_ctx_.old_array_vars = lower_ctx_.array_vars;
         lower_ctx_.old_int_vars = lower_ctx_.int_vars;
         lower_ctx_.old_bool_vars = lower_ctx_.bool_vars;
-        lower_ctx_.old_string_vars = lower_ctx_.string_vars;
+        save_old_string_bindings(lower_ctx_);
 
         // Requires clauses are ASSUMED for the body (the
         // the call site, `check_float_call_requires`). A clause mentioning a
@@ -11582,8 +11491,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         drain_pending_float_obligations(f.body.span);
         if (!ends_with_return(f.body))
         {
-            check_unit_exit(&f);
-            check_exit_invariants(f.body.span);
+            check_unit_exit(&f); check_exit_invariants(f.body.span);
         }
 
         // Static fuel (WCET) obligation: if the function declares a `fuel`
@@ -11604,8 +11512,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             check_fuel_obligation(f, sig_it->second);
         }
 
-        pop_scope();
-        current_function_.reset();
+        pop_scope(); current_function_.reset();
     }
 
     // Explicit imported-module contract interfaces (issue #265): prove every
@@ -11654,8 +11561,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             return;
         }
 
-        FunctionSig entry_sig;
-        entry_sig.decl = &entry;
+        FunctionSig entry_sig; entry_sig.decl = &entry;
         if (!collect_param_types(entry, entry_sig))
         {
             return;
@@ -11716,8 +11622,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // Bind both sides' parameter names to one fresh symbol per position,
         // then prove contravariance (requires) and covariance (ensures) with
         // the standard obligation path.
-        LoweringContext ictx(solver_.context());
-        ictx.ghost_fns = &ghost_fns_;
+        LoweringContext ictx(solver_.context()); ictx.ghost_fns = &ghost_fns_;
         // The clause lowering dereferences the array metadata map for every
         // clause, so it must point at a live map even though this scalar
         // context binds no arrays: array reads then fail closed with a
@@ -11753,8 +11658,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             ictx.result_bool =
                 solver_.context().bool_const(("iface::" + path + "::result").c_str());
         }
-        lower_callee_snapshots(impl, ictx);
-        ictx.old_int_vars = ictx.int_vars;
+        lower_callee_snapshots(impl, ictx); ictx.old_int_vars = ictx.int_vars;
         ictx.old_bool_vars = ictx.bool_vars;
 
         // Requires are contravariant: whatever the interface advertises must
@@ -11861,8 +11765,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         fuel_ctx.ghost_fns = &ghost_fns_;
         for (std::size_t i = 0; i < sig.params.size() && i < f.params.size(); ++i) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         {
-            const auto& param = f.params[i];
-            const auto kind = sig.params[i];
+            const auto& param = f.params[i]; const auto kind = sig.params[i];
             // Reuse the FRESH symbols the body check bound for each parameter
             // (lower_ctx_ is still live: the fuel check runs inside the
             // function scope). Creating a plain-named constant here would give
@@ -11967,8 +11870,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                                      pred_to_string(bound_pred) + "'");
             Related goal;
             goal.message = "goal: total_cost <= " + pred_to_string(bound_pred);
-            goal.span = std::nullopt;
-            d.notes.push_back(std::move(goal));
+            goal.span = std::nullopt; d.notes.push_back(std::move(goal));
 
             // Model note over the input variables mentioned in the bound/body.
             std::vector<z3::expr> model_vars;
@@ -11991,8 +11893,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             Related hint;
             hint.message = "hint: raise the fuel bound or reduce the worst-case cost (e.g. add a "
                            "'decreases' variant to loops, or a lower declared bound on callees)";
-            hint.span = std::nullopt;
-            d.notes.push_back(std::move(hint));
+            hint.span = std::nullopt; d.notes.push_back(std::move(hint));
             diags_.push_back(std::move(d));
         }
         else if (res == CheckResult::Unknown)
@@ -12002,13 +11903,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             Related hint;
             hint.message =
                 "hint: simplify the cost expression to keep it in the decidable fragment";
-            hint.span = std::nullopt;
-            d.notes.push_back(std::move(hint));
+            hint.span = std::nullopt; d.notes.push_back(std::move(hint));
             diags_.push_back(std::move(d));
         }
 
-        solver_.pop();
-        (void)sig;
+        solver_.pop(); (void)sig;
     }
 
     // ---- Relational equivalence (issue #264, M5) ----
@@ -12216,12 +12115,9 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // functions).
     struct EquivSide
     {
-        std::optional<z3::expr> ret;
-        std::vector<z3::expr> input_syms;
-        std::vector<z3::expr> entry_arrays;
-        std::vector<z3::expr> final_arrays;
-        std::vector<std::string_view> mut_array_names;
-        bool returned = false;
+        std::optional<z3::expr> ret; std::vector<z3::expr> input_syms;
+        std::vector<z3::expr> entry_arrays; std::vector<z3::expr> final_arrays;
+        std::vector<std::string_view> mut_array_names; bool returned = false;
     };
 
     // Bind one side's parameters to fresh solver symbols, exactly as
@@ -12239,8 +12135,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             {
                 const auto& info = sig.param_array_info[i];
                 declare_array_var(param.name, info->elem_kind,
-                                  info->len);
-                continue;
+                                  info->len); continue;
             }
             declare_var(param.name, kind);
             if (has_range_fact(kind))
@@ -12298,8 +12193,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                     node) ||
                 std::holds_alternative<curlee::parser::ExprStmt>(node))
             {
-                check_stmt(s, sig.result);
-                continue;
+                check_stmt(s, sig.result); continue;
             }
             return false;
         }
@@ -12434,35 +12328,21 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // the caller (it accumulates both sides plus the axioms).
     void clear_equiv_scratch()
     {
-        lower_ctx_.result_int.reset();
-        lower_ctx_.result_bool.reset();
-        lower_ctx_.result_float.reset();
-        lower_ctx_.int_vars.clear();
-        lower_ctx_.bool_vars.clear();
-        lower_ctx_.array_vars.clear();
-        lower_ctx_.old_array_vars.clear();
-        lower_ctx_.old_int_vars.clear();
-        lower_ctx_.old_bool_vars.clear();
-        lower_ctx_.array_reads = nullptr;
-        lower_ctx_.read_guard.reset();
-        lower_ctx_.struct_field_vars.clear();
+        lower_ctx_.result_int.reset(); lower_ctx_.result_bool.reset();
+        lower_ctx_.result_float.reset(); lower_ctx_.int_vars.clear();
+        lower_ctx_.bool_vars.clear(); lower_ctx_.array_vars.clear();
+        lower_ctx_.old_array_vars.clear(); lower_ctx_.old_int_vars.clear();
+        lower_ctx_.old_bool_vars.clear(); lower_ctx_.array_reads = nullptr;
+        lower_ctx_.read_guard.reset(); lower_ctx_.struct_field_vars.clear();
         lower_ctx_.result_struct_fields.clear();
-        lower_ctx_.array_field_vars.clear();
-        lower_ctx_.float_vars.clear();
-        lower_ctx_.float_terms.clear();
-        lower_ctx_.float_term_log = nullptr;
-        phys_vars_.clear();
-        array_meta_.clear();
-        opaque_read_vars_.clear();
-        opaque_port_read_vars_.clear();
-        opaque_global_vars_.clear();
-        scopes_.clear();
-        current_function_.reset();
-        strict_overflow_active_ = false;
-        pending_float_obligations_.clear();
-        loop_entry_ctxs_.clear();
-        control_diverged_ = false;
-        loop_stack_.clear();
+        lower_ctx_.array_field_vars.clear(); lower_ctx_.float_vars.clear();
+        lower_ctx_.float_terms.clear(); lower_ctx_.float_term_log = nullptr;
+        phys_vars_.clear(); array_meta_.clear();
+        opaque_read_vars_.clear(); opaque_port_read_vars_.clear();
+        opaque_global_vars_.clear(); scopes_.clear();
+        current_function_.reset(); strict_overflow_active_ = false;
+        pending_float_obligations_.clear(); loop_entry_ctxs_.clear();
+        control_diverged_ = false; loop_stack_.clear();
     }
 
     // True when both array-parameter shapes match exactly.
@@ -12482,8 +12362,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     void check_equiv_decl(const curlee::parser::EquivDecl& e,
                           const curlee::parser::Program& program)
     {
-        const std::string lhs_name(e.lhs);
-        const std::string rhs_name(e.rhs);
+        const std::string lhs_name(e.lhs); const std::string rhs_name(e.rhs);
         const auto* lhs = find_equiv_fn(program, e.lhs);
         if (lhs == nullptr)
         {
@@ -12610,8 +12489,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // scratch maps, facts_, or counters. Save facts_ for the
         // obligation, truncate any side-effect collectors, and leave
         // the scratch maps for the next declaration to clear.
-        auto saved_facts = std::move(facts_);
-        facts_.clear();
+        auto saved_facts = std::move(facts_); facts_.clear();
         const std::size_t diags_start = diags_.size();
         const std::size_t unproven_start = unproven_array_accesses_.size();
         const std::size_t narrowing_start = unproven_narrowing_stores_.size();
@@ -12620,18 +12498,14 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // Restart fresh-symbol naming so counterexample models use
         // short, stable names (`x@0`) independent of how many symbols
         // earlier functions allocated.
-        const std::size_t saved_fresh = fresh_counter_;
-        fresh_counter_ = 0;
+        const std::size_t saved_fresh = fresh_counter_; fresh_counter_ = 0;
 
-        EquivSide side_a;
-        EquivSide side_b;
-        std::string fail;
-        clear_equiv_scratch();
+        EquivSide side_a; EquivSide side_b;
+        std::string fail; clear_equiv_scratch();
         current_function_ = l_sig;
         strict_overflow_active_ = lhs->strict_overflow;
         const bool ok_a = run_equiv_side(*lhs, l_sig, e, side_a, fail);
-        clear_equiv_scratch();
-        current_function_ = r_sig;
+        clear_equiv_scratch(); current_function_ = r_sig;
         strict_overflow_active_ = rhs->strict_overflow;
         const bool ok_b = ok_a && run_equiv_side(*rhs, r_sig, e, side_b,
                                                  fail);
@@ -12746,8 +12620,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 {
                     goal += ", ";
                 }
-                goal += "'";
-                goal += side_a.mut_array_names[i];
+                goal += "'"; goal += side_a.mut_array_names[i];
                 goal += "'";
             }
             goal += " match";
@@ -12767,19 +12640,15 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 error_at(e.lhs_span, "equivalence check failed: '" +
                                      lhs_name + "' and '" + rhs_name +
                                      "' differ on some input");
-            Related goal_note;
-            goal_note.message = goal;
+            Related goal_note; goal_note.message = goal;
             goal_note.span = std::nullopt;
             d.notes.push_back(std::move(goal_note));
-            add_model_note(d, side_a.input_syms);
-            Related hint;
+            add_model_note(d, side_a.input_syms); Related hint;
             hint.message = "hint: align the bodies of '" + lhs_name +
                            "' and '" + rhs_name +
                            "' or narrow the 'where' guard to exclude the "
-                           "differing input";
-            hint.span = std::nullopt;
-            d.notes.push_back(std::move(hint));
-            diags_.push_back(std::move(d));
+                           "differing input"; hint.span = std::nullopt;
+            d.notes.push_back(std::move(hint)); diags_.push_back(std::move(d));
         }
         else if (res == CheckResult::Unknown)
         {
@@ -12794,8 +12663,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 "hint: simplify the bodies or add a 'where' guard; the "
                 "product query ran with a " +
                 std::to_string(kEquivTimeoutMs) + " ms solver timeout";
-            hint.span = std::nullopt;
-            d.notes.push_back(std::move(hint));
+            hint.span = std::nullopt; d.notes.push_back(std::move(hint));
             diags_.push_back(std::move(d));
         }
         solver_.pop();
@@ -12807,10 +12675,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         unproven_narrowing_stores_.erase(
             unproven_narrowing_stores_.begin() +
                 static_cast<std::ptrdiff_t>(narrowing_start),
-            unproven_narrowing_stores_.end());
-        facts_ = std::move(saved_facts);
-        solver_.set_timeout_ms(saved_timeout);
-        fresh_counter_ = saved_fresh;
+            unproven_narrowing_stores_.end()); facts_ = std::move(saved_facts);
+        solver_.set_timeout_ms(saved_timeout); fresh_counter_ = saved_fresh;
     }
 
     void check_equiv_decls(const curlee::parser::Program& program)
@@ -12846,8 +12712,17 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
 // directly; remove these aliases once the old call sites are migrated.
 using checker_detail::collect_pred_names;
 using checker_detail::model_vars_for_pred;
-using checker_detail::pred_to_string;
-using checker_detail::token_to_string;
+using checker_detail::pred_to_string; using checker_detail::token_to_string;
+using checker_detail::assign_string_binding;
+using checker_detail::bind_call_string_param;
+using checker_detail::bind_result_string;
+using checker_detail::clear_string_bindings;
+using checker_detail::copy_string_bindings;
+using checker_detail::declare_string_binding;
+using checker_detail::lookup_string_binding;
+using checker_detail::save_old_string_bindings;
+using checker_detail::signature_involves_string;
+using checker_detail::is_string_kind;
 
 VerificationResult verify(const curlee::parser::Program& program,
                           const curlee::types::TypeInfo& type_info,

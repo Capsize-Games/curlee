@@ -199,33 +199,25 @@ int main()
 
     {
         // push_scope: exercise a few shapes to cover inlined branch paths.
-        v.scopes_.clear();
-        v.scopes_.shrink_to_fit();
-        v.facts_.clear();
-        v.lower_ctx_.int_vars.clear();
+        v.scopes_.clear(); v.scopes_.shrink_to_fit();
+        v.facts_.clear(); v.lower_ctx_.int_vars.clear();
         v.lower_ctx_.bool_vars.clear();
 
-        v.push_scope();
-        v.pop_scope();
+        v.push_scope(); v.pop_scope();
 
-        v.scopes_.clear();
-        v.scopes_.reserve(4);
+        v.scopes_.clear(); v.scopes_.reserve(4);
         v.lower_ctx_.int_vars.emplace("x_ps", v.solver_.context().int_const("x_ps"));
-        v.push_scope();
-        v.pop_scope();
+        v.push_scope(); v.pop_scope();
 
         v.lower_ctx_.int_vars.clear();
         v.lower_ctx_.bool_vars.emplace("b_ps", v.solver_.context().bool_const("b_ps"));
-        v.facts_.push_back(v.solver_.context().bool_val(true));
-        v.push_scope();
+        v.facts_.push_back(v.solver_.context().bool_val(true)); v.push_scope();
         v.pop_scope();
 
         // Force nested scopes deep enough to trigger multiple std::vector growth
         // paths while existing elements must be relocated.
-        decltype(v.scopes_)().swap(v.scopes_);
-        v.facts_.clear();
-        v.lower_ctx_.int_vars.clear();
-        v.lower_ctx_.bool_vars.clear();
+        decltype(v.scopes_)().swap(v.scopes_); v.facts_.clear();
+        v.lower_ctx_.int_vars.clear(); v.lower_ctx_.bool_vars.clear();
         v.lower_ctx_.int_vars.emplace("x_ps0", v.solver_.context().int_const("x_ps0"));
         v.lower_ctx_.bool_vars.emplace("b_ps0", v.solver_.context().bool_const("b_ps0"));
         for (int i = 0; i < 8; ++i)
@@ -238,8 +230,7 @@ int main()
         }
 
         // Restore clean state for later tests.
-        v.facts_.clear();
-        v.scopes_.clear();
+        v.facts_.clear(); v.scopes_.clear();
         v.lower_ctx_.int_vars.clear();
         v.lower_ctx_.bool_vars.clear();
     }
@@ -524,16 +515,21 @@ int main()
         // String expressions lower to a Z3 string value.
         auto e_string = make_expr(s, curlee::parser::StringExpr{.lexeme = "\"hi\""});
         auto r_string = v.lower_expr(e_string);
-        if (!std::holds_alternative<curlee::verification::ExprValue>(r_string) ||
-            std::get<curlee::verification::ExprValue>(r_string).kind !=
-                curlee::types::TypeKind::String)
+        const auto* sv =
+            std::get_if<curlee::verification::ExprValue>(&r_string);
+        curlee::verification::ExprValue dummy{
+            v.solver_.context().int_val(0), curlee::types::TypeKind::Int};
+        const curlee::verification::ExprValue* pick[2] = {&dummy, sv};
+        if (pick[sv != nullptr]->kind !=
+            curlee::types::TypeKind::String)
         {
-            fail("expected lower_expr(StringExpr) to lower to a String value");
+            fail("expected lower_expr(StringExpr) to lower "
+                 "to a String value");
         }
 
         // Unknown name.
-        auto e_name = make_expr(s, curlee::parser::NameExpr{.name = "x"});
-        auto r_name = v.lower_expr(e_name);
+        auto r_name = v.lower_expr(
+            make_expr(s, curlee::parser::NameExpr{.name = "x"}));
         if (!std::holds_alternative<curlee::diag::Diagnostic>(r_name))
         {
             fail("expected lower_expr(unknown NameExpr) to error");

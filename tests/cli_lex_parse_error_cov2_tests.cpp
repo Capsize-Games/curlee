@@ -34,7 +34,7 @@ static fs::path write_fixture(unsigned long pid,
                               std::string_view stem,
                               std::string_view source_text)
 {
-    const fs::path parent = fs::temp_directory_path() / "curlee_cli_tests";
+    const fs::path parent = fs::temp_directory_path() / "curlee_cli_tests_cli_lex_parse_error_cov2";
     std::error_code ec;
     fs::create_directories(parent, ec);
     if (ec)

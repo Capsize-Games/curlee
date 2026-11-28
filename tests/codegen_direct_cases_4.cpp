@@ -511,15 +511,66 @@ static void check_codegen_call_errors()
     check_codegen_slice_storage_defenses();
     check_codegen_slice_error_paths();
     check_codegen_slice_identifier_walk();
-    // Box<[T]> (issue #351) is VM-only in this slice: freestanding C
-    // codegen must reject it explicitly, never emit partial C.
+    // Box<[T]> (issues #353/#354) lowers to the bounded arena in
+    // freestanding C: the allocation, index access and free all use
+    // the emitted descriptor helpers.
+    expect_codegen_contains(
+        "fn main() -> Int {\n"
+        "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+        "  box_free(b);\n"
+        "  return 0;\n"
+        "}\n",
+        "curlee_box_arena_words", "box arena storage");
+    expect_codegen_contains(
+        "fn main() -> Int {\n"
+        "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+        "  box_free(b);\n"
+        "  return 0;\n"
+        "}\n",
+        "curlee_box b = curlee_box_new_i64(2, 5);", "box allocation");
+    // Stored owners stay unsupported: the type checker rejects them,
+    // and codegen keeps the same rejection instead of storing one.
+    expect_codegen_diag("struct Holder {\n"
+                        "  b: Box<[Int]>;\n"
+                        "}\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "type 'Box' is not supported in freestanding target",
+                        "box struct store rejection");
+    expect_codegen_diag("extern fn ext(b: Box<[Int]>) -> Int;\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "Box<[T]> cannot cross an extern boundary",
+                        "box extern rejection");
     expect_codegen_diag("fn main() -> Int {\n"
-                        "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                        "  let b: Box<[Bool]> = box_new::<Bool>(1, true);\n"
                         "  box_free(b);\n"
                         "  return 0;\n"
                         "}\n",
-                        "Box<[T]> is not supported in freestanding C codegen yet",
-                        "box freestanding rejection");
+                        "unsupported box element type 'Bool'",
+                        "box unsupported element rejection");
+    expect_codegen_diag("static b: Box<[Int]> = box_new::<Int>(1, 0);\n"
+                        "fn main() -> Int {\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "Box<[T]> owners cannot be stored in statics",
+                        "box static store rejection");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let b: Box<[Int]> = box_new::<Int>(1, 1);\n"
+                        "  let v: Bool = box_ok(b, b);\n"
+                        "  box_free(b);\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "box_ok expects exactly one argument",
+                        "box_ok arity rejection");
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let v: Bool = box_ok(5);\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "box_ok expects a Box binding name",
+                        "box_ok argument rejection");
 }
 
 static void check_codegen_state_machines()

@@ -53,7 +53,9 @@ static int run_cli(const std::vector<std::string>& argv_storage,
 static void check_cli_gap_build_shapes_p3()
 {
     const fs::path dir = fs::temp_directory_path() /
-        "curlee_gap_build_shapes";
+        "curlee_gap_build_shapes_cov10";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "lib");
     // A nested same-path-different-alias import is kept, not deduplicated.
     {
         {

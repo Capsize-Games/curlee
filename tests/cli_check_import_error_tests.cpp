@@ -108,7 +108,7 @@ static fs::path write_temp_curlee(const std::string& stem, const std::string& co
 {
     const unsigned long pid = static_cast<unsigned long>(::getpid());
     const fs::path base_dir = fs::temp_directory_path();
-    const fs::path dir = base_dir / "curlee_cli_tests";
+    const fs::path dir = base_dir / "curlee_cli_tests_cli_check_import_error";
 
     std::error_code ec;
     fs::create_directories(dir, ec);
@@ -137,7 +137,7 @@ static fs::path make_temp_dir(const std::string& stem)
 {
     const auto pid = static_cast<unsigned long>(::getpid());
     const fs::path dir =
-        fs::temp_directory_path() / "curlee_cli_tests" / (stem + "_" + std::to_string(pid));
+        fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_error" / (stem + "_" + std::to_string(pid));
 
     std::error_code ec;
     fs::remove_all(dir, ec);

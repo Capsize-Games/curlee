@@ -95,7 +95,7 @@ void expect_check_fails_with(const fs::path& entry, std::string_view needle)
 fs::path run_dir()
 {
     const auto pid = static_cast<unsigned long>(::getpid());
-    const fs::path dir = fs::temp_directory_path() / "curlee_cli_tests" /
+    const fs::path dir = fs::temp_directory_path() / "curlee_cli_tests_cli_check_import_contract" /
                          ("import_contracts_" + std::to_string(pid));
     std::error_code ec;
     fs::create_directories(dir, ec);

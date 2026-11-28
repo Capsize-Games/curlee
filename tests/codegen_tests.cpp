@@ -981,7 +981,8 @@ int main(int argc, char** argv) {
     // else_if_chain_nested.expected, for_loop.expected,
     // for_loop_nested.expected, for_continue.expected,
     // while_continue_ok.expected, struct_array_64.expected,
-    // struct_bool_fields.expected, float_array.expected.
+    // struct_bool_fields.expected, float_array.expected,
+    // box_alloc.expected.
     for (const char* name :
          {"arith", "control_flow", "while_loop", "struct_fixture", "enum_match",
           "match_stmt", "phys_mem", "phys_param", "empty_union_enum", "forward_ref",
@@ -993,7 +994,7 @@ int main(int argc, char** argv) {
           "else_if_chain", "else_if_chain_nested",
           "for_loop", "for_loop_nested",
           "for_continue", "while_continue_ok",
-          "struct_array_64", "struct_bool_fields", "float_array"})
+          "struct_array_64", "struct_bool_fields", "float_array", "box_alloc"})
     {
         run_positive_case(fixtures_dir / (std::string(name) + ".curlee"),
                           fixtures_dir / (std::string(name) + ".expected"));

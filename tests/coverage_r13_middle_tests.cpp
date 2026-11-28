@@ -155,7 +155,8 @@ static void check_phys(V& v)
                                             .lexeme = "4096"});
     };
     expect_diag(v, mk(curlee::parser::PhysReadExpr{.base = str_p()}),
-                "read() can only be called on a Phys", "r13m physread diag base");
+                "read() can only be called on a Phys",
+                "r13m physread diag base");
     expect_diag(v, mk(curlee::parser::PhysReadExpr{.base = int_p("1")}),
                 "read() can only be called on a Phys", "r13m physread kind");
     expect_value(v, mk(curlee::parser::PhysReadExpr{.base = phys_base()}),
@@ -163,7 +164,8 @@ static void check_phys(V& v)
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = str_p(),
                                                  .value = int_p("1")}),
-                "write() can only be called on a Phys", "r13m physwrite diag base");
+                "write() can only be called on a Phys",
+                "r13m physwrite diag base");
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = int_p("1"),
                                                  .value = int_p("1")}),
@@ -171,7 +173,8 @@ static void check_phys(V& v)
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = phys_base(),
                                                  .value = str_p()}),
-                "write() value must be an integer", "r13m physwrite diag value");
+                "write() value must be an integer",
+                "r13m physwrite diag value");
     expect_diag(v,
                 mk(curlee::parser::PhysWriteExpr{.base = name_p("nope"),
                                                  .value = int_p("1")}),
@@ -200,7 +203,8 @@ static void check_port_runtime(V& v)
                 mk(curlee::parser::PortIOExpr{.op = "port_outb",
                                               .port = int_p("0x3F8"),
                                               .value = str_p()}),
-                "port I/O write value must be an integer", "r13m portout diag value");
+                "port I/O write value must be an integer",
+                "r13m portout diag value");
     expect_diag(v,
                 mk(curlee::parser::PortIOExpr{.op = "port_outb",
                                               .port = int_p("0x3F8"),
@@ -223,7 +227,8 @@ static void check_port_runtime(V& v)
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysReadExpr{.op = "phys_read_u8",
                                                        .addr = str_p()}),
-                "runtime phys read address must be an integer", "r13m rread diag addr");
+                "runtime phys read address must be an integer",
+                "r13m rread diag addr");
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysReadExpr{.op = "phys_read_u8",
                                                        .addr = bool_p(true)}),
@@ -242,7 +247,8 @@ static void check_port_runtime(V& v)
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = str_p(),
                     .value = int_p("1")}),
-                "runtime phys write address must be an integer", "r13m rwrite diag addr");
+                "runtime phys write address must be an integer",
+                "r13m rwrite diag addr");
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = bool_p(true),
@@ -253,7 +259,8 @@ static void check_port_runtime(V& v)
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = int_p("1"),
                     .value = str_p()}),
-                "runtime phys write value must be an integer", "r13m rwrite diag value");
+                "runtime phys write value must be an integer",
+                "r13m rwrite diag value");
     expect_diag(v,
                 mk(curlee::parser::RuntimePhysWriteExpr{
                     .op = "phys_write_u8", .addr = int_p("1"),
