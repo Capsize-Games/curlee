@@ -1,0 +1,38 @@
+// Happy: a Bool field in requires, `result.x` for a struct return, and
+// `old(p.x)` naming the parameter's entry field value.
+// expect: pass
+
+struct P {
+  flag: Bool;
+  n: Int;
+}
+
+fn pick(p: P) -> Int
+  [ requires p.flag;
+    ensures result == p.n; ]
+{
+  return p.n;
+}
+
+fn make(v: Int) -> P
+  [ ensures result.n == v + 1; ]
+{
+  return P{ flag: true, n: v + 1 };
+}
+
+struct Q {
+  x: Int;
+}
+
+fn same(q: Q) -> Int
+  [ ensures result == old(q.x); ]
+{
+  return q.x;
+}
+
+fn main() -> Int
+  [ ensures result == 3; ]
+{
+  let r: Int = pick(P{ flag: true, n: 3 });
+  return r;
+}

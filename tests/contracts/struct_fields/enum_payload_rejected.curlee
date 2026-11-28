@@ -1,0 +1,19 @@
+// Bad: an enum value is not a struct value; its payloads cannot be
+// read in a contract.
+// expect: fail
+// error: is not a struct value here
+
+enum E {
+  Some(Int);
+  None;
+}
+
+fn f(e: E) -> Int
+  [ requires e.value > 0; ]
+{
+  return 0;
+}
+
+fn main() -> Int {
+  return 0;
+}

@@ -60,6 +60,11 @@ jobs:
           test -r /usr/include/z3.h
           pkg-config --exists z3
 
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force 2>/dev/null || true
+          df -h /
       - name: Configure (linux-debug)
         run: cmake --preset linux-debug
 
@@ -119,6 +124,11 @@ jobs:
           test -r /usr/include/z3.h
           pkg-config --exists z3
 
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force 2>/dev/null || true
+          df -h /
       - name: Configure (linux-release)
         run: cmake --preset linux-release
 

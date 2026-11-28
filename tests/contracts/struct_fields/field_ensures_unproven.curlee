@@ -1,0 +1,19 @@
+// Sad: an ensures over a field the body does not establish fails the
+// proof instead of passing.
+// expect: fail
+// error: ensures clause not satisfied
+
+struct P {
+  x: Int;
+}
+
+fn f(p: P) -> Int
+  [ ensures result == p.x + 1; ]
+{
+  return p.x + 2;
+}
+
+fn main() -> Int {
+  let r: Int = f(P{ x: 1 });
+  return r;
+}

@@ -1,0 +1,22 @@
+// Bad: nested struct projection stays outside the fragment and fails
+// closed instead of being silently proved.
+// expect: fail
+// error: struct field access in a predicate requires a plain name base
+
+struct Inner {
+  x: Int;
+}
+
+struct Outer {
+  inner: Inner;
+}
+
+fn f(o: Outer) -> Int
+  [ requires o.inner.x > 0; ]
+{
+  return 1;
+}
+
+fn main() -> Int {
+  return 0;
+}

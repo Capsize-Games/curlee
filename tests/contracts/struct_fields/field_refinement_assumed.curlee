@@ -1,0 +1,17 @@
+// Happy: a `where` refinement over a scalar field is assumed in the
+// body, exactly like a scalar parameter's refinement.
+// expect: pass
+
+struct P {
+  x: Int;
+}
+
+fn f(p: P where p.x > 0) -> Int
+  [ ensures result > 0; ]
+{
+  return p.x;
+}
+
+fn main() -> Int {
+  return 0;
+}

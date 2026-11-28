@@ -11182,16 +11182,22 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
 
             // Struct parameters bind one Z3 symbol per scalar field (see
             // bind_struct_fields), fresh and otherwise unconstrained. A
-            // `where` refinement on a struct parameter is not modeled: a
-            // refinement is a Bool predicate over the WHOLE value, and a
-            // struct has no single Z3 term to refine (out of scope here,
-            // same as for Phys).
+            // `where` refinement over the parameter's scalar fields
+            // (`p: P where p.x > 0`) is assumed exactly like a scalar
+            // parameter's refinement (add_fact below): the fields are
+            // already bound, so the predicate lowers field by field. A
+            // refinement that mentions the whole struct value has no
+            // single Z3 term and fails closed in add_fact.
             if (param_kind == TypeKind::Struct)
             {
                 bind_struct_fields(param.name, param.type.name);
                 // A state-tracked parameter (`f: File<Open>`) additionally
                 // binds its current-state symbol (issue #263 M4).
                 bind_param_state(param);
+                if (param.refinement.has_value())
+                {
+                    add_fact(*param.refinement);
+                }
                 continue;
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }

@@ -1,0 +1,20 @@
+// Bad: an array-of-structs element field cannot be read in a contract.
+// expect: fail
+// error: struct field access in a predicate requires a plain name base
+
+struct P {
+  x: Int;
+}
+
+static ps: [P; 2] = [P { x: 0 }; 2];
+
+fn f() -> Int
+  [ requires ps[0].x > 0; ]
+{
+  return 0;
+}
+
+fn main() -> Int {
+  let r: Int = f();
+  return r;
+}

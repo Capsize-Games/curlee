@@ -1,0 +1,18 @@
+// Sad: a call site that violates the field requires is rejected.
+// expect: fail
+// error: requires clause not satisfied
+
+struct P {
+  x: Int;
+}
+
+fn f(p: P) -> Int
+  [ requires p.x > 0; ]
+{
+  return p.x;
+}
+
+fn main() -> Int {
+  let r: Int = f(P{ x: 0 });
+  return r;
+}

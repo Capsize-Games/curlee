@@ -1,0 +1,19 @@
+// Bad: an unsigned field has no scalar contract term. Scalar
+// unsigned parameters are opaque in contracts, so a field fails
+// closed the same way.
+// expect: fail
+// error: unknown or unmodeled struct field 'count'
+
+struct P {
+  count: U8;
+}
+
+fn f(p: P) -> Int
+  [ requires p.count > 0; ]
+{
+  return 1;
+}
+
+fn main() -> Int {
+  return 0;
+}

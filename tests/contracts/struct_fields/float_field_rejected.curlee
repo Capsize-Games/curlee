@@ -1,0 +1,18 @@
+// Bad: a Float field has no scalar contract term; the float carrier
+// covers scalar bindings only, so it fails closed here.
+// expect: fail
+// error: unknown or unmodeled struct field 'v'
+
+struct P {
+  v: F64;
+}
+
+fn f(p: P) -> F64
+  [ ensures result == p.v; ]
+{
+  return p.v;
+}
+
+fn main() -> Int {
+  return 0;
+}

@@ -273,6 +273,67 @@ A read of an element has the same known range as a read in the body: the
 width of `U8`, `U16` and `U32` elements, the value range of an ingested
 array, and the exact value of a `const` array at a constant index.
 
+## Struct fields in contracts
+
+A contract can read a scalar field of a struct value with `p.x`:
+
+```curlee
+struct P {
+  x: Int;
+}
+
+fn f(p: P) -> Int
+  [ requires p.x > 0;
+    ensures result == p.x + 1; ]
+{
+  return p.x + 1;
+}
+```
+
+The base must be a plain name: a struct-typed parameter, or `result`
+when the function's return type is a struct. (A struct `let` whose
+initializer is a struct literal or another tracked name is traced the
+same way in the body, and when such a local is passed as an argument
+its traced fields are what discharge the callee's `requires`.) The field must be `Int` or `Bool`; each field
+is one solver symbol, lowered exactly like a scalar variable, so the
+usual predicate rules (linear arithmetic, Boolean connectives) apply
+unchanged. `old(p.x)` names the parameter's field value at entry —
+parameters cannot be assigned, so it is the same symbol — and a
+`where` refinement may name scalar fields (`p: P where p.x > 0`) and
+is assumed in the body like a scalar parameter's refinement.
+
+At a call, the argument's traced field values are bound to the
+callee's parameter fields: a struct literal argument contributes its
+field expressions, a tracked local contributes its fields, and an
+untraceable argument contributes fresh unconstrained symbols, so a
+`requires` on it is reported unproven rather than assumed. A callee's
+field `ensures` is then inherited by the caller. The exception is a
+struct-returning callee: its `ensures` (over `result.x`) is checked in
+its own body, but not inherited at call sites, because the caller has
+no traced fields for the returned value.
+
+Everything outside that shape fails closed with a diagnostic, never a
+silent proof:
+
+- a nested projection (`p.inner.x`) or a struct-typed field itself
+  (`p.inner`) — there is no term for a whole struct value, so a
+  predicate mentioning one (`p == p`, a whole-struct `where`) fails
+  the same way;
+- an enum payload (`e.value` on an enum) and an array-of-structs
+  element field (`ps[0].x`);
+- an unsigned (`U8`–`U64`) field — scalar unsigned parameters are
+  likewise opaque in contracts — and a `Float` (`F32`/`F64`) field,
+  whose error carrier covers scalar bindings only;
+- a field of a struct the verifier cannot trace, such as a call
+  result (`let q: P = g();` leaves `q.x` unreadable in contracts).
+
+Struct mutation framing is not modeled. There is no plain field
+assignment (`q.x = v` exists only for array elements); a whole-struct
+reassignment `q = P{ ... };` is retracked only when the new value is a
+literal or a tracked name, and any other reassignment makes the
+binding untracked, so later field reads fail closed instead of using
+stale field facts.
+
 ## `forall`
 
 `forall v in lo..hi: body` holds when `body` holds for every integer `v` with

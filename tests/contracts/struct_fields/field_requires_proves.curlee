@@ -1,0 +1,24 @@
+// Happy: an Int field contract proves in the body and discharges at
+// call sites (struct-typed let and struct literal arguments).
+// expect: pass
+// run: result 8
+
+struct P {
+  x: Int;
+}
+
+fn f(p: P) -> Int
+  [ requires p.x > 0;
+    ensures result == p.x + 1; ]
+{
+  return p.x + 1;
+}
+
+fn main() -> Int
+  [ ensures result == 8; ]
+{
+  let q: P = P{ x: 5 };
+  let a: Int = f(q);
+  let b: Int = f(P{ x: 1 });
+  return a + b;
+}

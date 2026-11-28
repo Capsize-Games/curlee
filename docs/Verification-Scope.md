@@ -26,6 +26,7 @@ production integration has shipped.
 | --- | --- | --- |
 | Function contracts | `requires` are proved at calls; `ensures` are checked at returns. | [Contract language](contract-language.md) |
 | String contracts | On contracted `String` parameters/returns, `==`/`!=` and `len()` are proved in `requires`/`ensures`; other String predicate operators fail closed. | This page (Current limits, Decidable fragment) |
+| Struct scalar field projection | `p.x` in `requires`/`ensures` for `Int`/`Bool` fields of struct-typed parameters and `result`; one solver symbol per field, call arguments traced from lets/literals. Nested structs, enum payloads, arrays of structs, unsigned and Float fields fail closed. | [Contract language](contract-language.md), `tests/contracts/struct_fields/` |
 | Refinements | `where` predicates are checked against the declared type or binding. | [Syntax](Language-Syntax.md) |
 | Integer and Boolean predicates | Supported operators and type limits are listed in the syntax reference. | [Syntax](Language-Syntax.md) |
 | Bounded universal predicates | `forall v in lo..hi: p` ranges over the half-open interval; it is bounded, not unrestricted first-order quantification. | [Contract language](contract-language.md) |
@@ -54,6 +55,7 @@ implies a guarantee from another column.
 | --- | --- | --- |
 | `requires` / `ensures` on scalars and fixed arrays | Functional correctness | Proved within the model |
 | `requires` / `ensures` on `String` equality and `len()` | Functional correctness | Proved within the model (Z3 sequence equality/length) |
+| `requires` / `ensures` on struct `Int`/`Bool` fields | Functional correctness | Proved within the model (one Z3 symbol per field; issue #349) |
 | Refinements, bounded `forall`, loop invariants | Functional correctness | Proved within the model |
 | Fixed-array index obligations | Spatial memory safety | Proved within the model |
 | Slice (`&[T]`) index obligations against symbolic `len()` | Spatial memory safety | Proved within the model (borrowed view only; no ownership or temporal guarantee) |
@@ -179,6 +181,14 @@ implied.
   can prove a later callee's `requires` across a module boundary. Explicit
   `interface` seams declare the same contracts as a trusted boundary
   ([issue #265](https://github.com/w4ffl35/curlee/issues/265)).
+- Struct values are modelled only field by field, and only for `Int`/
+  `Bool` fields (issue #349): a struct has no single solver term, so a
+  predicate that mentions the whole value (`p == p`, a whole-struct
+  `where` refinement) fails closed. Unsigned and Float fields, nested
+  structs, enum payloads and arrays of structs stay outside the contract
+  fragment with diagnostics, and struct mutation framing (what a call
+  or a reassignment does to a struct's fields, beyond retracking a
+  literal or tracked name) is not modeled.
 - `String` parameters and returns are modelled only for contracted
   functions, and only through equality (`==`/`!=`, against another String
   value or a string literal) and `len(...)` (the byte length) in
@@ -232,12 +242,33 @@ pins each boundary with a rejection fixture (issue #244).
   parameter's symbolic `len()` symbol, bound to the argument's fixed `N` at
   each call. Reads are rejected in `fuel` bounds,
   `where` refinements and `ghost let`. Scalar statics cannot appear in
-  contracts, and neither struct/enum values nor arrays of structs can be
-  read.
+  contracts, enum values cannot be read, and an array-of-structs element
+  (`ps[0].x` or `ps[0]`) cannot be read.
 - String values in contracts are Z3 sequence values: `==`/`!=` between
   String operands (including string literals and `result`) and `len(s)`
   (an `Int`, the byte length) are supported. Every other String operator
   in a predicate — ordering, `+`/concatenation, indexing — fails closed.
+- Struct scalar fields (issue #349): `p.x` in `requires`/`ensures` where
+  `x` is an `Int` or `Bool` field of a struct-typed parameter, or of
+  `result` when the return type is a struct. Each field
+  is one Z3 symbol, lowered exactly like a scalar variable, so field
+  contracts prove in the body, discharge at call sites (a struct-typed
+  `let` or a struct literal passed as the argument contributes its
+  traced field values), and a callee's field `ensures` is inherited by callers.
+  `old(p.x)` is the parameter's entry field value (parameters cannot be
+  assigned and there is no plain field mutation). A `where` refinement
+  over scalar fields (`p: P where p.x > 0`) is assumed in the body like
+  a scalar parameter's refinement. Everything else fails closed with a
+  diagnostic: a nested projection (`p.inner.x`) or a struct-typed field
+  itself, an enum payload, an array-of-structs element field
+  (`ps[0].x`), an unsigned (`U8`–`U64`) field — scalar unsigned
+  parameters are likewise opaque in contracts — and a Float (`F32`/`F64`)
+  field, whose carrier covers scalar bindings only. Struct mutation
+  framing is not modeled: a whole-struct reassignment is retracked only
+  when its value is a literal or a tracked name, otherwise the binding
+  becomes untracked and its fields fail closed, and a struct-returning
+  callee's `ensures` is checked in its own body but not inherited at
+  call sites.
 - Uncontracted `while` loops verify at most one unrolled pass; proved
   loops need declared `invariant` and `decreases` clauses.
 
