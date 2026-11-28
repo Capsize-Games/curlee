@@ -204,7 +204,7 @@ jobs:
           python3 -m pip install --user --break-system-packages --quiet 'gcovr==7.2'
           printf '%s/.local/bin\n' "$HOME" >> "$GITHUB_PATH"
           export PATH="$HOME/.local/bin:$PATH"
-          test "$(gcovr --version)" = "gcovr 7.2"
+          test "$(gcovr --version 2>/dev/null | head -n 1)" = "gcovr 7.2"
 
       - name: Verify build tools
         run: |
