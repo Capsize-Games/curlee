@@ -22,7 +22,11 @@ Apache-2.0 terms apply from the relicensed public tree onward, and
 compiler output and Curlee-written programs are not encumbered by the
 compiler's license.
 
-## [Unreleased]
+## [1.9.0] - 2026-11-28
+
+(tag `v1.9.0`). Closes #292, #294, #320, #341,
+#346, #347, #348, #349, #351, #352, #353, #354; progress recorded on
+#327, #334, #339, #340, #345, #350, #355.
 
 ### Added
 
@@ -31,6 +35,18 @@ compiler's license.
   fit a listed range; runtime-address writes fail closed. An `extern fn`
   that lists only physical ranges is trusted to write no statics, so static
   facts outside the listed ranges survive the call. Values stay opaque.
+- Provenance-preserving `addr_of` (issue #340, first slice): offset-only
+  `+`/`-` chains keep the addressed array object and dereferences prove
+  `0 <= offset < len`; other arithmetic erases provenance (trusted, as
+  before). Cross-object dereference is a span-precise error.
+- Local registry cache for pinned `name@version` imports (issue #353);
+  version mismatch fails closed. A hosted registry service is explicitly
+  undecided.
+- `scripts/measure_int64_32bit_cost.sh` with ctest coverage (issue #292):
+  reports the i386 cost of `Int` lowering to `int64_t` against a 32-bit
+  twin. Follow-up narrowing optimization tracked in #358.
+- Branch-lineage decision record for issue #320 (`docs/branch-lineage.md`):
+  `master` is the line of development; stale copies must not be merged.
 
 ## [1.8.0] - 2026-11-28
 
