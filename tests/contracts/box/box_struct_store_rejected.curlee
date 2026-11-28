@@ -1,0 +1,11 @@
+// Owners cannot be stored inside a struct in this fragment.
+// expect: fail
+// error: Box
+
+struct Holder {
+  b: Box<[Int]>;
+}
+
+fn main() -> Int {
+  return 0;
+}

@@ -3797,6 +3797,48 @@ int main()
         }
     }
 
+    {
+        // Box<[T]> (issue #351): type representation and ownership errors
+        // are type errors from the pre-Z3 pass.
+        const Type box_int{.kind = TypeKind::Box,
+                           .element_kind = TypeKind::Int,
+                           .element_name = "Int"};
+        if (!(box_int == Type{.kind = TypeKind::Box,
+                              .element_kind = TypeKind::Int,
+                              .element_name = "Int"}) ||
+            box_int == Type{.kind = TypeKind::Box,
+                            .element_kind = TypeKind::U8,
+                            .element_name = "U8"} ||
+            !(to_string(TypeKind::Box) == "Box") ||
+            !(to_display_string(box_int) == "Box<[Int]>") ||
+            !is_box_element_kind(TypeKind::U64) ||
+            is_box_element_kind(TypeKind::Bool) ||
+            is_box_element_kind(TypeKind::F64))
+        {
+            fail("expected Box type representation to work");
+        }
+        (void)type_check_should_succeed(
+            "fn main() -> Int { let b: Box<[Int]> = box_new::<Int>(2, 5); "
+            "let c: Box<[Int]> = b; box_free(c); return 0; }",
+            "box move type checks");
+        const auto moved = type_check_should_fail(
+            "fn main() -> Int { let b: Box<[Int]> = box_new::<Int>(2, 5); "
+            "let c: Box<[Int]> = b; let v: Int = b[0]; box_free(c); return v; }",
+            "box use after move");
+        if (!has_diag_containing(moved, "after it has been moved or freed"))
+        {
+            fail("expected use-after-move diagnostic");
+        }
+        const auto bad_elem = type_check_should_fail(
+            "fn main() -> Int { let b: Box<[Bool]> = box_new::<Bool>(1, true); "
+            "box_free(b); return 0; }",
+            "box bool element");
+        if (!has_diag_containing(bad_elem, "Box element type 'Bool' is not supported"))
+        {
+            fail("expected unsupported Box element diagnostic");
+        }
+    }
+
     std::cout << "OK\n";
     return 0;
 }

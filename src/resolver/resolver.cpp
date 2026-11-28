@@ -1032,6 +1032,20 @@ class Resolver
         use_name(e.name, span);
     }
 
+    void resolve_expr_node(const curlee::parser::BoxNewExpr& e, Span)
+    {
+        // `box_new::<T>(length, initial)`: both children are executed
+        // expressions whose names resolve normally (issue #351).
+        if (e.length != nullptr)
+        {
+            resolve_expr(*e.length);
+        }
+        if (e.initial != nullptr)
+        {
+            resolve_expr(*e.initial);
+        }
+    }
+
     void resolve_expr_node(const ScopedNameExpr&, Span)
     {
         // `Enum::Variant` is not a variable reference; do not call use_name().
@@ -1300,6 +1314,7 @@ bool is_builtin_call_name(std::string_view name)
         "phys_read_u64",   "phys_write_u8",   "phys_write_u16",
         "phys_write_u32",  "phys_write_u64",
         "addr_of",         "f32",             "f64",
+        "box_new",         "box_ok",          "box_free",
     }; // GCOVR_EXCL_BR_LINE: static-init guard
     return builtins.contains(name);
 }

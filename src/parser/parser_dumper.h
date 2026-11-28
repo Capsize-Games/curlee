@@ -83,6 +83,7 @@ class Dumper
     void dump_expr_node(const RuntimePhysWriteExpr& e);
     void dump_expr_node(const AddrOfExpr& e);
     void dump_expr_node(const RefArgExpr& e);
+    void dump_expr_node(const BoxNewExpr& e);
 
     void dump_pred(const Pred& p);
     void dump_pred_node(const PredInt& p);

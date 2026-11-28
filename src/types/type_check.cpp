@@ -29,6 +29,7 @@ using curlee::diag::Severity;
 using curlee::frontend::ModuleImports;
 using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::AssignStmt;
+using curlee::parser::BoxNewExpr;
 using curlee::parser::BinaryExpr;
 using curlee::parser::BlockStmt;
 using curlee::parser::BreakStmt;
@@ -361,6 +362,11 @@ class Checker
             StructInfo info;
             for (const auto& field : s.fields) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             {
+                if (field.type.is_box)
+                {
+                    error_at(field.type.span, "Box<[T]> cannot be stored in a struct field");
+                    continue;
+                }
                 if (field.type.is_array())
                 {
                     error_at(field.type.span, "array types are only supported as local 'let' "
@@ -413,6 +419,12 @@ class Checker
                 EnumInfo::VariantInfo vi;
                 if (v.payload.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
                 {
+                    if (v.payload->is_box)
+                    {
+                        error_at(v.payload->span,
+                                 "Box<[T]> cannot be stored in an enum payload");
+                        continue;
+                    }
                     if (v.payload->is_array())
                     {
                         error_at(v.payload->span, "array types are only supported as local "
@@ -520,6 +532,12 @@ class Checker
                 error_at(g.type.span,
                          type_check_detail::
                              cap_direct_static_message());
+                continue;
+            }
+
+            if (declared->kind == TypeKind::Box)
+            {
+                error_at(g.type.span, "Box<[T]> cannot be stored in a global or static");
                 continue;
             }
 
@@ -815,6 +833,24 @@ class Checker
 
     [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name) // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     {
+        if (name.is_box)
+        {
+            const auto elem = name.type_arg.has_value()
+                                  ? core_type_from_name(*name.type_arg)
+                                  : std::nullopt;
+            if (!elem.has_value() || !is_box_element_kind(elem->kind))
+            {
+                error_at(name.span,
+                         "Box element type '" +
+                             std::string(name.type_arg.value_or("")) +
+                             "' is not supported (expected Int, U8, U16, "
+                             "U32, or U64)");
+                return std::nullopt;
+            }
+            return Type{.kind = TypeKind::Box,
+                        .element_kind = elem->kind,
+                        .element_name = *name.type_arg};
+        }
         if (name.is_slice) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         {
             if (!name.is_ref || name.is_mut)
@@ -1047,6 +1083,18 @@ class Checker
             return std::nullopt;
         }
 
+        // Box owners cannot cross an extern or ghost boundary (issue
+        // #351): an unchecked callee could retain or duplicate the owner.
+        if ((f.is_extern || f.is_ghost) &&
+            (f.return_type->is_box ||
+             std::any_of(f.params.begin(), f.params.end(),
+                         [](const Function::Param& p) { return p.type.is_box; })))
+        {
+            error_at(f.span, "Box<[T]> cannot cross an extern or ghost "
+                             "function boundary");
+            return std::nullopt;
+        }
+
         // Arrays cannot be returned by value. Fixed arrays can cross function
         // boundaries only through borrowed array/slice parameters.
         if (f.return_type->is_array())
@@ -1122,6 +1170,7 @@ class Checker
             check_stmt_node(g, f.span, it->second.result);
         }
 
+        const std::size_t diags_before_body = diags_.size();
         for (const auto& s : f.body.stmts)
         {
             check_stmt(s, it->second.result);
@@ -1132,6 +1181,12 @@ class Checker
         // so they stay silent on programs the main pass already rejected.
         check_function_typestates(f);
         check_function_linear(f);
+        // Issue #351: pre-Z3 Box ownership pass. Runs only when the main
+        // pass was clean so its binding resolution can trust the types.
+        if (diags_.size() == diags_before_body)
+        {
+            check_function_box_ownership(f);
+        }
 
         pop_scope();
 
@@ -2434,6 +2489,776 @@ class Checker
         }
     }
 
+    // ---- Issue #351: pre-Z3 ownership pass for Box<[T]> ----
+    // Binding-identity states: 0 pending, 1 live, 2 consumed.
+    struct BoxBinding
+    {
+        std::string_view name;
+        Span decl_span;
+        int state = 0;
+    };
+    struct BoxScope
+    {
+        std::unordered_map<std::string_view, std::optional<std::size_t>> vars;
+        std::vector<std::size_t> declared;
+    };
+    std::vector<BoxBinding> box_bindings_;
+    std::vector<BoxScope> box_scopes_;
+    std::vector<std::size_t> box_loop_depths_;
+
+    [[nodiscard]] std::optional<std::size_t> box_lookup(std::string_view name) const
+    {
+        for (auto it = box_scopes_.rbegin(); it != box_scopes_.rend(); ++it)
+        {
+            if (auto found = it->vars.find(name); found != it->vars.end())
+            {
+                return found->second;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void box_error_use(Span span, const BoxBinding& b)
+    {
+        if (b.state == 0)
+        {
+            error_at(span, "Box '" + std::string(b.name) +
+                               "' is not available until its initializer completes");
+        }
+        else
+        {
+            error_at(span, "use of Box '" + std::string(b.name) +
+                               "' after it has been moved or freed");
+        }
+    }
+
+    void box_require_live(std::size_t id, Span span)
+    {
+        const BoxBinding& b = box_bindings_[id];
+        if (b.state != 1)
+        {
+            box_error_use(span, b);
+        }
+    }
+
+    void box_consume(std::size_t id, Span span)
+    {
+        BoxBinding& b = box_bindings_[id];
+        if (b.state != 1)
+        {
+            box_error_use(span, b);
+            return;
+        }
+        b.state = 2;
+    }
+
+    void box_declare(std::string_view name, Span span, int state)
+    {
+        const std::size_t id = box_bindings_.size();
+        box_bindings_.push_back(BoxBinding{.name = name, .decl_span = span, .state = state});
+        box_scopes_.back().vars.insert_or_assign(name, id);
+        box_scopes_.back().declared.push_back(id);
+    }
+
+    void box_shadow(std::string_view name)
+    {
+        box_scopes_.back().vars.insert_or_assign(name, std::nullopt);
+    }
+
+    void box_check_all_consumed(Span span)
+    {
+        for (const auto& b : box_bindings_)
+        {
+            if (b.state == 1)
+            {
+                error_at(span, "Box '" + std::string(b.name) +
+                                   "' is still live at the end of its scope; free it "
+                                   "with box_free(" +
+                                   std::string(b.name) + ") or move it");
+            }
+        }
+    }
+
+    void box_check_scope_declared_consumed(const BoxScope& scope, Span span)
+    {
+        for (const std::size_t id : scope.declared)
+        {
+            const BoxBinding& b = box_bindings_[id];
+            if (b.state == 1)
+            {
+                error_at(span, "Box '" + std::string(b.name) +
+                                   "' is still live at the end of its scope; free it "
+                                   "with box_free(" +
+                                   std::string(b.name) + ") or move it");
+            }
+        }
+    }
+
+    [[nodiscard]] std::vector<int> box_snapshot() const
+    {
+        std::vector<int> states;
+        states.reserve(box_bindings_.size());
+        for (const auto& b : box_bindings_)
+        {
+            states.push_back(b.state);
+        }
+        return states;
+    }
+
+    void box_restore(const std::vector<int>& states)
+    {
+        for (std::size_t i = 0; i < states.size() && i < box_bindings_.size(); ++i)
+        {
+            box_bindings_[i].state = states[i];
+        }
+    }
+
+    [[nodiscard]] static const Expr* box_unwrap(const Expr& e)
+    {
+        const Expr* cur = &e;
+        while (const auto* g = std::get_if<GroupExpr>(&cur->node))
+        {
+            cur = g->inner.get();
+        }
+        return cur;
+    }
+
+    [[nodiscard]] std::optional<std::string_view> box_call_name(const CallExpr& call) const
+    {
+        if (call.callee == nullptr)
+        {
+            return std::nullopt;
+        }
+        if (const auto* n = std::get_if<NameExpr>(&call.callee->node); n != nullptr)
+        {
+            return n->name;
+        }
+        std::vector<std::string_view> parts;
+        if (collect_member_chain(*call.callee, parts) && !parts.empty())
+        {
+            return parts.back();
+        }
+        return std::nullopt;
+    }
+
+    [[nodiscard]] bool box_call_is_heap_effecting(const CallExpr& call) const
+    {
+        const auto name = box_call_name(call);
+        if (!name.has_value())
+        {
+            return false;
+        }
+        if (*name == "box_free")
+        {
+            return true;
+        }
+        const auto it = functions_.find(*name);
+        if (it == functions_.end())
+        {
+            return false;
+        }
+        if (it->second.result.kind == TypeKind::Box)
+        {
+            return true;
+        }
+        return std::any_of(it->second.params.begin(), it->second.params.end(),
+                           [](const Type& t) { return t.kind == TypeKind::Box; });
+    }
+
+    [[nodiscard]] bool box_expr_produces_box(const Expr& e) const
+    {
+        const Expr* cur = box_unwrap(e);
+        if (std::get_if<BoxNewExpr>(&cur->node) != nullptr)
+        {
+            return true;
+        }
+        if (const auto* n = std::get_if<NameExpr>(&cur->node); n != nullptr)
+        {
+            const auto id = box_lookup(n->name);
+            return id.has_value();
+        }
+        if (const auto* call = std::get_if<CallExpr>(&cur->node); call != nullptr)
+        {
+            const auto name = box_call_name(*call);
+            if (name.has_value())
+            {
+                const auto it = functions_.find(*name);
+                return it != functions_.end() && it->second.result.kind == TypeKind::Box;
+            }
+        }
+        return false;
+    }
+
+    void box_walk_expr(const Expr& e, bool is_root, bool move_position)
+    {
+        const Expr* cur = box_unwrap(e);
+        if (const auto* box_new = std::get_if<BoxNewExpr>(&cur->node); box_new != nullptr)
+        {
+            if (!is_root)
+            {
+                error_at(cur->span, "Box allocation, free, or owning call must appear "
+                                    "as a whole statement, binding initializer, or return");
+            }
+            if (box_new->length != nullptr)
+            {
+                box_walk_expr(*box_new->length, false, false);
+            }
+            if (box_new->initial != nullptr)
+            {
+                box_walk_expr(*box_new->initial, false, false);
+            }
+            return;
+        }
+        if (const auto* name = std::get_if<NameExpr>(&cur->node); name != nullptr)
+        {
+            const auto id = box_lookup(name->name);
+            if (!id.has_value())
+            {
+                return;
+            }
+            if (move_position)
+            {
+                box_consume(*id, cur->span);
+            }
+            else if (box_bindings_[*id].state != 1)
+            {
+                box_error_use(cur->span, box_bindings_[*id]);
+            }
+            else
+            {
+                error_at(cur->span, "Box '" + std::string(name->name) +
+                                        "' must be moved, indexed, or queried with "
+                                        "len/box_ok here; an owner cannot be copied");
+            }
+            return;
+        }
+        if (const auto* index = std::get_if<IndexExpr>(&cur->node); index != nullptr)
+        {
+            bool handled_base = false;
+            if (index->base != nullptr)
+            {
+                const Expr* base = box_unwrap(*index->base);
+                if (const auto* bn = std::get_if<NameExpr>(&base->node); bn != nullptr)
+                {
+                    if (const auto id = box_lookup(bn->name); id.has_value())
+                    {
+                        box_require_live(*id, base->span);
+                        handled_base = true;
+                    }
+                }
+                if (!handled_base)
+                {
+                    box_walk_expr(*index->base, false, false);
+                }
+            }
+            if (index->index != nullptr)
+            {
+                box_walk_expr(*index->index, false, false);
+            }
+            return;
+        }
+        if (const auto* ref = std::get_if<RefArgExpr>(&cur->node); ref != nullptr)
+        {
+            if (const auto id = box_lookup(ref->name); id.has_value())
+            {
+                box_require_live(*id, cur->span);
+            }
+            return;
+        }
+        if (const auto* call = std::get_if<CallExpr>(&cur->node); call != nullptr)
+        {
+            box_walk_call(*call, cur->span, is_root, move_position);
+            return;
+        }
+        // All other nodes: walk each child expression once, non-move.
+        std::visit(
+            [&](const auto& node) {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, UnaryExpr>)
+                {
+                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                {
+                    if (node.lhs != nullptr) box_walk_expr(*node.lhs, false, false);
+                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, GroupExpr>)
+                {
+                    if (node.inner != nullptr) box_walk_expr(*node.inner, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, MemberExpr>)
+                {
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, StructLiteralExpr>)
+                {
+                    for (const auto& f : node.fields)
+                    {
+                        if (f.value != nullptr) box_walk_expr(*f.value, false, false);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
+                {
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false);
+                    for (const auto& el : node.list_elements)
+                    {
+                        box_walk_expr(el, false, false);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, PhysReadExpr>)
+                {
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, PhysWriteExpr>)
+                {
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, PortIOExpr>)
+                {
+                    if (node.port != nullptr) box_walk_expr(*node.port, false, false);
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
+                {
+                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
+                {
+                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false);
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, AddrOfExpr>)
+                {
+                    if (node.target != nullptr) box_walk_expr(*node.target, false, false);
+                }
+            },
+            cur->node);
+    }
+
+    void box_walk_call(const CallExpr& call, Span span, bool is_root, bool move_position)
+    {
+        const auto callee = box_call_name(call);
+        if (callee.has_value() && (*callee == "len" || *callee == "box_ok"))
+        {
+            if (call.args.size() == 1)
+            {
+                if (const auto* an = std::get_if<NameExpr>(&call.args[0].node); an != nullptr)
+                {
+                    if (const auto id = box_lookup(an->name); id.has_value())
+                    {
+                        box_require_live(*id, call.args[0].span);
+                    }
+                    return;
+                }
+            }
+            for (const auto& arg : call.args)
+            {
+                box_walk_expr(arg, false, false);
+            }
+            return;
+        }
+        if (callee.has_value() && *callee == "box_free")
+        {
+            error_at(span, "Box allocation, free, or owning call must appear "
+                           "as a whole statement, binding initializer, or return");
+            return;
+        }
+        const bool heap_effecting = box_call_is_heap_effecting(call);
+        if (heap_effecting && !is_root)
+        {
+            error_at(span, "Box allocation, free, or owning call must appear "
+                           "as a whole statement, binding initializer, or return");
+        }
+        const FunctionType* sig = nullptr;
+        if (callee.has_value())
+        {
+            if (const auto it = functions_.find(*callee); it != functions_.end())
+            {
+                sig = &it->second;
+            }
+        }
+        for (std::size_t i = 0; i < call.args.size(); ++i)
+        {
+            const bool box_param =
+                sig != nullptr && i < sig->params.size() && sig->params[i].kind == TypeKind::Box;
+            if (box_param)
+            {
+                const Expr* arg = box_unwrap(call.args[i]);
+                if (const auto* an = std::get_if<NameExpr>(&arg->node); an != nullptr)
+                {
+                    if (const auto id = box_lookup(an->name); id.has_value())
+                    {
+                        box_consume(*id, arg->span);
+                    }
+                }
+                else
+                {
+                    error_at(arg->span, "by-value Box arguments must be live binding names");
+                    box_walk_expr(call.args[i], false, false);
+                }
+                continue;
+            }
+            box_walk_expr(call.args[i], false, false);
+        }
+        (void)move_position;
+    }
+
+    bool box_walk_block(const curlee::parser::Block& block)
+    {
+        box_scopes_.push_back(BoxScope{});
+        bool diverged = false;
+        for (const auto& s : block.stmts)
+        {
+            if (diverged)
+            {
+                break;
+            }
+            diverged = box_walk_stmt(s);
+        }
+        if (!diverged)
+        {
+            box_check_scope_declared_consumed(box_scopes_.back(), block.span);
+        }
+        box_scopes_.pop_back();
+        return diverged;
+    }
+
+    bool box_walk_stmt(const Stmt& s)
+    {
+        bool diverged = false;
+        std::visit(
+            [&](const auto& node) {
+                using Node = std::decay_t<decltype(node)>;
+                if constexpr (std::is_same_v<Node, LetStmt>)
+                {
+                    const auto declared = type_from_ast(node.type);
+                    const bool is_box =
+                        declared.has_value() && declared->kind == TypeKind::Box;
+                    if (is_box)
+                    {
+                        box_declare(node.name, s.span, 0);
+                        box_walk_expr(node.value, true, true);
+                        if (const auto id = box_lookup(node.name); id.has_value())
+                        {
+                            box_bindings_[*id].state = 1;
+                        }
+                    }
+                    else
+                    {
+                        box_shadow(node.name);
+                        box_walk_expr(node.value, true, false);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, GhostLetStmt>)
+                {
+                    box_shadow(node.name);
+                    box_walk_expr(node.value, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, AssignStmt>)
+                {
+                    const auto target = box_lookup(node.name);
+                    if (target.has_value())
+                    {
+                        const int before = box_bindings_[*target].state;
+                        box_walk_expr(node.value, true, true);
+                        if (before == 1)
+                        {
+                            error_at(s.span, "assignment would overwrite live Box '" +
+                                                 std::string(node.name) +
+                                                 "'; free it before assigning a new owner");
+                        }
+                        else if (before == 0)
+                        {
+                            box_error_use(s.span, box_bindings_[*target]);
+                        }
+                        box_bindings_[*target].state = 1;
+                    }
+                    else
+                    {
+                        box_walk_expr(node.value, true, false);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
+                {
+                    if (const auto id = box_lookup(node.name); id.has_value())
+                    {
+                        box_require_live(*id, s.span);
+                    }
+                    box_walk_expr(node.index, false, false);
+                    box_walk_expr(node.value, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                {
+                    if (node.value.has_value())
+                    {
+                        box_walk_expr(*node.value, true, true);
+                    }
+                    box_check_all_consumed(s.span);
+                    diverged = true;
+                }
+                else if constexpr (std::is_same_v<Node, ExprStmt>)
+                {
+                    box_walk_expr_stmt(node, s.span);
+                }
+                else if constexpr (std::is_same_v<Node, BlockStmt>)
+                {
+                    diverged = node.block != nullptr && box_walk_block(*node.block);
+                }
+                else if constexpr (std::is_same_v<Node, UnsafeStmt>)
+                {
+                    diverged = node.body != nullptr && box_walk_block(*node.body);
+                }
+                else if constexpr (std::is_same_v<Node, IfStmt>)
+                {
+                    diverged = box_walk_if(node, s.span);
+                }
+                else if constexpr (std::is_same_v<Node, WhileStmt>)
+                {
+                    box_walk_while(node, s.span);
+                }
+                else if constexpr (std::is_same_v<Node, MatchStmt>)
+                {
+                    diverged = box_walk_match(node, s.span);
+                }
+                else if constexpr (std::is_same_v<Node, BreakStmt> ||
+                                   std::is_same_v<Node, ContinueStmt>)
+                {
+                    if (!box_loop_depths_.empty())
+                    {
+                        for (std::size_t d = box_loop_depths_.back();
+                             d < box_scopes_.size(); ++d)
+                        {
+                            box_check_scope_declared_consumed(box_scopes_[d], s.span);
+                        }
+                    }
+                    diverged = true;
+                }
+            },
+            s.node);
+        return diverged;
+    }
+
+    void box_walk_expr_stmt(const ExprStmt& node, Span span)
+    {
+        const Expr* cur = box_unwrap(node.expr);
+        if (const auto* call = std::get_if<CallExpr>(&cur->node); call != nullptr)
+        {
+            const auto callee = box_call_name(*call);
+            if (callee.has_value() && *callee == "box_free")
+            {
+                if (call->args.size() == 1)
+                {
+                    if (const auto* an = std::get_if<NameExpr>(&call->args[0].node);
+                        an != nullptr)
+                    {
+                        if (const auto id = box_lookup(an->name); id.has_value())
+                        {
+                            box_consume(*id, call->args[0].span);
+                        }
+                        return;
+                    }
+                }
+                error_at(span, "box_free expects a Box binding name");
+                return;
+            }
+        }
+        if (box_expr_produces_box(node.expr))
+        {
+            error_at(span, "discarded Box value: an owning result must be freed "
+                           "with box_free or moved into a binding");
+            box_walk_expr(node.expr, true, true);
+            return;
+        }
+        box_walk_expr(node.expr, true, false);
+    }
+
+    bool box_walk_if(const IfStmt& node, Span span)
+    {
+        box_walk_expr(node.cond, false, false);
+        const auto entry = box_snapshot();
+        const std::size_t entry_count = entry.size();
+        bool then_diverged = false;
+        if (node.then_block != nullptr)
+        {
+            then_diverged = box_walk_block(*node.then_block);
+        }
+        const auto then_states = box_snapshot();
+        box_restore(entry);
+        bool else_diverged = false;
+        if (node.else_block != nullptr)
+        {
+            else_diverged = box_walk_block(*node.else_block);
+        }
+        const auto else_states = box_snapshot();
+        if (then_diverged && else_diverged)
+        {
+            box_restore(then_states);
+            return true;
+        }
+        if (then_diverged)
+        {
+            box_restore(else_states);
+            return false;
+        }
+        if (else_diverged)
+        {
+            box_restore(then_states);
+            return false;
+        }
+        for (std::size_t i = 0; i < entry_count; ++i)
+        {
+            if (then_states[i] != else_states[i])
+            {
+                error_at(span, "ownership of Box '" +
+                                   std::string(box_bindings_[i].name) +
+                                   "' differs at branch join (live on one path, "
+                                   "consumed on the other)");
+            }
+        }
+        box_restore(then_states);
+        return false;
+    }
+
+    void box_walk_while(const WhileStmt& node, Span span)
+    {
+        box_walk_expr(node.cond, false, false);
+        const auto entry = box_snapshot();
+        box_loop_depths_.push_back(box_scopes_.size());
+        if (node.body != nullptr)
+        {
+            (void)box_walk_block(*node.body);
+        }
+        if (node.continue_step != nullptr)
+        {
+            for (const auto& s : node.continue_step->stmts)
+            {
+                (void)box_walk_stmt(s);
+            }
+        }
+        box_loop_depths_.pop_back();
+        const auto after = box_snapshot();
+        for (std::size_t i = 0; i < entry.size(); ++i)
+        {
+            if (after[i] != entry[i])
+            {
+                error_at(span, "ownership of Box '" +
+                                   std::string(box_bindings_[i].name) +
+                                   "' changes inside a loop body (loop back-edge "
+                                   "state change is not supported)");
+            }
+        }
+        box_restore(entry);
+    }
+
+    bool box_walk_match(const MatchStmt& node, Span span)
+    {
+        box_walk_expr(node.value, false, false);
+        const auto entry = box_snapshot();
+        bool all_diverged = !node.arms.empty();
+        std::optional<std::vector<int>> merged;
+        for (const auto& arm : node.arms)
+        {
+            box_restore(entry);
+            bool arm_diverged = true;
+            if (arm.body != nullptr)
+            {
+                box_scopes_.push_back(BoxScope{});
+                if (arm.pattern.payload_name.has_value())
+                {
+                    box_shadow(*arm.pattern.payload_name);
+                }
+                arm_diverged = false;
+                for (const auto& s : arm.body->stmts)
+                {
+                    if (arm_diverged)
+                    {
+                        break;
+                    }
+                    arm_diverged = box_walk_stmt(s);
+                }
+                if (!arm_diverged)
+                {
+                    box_check_scope_declared_consumed(box_scopes_.back(), arm.body->span);
+                }
+                box_scopes_.pop_back();
+            }
+            if (arm_diverged)
+            {
+                continue;
+            }
+            all_diverged = false;
+            const auto arm_states = box_snapshot();
+            if (!merged.has_value())
+            {
+                merged = arm_states;
+            }
+            else
+            {
+                for (std::size_t i = 0; i < entry.size(); ++i)
+                {
+                    if ((*merged)[i] != arm_states[i])
+                    {
+                        error_at(span, "ownership of Box '" +
+                                           std::string(box_bindings_[i].name) +
+                                           "' differs at branch join (live on one "
+                                           "path, consumed on the other)");
+                    }
+                }
+            }
+        }
+        if (merged.has_value())
+        {
+            box_restore(*merged);
+        }
+        else
+        {
+            box_restore(entry);
+        }
+        return all_diverged;
+    }
+
+    void check_function_box_ownership(const Function& f)
+    {
+        if (f.is_extern)
+        {
+            return;
+        }
+        box_bindings_.clear();
+        box_scopes_.clear();
+        box_loop_depths_.clear();
+        box_scopes_.push_back(BoxScope{});
+        const auto sig = functions_.find(f.name);
+        for (std::size_t i = 0; i < f.params.size(); ++i)
+        {
+            const bool is_box = sig != functions_.end() && i < sig->second.params.size() &&
+                                sig->second.params[i].kind == TypeKind::Box;
+            if (is_box)
+            {
+                box_declare(f.params[i].name, f.params[i].span, 1);
+            }
+            else
+            {
+                box_shadow(f.params[i].name);
+            }
+        }
+        bool diverged = false;
+        for (const auto& s : f.body.stmts)
+        {
+            if (diverged)
+            {
+                break;
+            }
+            diverged = box_walk_stmt(s);
+        }
+        if (!diverged)
+        {
+            box_check_all_consumed(f.span);
+        }
+        box_scopes_.pop_back();
+    }
+
     // Structural checking for an `equiv lhs == rhs forall xs [where
     // guard];` declaration (issue #264, M5): both sides must name
     // declared functions with identical signatures, and the `forall`
@@ -2640,6 +3465,11 @@ class Checker
         {
             error_at(stmt_span, "array types are only supported as local 'let' " // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
                                "bindings in the MVP (not as ghost snapshots)");
+            return;
+        }
+        if (s.type.has_value() && s.type->is_box)
+        {
+            error_at(stmt_span, "Box<[T]> is not supported as a ghost snapshot");
             return;
         }
 
@@ -2884,7 +3714,10 @@ class Checker
         // check alone is enough to identify it.
         const bool is_mut_ref_array = target->first.kind == TypeKind::Array && // GCOVR_EXCL_BR_LINE: unwind-only; 1166x
                                       target->first.is_mut;
-        if (!target->second && !is_mut_ref_array)
+        // A Box owner (local or by-value parameter) is writable through
+        // its elements even though the binding itself is a parameter.
+        const bool is_box = target->first.kind == TypeKind::Box;
+        if (!target->second && !is_mut_ref_array && !is_box)
         {
             if (target->first.kind == TypeKind::Array && target->first.is_ref) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             {
@@ -2904,7 +3737,7 @@ class Checker
             return; // GCOVR_EXCL_BR_LINE: unwind-only; runs 18x
         }
         // unwind-only; error path taken, runs 1166x
-        if (target->first.kind != TypeKind::Array) // GCOVR_EXCL_BR_LINE
+        if (target->first.kind != TypeKind::Array && target->first.kind != TypeKind::Box) // GCOVR_EXCL_BR_LINE
         {
             error_at(stmt_span, "cannot index non-array binding '" + std::string(s.name) + "'");
             return;
@@ -3499,7 +4332,7 @@ class Checker
             error_at(span, "unknown name '" + std::string(base_name->name) + "'");
             return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
-        if (base_t->kind != TypeKind::Array)
+        if (base_t->kind != TypeKind::Array && base_t->kind != TypeKind::Box)
         {
             error_at(span, "cannot index non-array value '" + std::string(base_name->name) + "'");
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -3522,6 +4355,63 @@ class Checker
 
         // reads have the element type (Int/unsigned/float).
         return Type{.kind = *base_t->element_kind, .name = base_t->element_name};
+    }
+
+    [[nodiscard]] std::optional<Type> check_expr_node(const BoxNewExpr& e, Span span)
+    {
+        if (e.length == nullptr || e.initial == nullptr)
+        {
+            error_at(span, "invalid box_new expression");
+            return std::nullopt;
+        }
+        const auto elem = core_type_from_name(e.element_name);
+        if (!elem.has_value() || !is_box_element_kind(elem->kind))
+        {
+            error_at(span, "Box element type '" + std::string(e.element_name) +
+                               "' is not supported (expected Int, U8, U16, "
+                               "U32, or U64)");
+            return std::nullopt;
+        }
+        const auto length_t = check_expr(*e.length);
+        if (length_t.has_value() && length_t->kind != TypeKind::Int &&
+            !is_widening_unsigned(length_t->kind))
+        {
+            error_at(e.length->span, "box_new length must be an Int expression");
+        }
+        const auto init_t = check_expr(*e.initial, Type{.kind = elem->kind});
+        if (init_t.has_value() && init_t->kind != elem->kind &&
+            !widens_to_int(init_t->kind, elem->kind))
+        {
+            bool adapted = false;
+            if (init_t->kind == TypeKind::Int && is_phys_element_kind(elem->kind))
+            {
+                if (elem->kind == TypeKind::U64)
+                {
+                    adapted = u64_widening_from_int(
+                                  Type{.kind = elem->kind}, *init_t, *e.initial)
+                                  .ok;
+                }
+                else if (const auto* lit = plain_int_literal(*e.initial); lit != nullptr)
+                {
+                    const auto magnitude = parse_int_literal_value(lit->lexeme);
+                    const std::uint64_t max =
+                        elem->kind == TypeKind::U8    ? 255ULL
+                        : elem->kind == TypeKind::U16 ? 65535ULL
+                                                      : 4294967295ULL;
+                    adapted = magnitude.has_value() && *magnitude <= max;
+                }
+            }
+            if (!adapted)
+            {
+                error_at(e.initial->span,
+                         "box_new initial value type mismatch: expected " +
+                             std::string(to_string(elem->kind)) + ", got " +
+                             std::string(to_string(*init_t)));
+            }
+        }
+        return Type{.kind = TypeKind::Box,
+                    .element_kind = elem->kind,
+                    .element_name = e.element_name};
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
@@ -4552,12 +5442,38 @@ class Checker
                          "unknown name '" + std::string(name->name) + "'");
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             }
-            if (arg_t->kind != TypeKind::Array) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (arg_t->kind != TypeKind::Array && arg_t->kind != TypeKind::Box) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             {
                 error_at(span, "len expects an array or slice");
                 return std::nullopt;
             }
             return Type{.kind = TypeKind::Int}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        }
+        if (callee_name == "box_ok" || callee_name == "box_free")
+        {
+            if (e.args.size() != 1)
+            {
+                error_at(span, std::string(callee_name) + " expects exactly one argument");
+                return std::nullopt;
+            }
+            const auto* box_name = std::get_if<NameExpr>(&e.args[0].node);
+            if (box_name == nullptr)
+            {
+                error_at(span, std::string(callee_name) + " expects a Box binding name");
+                return std::nullopt;
+            }
+            const auto box_t = lookup_var(box_name->name);
+            if (!box_t.has_value())
+            {
+                error_at(e.args[0].span, "unknown name '" + std::string(box_name->name) + "'");
+                return std::nullopt;
+            }
+            if (box_t->kind != TypeKind::Box)
+            {
+                error_at(span, std::string(callee_name) + " expects a Box<[T]> binding");
+                return std::nullopt;
+            }
+            return Type{.kind = callee_name == "box_ok" ? TypeKind::Bool : TypeKind::Unit};
         }
         if (callee_name == "print")
         {
@@ -5590,6 +6506,22 @@ class Checker
         {
             error_at(span, "unknown name '" + std::string(e.name) + "'");
             return std::nullopt;
+        }
+        if (target_t->kind == TypeKind::Box)
+        {
+            // A live Box borrows as a read-only slice view for one call
+            // (issue #351); mutable Box borrows are deferred with &mut [T].
+            if (e.is_mut)
+            {
+                error_at(span, "'&mut' borrows of a Box<[T]> are not supported");
+                return std::nullopt;
+            }
+            return Type{.kind = TypeKind::Array,
+                        .element_kind = target_t->element_kind,
+                        .element_name = target_t->element_name,
+                        .is_ref = true,
+                        .is_mut = false,
+                        .is_slice = true};
         }
         if (target_t->kind != TypeKind::Array)
         {

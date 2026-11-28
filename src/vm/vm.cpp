@@ -1487,6 +1487,88 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             push(std::move(result.value));
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
         }
+        case OpCode::BoxNew:
+        {
+            // Stack: [..., length, initial]; u16 operand names the element
+            // type. Allocation is fallible: an out-of-budget length yields
+            // a consumable failed owner (empty, box_ok false), never a
+            // crash or a partial allocation.
+            if (ip + 1 >= chunk.code.size())
+            {
+                return err_result("truncated box element type index", span);
+            }
+            const std::uint16_t lo = chunk.code[ip++];
+            const std::uint16_t hi = chunk.code[ip++];
+            const std::uint16_t elem_idx = static_cast<std::uint16_t>(lo | (hi << 8));
+            if (elem_idx >= chunk.constants.size() ||
+                chunk.constants[elem_idx].kind != ValueKind::String)
+            {
+                return err_result("box element type index out of range", span);
+            }
+            const std::string elem_name = chunk.constants[elem_idx].string_value;
+            if (elem_name != "Int" && elem_name != "U8" && elem_name != "U16" &&
+                elem_name != "U32" && elem_name != "U64")
+            {
+                return err_result("unsupported box element type '" + elem_name + "'", span);
+            }
+            auto initial = pop();
+            auto length = pop();
+            if (!initial.has_value() || !length.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (length->kind != ValueKind::Int || initial->kind != ValueKind::Int)
+            {
+                return err_result("box length and initial value must be Int", span);
+            }
+            if (!fits_unsigned_element(initial->int_value, elem_name))
+            {
+                return err_result("narrowing store out of range", span);
+            }
+            // Bounded VM allocation budget for this slice: 1 MiB of
+            // 8-byte element budgets (the freestanding arena profile in
+            // the design; native arena codegen is deferred).
+            constexpr std::int64_t kMaxBoxElements = 131072;
+            Value owner = Value::array_v(elem_name, {});
+            if (length->int_value < 0 || length->int_value > kMaxBoxElements)
+            {
+                owner.array_value->box_ok = false;
+                push(std::move(owner));
+                break;
+            }
+            owner.array_value->items.assign(
+                static_cast<std::size_t>(length->int_value), *initial);
+            push(std::move(owner));
+            break;
+        }
+        case OpCode::BoxOk:
+        {
+            auto owner = pop();
+            if (!owner.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (owner->kind != ValueKind::Array || owner->array_value == nullptr)
+            {
+                return err_result("box value must be a Box", span);
+            }
+            push(Value::bool_v(owner->array_value->box_ok));
+            break;
+        }
+        case OpCode::BoxFree:
+        {
+            auto owner = pop();
+            if (!owner.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (owner->kind != ValueKind::Array || owner->array_value == nullptr)
+            {
+                return err_result("box value must be a Box", span);
+            }
+            push(Value::unit_v());
+            break;
+        }
         case OpCode::ArrayGet: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
         {
             auto index = pop();

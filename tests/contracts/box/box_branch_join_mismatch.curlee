@@ -1,0 +1,13 @@
+// A branch join where the owner is live on one path and consumed on
+// the other is rejected instead of guessing.
+// expect: fail
+// error: branch join
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 1);
+  let flag: Bool = true;
+  if (flag) {
+    box_free(b);
+  }
+  return 0;
+}

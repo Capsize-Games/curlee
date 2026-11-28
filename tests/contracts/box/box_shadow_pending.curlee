@@ -1,0 +1,14 @@
+// A shadowing Box binding is pending during its own initializer and
+// does not fall through to the outer owner of the same name.
+// expect: fail
+// error: not available until its initializer completes
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 1);
+  {
+    let b: Box<[Int]> = box_new::<Int>(len(b), 0);
+    box_free(b);
+  }
+  box_free(b);
+  return 0;
+}

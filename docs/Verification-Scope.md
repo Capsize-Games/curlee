@@ -32,6 +32,7 @@ production integration has shipped.
 | Bounded universal predicates | `forall v in lo..hi: p` ranges over the half-open interval; it is bounded, not unrestricted first-order quantification. | [Contract language](contract-language.md) |
 | Array reads | Reads in contracts require a proof of `0 <= index < length`. Static-array invariants and frame clauses provide the documented state reasoning. | [Contract language](contract-language.md) |
 | Read-only slices and `len()` | A `&[T]` parameter binds a fresh symbolic length; a fixed `[T; N]` argument adds `len(param) == N`. Reads require `0 <= i < len(a)` proved in Z3, and `len(x)` in contracts is that same symbol. Mutable/stored slices and slicing expressions are rejected. | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee` |
+| Single-owner `Box<[T]>` (issue #351) | Scalar `Box<[Int]>`/`U8`/`U16`/`U32`/`U64` owners from `box_new::<T>(len, init)`: a pre-Z3 ownership pass in the type checker makes use-after-move/free, double move/free, discarded owners, branch-join mismatches, loop back-edge changes, and live owners at scope exit type errors before Z3 runs. The verifier models each live owner with a length that is the requested length when `box_ok` holds and zero otherwise; element reads/writes carry the slice bounds obligation against that length, and `len`/`box_ok` are usable in contracts. Runs on the VM only (bounded allocation; failed allocations are consumable owners with `box_ok == false`); freestanding C codegen rejects Box with an explicit diagnostic until the arena runtime lands. Stored/nested/extern/ghost Box, `&mut` Box borrows, and Box contract inheritance into a caller's fresh owner are rejected or unmodelled (fail closed). | [Heap temporal design](../plans/heap-temporal-design.md), `tests/contracts/box/*.curlee` |
 | Immutable `ingest` constants | An `ingest`-initialised `static` array no construct can write contributes its exact per-element values at constant indices; all other statics keep the #287 opacity. | [Contract language](contract-language.md) |
 | Ghost functions | A limited single-return expression can be expanded in contracts; other ghost calls do not reveal their body to callers. | [Contract language](contract-language.md) |
 | Relational equivalence | `equiv f == g forall xs [where w];` is discharged by product construction over both bodies; a satisfying assignment is reported as a counterexample input. The fragment is straight-line only and loops fail closed. | [Contract language](contract-language.md) |
@@ -63,7 +64,7 @@ implies a guarantee from another column.
 | Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
 | `addr_of` values, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
 | Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)) |
-| Heap use-after-free / double-free | Temporal memory safety | Gap in [issue #339](https://github.com/w4ffl35/curlee/issues/339) |
+| Heap use-after-free / double-free | Temporal memory safety | Proved within the model for the scalar `Box<[T]>` fragment (issue #351, wave 2 of [issue #339](https://github.com/w4ffl35/curlee/issues/339)): ownership errors are pre-Z3 type errors and Z3 only sees live owners. The VM bounds-checks every element access, so a failed allocation has no accessible elements. Freestanding arena/generation runtime, stored or nested owners, and general heap reasoning remain a gap in #339/#353. |
 | Cross-object pointer arithmetic | Spatial memory safety | Gap in [issue #340](https://github.com/w4ffl35/curlee/issues/340) |
 | Stored capabilities (struct fields, enum payloads, statics, wrappers) | Privilege separation | Rejected at type check: authority flows only through explicit `cap` parameters and returns ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 1) |
 | Capability confinement across units | Privilege separation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) (per-unit allowlists, target manifest, default-deny transfers) |
@@ -164,6 +165,16 @@ implied.
   bounds obligations. Read-only `&[T]` slice parameters are the one
   length-symbolic exception: they borrow a fixed array, never allocate, and
   carry no ownership or temporal guarantee.
+- `Box<[T]>` (issue #351) is the single-owner heap exception, scalar
+  elements only (`Int`/`U8`/`U16`/`U32`/`U64`). Owners live only as
+  `let` bindings, by-value parameters, assignment targets, and returns;
+  allocation, `box_free`, and owning calls must be a whole statement,
+  initializer, or return, and by-value Box arguments must be live
+  binding names. Loop bodies must preserve outer ownership state.
+  A caller's fresh owner from a Box-returning call carries no inherited
+  element/length facts from the callee's `ensures` in this slice, so
+  reads after such a call must re-establish bounds (e.g. with `len`).
+  Box runs on the VM only; freestanding C codegen rejects it explicitly.
 - Cross-module contracts compose by induction over the import graph
   ([issue #265](https://github.com/w4ffl35/curlee/issues/265)): the resolver
   retains imported signatures with their full contracts, each module verifies

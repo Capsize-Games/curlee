@@ -976,6 +976,36 @@ class Parser
             return error_at(peek(), "expected type name"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
         const Token t = advance();
+        if (t.lexeme == "Box" && check(TokenKind::Less))
+        {
+            advance(); // consume '<'
+            if (auto err = consume(TokenKind::LBracket, "expected '[' after 'Box<'");
+                err.has_value())
+            {
+                return *err;
+            }
+            if (!check(TokenKind::Identifier))
+            {
+                return error_at(peek(), "expected element type name after 'Box<['");
+            }
+            const Token box_elem = advance();
+            if (auto err = consume(TokenKind::RBracket, "expected ']' after Box element type");
+                err.has_value())
+            {
+                return *err;
+            }
+            if (auto err = consume(TokenKind::Greater, "expected '>' after 'Box<[T]'");
+                err.has_value())
+            {
+                return *err;
+            }
+            const Token box_gt = previous();
+            return TypeName{
+                .span = curlee::source::Span{.start = t.span.start, .end = box_gt.span.end},
+                .name = t.lexeme,
+                .type_arg = box_elem.lexeme,
+                .is_box = true};
+        }
         if (match(TokenKind::Less)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             if (!check(TokenKind::Identifier))
@@ -4888,6 +4918,16 @@ class Parser
                 return parse_port_io_call(expr.span, *port_name);
             }
 
+            // Typed heap allocation: `box_new::<T>(length, initial_value)`
+            // (issue #351). Dedicated node so `::<T>` is never read as a
+            // comparison against a variable named `box_new`.
+            if (const auto* box_name = std::get_if<NameExpr>(&expr.node);
+                box_name != nullptr && box_name->name == "box_new" &&
+                check(TokenKind::ColonColon))
+            {
+                return parse_box_new_call(expr.span);
+            }
+
             if (!match(TokenKind::LParen))
             {
                 break;
@@ -4977,6 +5017,63 @@ class Parser
         Expr expr;
         expr.span = span_cover(start_span, rparen.span);
         expr.node = RuntimePhysReadExpr{.op = name.name, .addr = std::move(addr)};
+        return expr;
+    }
+
+    // Parse `box_new::<T>(length, initial_value)` (issue #351). The
+    // caller has verified the next token is `::`.
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic>
+    parse_box_new_call(const curlee::source::Span& start_span)
+    {
+        advance(); // consume '::'
+        if (auto err = consume(TokenKind::Less, "expected '<' after 'box_new::'");
+            err.has_value())
+        {
+            return *err;
+        }
+        if (!check(TokenKind::Identifier))
+        {
+            return error_at(peek(), "expected element type name after 'box_new::<'");
+        }
+        const Token elem = advance();
+        if (auto err = consume(TokenKind::Greater, "expected '>' after box_new element type");
+            err.has_value())
+        {
+            return *err;
+        }
+        if (auto err = consume(TokenKind::LParen, "expected '(' after 'box_new::<T>'");
+            err.has_value())
+        {
+            return *err;
+        }
+        auto length_res = parse_expr();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(length_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(length_res));
+        }
+        auto length = std::make_unique<Expr>(std::get<Expr>(std::move(length_res)));
+        if (auto err = consume(TokenKind::Comma, "expected ',' after box_new length");
+            err.has_value())
+        {
+            return *err;
+        }
+        auto initial_res = parse_expr();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(initial_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(initial_res));
+        }
+        auto initial = std::make_unique<Expr>(std::get<Expr>(std::move(initial_res)));
+        if (auto err = consume(TokenKind::RParen, "expected ')' after box_new arguments");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token rparen = previous();
+        Expr expr;
+        expr.span = span_cover(start_span, rparen.span);
+        expr.node = BoxNewExpr{.element_name = elem.lexeme,
+                               .length = std::move(length),
+                               .initial = std::move(initial)};
         return expr;
     }
 
@@ -5300,6 +5397,18 @@ class Parser
         if (match(TokenKind::Identifier))
         {
             const Token name = previous();
+
+            // `box_new::<T>(...)` (issue #351): leave the `::` for
+            // parse_call's dedicated allocation branch instead of reading
+            // a scoped name here.
+            if (name.lexeme == "box_new" && check(TokenKind::ColonColon) &&
+                check_next(TokenKind::Less))
+            {
+                Expr expr;
+                expr.span = name.span;
+                expr.node = NameExpr{.name = name.lexeme};
+                return expr;
+            }
 
             if (match(TokenKind::ColonColon))
             {

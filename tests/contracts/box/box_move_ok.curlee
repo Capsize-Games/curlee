@@ -1,0 +1,26 @@
+// Moving a Box at a let and at a by-value call consumes each source;
+// the callee frees the owner it received.
+// expect: pass
+// run: result 5
+
+fn consume(b: Box<[Int]>) -> Int
+  [ requires len(b) > 0; ]
+{
+  if (box_ok(b)) {
+    let v: Int = b[0];
+    box_free(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(2, 5);
+  let c: Box<[Int]> = b;
+  if (box_ok(c)) {
+    return consume(c);
+  }
+  box_free(c);
+  return 0;
+}

@@ -50,6 +50,11 @@ enum class TypeKind
     // Fixed-size array type `[T; N]` (element kind stored in element_kind/
     // element_name, length in array_len).
     Array,
+
+    // Single-owner heap array `Box<[T]>` (issue #351; element kind stored
+    // in element_kind/element_name like Array). Appended to preserve the
+    // numeric values of existing kinds.
+    Box,
 };
 
 /**
@@ -126,6 +131,10 @@ struct Type
                a.is_ref == b.is_ref &&
                a.is_mut == b.is_mut;
     }
+    if (a.kind == TypeKind::Box)
+    {
+        return a.element_kind == b.element_kind && a.element_name == b.element_name;
+    }
     return true;
 }
 
@@ -192,6 +201,8 @@ struct CapabilityType
         return "Phys";
     case TypeKind::Array:
         return "Array";
+    case TypeKind::Box:
+        return "Box";
     }
     return "<unknown>"; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 }
@@ -245,6 +256,13 @@ struct CapabilityType
             t.array_len.has_value() ? std::to_string(*t.array_len) : std::string("<unknown>"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
         return "[" + elem + "; " + len + "]";
     }
+    if (t.kind == TypeKind::Box)
+    {
+        const std::string elem = t.element_name.empty()
+                                     ? std::string(to_string(t.element_kind.value_or(TypeKind::Int)))
+                                     : std::string(t.element_name);
+        return "Box<[" + elem + "]>";
+    }
     return std::string(to_string(t));
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -260,6 +278,14 @@ struct CapabilityType
            kind == TypeKind::U32 || kind == TypeKind::U64 ||
            kind == TypeKind::F32 || kind == TypeKind::F64;
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+
+/** @brief True for the scalar `Box<[T]>` element fragment (issue #351):
+ * Int, U8, U16, U32, U64 only — no Bool, floats, structs, or nested Box. */
+[[nodiscard]] constexpr bool is_box_element_kind(TypeKind kind)
+{
+    return kind == TypeKind::Int || kind == TypeKind::U8 || kind == TypeKind::U16 ||
+           kind == TypeKind::U32 || kind == TypeKind::U64;
+}
 
 /** @brief Resolve a core type name ("Int", "Bool", "String", "Unit") to a Type. */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] inline std::optional<Type> core_type_from_name(std::string_view name)

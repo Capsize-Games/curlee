@@ -1,0 +1,22 @@
+// A loop that does not move or free an outer owner preserves its
+// ownership state across the back edge.
+// expect: pass
+// run: result 7
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 7);
+  let i: Int = 0;
+  while (i < 3)
+    [ invariant 0 <= i && i <= 3;
+      decreases 3 - i; ]
+  {
+    i = i + 1;
+  }
+  if (box_ok(b)) {
+    let v: Int = b[0];
+    box_free(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}

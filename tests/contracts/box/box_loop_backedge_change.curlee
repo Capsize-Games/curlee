@@ -1,0 +1,14 @@
+// A loop body may not change an outer owner's state across the
+// back edge.
+// expect: fail
+// error: loop
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 1);
+  let i: Int = 0;
+  while (i < 1) {
+    box_free(b);
+    i = i + 1;
+  }
+  return 0;
+}

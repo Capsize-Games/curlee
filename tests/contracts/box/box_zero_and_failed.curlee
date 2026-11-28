@@ -1,0 +1,18 @@
+// Zero-length success and failed allocation are distinct consumable
+// owners: box_ok separates them and neither permits element access.
+// expect: pass
+// run: result 5
+
+fn main() -> Int {
+  let empty: Box<[Int]> = box_new::<Int>(0, 1);
+  let failed: Box<[Int]> = box_new::<Int>(0 - 1, 1);
+  if (box_ok(empty)) {
+    let n: Int = len(empty);
+    box_free(empty);
+    box_free(failed);
+    return n + 5;
+  }
+  box_free(empty);
+  box_free(failed);
+  return 0;
+}

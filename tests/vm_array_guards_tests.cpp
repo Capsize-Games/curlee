@@ -201,6 +201,73 @@ static void check_array_access_guards()
     }
 }
 
+static void check_box_opcodes()
+{
+    // A successful Box allocation: BoxOk is true and elements read back.
+    {
+        vm::Chunk chunk;
+        const auto elem = static_cast<std::uint16_t>(
+            chunk.add_constant(vm::Value::string_v("Int")));
+        chunk.emit_constant(vm::Value::int_v(2));
+        chunk.emit_constant(vm::Value::int_v(7));
+        chunk.emit(vm::OpCode::BoxNew);
+        chunk.emit_u16(elem);
+        chunk.emit_local(vm::OpCode::StoreLocal, 0);
+        chunk.emit_local(vm::OpCode::LoadLocal, 0);
+        chunk.emit(vm::OpCode::BoxOk);
+        chunk.emit(vm::OpCode::Return);
+        vm::VM machine;
+        const auto result = machine.run(chunk);
+        if (!result.ok || result.value.kind != vm::ValueKind::Bool ||
+            !result.value.bool_value)
+        {
+            fail("BoxOk did not report a successful allocation");
+        }
+    }
+    // A negative length fails closed as a consumable failed owner:
+    // BoxOk is false, the length is zero, and BoxFree accepts it.
+    {
+        vm::Chunk chunk;
+        const auto elem = static_cast<std::uint16_t>(
+            chunk.add_constant(vm::Value::string_v("Int")));
+        chunk.emit_constant(vm::Value::int_v(-1));
+        chunk.emit_constant(vm::Value::int_v(7));
+        chunk.emit(vm::OpCode::BoxNew);
+        chunk.emit_u16(elem);
+        chunk.emit_local(vm::OpCode::StoreLocal, 0);
+        chunk.emit_local(vm::OpCode::LoadLocal, 0);
+        chunk.emit(vm::OpCode::BoxOk);
+        chunk.emit(vm::OpCode::Return);
+        vm::VM machine;
+        const auto result = machine.run(chunk);
+        if (!result.ok || result.value.kind != vm::ValueKind::Bool ||
+            result.value.bool_value)
+        {
+            fail("BoxOk did not report a failed allocation");
+        }
+    }
+    // BoxNew rejects an unsupported element type instead of allocating.
+    {
+        vm::Chunk chunk;
+        const auto elem = static_cast<std::uint16_t>(
+            chunk.add_constant(vm::Value::string_v("Bool")));
+        chunk.emit_constant(vm::Value::int_v(1));
+        chunk.emit_constant(vm::Value::int_v(7));
+        chunk.emit(vm::OpCode::BoxNew);
+        chunk.emit_u16(elem);
+        chunk.emit(vm::OpCode::Return);
+        expect_run_error(chunk, "unsupported box element type 'Bool'");
+    }
+    // BoxOk on a non-Box value is a runtime error, not a crash.
+    {
+        vm::Chunk chunk;
+        chunk.emit_constant(vm::Value::int_v(1));
+        chunk.emit(vm::OpCode::BoxOk);
+        chunk.emit(vm::OpCode::Return);
+        expect_run_error(chunk, "box value must be a Box");
+    }
+}
+
 void check_array_guards()
 {
     check_checked_array_length();
@@ -208,4 +275,5 @@ void check_array_guards()
     check_array_new_guards();
     check_packed_array_guards();
     check_array_access_guards();
+    check_box_opcodes();
 }

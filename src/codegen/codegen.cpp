@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <exception>
+#include <functional>
 #include <limits>
 #include <map>
 #include <optional>
@@ -37,6 +38,7 @@ using curlee::parser::BinaryExpr;
 using curlee::parser::Block;
 using curlee::parser::BlockStmt;
 using curlee::parser::BoolExpr;
+using curlee::parser::BoxNewExpr;
 using curlee::parser::BreakStmt;
 using curlee::parser::ContinueStmt;
 using curlee::parser::CallExpr;
@@ -585,9 +587,244 @@ class CEmitter
         }
     }
 
+    // Issue #351: Box<[T]> runs on the VM only in this slice; the
+    // freestanding C arena/descriptor runtime is deferred (#353), so any
+    // Box surface is rejected here with one clear diagnostic instead of
+    // emitting partial or malformed C.
+    [[nodiscard]] bool program_uses_box(const Program& program)
+    {
+        // Null-safe expression scan: forged-AST defense tests null out
+        // child pointers, so this cannot use the unchecked generic walk.
+        std::function<bool(const Expr&)> expr_uses_box = [&](const Expr& e) -> bool {
+            return std::visit(
+                [&](const auto& node) -> bool {
+                    using Node = std::decay_t<decltype(node)>;
+                    if constexpr (std::is_same_v<Node, BoxNewExpr>)
+                    {
+                        return true;
+                    }
+                    else if constexpr (std::is_same_v<Node, CallExpr>)
+                    {
+                        if (node.callee != nullptr)
+                        {
+                            if (const auto* n = std::get_if<NameExpr>(&node.callee->node);
+                                n != nullptr && curlee::parser::is_box_builtin_name(n->name))
+                            {
+                                return true;
+                            }
+                            if (expr_uses_box(*node.callee))
+                            {
+                                return true;
+                            }
+                        }
+                        for (const auto& arg : node.args)
+                        {
+                            if (expr_uses_box(arg))
+                            {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                    else if constexpr (std::is_same_v<Node, UnaryExpr>)
+                    {
+                        return node.rhs != nullptr && expr_uses_box(*node.rhs);
+                    }
+                    else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                    {
+                        return (node.lhs != nullptr && expr_uses_box(*node.lhs)) ||
+                               (node.rhs != nullptr && expr_uses_box(*node.rhs));
+                    }
+                    else if constexpr (std::is_same_v<Node, GroupExpr>)
+                    {
+                        return node.inner != nullptr && expr_uses_box(*node.inner);
+                    }
+                    else if constexpr (std::is_same_v<Node, MemberExpr>)
+                    {
+                        return node.base != nullptr && expr_uses_box(*node.base);
+                    }
+                    else if constexpr (std::is_same_v<Node, IndexExpr>)
+                    {
+                        return (node.base != nullptr && expr_uses_box(*node.base)) ||
+                               (node.index != nullptr && expr_uses_box(*node.index));
+                    }
+                    else if constexpr (std::is_same_v<Node, StructLiteralExpr>)
+                    {
+                        for (const auto& f : node.fields)
+                        {
+                            if (f.value != nullptr && expr_uses_box(*f.value))
+                            {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                    else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
+                    {
+                        if (node.value != nullptr && expr_uses_box(*node.value))
+                        {
+                            return true;
+                        }
+                        for (const auto& el : node.list_elements)
+                        {
+                            if (expr_uses_box(el))
+                            {
+                                return true;
+                            }
+                        }
+                        return false;
+                    }
+                    else if constexpr (std::is_same_v<Node, PhysReadExpr>)
+                    {
+                        return node.base != nullptr && expr_uses_box(*node.base);
+                    }
+                    else if constexpr (std::is_same_v<Node, PhysWriteExpr>)
+                    {
+                        return (node.base != nullptr && expr_uses_box(*node.base)) ||
+                               (node.value != nullptr && expr_uses_box(*node.value));
+                    }
+                    else if constexpr (std::is_same_v<Node, PortIOExpr>)
+                    {
+                        return (node.port != nullptr && expr_uses_box(*node.port)) ||
+                               (node.value != nullptr && expr_uses_box(*node.value));
+                    }
+                    else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
+                    {
+                        return node.addr != nullptr && expr_uses_box(*node.addr);
+                    }
+                    else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
+                    {
+                        return (node.addr != nullptr && expr_uses_box(*node.addr)) ||
+                               (node.value != nullptr && expr_uses_box(*node.value));
+                    }
+                    else if constexpr (std::is_same_v<Node, AddrOfExpr>)
+                    {
+                        return node.target != nullptr && expr_uses_box(*node.target);
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                },
+                e.node);
+        };
+        std::function<bool(const Block&)> block_uses_box = [&](const Block& b) {
+            for (const auto& s : b.stmts)
+            {
+                const bool hit = std::visit(
+                    [&](const auto& node) -> bool {
+                        using Node = std::decay_t<decltype(node)>;
+                        if constexpr (std::is_same_v<Node, LetStmt>)
+                        {
+                            return node.type.is_box || expr_uses_box(node.value);
+                        }
+                        else if constexpr (std::is_same_v<Node, GhostLetStmt>)
+                        {
+                            return (node.type.has_value() && node.type->is_box) ||
+                                   expr_uses_box(node.value);
+                        }
+                        else if constexpr (std::is_same_v<Node, AssignStmt>)
+                        {
+                            return expr_uses_box(node.value);
+                        }
+                        else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                        {
+                            return node.value.has_value() && expr_uses_box(*node.value);
+                        }
+                        else if constexpr (std::is_same_v<Node, ExprStmt>)
+                        {
+                            return expr_uses_box(node.expr);
+                        }
+                        else if constexpr (std::is_same_v<Node, IndexAssignStmt>)
+                        {
+                            return expr_uses_box(node.index) || expr_uses_box(node.value);
+                        }
+                        else if constexpr (std::is_same_v<Node, IfStmt>)
+                        {
+                            return expr_uses_box(node.cond) ||
+                                   (node.then_block != nullptr && block_uses_box(*node.then_block)) ||
+                                   (node.else_block != nullptr && block_uses_box(*node.else_block));
+                        }
+                        else if constexpr (std::is_same_v<Node, WhileStmt>)
+                        {
+                            return expr_uses_box(node.cond) ||
+                                   (node.body != nullptr && block_uses_box(*node.body));
+                        }
+                        else if constexpr (std::is_same_v<Node, BlockStmt>)
+                        {
+                            return node.block != nullptr && block_uses_box(*node.block);
+                        }
+                        else if constexpr (std::is_same_v<Node, UnsafeStmt>)
+                        {
+                            return node.body != nullptr && block_uses_box(*node.body);
+                        }
+                        else if constexpr (std::is_same_v<Node, MatchStmt>)
+                        {
+                            bool arms = false;
+                            for (const auto& arm : node.arms)
+                            {
+                                arms = arms || (arm.body != nullptr && block_uses_box(*arm.body));
+                            }
+                            return expr_uses_box(node.value) || arms;
+                        }
+                        else
+                        {
+                            return false;
+                        }
+                    },
+                    s.node);
+                if (hit)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        for (const auto& s : program.structs)
+        {
+            for (const auto& field : s.fields)
+            {
+                if (field.type.is_box)
+                {
+                    return true;
+                }
+            }
+        }
+        for (const auto& s : program.statics)
+        {
+            if (s.type.is_box)
+            {
+                return true;
+            }
+        }
+        for (const auto& f : program.functions)
+        {
+            if ((f.return_type.has_value() && f.return_type->is_box) ||
+                std::any_of(f.params.begin(), f.params.end(),
+                            [](const Function::Param& p) { return p.type.is_box; }))
+            {
+                return true;
+            }
+            if (block_uses_box(f.body))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     CodegenResult run(const Program& program)
     {
         program_ = &program;
+
+        if (program_uses_box(program))
+        {
+            diags_.push_back(error_at(
+                program.functions.empty() ? Span{} : program.functions.front().span,
+                "Box<[T]> is not supported in freestanding C codegen yet "
+                "(VM-only in this slice; arena codegen is deferred)"));
+            return diags_;
+        }
 
         collect_decls();
 
@@ -3738,6 +3975,14 @@ class CEmitter
             return "0";
         }
         return "(int64_t)(uintptr_t)(" + target + ")";
+    }
+
+    std::string emit_expr_node(const BoxNewExpr&, Span span)
+    {
+        // Defense in depth: run() rejects every Box program up front.
+        diags_.push_back(error_at(span, "Box<[T]> is not supported in freestanding "
+                                        "C codegen yet (VM-only in this slice)"));
+        return "0";
     }
 
     std::string emit_expr_node(const RefArgExpr& expr, Span)

@@ -1,0 +1,9 @@
+// Box elements are the scalar Int/U8/U16/U32/U64 fragment only.
+// expect: fail
+// error: Box element type 'Bool' is not supported
+
+fn main() -> Int {
+  let b: Box<[Bool]> = box_new::<Bool>(1, true);
+  box_free(b);
+  return 0;
+}

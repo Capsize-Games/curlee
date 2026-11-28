@@ -201,6 +201,11 @@ struct ArrayMeta
     // struct array's contents are additionally opaque on every read (see
     // struct_array_read_term), a local struct array is tracked exactly.
     bool global = false;
+    // Box<[T]> owners (issue #351): `symbolic_len` is the actual length
+    // (zero when `box_ok` is false), and `box_ok` is the allocation
+    // success flag. Both stay unset for fixed arrays and slices.
+    bool is_box = false;
+    std::optional<z3::expr> box_ok;
 };
 
 /**

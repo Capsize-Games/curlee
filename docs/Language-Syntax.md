@@ -38,6 +38,37 @@ Explicit imported-module contracts use `interface path.to.mod { ... }`
 after the imports, with body-less `fn` entries carrying `requires` and
 `ensures` (see [Modules and imports](modules.md)).
 
+A single-owner heap array is `Box<[T]>` for scalar `T` in
+`Int`/`U8`/`U16`/`U32`/`U64` (issue #351). `box_new::<T>(length, initial)`
+allocates one; `len(b)` is its actual length, `box_ok(b)` reports
+allocation success, `b[i]` reads or writes an element, and
+`box_free(b)` consumes the owner:
+
+```curlee
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(3, 7);
+  if (box_ok(b)) {
+    b[1] = 42;
+    let v: Int = b[1] + b[0];
+    box_free(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}
+```
+
+Assignment, initializer, argument, and return moves consume the source;
+use after a move or `box_free`, double move/free, a discarded owner, a
+live owner at scope end, mismatched branch joins, and ownership changes
+across a loop back edge are type errors before verification. A live
+owner borrows as `&b` into a `&[T]` parameter for one call. Owners
+cannot be stored in structs, enums, globals, or ghost bindings, nor
+cross extern boundaries; allocation, `box_free`, and owning calls must
+be a whole statement, initializer, or return. Box programs run on the
+VM only in this slice: freestanding C codegen rejects them with an
+explicit diagnostic.
+
 Typestates track compile-time object state (issue #263). `state File { Open,
 Closed }` declares a state machine and its nominal type; `File<Open>` and
 `File<Closed>` are distinct types. A function whose return type carries a

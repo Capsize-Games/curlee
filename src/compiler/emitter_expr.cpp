@@ -573,6 +573,36 @@ namespace curlee::compiler
         chunk_.emit_local(OpCode::LoadLocal, *slot, span);
     }
 
+    void Emitter::emit_expr_node(const curlee::parser::BoxNewExpr& expr,
+        Span span)
+    {
+        // `box_new::<T>(length, initial)`: length first, then the initial
+        // value, then BoxNew with the element-type string constant.
+        if (expr.length == nullptr || expr.initial == nullptr)
+        {
+            diags_.push_back(error_at(span, "invalid box_new expression"));
+            return;
+        }
+        emit_expr(*expr.length);
+        if (!diags_.empty())
+        {
+            return;
+        }
+        emit_expr(*expr.initial);
+        if (!diags_.empty())
+        {
+            return;
+        }
+        const auto elem_idx = emit_string_constant(expr.element_name, span,
+            "array element type");
+        if (!diags_.empty())
+        {
+            return;
+        }
+        chunk_.emit(OpCode::BoxNew, span);
+        chunk_.emit_u16(elem_idx, span);
+    }
+
     void Emitter::emit_expr_node(const curlee::parser::IndexExpr& expr,
         Span span)
     {

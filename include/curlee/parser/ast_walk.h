@@ -122,6 +122,18 @@ template <class F> void subexprs_of(const IndexExpr& n, F& visit) // GCOVR_EXCL_
     }
 }
 
+template <class F> void subexprs_of(const BoxNewExpr& n, F& visit)
+{
+    if (n.length != nullptr)
+    {
+        for_each_subexpr(*n.length, visit);
+    }
+    if (n.initial != nullptr)
+    {
+        for_each_subexpr(*n.initial, visit);
+    }
+}
+
 template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
 {
     if (n.value != nullptr)

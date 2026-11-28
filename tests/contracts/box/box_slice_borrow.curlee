@@ -1,0 +1,22 @@
+// A live Box borrows as a read-only slice view for one call; the owner
+// remains live afterwards and is freed by its owner.
+// expect: pass
+// run: result 9
+
+fn first(a: &[Int]) -> Int
+  [ requires len(a) > 0;
+    ensures result == a[0]; ]
+{
+  return a[0];
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(3, 9);
+  if (box_ok(b)) {
+    let v: Int = first(&b);
+    box_free(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}

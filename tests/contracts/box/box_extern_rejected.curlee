@@ -1,0 +1,11 @@
+// A Box cannot cross an extern boundary in this fragment.
+// expect: fail
+// error: Box
+
+extern fn ext(b: Box<[Int]>) -> Int;
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 1);
+  let v: Int = ext(b);
+  return v;
+}

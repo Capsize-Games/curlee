@@ -359,9 +359,28 @@ namespace curlee::compiler
         // r11 marker line itself (STOP not counted by gcovr)
         return false;
     }
+    bool Emitter::try_emit_box_call(std::string_view callee,
+        const CallExpr& expr, Span span)
+    {
+        if (callee == "box_ok")
+        {
+            emit_intrinsic_call(OpCode::BoxOk, 1, "box_ok", expr, span);
+            return true;
+        }
+        if (callee == "box_free")
+        {
+            emit_intrinsic_call(OpCode::BoxFree, 1, "box_free", expr, span);
+            return true;
+        }
+        return false;
+    }
     bool Emitter::try_emit_builtin_call(std::string_view callee,
         const CallExpr& expr, Span span)
     {
+        if (try_emit_box_call(callee, expr, span))
+        {
+            return true;
+        }
         if (try_emit_len_call(callee, expr, span))
         {
             return true;

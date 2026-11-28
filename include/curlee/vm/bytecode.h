@@ -128,6 +128,15 @@ enum class OpCode : std::uint8_t
     // Pop an Array and push its runtime element count; slices share the same
     // backing ArrayValue in the VM.
     ArrayLen,
+    // Single-owner heap arrays (issue #351), appended like ArrayLen.
+    // BoxNew pops the initial value then the length and reads a u16
+    // string-constant index naming the element type; it pushes the new
+    // owner (an Array-backed value whose box_ok flag records allocation
+    // success). BoxOk pops an owner and pushes its success flag; BoxFree
+    // pops an owner and pushes Unit.
+    BoxNew,
+    BoxOk,
+    BoxFree,
 };
 
 /** @brief A compiled chunk of bytecode, constants and span map. */

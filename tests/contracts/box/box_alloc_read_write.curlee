@@ -1,0 +1,16 @@
+// A scalar Box allocates, writes and reads through the owner, and is
+// freed exactly once on every path.
+// expect: pass
+// run: result 49
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(3, 7);
+  if (box_ok(b)) {
+    b[1] = 42;
+    let v: Int = b[1] + b[0];
+    box_free(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}

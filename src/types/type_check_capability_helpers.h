@@ -75,6 +75,9 @@ inline bool is_reserved_builtin_name(std::string_view name)
         "phys_write_u32",
         "phys_write_u64",
         "addr_of",
+        "box_new",
+        "box_ok",
+        "box_free",
     }; // GCOVR_EXCL_BR_LINE: static init; no unwind arm in tests
     return reserved.contains(name);
 }

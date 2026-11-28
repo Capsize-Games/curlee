@@ -1,0 +1,14 @@
+// One owner cannot be moved twice in a single call transfer set.
+// expect: fail
+// error: use of Box 'b' after it has been moved or freed
+
+fn take(x: Box<[Int]>, y: Box<[Int]>) -> Int {
+  box_free(x);
+  box_free(y);
+  return 0;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 1);
+  return take(b, b);
+}

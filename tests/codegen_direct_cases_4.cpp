@@ -511,6 +511,15 @@ static void check_codegen_call_errors()
     check_codegen_slice_storage_defenses();
     check_codegen_slice_error_paths();
     check_codegen_slice_identifier_walk();
+    // Box<[T]> (issue #351) is VM-only in this slice: freestanding C
+    // codegen must reject it explicitly, never emit partial C.
+    expect_codegen_diag("fn main() -> Int {\n"
+                        "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                        "  box_free(b);\n"
+                        "  return 0;\n"
+                        "}\n",
+                        "Box<[T]> is not supported in freestanding C codegen yet",
+                        "box freestanding rejection");
 }
 
 static void check_codegen_state_machines()

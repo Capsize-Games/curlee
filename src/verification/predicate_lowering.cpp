@@ -1434,6 +1434,28 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
                                     : ctx.ctx.int_val(std::to_string(meta->second.len).c_str()); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
         return TypedExpr{length, PredType::Int, false}; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests, enclosing statement covered on direct gcovr probe
     }
+    if (node.callee == "box_ok")
+    {
+        if (node.args.size() != 1)
+        {
+            return error_at(pred.span, "box_ok expects exactly one argument");
+        }
+        const auto* name = std::get_if<curlee::parser::PredName>(&node.args[0].node);
+        if (name == nullptr)
+        {
+            return error_at(pred.span, "box_ok expects a Box binding name");
+        }
+        if (ctx.array_meta == nullptr)
+        {
+            return error_at(pred.span, "box_ok is unavailable in this predicate context");
+        }
+        const auto meta = ctx.array_meta->find(name->name);
+        if (meta == ctx.array_meta->end() || !meta->second.box_ok.has_value())
+        {
+            return error_at(pred.span, "box_ok expects a Box<[T]> binding");
+        }
+        return TypedExpr{*meta->second.box_ok, PredType::Bool, false};
+    }
     // Calls in predicates are restricted to ghost functions, which lower to
     // uninterpreted function applications (mirroring the phys_read
     // machinery), or are expanded in place when the body allows it.

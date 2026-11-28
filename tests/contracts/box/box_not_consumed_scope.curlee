@@ -1,0 +1,10 @@
+// A live owner at the end of its scope is an ownership error.
+// expect: fail
+// error: still live at the end of its scope
+
+fn main() -> Int {
+  {
+    let b: Box<[Int]> = box_new::<Int>(1, 1);
+  }
+  return 0;
+}

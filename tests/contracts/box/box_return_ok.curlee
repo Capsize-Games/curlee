@@ -1,0 +1,23 @@
+// A function may return a Box by value; returning moves it to the
+// caller, which then owns and frees it.
+// expect: pass
+// run: result 4
+
+fn make() -> Box<[Int]> {
+  return box_new::<Int>(2, 4);
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = make();
+  if (box_ok(b)) {
+    if (len(b) > 1) {
+      let v: Int = b[1];
+      box_free(b);
+      return v;
+    }
+    box_free(b);
+    return 0;
+  }
+  box_free(b);
+  return 0;
+}

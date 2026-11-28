@@ -103,7 +103,9 @@ namespace curlee::compiler
             // shared_ptr<ArrayValue>), so a ref-array parameter needs no
             // special-casing below — it is popped into its local slot by
             // ordinary prologue, like scalar parameter.
-            if (!p.type.is_capability && !scalar_param && !p.type.is_ref)
+            // A Box<[T]> parameter (issue #351) is likewise one
+            // Array-backed Value in one local slot.
+            if (!p.type.is_capability && !scalar_param && !p.type.is_ref && !p.type.is_box)
             {
                 diags_.push_back(
                     error_at(p.type.span, "parameter type not supported "

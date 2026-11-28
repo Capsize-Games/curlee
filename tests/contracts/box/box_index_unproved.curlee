@@ -1,0 +1,14 @@
+// Index 2 is outside a two-element Box even when allocation succeeded.
+// expect: fail
+// error: array index out of bounds
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(2, 0);
+  if (box_ok(b)) {
+    let v: Int = b[2];
+    box_free(b);
+    return v;
+  }
+  box_free(b);
+  return 0;
+}

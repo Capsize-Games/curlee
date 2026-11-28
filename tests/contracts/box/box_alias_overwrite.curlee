@@ -1,0 +1,12 @@
+// Assigning a moved owner over a still-live owner would create a
+// second owner of the target and leak the first; it is rejected.
+// expect: fail
+// error: overwrite live Box 'c'
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 1);
+  let c: Box<[Int]> = box_new::<Int>(1, 2);
+  c = b;
+  box_free(c);
+  return 0;
+}

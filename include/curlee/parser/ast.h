@@ -56,6 +56,11 @@ struct TypeName
     // to preserve the meaning of existing positional aggregate initializers.
     bool is_slice = false;
 
+    // `Box<[T]>` single-owner heap array (issue #351): `name` is "Box" and
+    // `type_arg` holds the element type name. Appended to preserve the
+    // meaning of existing positional aggregate initializers.
+    bool is_box = false;
+
     // Typestate arguments (`File<Open>`, issue #263): the state names in
     // angle brackets after a nominal type. Mirrors `type_arg` (which keeps
     // the first argument for the Vec/Phys generic machinery); the type
@@ -573,9 +578,23 @@ struct RefArgExpr
     return name == "addr_of";
 }
 
+/** @brief True if `name` is a Box builtin (`box_ok`/`box_free`, issue #351). */
+[[nodiscard]] inline bool is_box_builtin_name(std::string_view name)
+{
+    return name == "box_ok" || name == "box_free";
+}
+
 /**
  * @brief A general expression node with id, span and variant payload.
  */
+struct BoxNewExpr
+{
+    // Element type name as spelled in source ("Int"/"U8"/"U16"/"U32"/"U64").
+    std::string_view element_name;
+    std::unique_ptr<Expr> length;
+    std::unique_ptr<Expr> initial;
+};
+
 struct Expr
 {
     std::size_t id = 0;
@@ -584,7 +603,7 @@ struct Expr
                  CallExpr, MemberExpr, GroupExpr, ScopedNameExpr, StructLiteralExpr, PhysExpr,
                  PhysReadExpr, PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr,
                  RuntimePhysWriteExpr, AddrOfExpr, IndexExpr, ArrayLiteralExpr,
-                 RefArgExpr>
+                 RefArgExpr, BoxNewExpr>
         node;
 };
 

@@ -289,6 +289,9 @@ class Emitter
         Span span);
     void emit_expr_node(const curlee::parser::AddrOfExpr&, Span span);
     void emit_expr_node(const curlee::parser::RefArgExpr& expr, Span span);
+    void emit_expr_node(const curlee::parser::BoxNewExpr& expr, Span span);
+    bool try_emit_box_call(std::string_view callee, const CallExpr& expr,
+        Span span);
     void emit_expr_node(const curlee::parser::IndexExpr& expr, Span span);
     void emit_expr_node(const curlee::parser::ArrayLiteralExpr&, Span span);
 };

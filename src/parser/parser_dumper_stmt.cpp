@@ -229,6 +229,11 @@ void Dumper::dump_type(const TypeName& t)
         out_ << "cap " << t.name;
         return;
     }
+    if (t.is_box)
+    {
+        out_ << "Box<[" << *t.type_arg << "]>";
+        return;
+    }
     if (t.is_slice)
     {
         out_ << "[" << t.name << "]";

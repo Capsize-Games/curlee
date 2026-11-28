@@ -1,0 +1,11 @@
+// A Box binding does not exist after its block ends.
+// expect: fail
+// error: unknown name 'b'
+
+fn main() -> Int {
+  {
+    let b: Box<[Int]> = box_new::<Int>(1, 1);
+    box_free(b);
+  }
+  return len(b);
+}

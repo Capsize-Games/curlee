@@ -737,6 +737,22 @@ class Verifier
 
     std::optional<TypeKind> supported_type(const curlee::parser::TypeName& name)
     {
+        if (name.is_box)
+        {
+            const auto elem = name.type_arg.has_value()
+                                  ? curlee::types::core_type_from_name(*name.type_arg)
+                                  : std::nullopt;
+            if (!elem.has_value() || !curlee::types::is_box_element_kind(elem->kind))
+            {
+                diags_.push_back(error_at(
+                    name.span, "Box element type '" +
+                                   std::string(name.type_arg.value_or("")) +
+                                   "' is not supported (expected Int, U8, U16, "
+                                   "U32, or U64)"));
+                return std::nullopt;
+            }
+            return TypeKind::Box;
+        }
         // Arrays are local bindings or reference parameters; slices are
         // read-only reference parameters. This function
         // reads the length/slice metadata itself to fill in
@@ -1725,6 +1741,137 @@ class Verifier
                                                .binding_id = binding_id});
         facts_.push_back(length >= 0);
         facts_.push_back(length <= int64_max_expr());
+    }
+
+    // Declare a Box<[T]> owner (issue #351): an array-sort term plus a
+    // length that is the requested length on allocation success and zero
+    // on failure, tied together through the `box_ok` flag. Z3 only ever
+    // sees bindings the pre-Z3 ownership pass proved live.
+    z3::expr declare_box_array_var(std::string_view name, TypeKind elem_kind,
+                                   std::optional<z3::expr> requested_len = std::nullopt)
+    {
+        const std::uint64_t binding_id = fresh_counter_++;
+        auto& ctx = solver_.context();
+        const z3::expr ok =
+            ctx.bool_const(("box_ok_" + std::to_string(binding_id)).c_str());
+        z3::expr actual_len = ctx.int_val(0);
+        if (requested_len.has_value())
+        {
+            actual_len = z3::ite(ok, *requested_len, ctx.int_val(0));
+        }
+        else
+        {
+            const z3::expr raw =
+                ctx.int_const(("box_len_" + std::to_string(binding_id)).c_str());
+            facts_.push_back(raw >= 0);
+            facts_.push_back(raw <= int64_max_expr());
+            actual_len = z3::ite(ok, raw, ctx.int_val(0));
+        }
+        const z3::expr term = fresh_array_symbol_with_id(name, binding_id, elem_kind);
+        lower_ctx_.array_vars.insert_or_assign(name, term);
+        array_meta_.insert_or_assign(
+            name, ArrayMeta{.elem_kind = elem_kind,
+                            .len = 0,
+                            .symbolic_len = actual_len,
+                            .binding_id = binding_id,
+                            .is_box = true,
+                            .box_ok = ok});
+        return term;
+    }
+
+    // Bind `name` to the Box produced by `value` (issue #351): a literal
+    // allocation, a move of a live owner (region identity is retained),
+    // or a call returning a fresh owner.
+    void bind_box_from_value(std::string_view name, const Expr& value, TypeKind elem_kind)
+    {
+        check_expr_for_calls(value);
+        const Expr* cur = &value;
+        while (const auto* g = std::get_if<curlee::parser::GroupExpr>(&cur->node))
+        {
+            cur = g->inner.get();
+        }
+        if (const auto* box_new = std::get_if<curlee::parser::BoxNewExpr>(&cur->node);
+            box_new != nullptr)
+        {
+            std::optional<z3::expr> requested;
+            std::optional<ExprValue> init_value;
+            if (box_new->length != nullptr)
+            {
+                auto lowered = lower_expr(*box_new->length);
+                if (std::holds_alternative<Diagnostic>(lowered))
+                {
+                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                }
+                else
+                {
+                    requested = std::get<ExprValue>(lowered).expr;
+                }
+            }
+            if (box_new->initial != nullptr)
+            {
+                auto lowered = lower_expr(*box_new->initial);
+                if (std::holds_alternative<Diagnostic>(lowered))
+                {
+                    diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+                }
+                else
+                {
+                    init_value = std::get<ExprValue>(std::move(lowered));
+                }
+            }
+            const z3::expr term = declare_box_array_var(name, elem_kind, requested);
+            if (init_value.has_value() && init_value->kind == TypeKind::Int &&
+                is_widening_unsigned(elem_kind))
+            {
+                check_narrowing_store(value.span, name, init_value->expr, elem_kind);
+            }
+            // Success implies every element equals the initial value:
+            // exact per-slot facts for a literal length up to 64, the
+            // same bound the fixed-array repeat model uses.
+            std::int64_t literal_len = 0;
+            if (requested.has_value() && requested->is_numeral_i64(literal_len) &&
+                literal_len >= 0 && literal_len <= 64 && init_value.has_value() &&
+                init_value->is_literal && init_value->kind == TypeKind::Int)
+            {
+                auto& zctx = solver_.context();
+                for (std::int64_t k = 0; k < literal_len; ++k)
+                {
+                    const z3::expr idx = zctx.int_val(std::to_string(k).c_str());
+                    facts_.push_back(z3::select(term, idx) == init_value->expr);
+                }
+            }
+            return;
+        }
+        if (const auto* src = std::get_if<NameExpr>(&cur->node); src != nullptr)
+        {
+            const auto meta = array_meta_.find(src->name);
+            const auto term = lower_ctx_.array_vars.find(src->name);
+            if (meta != array_meta_.end() && meta->second.is_box &&
+                term != lower_ctx_.array_vars.end() && src->name != name)
+            {
+                ArrayMeta moved = meta->second;
+                const z3::expr moved_term = term->second;
+                array_meta_.erase(meta);
+                lower_ctx_.array_vars.erase(term);
+                array_meta_.insert_or_assign(name, std::move(moved));
+                lower_ctx_.array_vars.insert_or_assign(name, moved_term);
+                return;
+            }
+        }
+        declare_box_array_var(name, elem_kind);
+    }
+
+    void check_box_let(const LetStmt& s)
+    {
+        const auto elem = s.type.type_arg.has_value()
+                              ? curlee::types::core_type_from_name(*s.type.type_arg)
+                              : std::nullopt;
+        if (!elem.has_value() || !curlee::types::is_box_element_kind(elem->kind))
+        {
+            check_expr_for_calls(s.value);
+            return;
+        }
+        bind_box_from_value(s.name, s.value, elem->kind);
     }
 
     // Struct-array counterpart of declare_array_var: one
@@ -4694,11 +4841,43 @@ class Verifier
                     return ExprValue{addr_of_const(target_name->name, meta_it->second.binding_id),
                                      TypeKind::Int, false}; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
                 }
+                else if constexpr (std::is_same_v<Node, curlee::parser::BoxNewExpr>)
+                {
+                    // A Box allocation is an owner, not a scalar solver
+                    // value; lets/assignments/returns bind it through
+                    // bind_box_from_value instead of lowering it here.
+                    return error_at(e.span, "Box allocation cannot be used as a "
+                                            "scalar verification value");
+                }
                 else if constexpr (std::is_same_v<Node, CallExpr>) // GCOVR_EXCL_LINE: non-code line
                 {
                     if (node.callee != nullptr) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                     {
                         const auto* name = std::get_if<NameExpr>(&node.callee->node);
+                        if (name != nullptr && name->name == "box_ok")
+                        {
+                            if (node.args.size() != 1)
+                            {
+                                return error_at(e.span, "box_ok expects exactly one argument");
+                            }
+                            const auto* arg_name =
+                                std::get_if<NameExpr>(&node.args[0].node);
+                            if (arg_name == nullptr)
+                            {
+                                return error_at(e.span, "box_ok expects a Box binding name");
+                            }
+                            const auto meta = array_meta_.find(arg_name->name);
+                            if (meta == array_meta_.end() || !meta->second.box_ok.has_value())
+                            {
+                                return error_at(e.span, "box_ok expects a Box<[T]> binding");
+                            }
+                            return ExprValue{*meta->second.box_ok, TypeKind::Bool, false};
+                        }
+                        if (name != nullptr && name->name == "box_free")
+                        {
+                            return ExprValue{solver_.context().bool_val(true), TypeKind::Unit,
+                                             false};
+                        }
                         if (name != nullptr && name->name == "len") // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                         {
                             if (node.args.size() != 1) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -5626,7 +5805,8 @@ class Verifier
     {
         return k == TypeKind::Int || k == TypeKind::Bool ||
                k == TypeKind::String || k == TypeKind::Struct ||
-               k == TypeKind::Enum || k == TypeKind::Array;
+               k == TypeKind::Enum || k == TypeKind::Array ||
+               k == TypeKind::Box;
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -5685,11 +5865,11 @@ class Verifier
                                      fields); // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
             return true; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
         }
-        if (param_kind == TypeKind::Array)
+        if (param_kind == TypeKind::Array || param_kind == TypeKind::Box)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         {
-      // A `&a` / `&mut a` argument has no scalar value; the
-            // placeholder keeps `arg_exprs` aligned with
+      // A `&a` / `&mut a` or by-value Box argument has no scalar value;
+            // the placeholder keeps `arg_exprs` aligned with the params.
         // GCOVR_EXCL_STOP
             arg_exprs.push_back(solver_.context().bool_val(true));
             return true;
@@ -6391,6 +6571,16 @@ class Verifier
             if (sig.param_array_info[i].has_value() && ref != nullptr) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
                 bind(sig.decl->params[i].name, ref->name);
+            }
+            // A by-value Box argument moves the caller's owner into the
+            // callee's contract view (issue #351): same region identity.
+            if (i < sig.params.size() && sig.params[i] == TypeKind::Box)
+            {
+                if (const auto* moved = std::get_if<NameExpr>(&call.args[i].node);
+                    moved != nullptr)
+                {
+                    bind(sig.decl->params[i].name, moved->name);
+                }
             }
         }
         ctx.array_meta = &metas; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -7552,6 +7742,59 @@ class Verifier
         drain_pending_float_obligations(span); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
     }
 
+    // A Box-typed return (issue #351): `result` in ensures aliases the
+    // returned owner's region (a moved name) or a fresh allocation model.
+    void check_box_return(const ReturnStmt& s, Span span, const Function* func)
+    {
+        walk_expr_for_obligations(*s.value);
+        if (func->ensures.empty())
+        {
+            drain_pending_float_obligations(span);
+            return;
+        }
+        LoweringContext ensure_ctx = lower_ctx_;
+        std::unordered_map<std::string_view, ArrayMeta> metas = array_meta_;
+        const auto elem = func->return_type.has_value() &&
+                                  func->return_type->type_arg.has_value()
+                              ? curlee::types::core_type_from_name(*func->return_type->type_arg)
+                              : std::nullopt;
+        const TypeKind elem_kind = elem.has_value() ? elem->kind : TypeKind::Int;
+        bool bound = false;
+        if (const auto* name = std::get_if<NameExpr>(&s.value->node); name != nullptr)
+        {
+            const auto meta = metas.find(name->name);
+            const auto term = lower_ctx_.array_vars.find(name->name);
+            if (meta != metas.end() && term != lower_ctx_.array_vars.end())
+            {
+                metas.insert_or_assign("result", meta->second);
+                ensure_ctx.array_vars.insert_or_assign("result", term->second);
+                bound = true;
+            }
+        }
+        if (!bound)
+        {
+            const std::uint64_t binding_id = fresh_counter_++;
+            auto& zctx = solver_.context();
+            const z3::expr ok =
+                zctx.bool_const(("box_ok_" + std::to_string(binding_id)).c_str());
+            const z3::expr raw =
+                zctx.int_const(("box_len_" + std::to_string(binding_id)).c_str());
+            facts_.push_back(raw >= 0);
+            const z3::expr term = fresh_array_symbol_with_id("result", binding_id, elem_kind);
+            metas.insert_or_assign(
+                "result", ArrayMeta{.elem_kind = elem_kind,
+                                    .len = 0,
+                                    .symbolic_len = z3::ite(ok, raw, zctx.int_val(0)),
+                                    .binding_id = binding_id,
+                                    .is_box = true,
+                                    .box_ok = ok});
+            ensure_ctx.array_vars.insert_or_assign("result", term);
+        }
+        ensure_ctx.array_meta = &metas;
+        check_ensures_clauses(func->ensures, ensure_ctx, {});
+        drain_pending_float_obligations(span);
+    }
+
     void check_return(const ReturnStmt& s, Span span, TypeKind expected_return)
     {
         if (!current_function_.has_value())
@@ -7578,6 +7821,11 @@ class Verifier
         }
 
         const auto* func = current_function_->decl;
+        if (expected_return == TypeKind::Box && func != nullptr)
+        {
+            check_box_return(s, span, func);
+            return;
+        }
         if (func == nullptr || func->ensures.empty())
         {
             // A return expression still carries local
@@ -8217,6 +8465,12 @@ class Verifier
             state_vars_.insert_or_assign(s.name, *st);
         }
 
+        if (s.type.is_box)
+        {
+            check_box_let(s);
+            return;
+        }
+
         // Fixed-size arrays (issue #278): model as Z3
         if (s.type.is_array())
         {
@@ -8686,6 +8940,16 @@ class Verifier
         // facts referencing it (e.g. a loop `decreases`
         // the assignment) stay valid and the post-mutation
         // re-check is non-vacuous.
+        // A Box assignment target is rebound to the moved/allocated
+        // owner (issue #351); the ownership pass already proved the
+        // target was consumed and the source moves exactly once.
+        if (const auto meta = array_meta_.find(s.name);
+            meta != array_meta_.end() && meta->second.is_box)
+        {
+            bind_box_from_value(s.name, s.value, meta->second.elem_kind);
+            return;
+        }
+
         std::optional<z3::expr> rhs_call_result;
         float_signature_call_seen_ = false; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         check_expr_for_calls(s.value, &rhs_call_result);
@@ -8922,7 +9186,14 @@ class Verifier
         {
             return; // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
         }
-        check_array_index_bounds(span, s.name, idx.expr, meta.len); // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
+        if (meta.symbolic_len.has_value())
+        {
+            check_array_index_bounds(span, s.name, idx.expr, *meta.symbolic_len);
+        }
+        else
+        {
+            check_array_index_bounds(span, s.name, idx.expr, meta.len); // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
+        }
 
         auto val_res = lower_expr(s.value); // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
         if (std::holds_alternative<Diagnostic>(val_res))
@@ -11122,6 +11393,18 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             // callee's OWN single verification pass a particular caller's
             // array content).
             // GCOVR_EXCL_STOP
+            if (param_kind == TypeKind::Box)
+            {
+                const auto elem = param.type.type_arg.has_value()
+                                      ? curlee::types::core_type_from_name(*param.type.type_arg)
+                                      : std::nullopt;
+                if (elem.has_value())
+                {
+                    declare_box_array_var(param.name, elem->kind);
+                }
+                continue;
+            }
+
             if (param_kind == TypeKind::Array)
             {
                 const auto& info = sig_it->second.param_array_info[i];

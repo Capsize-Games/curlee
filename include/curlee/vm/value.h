@@ -216,6 +216,10 @@ struct ArrayValue // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     // ValueKind::Int; float elements as ValueKind::F32/F64 (issue #310).
     std::string element_name; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     std::vector<Value> items;
+    // Box<[T]> allocation success (issue #351): true for ordinary arrays
+    // and successful (including zero-length) Box allocations, false only
+    // for a failed Box allocation, which has no accessible elements.
+    bool box_ok = true;
 };
 inline Value Value::array_v(std::string element_name, std::vector<Value> items) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 {
@@ -309,7 +313,8 @@ inline bool operator==(const Value& a, const Value& b)
             return a.array_value == nullptr && b.array_value == nullptr;
         }
         return a.array_value->element_name == b.array_value->element_name &&
-               a.array_value->items == b.array_value->items;
+               a.array_value->items == b.array_value->items &&
+               a.array_value->box_ok == b.array_value->box_ok;
     case ValueKind::F32:
     case ValueKind::F64:
         // IEEE: -0.0 == 0.0 is true; NaN != NaN is true (C's == is the

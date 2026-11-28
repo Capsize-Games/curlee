@@ -1,0 +1,9 @@
+// Reading an owner after box_free is an ownership type error.
+// expect: fail
+// error: use of Box 'b' after it has been moved or freed
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 1);
+  box_free(b);
+  return b[0];
+}

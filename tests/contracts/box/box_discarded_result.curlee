@@ -1,0 +1,8 @@
+// Discarding an owning allocation result leaves it unconsumed.
+// expect: fail
+// error: discarded Box
+
+fn main() -> Int {
+  box_new::<Int>(1, 0);
+  return 0;
+}

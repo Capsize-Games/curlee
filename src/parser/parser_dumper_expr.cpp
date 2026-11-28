@@ -192,6 +192,15 @@ void Dumper::dump_expr_node(const RefArgExpr& e)
     out_ << "&" << (e.is_mut ? "mut " : "") << e.name;
 }
 
+void Dumper::dump_expr_node(const BoxNewExpr& e)
+{
+    out_ << "box_new::<" << e.element_name << ">(";
+    dump_expr(*e.length);
+    out_ << ", ";
+    dump_expr(*e.initial);
+    out_ << ")";
+}
+
 void Dumper::dump_pred(const Pred& p)
 {
     std::visit([&](const auto& node) { dump_pred_node(node); }, p.node);
