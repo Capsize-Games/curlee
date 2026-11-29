@@ -1307,6 +1307,17 @@ class Verifier
                 return false;
             }
             sig.params.push_back(*param_t); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+            // Capability identity (issue #345 phase 3): the proof
+            // model erases `cap` parameters to Unit, but confinement
+            // still needs the declared authority at call boundaries.
+            if (p.type.is_capability)
+            {
+                sig.param_cap_names.emplace_back(p.type.name);
+            }
+            else
+            {
+                sig.param_cap_names.emplace_back();
+            }
             sig.param_array_info.push_back(ref_array_info(p.type));
             if (p.type.is_ref && !sig.param_array_info.back().has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
@@ -6927,6 +6938,56 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
     }
 
+    // Capability confinement across units (issue #345 phase 3): a
+    // call transfers the callee's declared `cap` parameters, so the
+    // caller must hold each one as its own `cap` parameter. The type
+    // checker enforces this structurally for well-typed programs; the
+    // verifier re-validates the boundary so a bypassed front-end check
+    // still fails closed here instead of exercising unheld authority.
+    void check_capability_transfer(const CallExpr& call,
+                                   const FunctionSig& sig)
+    {
+        const bool transfers = std::any_of(
+            sig.param_cap_names.begin(), sig.param_cap_names.end(),
+            [](const std::string& name) { return !name.empty(); });
+        if (!transfers)
+        {
+            return;
+        }
+        if (!current_function_.has_value() ||
+            current_function_->decl == nullptr)
+        {
+            return;
+        }
+        const Function& caller = *current_function_->decl;
+        for (const auto& name : sig.param_cap_names)
+        {
+            if (name.empty())
+            {
+                continue;
+            }
+            const bool held = std::any_of(
+                caller.params.begin(), caller.params.end(),
+                [&](const Function::Param& p) {
+                    return p.type.is_capability &&
+                           p.type.name == name;
+                });
+            if (!held)
+            {
+                diags_.push_back(
+                    error_at(call.callee->span,
+                             "call to '" +
+                                 std::string(sig.decl->name) +
+                                 "' transfers capability '" + name +
+                                 "' that function '" +
+                                 std::string(caller.name) +
+                                 "' does not hold (add a parameter "
+                                 "of type cap " +
+                                 name + ")"));
+            }
+        }
+    }
+
     void check_call(const CallExpr& call, std::optional<z3::expr>* out_result = nullptr)
     {
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -6978,6 +7039,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
 
         // GCOVR_EXCL_STOP
         callee_sig = &sig; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        check_capability_transfer(call, sig);
 
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
