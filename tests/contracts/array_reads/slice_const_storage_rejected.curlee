@@ -1,6 +1,6 @@
 // Const declarations cannot store a length-symbolic slice.
 // expect: fail
-// error: slices are only supported as read-only function parameters
+// error: slices are only supported as function parameters
 
 const values: [Int] = [0; 1];
 

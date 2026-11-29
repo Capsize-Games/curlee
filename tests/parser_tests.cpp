@@ -943,7 +943,7 @@ fn main() -> Unit {
     }
 
     // The dumper preserves the mutability marker on a mutable slice type,
-    // even though the type checker rejects mutable slices in this profile.
+    // which the type checker accepts as a mutable slice parameter.
     {
         const std::string src =
             "fn inspect(values: &mut [Int]) -> Int { return 0; }\n";

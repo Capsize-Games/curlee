@@ -1,0 +1,27 @@
+// A `&mut [T]` slice parameter carries the same length symbol as `&[T]`;
+// element writes require the same `0 <= i < len(values)` proof, and a
+// write through a forwarded slice is visible to the forwarder through the
+// callee's `ensures`. The caller observes the write after the call.
+// expect: pass
+// run: result 12
+
+fn set_slot(values: &mut [Int], i: Int) -> Unit
+  [ requires 0 <= i && i < len(values);
+    ensures values[i] == 9; ]
+{
+  values[i] = 9;
+}
+
+fn set_forwarded(values: &mut [Int], i: Int) -> Int
+  [ requires 0 <= i && i < len(values);
+    ensures result == 9 + len(values); ]
+{
+  set_slot(&mut values, i);
+  return values[i] + len(values);
+}
+
+fn main() -> Int {
+  let a: [Int; 3] = [7, 7, 7];
+  let r: Int = set_forwarded(&mut a, 1);
+  return r + a[1] - 9;
+}

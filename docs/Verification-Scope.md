@@ -31,7 +31,7 @@ production integration has shipped.
 | Integer and Boolean predicates | Supported operators and type limits are listed in the syntax reference. | [Syntax](Language-Syntax.md) |
 | Bounded universal predicates | `forall v in lo..hi: p` ranges over the half-open interval; it is bounded, not unrestricted first-order quantification. | [Contract language](contract-language.md) |
 | Array reads | Reads in contracts require a proof of `0 <= index < length`. Static-array invariants and frame clauses provide the documented state reasoning. | [Contract language](contract-language.md) |
-| Read-only slices and `len()` | A `&[T]` parameter binds a fresh symbolic length; a fixed `[T; N]` argument adds `len(param) == N`. Reads require `0 <= i < len(a)` proved in Z3, and `len(x)` in contracts is that same symbol. Mutable/stored slices and slicing expressions are rejected. | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee` |
+| Slices and `len()` | A `&[T]` or `&mut [T]` parameter binds a fresh symbolic length; a fixed `[T; N]` argument adds `len(param) == N` (a `&mut [T]` parameter needs a `&mut` argument). Reads — and, for `&mut [T]`, writes — require `0 <= i < len(a)` proved in Z3, and `len(x)` in contracts is that same symbol. After a call that takes a `&mut` view, the caller's array is rebound to a fresh symbol with the same length, so later bounds still prove while stale element facts are forgotten. Stored slices and slicing expressions are rejected. | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee` |
 | Single-owner `Box<[T]>` (issue #351) | Scalar `Box<[Int]>`/`U8`/`U16`/`U32`/`U64` owners from `box_new::<T>(len, init)`: a pre-Z3 ownership pass in the type checker makes use-after-move/free, double move/free, discarded owners, branch-join mismatches, loop back-edge changes, and live owners at scope exit type errors before Z3 runs. The verifier models each live owner with a length that is the requested length when `box_ok` holds and zero otherwise; element reads/writes carry the slice bounds obligation against that length, and `len`/`box_ok` are usable in `requires`/`ensures`: the flag is assumed in the body and discharged at calls, so a fresh owner from a Box-returning call cannot satisfy `requires box_ok` until guarded. Runs on the VM and in freestanding C (issues #353/#354): both use bounded allocation, failed allocations are consumable owners with `box_ok == false` and length 0, and the generated C lowers owners to descriptors over a 1 MiB / 64-slot first-fit arena whose accesses validate slot, generation and bounds at runtime. Stored/nested/extern/ghost Box, `&mut` Box borrows, and Box contract inheritance into a caller's fresh owner are rejected or unmodelled (fail closed). | [Heap temporal design](../plans/heap-temporal-design.md), `tests/contracts/box/*.curlee` |
 | Immutable `ingest` constants | An `ingest`-initialised `static` array no construct can write contributes its exact per-element values at constant indices; all other statics keep the #287 opacity. | [Contract language](contract-language.md) |
 | Ghost functions | A limited single-return expression can be expanded in contracts; other ghost calls do not reveal their body to callers. | [Contract language](contract-language.md) |
@@ -169,7 +169,7 @@ implied.
   known across the call.
 - Dynamically sized arrays, general pointer arithmetic, and unrestricted heap reasoning
   are outside the documented fragment. Fixed-size arrays have per-access
-  bounds obligations. Read-only `&[T]` slice parameters are the one
+  bounds obligations. `&[T]` and `&mut [T]` slice parameters are the one
   length-symbolic exception: they borrow a fixed array, never allocate, and
   carry no ownership or temporal guarantee. The one checked-pointer
   exception is a dereference of an `addr_of`-derived address through the
@@ -280,9 +280,9 @@ pins each boundary with a rejection fixture (issue #244).
   is expanded in place; any other ghost call stays an uninterpreted
   function symbol that proves nothing about its arguments.
 - Array reads in contracts require a proof of `0 <= index < length`
-  wherever the read is evaluated; for a `&[T]` slice the length is the
-  parameter's symbolic `len()` symbol, bound to the argument's fixed `N` at
-  each call. Reads are rejected in `fuel` bounds,
+  wherever the read is evaluated; for a `&[T]` or `&mut [T]` slice the
+  length is the parameter's symbolic `len()` symbol, bound to the
+  argument's fixed `N` at each call. Reads are rejected in `fuel` bounds,
   `where` refinements and `ghost let`. Scalar statics cannot appear in
   contracts, enum values cannot be read, and an array-of-structs element
   (`ps[0].x` or `ps[0]`) cannot be read.

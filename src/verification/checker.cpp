@@ -976,7 +976,7 @@ class Verifier
             return TypeKind::Box;
         }
         // Arrays are local bindings or reference parameters; slices are
-        // read-only reference parameters. This function
+        // reference parameters. This function
         // reads the length/slice metadata itself to fill in
         // FunctionSig::param_array_info; this function
         // scalar TypeKind used by the pre-existing Int/Bool-only checks.
@@ -1249,7 +1249,7 @@ class Verifier
         const bool scalar_elem = // GCOVR_EXCL_LINE: runs L1186 x75
             elem.has_value() && is_array_element_kind(elem->kind);
         const bool valid_shape = // GCOVR_EXCL_LINE: non-code line
-            (type_name.is_slice && !type_name.is_mut) || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            type_name.is_slice || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             (!type_name.is_slice && len.has_value() && *len > 0); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         if (!(struct_elem || scalar_elem) || !valid_shape)
         {
@@ -1906,7 +1906,8 @@ class Verifier
                            std::uint64_t len,
                            IngestBounds ingest_bounds = std::nullopt,
                            ConstValues const_values = std::nullopt,
-                           bool global = false)
+                           bool global = false,
+                           std::optional<z3::expr> symbolic_len = std::nullopt)
     {
         const std::uint64_t binding_id = fresh_counter_++;
         lower_ctx_.array_vars.insert_or_assign(
@@ -1914,6 +1915,7 @@ class Verifier
         array_meta_.insert_or_assign(name, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                      ArrayMeta{.elem_kind = elem_kind, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                                .len = len, // GCOVR_EXCL_LINE: non-code line
+                                               .symbolic_len = symbolic_len, // GCOVR_EXCL_LINE: non-code line
                   .binding_id = binding_id, // GCOVR_EXCL_LINE: same stmt L1678
                                                .ingest_bounds = ingest_bounds, // GCOVR_EXCL_LINE: non-code line
               .const_values = const_values, // GCOVR_EXCL_LINE: same stmt L1678
@@ -6921,9 +6923,13 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 havoc_struct_array(ref_arg->name); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
                 continue; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
             }
+            // A forwarded slice keeps its symbolic length across the
+            // havoc: only the elements are forgotten, so a later
+            // `len()` or bound still proves against the same symbol.
             declare_array_var(ref_arg->name, meta_it->second.elem_kind, // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
                               meta_it->second.len, std::nullopt, std::nullopt, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                              meta_it->second.global);
+                              meta_it->second.global,
+                              meta_it->second.symbolic_len);
         }
     }
 

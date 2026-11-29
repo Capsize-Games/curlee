@@ -165,14 +165,16 @@ a scalar static kept its value the same way.
 
 ## Array elements in contracts
 
-A read-only slice parameter `a: &[T]` can also be read with `a[index]`, and
-`len(a)` names its symbolic length in bodies and contracts. A fixed
-`[T; N]` argument binds that length to `N` at the call; a forwarded slice
-keeps its caller's length. Reads must prove `0 <= index < len(a)` — an
-unbounded symbolic index, `a[len(a)]`, or `a[-1]` fails with an
+A slice parameter `a: &[T]` can be read with `a[index]`, and a mutable
+slice parameter `a: &mut [T]` can additionally be written with
+`a[index] = v;`. `len(a)` names its symbolic length in bodies and
+contracts. A fixed `[T; N]` argument binds that length to `N` at the call
+(a `&mut [T]` parameter needs a `&mut` argument); a forwarded slice keeps
+its caller's length. Reads and writes must prove `0 <= index < len(a)` —
+an unbounded symbolic index, `a[len(a)]`, or `a[-1]` fails with an
 out-of-bounds error. `len(x)` requires an array or slice binding name.
-Slices are read-only and parameter-only; writes, `&mut [T]`, stored slices,
-and `a[lo..hi]` slicing expressions are rejected (issue #339 phase 1).
+Slices are parameter-only; stored slices and `a[lo..hi]` slicing
+expressions are rejected (issues #339 phase 1, #350).
 
 Over a `Box<[T]>` parameter, `len(b)` is its actual length and `box_ok(b)`
 reports allocation success, in bodies and in `requires`/`ensures`. A

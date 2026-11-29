@@ -853,10 +853,10 @@ class Checker
         }
         if (name.is_slice) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         {
-            if (!name.is_ref || name.is_mut)
+            if (!name.is_ref)
             {
                 error_at(name.span,
-                         "only read-only slice parameters ('&[T]') are supported");
+                         "only slice parameters ('&[T]' or '&mut [T]') are supported");
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
             const auto elem = core_type_from_name(name.name);
@@ -882,7 +882,7 @@ class Checker
                         .element_name = name.name, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .array_len = std::nullopt, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .is_ref = true,
-                        .is_mut = false,
+                        .is_mut = name.is_mut,
                         .is_slice = true}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
         // Fixed-size array type `[T; N]` (issues #278, #310): T must be a
@@ -6039,7 +6039,8 @@ class Checker
                 sig.params[i].is_slice && arg_t->kind == TypeKind::Array && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
                 arg_t->is_ref && // GCOVR_EXCL_BR_LINE: r8 shadowed: NameExpr array rule rejects bare arrays and RefArgExpr always sets is_ref (see check_slice_arms)
                 arg_t->element_kind == sig.params[i].element_kind && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
-                arg_t->element_name == sig.params[i].element_name;
+                arg_t->element_name == sig.params[i].element_name &&
+                (!sig.params[i].is_mut || arg_t->is_mut);
             if (*arg_t != sig.params[i] && !slice_coercion &&
                 !widens_to_int(arg_t->kind, sig.params[i].kind))
             {
