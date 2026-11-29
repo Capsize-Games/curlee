@@ -794,8 +794,8 @@ static void check_ptr_provenance()
         seed_eq_base(v, "pa", base + 16);
         curlee::parser::ExprStmt stmt;
         stmt.expr = mk(curlee::parser::RuntimePhysWriteExpr{.op = "phys_write_u8",
-                                                            .addr = std::make_unique<Expr>(bin(TK::Plus, name_p("pa"), int_p("0"))),
-                                                            .value = int_p("1")});
+            .addr = std::make_unique<Expr>(bin(TK::Plus, name_p("pa"), int_p("0"))),
+            .value = int_p("1")});
         v.check_stmt_node(stmt, s, TKind::Unit);
         check(v.diags_.size() == 1, "r13m prov stmt once");
         check(v.diags_.back().message.find(
@@ -812,8 +812,8 @@ static void check_ptr_provenance()
         seed_eq_base(v, "pa", base + 16);
         curlee::parser::ExprStmt stmt;
         stmt.expr = mk(curlee::parser::RuntimePhysWriteExpr{.op = "phys_write_u8",
-                                                            .addr = std::make_unique<Expr>(bin(TK::Plus, name_p("pa"), int_p("0"))),
-                                                            .value = int_p("1")});
+            .addr = std::make_unique<Expr>(bin(TK::Plus, name_p("pa"), int_p("0"))),
+            .value = int_p("1")});
         v.check_stmt_node(stmt, s, TKind::Unit);
         std::size_t oob_count = 0;
         for (const auto& d : v.diags_)
