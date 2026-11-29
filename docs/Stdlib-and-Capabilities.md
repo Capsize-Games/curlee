@@ -93,7 +93,7 @@ that restriction is enforced by the front-end/emitter, not by the capability gat
 - If a required capability value is not in scope, type checking fails with a precise-span error:
   - `missing capability value '<cap>' (add a parameter of type cap <cap>)`
 
-### Confinement rules (issue #345, phases 1-2)
+### Confinement rules (issue #345, phases 1-3)
 
 The isolation unit is a source module. Authority crosses a unit boundary
 only through an explicit `cap <name>` parameter or return type on the
@@ -121,11 +121,44 @@ Interface entries are parsed as `extern` signatures and inherit the
 same rule. Signatures without capabilities cross these boundaries
 freely; the rule stops authority, not calls.
 
-Per-unit capability allowlists, a checked target manifest mapping drivers
-and tenants to units, and default-deny cross-unit transfer policy remain
-future work under [issue #345](https://github.com/w4ffl35/curlee/issues/345).
-A single-address-space freestanding kernel has one hardware trust domain:
-source-level confinement is not hardware privilege separation.
+Cross-unit transfers are re-validated by the verifier (issue #345,
+phase 3): a call transfers the callee's declared `cap` parameters,
+so the caller must hold each one as its own `cap` parameter. The
+type checker enforces this structurally for well-typed programs; the
+verifier's transfer check fails closed on any program that reaches it
+without the held parameter:
+
+```curlee
+fn sink(n: Int, c: cap io.stdout) -> Unit { print(n); return; }
+fn main(p: cap io.stdout) -> Unit { sink(1, p); return; }  // holds: ok
+```
+
+A caller with no matching `cap` parameter is rejected at type check,
+and a program that bypasses the front end fails verification with
+`call to 'sink' transfers capability 'io.stdout' that function
+'<caller>' does not hold (add a parameter of type cap io.stdout)`.
+
+### Isolation-unit model (issue #345)
+
+- Unit: a source module. Authority crosses a unit boundary only
+  through explicit `cap` parameters or returns on the boundary
+  signature (confinement rules above).
+- Tenant (driver): the set of modules linked into one freestanding
+  image. Tenants share one address space and one hardware trust
+  domain: source-level confinement is not hardware privilege
+  separation.
+- Address region: a `phys[START..END]` (or port) range declared in a
+  `modifies` clause (issue #341). A driver touches only its declared
+  ranges; anything else is a verification error, so cross-tenant
+  physical access is always declared, never ambient.
+- Limits: per-unit capability allowlists, a checked target manifest
+  mapping drivers and tenants to units, and default-deny cross-unit
+  transfer policy remain future work under
+  [issue #345](https://github.com/w4ffl35/curlee/issues/345).
+  Host `--cap` grants are enforced for `curlee run` and bundles, but
+  `curlee build` (freestanding-c) does not check grants: a deployed
+  image's authority is whatever its signatures declare (recorded in
+  the [assurance registry](Assurance-Registry.md)).
 
 ### Runtime representation
 
