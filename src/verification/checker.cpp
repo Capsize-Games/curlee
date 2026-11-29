@@ -4121,6 +4121,11 @@ class Verifier
     void check_strict_overflow(const curlee::source::Span& span,
                                const z3::expr& overflow_possible)
     {
+        // Bound the query like other per-obligation checks: combined
+        // shift/div/mod facts can stall older solvers, and a timeout
+        // reports Unknown, which fails closed as a hard error below.
+        solver_.set_timeout_ms(5000);
+        const ScopeExit clear_timeout([this] { solver_.clear_timeout(); });
         solver_.push(); // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
         for (const auto& fact : facts_)
         {
@@ -4165,6 +4170,11 @@ class Verifier
         // Reached only when collecting: every call site guards on
         // `strict_overflow_enabled() || collecting_overflow_reliance()`,
         // so a disabled mode never reaches the solver query below.
+        // Bound the query like other per-obligation checks: combined
+        // shift/div/mod facts can stall older solvers, and a timeout
+        // reports Unknown, which correctly records reliance below.
+        solver_.set_timeout_ms(5000);
+        const ScopeExit clear_timeout([this] { solver_.clear_timeout(); });
         solver_.push();
         for (const auto& fact : facts_)
         {
