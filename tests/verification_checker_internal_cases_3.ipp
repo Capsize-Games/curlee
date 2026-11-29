@@ -366,7 +366,7 @@ static void check_checker_internal_case_012()
     {
         // int_literal_to_decimal: cover the empty, lowercase-hex,
         // invalid-digit, and no-digit arms directly.
-        using curlee::verification::int_literal_to_decimal;
+        using curlee::verification::checker_detail::int_literal_to_decimal;
         if (int_literal_to_decimal("").has_value())
         {
             fail("expected empty lexeme to not convert");
