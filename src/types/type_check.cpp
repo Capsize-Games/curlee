@@ -2501,9 +2501,20 @@ class Checker
         std::unordered_map<std::string_view, std::optional<std::size_t>> vars;
         std::vector<std::size_t> declared;
     };
+    struct BoxBorrow
+    {
+        std::size_t id = 0;
+        int state = 0;
+    };
     std::vector<BoxBinding> box_bindings_;
     std::vector<BoxScope> box_scopes_;
     std::vector<std::size_t> box_loop_depths_;
+    // Borrows (including len/box_ok queries and index uses) seen while
+    // walking expressions, with the binding state at that moment. Issue
+    // #339: a call checks the segment recorded for its own argument set
+    // so a borrow mixed with a move of the same owner is rejected
+    // regardless of argument order.
+    std::vector<BoxBorrow> box_borrows_;
 
     [[nodiscard]] std::optional<std::size_t> box_lookup(std::string_view name) const
     {
@@ -2537,6 +2548,27 @@ class Checker
         if (b.state != 1)
         {
             box_error_use(span, b);
+        }
+    }
+
+    void box_note_borrow(std::size_t id)
+    {
+        box_borrows_.push_back(
+            BoxBorrow{.id = id, .state = box_bindings_[id].state});
+    }
+
+    void box_check_call_borrows(Span span, std::size_t borrow_mark)
+    {
+        for (std::size_t k = borrow_mark; k < box_borrows_.size(); ++k)
+        {
+            const BoxBorrow& noted = box_borrows_[k];
+            if (box_bindings_[noted.id].state != noted.state)
+            {
+                error_at(span, "Box '" +
+                                   std::string(box_bindings_[noted.id].name) +
+                                   "' cannot be borrowed, indexed, or queried "
+                                   "in the same call that moves it");
+            }
         }
     }
 
@@ -2742,6 +2774,7 @@ class Checker
                     if (const auto id = box_lookup(bn->name); id.has_value())
                     {
                         box_require_live(*id, base->span);
+                        box_note_borrow(*id);
                         handled_base = true;
                     }
                 }
@@ -2761,6 +2794,7 @@ class Checker
             if (const auto id = box_lookup(ref->name); id.has_value())
             {
                 box_require_live(*id, cur->span);
+                box_note_borrow(*id);
             }
             return;
         }
@@ -2848,6 +2882,7 @@ class Checker
                     if (const auto id = box_lookup(an->name); id.has_value())
                     {
                         box_require_live(*id, call.args[0].span);
+                        box_note_borrow(*id);
                     }
                     return;
                 }
@@ -2878,6 +2913,7 @@ class Checker
                 sig = &it->second;
             }
         }
+        const std::size_t borrow_mark = box_borrows_.size();
         for (std::size_t i = 0; i < call.args.size(); ++i)
         {
             const bool box_param =
@@ -2901,6 +2937,7 @@ class Checker
             }
             box_walk_expr(call.args[i], false, false);
         }
+        box_check_call_borrows(span, borrow_mark);
         (void)move_position;
     }
 
@@ -3227,6 +3264,7 @@ class Checker
         box_bindings_.clear();
         box_scopes_.clear();
         box_loop_depths_.clear();
+        box_borrows_.clear();
         box_scopes_.push_back(BoxScope{});
         const auto sig = functions_.find(f.name);
         for (std::size_t i = 0; i < f.params.size(); ++i)

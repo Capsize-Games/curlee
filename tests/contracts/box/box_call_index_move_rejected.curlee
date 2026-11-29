@@ -1,0 +1,18 @@
+// Reading through an owner in the same call that moves it is rejected:
+// the read could run after the move under C argument evaluation order.
+// expect: fail
+// error: cannot be borrowed, indexed, or queried in the same call
+
+fn g(x: Int, o: Box<[Int]>) -> Int {
+  box_free(o);
+  return x;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(2, 5);
+  if (box_ok(b)) {
+    return g(b[0], b);
+  }
+  box_free(b);
+  return 0;
+}
