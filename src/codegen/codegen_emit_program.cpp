@@ -37,6 +37,46 @@ namespace curlee::codegen
         }
     }
 
+    void CEmitter::set_proven_int32_lets(
+        const std::vector<ProvenInt32Let>* lets)
+    {
+        if (lets == nullptr)
+        {
+            return;
+        }
+        for (const auto& entry : *lets)
+        {
+            narrowed_int32_lets_.emplace(entry.function, entry.span.start,
+                                         entry.span.end);
+        }
+    }
+
+    bool CEmitter::is_narrowed_int32(Span span) const
+    {
+        return narrowed_int32_lets_.count(
+                   {current_function_name_, span.start, span.end}) > 0;
+    }
+
+    void CEmitter::set_proven_int32_divmods(
+        const std::vector<ProvenInt32Divmod>* sites)
+    {
+        if (sites == nullptr)
+        {
+            return;
+        }
+        for (const auto& entry : *sites)
+        {
+            narrowed_int32_divmods_.emplace(entry.function, entry.span.start,
+                                            entry.span.end);
+        }
+    }
+
+    bool CEmitter::is_narrowed_divmod(Span span) const
+    {
+        return narrowed_int32_divmods_.count(
+                   {current_function_name_, span.start, span.end}) > 0;
+    }
+
     void CEmitter::reject_builtin_function_decls(const Program& program)
     {
         // Defense-in-depth: the front-end rejects user declarations of builtin
@@ -383,7 +423,7 @@ namespace curlee::codegen
             emit_port_io_helpers();
         }
         if (uses_bounds_guard || uses_nonneg_guard || uses_divmod_guard_ ||
-            uses_box)
+            uses_divmod_guard32_ || uses_box)
         {
             // `curlee_panic` is declared, not included: codegen.h documents
             // the emitted C's only dependency as <stdint.h>, and the
@@ -400,6 +440,10 @@ namespace curlee::codegen
         if (uses_divmod_guard_)
         {
             emit_divmod_guard_helper();
+        }
+        if (uses_divmod_guard32_)
+        {
+            emit_divmod_guard32_helper();
         }
         if (uses_bounds_guard)
         {

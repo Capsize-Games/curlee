@@ -70,6 +70,21 @@ namespace curlee::codegen
         writer_.newline();
     }
 
+    void CEmitter::emit_divmod_guard32_helper()
+    {
+        writer_.line(
+            "static inline int32_t curlee_divmod_guard32(int32_t lhs,");
+        writer_.line("    int32_t rhs, const char* msg, int is_mod)");
+        writer_.open_brace();
+        writer_.line("if (rhs == 0 || (lhs == INT32_MIN && rhs == -1))");
+        writer_.open_brace();
+        writer_.line("curlee_panic(msg);");
+        writer_.close_brace();
+        writer_.line("return is_mod ? lhs % rhs : lhs / rhs;");
+        writer_.close_brace();
+        writer_.newline();
+    }
+
     void CEmitter::emit_port_io_helpers()
     {
         writer_.line("/* x86 port I/O builtins (constant or let-bound-base + "
@@ -193,6 +208,20 @@ namespace curlee::codegen
             return is_mod ? "(" + lhs + " % " + rhs + ")"
                           : "(" + lhs + " / " + rhs + ")";
             // GCOVR_EXCL_BR_STOP
+        }
+        // Int32 narrowing (issue #358): a `/`/`%` whose operands the
+        // verifier proved stay in `int32_t` range lowers through the 32-bit
+        // guard variant on the i386 target, so a fully narrowed loop
+        // performs no 64-bit division at all. The operands already compute
+        // in 32-bit C (every Int leaf narrowed or is a C-`int` literal),
+        // which the verifier's use-site probe proved sound.
+        if (i386_target_ && is_narrowed_divmod(span))
+        {
+            uses_divmod_guard32_ = true;
+            const std::string msg = escape_c_string(
+                divmod_guard_message(current_function_name_, span, is_mod));
+            return divmod_guard_text(lhs, rhs, msg, is_mod,
+                                     "curlee_divmod_guard32");
         }
         uses_divmod_guard_ = true;
         const std::string msg = escape_c_string(

@@ -252,7 +252,18 @@ namespace curlee::codegen
 
     void CEmitter::emit_let_scalar(const LetStmt& stmt, Span span)
     {
-        const std::string c_type = c_type_for_type_name(stmt.type);
+        // Int32 narrowing (issue #358): an `Int` binding the verifier
+        // proved stays in `int32_t` range narrows its storage, but only for
+        // the i386 target, where 64-bit multiply/divide/modulo lower to
+        // libgcc-ABI helper calls. The proof covers every stored value and
+        // every 32-bit arithmetic use, so the narrowed program computes the
+        // same values; `int64_t` hosts (callers, returns, unproven bindings)
+        // convert implicitly and losslessly.
+        std::string c_type = c_type_for_type_name(stmt.type);
+        if (i386_target_ && stmt.type.name == "Int" && is_narrowed_int32(span))
+        {
+            c_type = "int32_t";
+        }
 
         // Record Phys<T> bindings so read()/write() on the name can lower to
         // the literal address deref.

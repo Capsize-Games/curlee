@@ -370,6 +370,39 @@ unconditionally (`ArrayValue::element_name` in `include/curlee/vm/value.h`)
 check already applies — so an accepted-but-unproven program's runtime
 behavior can never disagree between `run` and the emitted C's guard.
 
+## Int32 narrowing on the i386 target
+
+`Int` always lowers to `int64_t`, which is exact but costs real code on
+the 32-bit target (`-m32`): 64-bit multiply/divide/modulo lower to
+libgcc-ABI helper calls (see `scripts/measure_int64_32bit_cost.sh`). When
+the verifier proves a scalar `let x: Int` stays in the signed 32-bit range
+for every value it can hold, an i386 freestanding build emits `int32_t`
+storage for that binding instead — an internal codegen optimization only,
+invisible to verified semantics (`Int` is still 64-bit everywhere else,
+and x86-64 output is byte-identical with or without the proof).
+
+A binding narrows only when *every* store into it proves in range (the
+initializer and each reassignment, checked under the facts in force) *and*
+every inline 32-bit arithmetic use proves in range too: C promotes a mixed
+`int32_t`/`int64_t` operand pair to 64 bits, but an operation whose every
+operand is already 32-bit computes in 32 bits, so an unproven intermediate
+would wrap where the verified program does not. A use the probe cannot
+prove (or one checked under a contract-less loop's entry-only state, which
+proves just the first iteration) drops the mentioned bindings back to
+`int64_t` — silently, since this is an optimization probe, not an
+obligation. Hex literals past `INT32_MAX` are `unsigned` in C and poison
+the same way (they cannot promote); decimal literals past the range
+promote to `long` and are simply skipped.
+
+In practice this fires for loop bounds and induction variables whose
+range the desugared `for` invariants already establish (`__for_lo`,
+`__for_hi`, `i` in `for (i in 1..64)` narrow with no annotation), and for
+accumulators once a user invariant bounds them (`invariant 0 <= acc`
+with `invariant acc <= 100` narrows the whole loop). A `/`/`%` whose
+operands prove in range additionally lowers through the `int32_t`
+divisor-guard variant (`curlee_divmod_guard32`), so a fully narrowed loop
+performs no 64-bit division at all.
+
 ## Range facts and widening for U8/U16/U32
 
 Reading a `U8`/`U16`/`U32` value used to give the verifier nothing to work
