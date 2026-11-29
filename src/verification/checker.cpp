@@ -43,6 +43,7 @@ using checker_detail::direct_call_name;
 using checker_detail::has_signature_contracts;
 using checker_detail::reject_unsupported_signature_contract;
 using checker_detail::fits_unsigned_kind; using checker_detail::has_range_fact;
+using checker_detail::int_literal_to_decimal;
 using checker_detail::is_phys_address_literal;
 using checker_detail::is_plain_decimal_literal;
 using checker_detail::is_widening_unsigned;
@@ -110,77 +111,8 @@ Diagnostic note_at(Span span, std::string message)
     return d;
 }
 
-// Value of one digit character in `base`, or -1 when it is not a
-// digit of that base. Letters only count in hex.
-int digit_value(char ch, int base)
-{
-    if (ch >= '0' && ch <= '9') // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-    {
-        return ch - '0';
-    }
-    if (base == 16 && ch >= 'a' && ch <= 'f')
-    {
-        return ch - 'a' + 10;
-    }
-    if (base == 16 && ch >= 'A' && ch <= 'F') // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-    {
-        return ch - 'A' + 10;
-    }
-    return -1;
-}
-
-/**
- * @brief Convert an Int literal lexeme to a plain decimal numeral string.
- *
- * Accepts the two IntExpr lexeme forms the parser can produce: decimal
- * digits with optional '_' separators (IntLiteral) and hex literals
- * (0x.../0X...) with optional '_' separators (PhysAddrLiteral). Z3's numeral
- * parser accepts plain decimal numerals only — not '0x' prefixes or '_'
- * separators — so non-decimal lexemes must be converted before int_val().
- *
- * The conversion is arbitrary precision: unlike parse_port_literal (which
- * returns uint64_t and is used where ports are known to be 16-bit), this
- * never routes through a fixed-width integer, so lexemes at or above 2^64
- * (e.g. `0x1_0000_0000_0000_0000` or `18_446_744_073_709_551_616`) convert
- * exactly and verify like their plain-decimal form (issue #276 review
- * round 2). Returns nullopt for malformed lexemes (empty, bare "0x", no
- * digits, or a digit outside the base).
- */
-std::optional<std::string> int_literal_to_decimal(std::string_view lexeme)
-{
-    if (lexeme.empty())
-    {
-        return std::nullopt;
-    }
-    int base = 10; std::string_view digits = lexeme;
-    if (lexeme.size() > 2 && lexeme[0] == '0' && (lexeme[1] == 'x' || lexeme[1] == 'X')) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-    {
-        base = 16; digits = lexeme.substr(2);
-    }
-    const std::string stripped =
-        curlee::lexer::strip_underscores(digits); std::string value = "0";
-    bool any_digit = false;
-    for (const char ch : stripped)
-    {
-        const int digit = digit_value(ch, base);
-        if (digit < 0 || digit >= base) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-        {
-            return std::nullopt;
-        }
-        any_digit = true;
-        value = mul_decimal_small(value, static_cast<unsigned>(base));
-        if (digit != 0)
-        {
-            value = add_decimal_small(value, static_cast<unsigned>(digit));
-        }
-    }
-    if (!any_digit)
-    {
-        return std::nullopt;
-    }
-    return value;
-}
-
+// Lexeme conversions (digit_value, has_hex_prefix, int_literal_to_decimal)
+// live in checker_literals.h (issue #327).
 // Callee contract interfaces (issue #265) live in contract_table.h; the
 // historical `FunctionSig` name below aliases `ContractInterface` so the
 // call-site reasoning code is unchanged (`ArrayRefInfo` is used directly
