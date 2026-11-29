@@ -304,6 +304,21 @@ struct ScopeState
     std::size_t facts_size = 0;
 };
 
+// Int32 narrowing use scan (issue #358): one Int-typed arithmetic node's
+// leaf classification. `all_narrow` stays true only while every Int leaf is
+// a tracked binding (emitted `int32_t`) or a C-`int` literal, i.e. the
+// node's C computation provably stays in 32-bit arithmetic; `poison` marks
+// a leaf C computes in 32-bit UNSIGNED arithmetic (a wide hex literal, or
+// an unparseable one) that must never be skipped as "promoting".
+// `mentioned` holds the tracked bindings to drop when the node's own range
+// proof fails.
+struct Int32UseScan
+{
+    bool all_narrow = true;
+    bool poison = false;
+    std::vector<std::string_view> mentioned;
+};
+
 class Verifier
 {
   public:
@@ -419,6 +434,22 @@ class Verifier
     unproven_narrowing_stores() const
     {
         return unproven_narrowing_stores_;
+    }
+
+    void set_int32_tracking(bool enabled)
+    {
+        int32_tracking_enabled_ = enabled;
+    }
+
+    [[nodiscard]] const std::vector<ProvenInt32Let>& proven_int32_lets() const
+    {
+        return proven_int32_lets_;
+    }
+
+    [[nodiscard]] const std::vector<ProvenInt32Divmod>&
+    proven_int32_divmods() const
+    {
+        return int32_divmod_sites_;
     }
 
   private:
@@ -859,6 +890,33 @@ class Verifier
     // above, for the narrowing-store obligation `0 <= v <= 2^k - 1`
     // (check_narrowing_store) instead of the array-bounds obligation.
     std::vector<UnprovenNarrowingStore> unproven_narrowing_stores_;
+
+    // Int32 narrowing (issue #358): scalar `let x: Int` bindings currently
+    // believed to stay in [INT32_MIN, INT32_MAX] for every stored value,
+    // keyed by binding name to the declaring let's span. Entries are
+    // monotonic: a store or arithmetic use the solver cannot prove in range
+    // (or one checked under single_pass_depth_) erases the entry and blocks
+    // re-adding for the rest of the function. Harvested per function into
+    // proven_int32_lets_.
+    std::unordered_map<std::string_view, Span> int32_candidates_;
+    std::unordered_set<std::string_view> int32_dead_;
+    std::vector<ProvenInt32Let> proven_int32_lets_;
+    // `/`/`%` sites whose operands the use-site probe proved stay in
+    // `int32_t` range: codegen lowers these through the `int32_t`
+    // divisor-guard variant. Append-only (a proven site can never be
+    // unproven later), so unlike candidates it needs no per-function
+    // harvest; entries carry their function name for the same cross-file
+    // span-collision reason as ProvenInt32Let.
+    std::vector<ProvenInt32Divmod> int32_divmod_sites_;
+    // Function whose body is currently being checked (issue #358): owns
+    // any divmod site recorded above. Set in check_function; only read
+    // while candidates are non-empty, i.e. inside a function body.
+    std::string_view current_int32_function_;
+    // True when the caller wants int32 narrowing proofs (see verify's
+    // out_proven_int32_lets): with no consumer the tracking hooks below
+    // stay idle so `check`/`run` pay no solver cost for a codegen-only
+    // optimization.
+    bool int32_tracking_enabled_ = false;
 
     // Set by check_call whenever it visits a call to a float-signature callee, so
     // the `let`/assignment handlers can tell whether a lowering failure on the
@@ -2245,6 +2303,243 @@ class Verifier
         }
     }
 
+    // Int32 narrowing range probe (issue #358): `value` fits the signed
+    // 32-bit range under the facts in force. Unknown counts as unproven
+    // (the binding stays `int64_t`); nothing is diagnosed, this is an
+    // optimization probe, not an obligation.
+    [[nodiscard]] bool int32_range_proven(const z3::expr& value)
+    {
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        const z3::expr in_range =
+            value >= solver_.context().int_val(
+                         std::numeric_limits<std::int32_t>::min()) &&
+            value <= solver_.context().int_val(
+                         std::numeric_limits<std::int32_t>::max());
+        solver_.add(!in_range);
+        const auto res = solver_.check();
+        solver_.pop();
+        return res == CheckResult::Unsat;
+    }
+
+    // Int32 narrowing store hook (issue #358): a scalar `let x: Int`
+    // completed with its defining fact recorded. Shadowing drops the outer
+    // binding's entry (the outer declaration stays `int64_t`); a name
+    // already disqualified stays out for the rest of the function.
+    void note_int32_let(std::string_view name, Span span)
+    {
+        if (!int32_tracking_enabled_)
+        {
+            return;
+        }
+        int32_candidates_.erase(name);
+        if (int32_dead_.contains(name))
+        {
+            return;
+        }
+        const z3::expr& sym = lower_ctx_.int_vars.at(name);
+        if (!int32_range_proven(sym))
+        {
+            int32_dead_.insert(name);
+            return;
+        }
+        int32_candidates_.emplace(name, span);
+    }
+
+    // Int32 narrowing reassignment hook (issue #358): `x` was just rebound
+    // to a fresh symbol constrained to its new value (see assign_var), so
+    // the same range probe decides whether the binding keeps its entry. A
+    // store checked under single_pass_depth_ proves only the loop-entry
+    // state and can never narrow.
+    void note_int32_store(std::string_view name)
+    {
+        const auto found = int32_candidates_.find(name);
+        if (found == int32_candidates_.end())
+        {
+            return;
+        }
+        if (single_pass_depth_ > 0)
+        {
+            int32_candidates_.erase(found);
+            int32_dead_.insert(name);
+            return;
+        }
+        const z3::expr& sym = lower_ctx_.int_vars.at(name);
+        if (int32_range_proven(sym))
+        {
+            return;
+        }
+        int32_candidates_.erase(found);
+        int32_dead_.insert(name);
+    }
+
+    // An Int literal narrows (is C-`int`) exactly while its magnitude fits
+    // `int32_t` (Int lexemes are unsigned magnitudes; a leading `-` lowers
+    // as its own UnaryExpr). Bounds are checked as strings, so no
+    // conversion can throw: a decimal literal past the range promotes to C
+    // `long` (safe to skip); a hex literal past it becomes C `unsigned`
+    // (poison: 32-bit arithmetic that must still prove its range).
+    void scan_int32_literal(std::string_view lexeme, Int32UseScan& scan)
+    {
+        const std::string digits = curlee::lexer::strip_underscores(lexeme);
+        const bool hex =
+            digits.rfind("0x", 0) == 0 || digits.rfind("0X", 0) == 0;
+        if (!hex)
+        {
+            // More than 10 decimal digits always exceeds `INT32_MAX`
+            // (which has 10), so the literal promotes and needs no proof.
+            if (digits.size() > 10)
+            {
+                scan.all_narrow = false;
+                return;
+            }
+            const std::string padded(10 - digits.size(), '0');
+            if (padded + digits <= "2147483647")
+            {
+                return;
+            }
+            scan.all_narrow = false;
+            return;
+        }
+        const std::string body = digits.substr(2);
+        // More than 8 hex digits always exceeds `INT32_MAX`. Some such
+        // values promote (64-bit C type), but none may be skipped without
+        // a width proof, so all of them poison, conservatively.
+        if (body.size() > 8)
+        {
+            scan.poison = true;
+            scan.all_narrow = false;
+            return;
+        }
+        const std::string padded(8 - body.size(), '0');
+        const std::string text = padded + body;
+        // Case-insensitive exactness without a loop: digits compare the
+        // same either way, so one comparison per case covers every mix.
+        if (text <= "7FFFFFFF" || text <= "7fffffff")
+        {
+            return;
+        }
+        scan.poison = true;
+        scan.all_narrow = false;
+    }
+
+    // See Int32UseScan: transparent through grouping and nested arithmetic
+    // (each nested op carries its own narrowing proof via lower_expr), a
+    // tracked binding or C-`int` literal narrows, anything else (a call, an
+    // index, an untracked binding, a promoting decimal-wide literal)
+    // computes in 64-bit C and needs no proof here.
+    void scan_int32_use(const Expr& e, Int32UseScan& scan)
+    {
+        if (const auto* name = std::get_if<NameExpr>(&e.node);
+            name != nullptr)
+        {
+            if (int32_candidates_.contains(name->name))
+            {
+                scan.mentioned.push_back(name->name);
+            }
+            else
+            {
+                scan.all_narrow = false;
+            }
+            return;
+        }
+        if (const auto* lit =
+                std::get_if<curlee::parser::IntExpr>(&e.node);
+            lit != nullptr)
+        {
+            scan_int32_literal(lit->lexeme, scan);
+            return;
+        }
+        if (const auto* group =
+                std::get_if<curlee::parser::GroupExpr>(&e.node);
+            group != nullptr)
+        {
+            scan_int32_use(*group->inner, scan);
+            return;
+        }
+        if (const auto* binary =
+                std::get_if<curlee::parser::BinaryExpr>(&e.node);
+            binary != nullptr)
+        {
+            scan_int32_use(*binary->lhs, scan);
+            scan_int32_use(*binary->rhs, scan);
+            return;
+        }
+        if (const auto* unary =
+                std::get_if<curlee::parser::UnaryExpr>(&e.node);
+            unary != nullptr)
+        {
+            scan_int32_use(*unary->rhs, scan);
+            return;
+        }
+        scan.all_narrow = false;
+    }
+
+    // Drops every binding an unproven (or single-pass) arithmetic use
+    // mentioned: their storage must stay `int64_t`.
+    void disqualify_int32_mentioned(const Int32UseScan& scan)
+    {
+        for (const auto& name : scan.mentioned)
+        {
+            int32_candidates_.erase(name);
+            int32_dead_.insert(name);
+        }
+    }
+
+    // Int32 narrowing use-site check (issue #358), called once per lowered
+    // expression (see lower_expr): an inline-emitted Int `+`/`-`/`*`/`<<`/
+    // `>>`/`&`/`|`/`^`/unary-`-` computes in 32-bit C arithmetic once every
+    // Int leaf narrows, so the unbounded-model value must provably fit
+    // `int32_t` or the mentioned bindings stay `int64_t`. `/`/`%` need the
+    // same proof: a proven site lowers through the `int32_t` divisor-guard
+    // variant instead of the `int64_t` one (see ProvenInt32Divmod). Bool
+    // results never wrap and need no proof. Silent and monotonic like the
+    // store check: an unproven use only drops entries.
+    void note_int32_arithmetic(const Expr& e, const ExprLowerResult& lowered)
+    {
+        if (int32_candidates_.empty())
+        {
+            return;
+        }
+        const auto* binary = std::get_if<curlee::parser::BinaryExpr>(&e.node);
+        const auto* unary = std::get_if<curlee::parser::UnaryExpr>(&e.node);
+        if (binary == nullptr && unary == nullptr)
+        {
+            return;
+        }
+        const auto* value = std::get_if<ExprValue>(&lowered);
+        if (value == nullptr || value->kind != TypeKind::Int)
+        {
+            return;
+        }
+        Int32UseScan scan;
+        scan_int32_use(e, scan);
+        if (scan.poison || single_pass_depth_ > 0)
+        {
+            disqualify_int32_mentioned(scan);
+            return;
+        }
+        if (!scan.all_narrow)
+        {
+            return;
+        }
+        if (!int32_range_proven(value->expr))
+        {
+            disqualify_int32_mentioned(scan);
+            return;
+        }
+        if (binary != nullptr &&
+            (binary->op == curlee::lexer::TokenKind::Slash ||
+             binary->op == curlee::lexer::TokenKind::Percent))
+        {
+            int32_divmod_sites_.push_back(
+                {std::string(current_int32_function_), e.span});
+        }
+    }
+
     // Reassign an existing binding: bind the name to a
     // to the RHS value. The old symbol stays in the
     // referencing it describe the pre-mutation state), so `D_before` and
@@ -2262,6 +2557,7 @@ class Verifier
             lower_ctx_.int_vars.insert_or_assign(name, fresh);
             addr_provenance_.erase(name);
             facts_.push_back(fresh == value);
+            note_int32_store(name);
             return;
         }
         if (kind == TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -4280,7 +4576,17 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         return ExprValue{val, TypeKind::String, true};
     }
 
-    ExprLowerResult lower_expr(const Expr& e) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    // Int32 narrowing use-site probe (issue #358) observes every lowered
+    // expression through the wrapper below; the lowering itself is
+    // unchanged.
+    ExprLowerResult lower_expr(const Expr& e)
+    {
+        ExprLowerResult lowered = lower_expr_inner(e);
+        note_int32_arithmetic(e, lowered);
+        return lowered;
+    }
+
+    ExprLowerResult lower_expr_inner(const Expr& e) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     {
         return std::visit( // GCOVR_EXCL_LINE: same stmt L3485 (tail L3486)
             [&](const auto& node) -> ExprLowerResult
@@ -9047,6 +9353,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 auto sym = fresh_symbol(s.name, TypeKind::Int); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 lower_ctx_.int_vars.insert_or_assign(s.name, sym);
                 facts_.push_back(sym == *call_result); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                note_int32_let(s.name, at);
             }
             else if (core_t->kind == TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
@@ -9096,6 +9403,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     if (auto it = lower_ctx_.int_vars.find(s.name); it != lower_ctx_.int_vars.end()) // GCOVR_EXCL_BR_LINE: r13 both arms driven in coverage_r13_bottom_tests; gcovr attribution/min-merge reports one arm 0
                     {
                         facts_.push_back(it->second == value.expr);
+                        note_int32_let(s.name, at);
                     }
                     else if (auto itb = lower_ctx_.bool_vars.find(s.name); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
                              itb != lower_ctx_.bool_vars.end()) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -11014,6 +11322,26 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                     facts_.push_back(*lowered_inv);
                 }
             }
+            // Int32 narrowing (issue #358): loop-carried bindings were just
+            // abstracted to fresh symbols, so candidacy from the entry state
+            // no longer applies. Re-prove each surviving candidate under the
+            // assumed invariants: the induction variable keeps its proof
+            // from the loop's own bounds, while an unconstrained accumulator
+            // drops out before it can poison the uses it flows into.
+            for (const auto& name : assigned_names)
+            {
+                if (!int32_candidates_.contains(name))
+                {
+                    continue;
+                }
+                const z3::expr& sym = lower_ctx_.int_vars.at(name);
+                if (int32_range_proven(sym))
+                {
+                    continue;
+                }
+                int32_candidates_.erase(name);
+                int32_dead_.insert(name);
+            }
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // The loop condition must constrain the
             // cond_fact was lowered at loop entry against the real bindings,
@@ -11598,6 +11926,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         opaque_read_vars_.clear(); opaque_port_read_vars_.clear();
         opaque_global_vars_.clear(); facts_.clear();
         scopes_.clear(); loop_entry_ctxs_.clear();
+        int32_candidates_.clear(); int32_dead_.clear();
+        current_int32_function_ = f.name;
         fresh_counter_ = 0;
         // Defense in depth: every construct that can absorb a
         // break/continue (WhileStmt) unconditionally resets this before
@@ -11893,6 +12223,21 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         {
             check_fuel_obligation(f, sig_it->second);
         }
+
+        // Int32 narrowing harvest (issue #358): every binding still a
+        // candidate after the body's stores and arithmetic uses proved in
+        // range narrows. Spans are unique within this function (the
+        // desugaring gives each hoisted bound its own span), and the
+        // function name disambiguates spans colliding across files.
+        for (const auto& entry : int32_candidates_)
+        {
+            proven_int32_lets_.push_back({std::string(f.name), entry.second});
+        }
+        // Tracking state is per-function: later lowerings (interfaces,
+        // equivalence sides) must see an empty set so the use-site probe
+        // stays idle outside function bodies.
+        int32_candidates_.clear();
+        int32_dead_.clear();
 
         pop_scope(); current_function_.reset();
     }
@@ -13113,9 +13458,13 @@ VerificationResult verify(const curlee::parser::Program& program,
                               out_unproven_array_accesses,
                           std::vector<UnprovenNarrowingStore>*
                               out_unproven_narrowing_stores,
-                          bool enforce_interfaces)
+                          bool enforce_interfaces,
+                          std::vector<ProvenInt32Let>* out_proven_int32_lets,
+                          std::vector<ProvenInt32Divmod>*
+                              out_proven_int32_divmods)
 {
     Verifier verifier(type_info);
+    verifier.set_int32_tracking(out_proven_int32_lets != nullptr);
     auto result = verifier.run(program, enforce_interfaces);
     // Surface the (non-fatal) Note diagnostics to the
     // render them while still exiting 0.
@@ -13130,6 +13479,14 @@ VerificationResult verify(const curlee::parser::Program& program,
     if (out_unproven_narrowing_stores != nullptr)
     {
         *out_unproven_narrowing_stores = verifier.unproven_narrowing_stores();
+    }
+    if (out_proven_int32_lets != nullptr)
+    {
+        *out_proven_int32_lets = verifier.proven_int32_lets();
+    }
+    if (out_proven_int32_divmods != nullptr)
+    {
+        *out_proven_int32_divmods = verifier.proven_int32_divmods();
     }
     return result;
 }

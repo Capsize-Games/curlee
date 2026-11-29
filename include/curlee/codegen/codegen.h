@@ -62,6 +62,34 @@ struct UnprovenNarrowingStore
 };
 
 /**
+ * @brief A scalar `let x: Int` the verifier proved stays in the signed
+ * 32-bit range for every value it can hold (mirrors
+ * `curlee::verification::ProvenInt32Let` by shape, not by including that
+ * header). Codegen narrows the binding's storage to `int32_t`, but only
+ * for the i386 freestanding target (see `codegen_freestanding_c`): on
+ * x86-64 the entry is ignored and the output is byte-for-byte identical.
+ */
+struct ProvenInt32Let
+{
+    std::string function;
+    curlee::source::Span span;
+};
+
+/**
+ * @brief A `/`/`%` site whose operands the verifier proved stay in the
+ * signed 32-bit range (mirrors
+ * `curlee::verification::ProvenInt32Divmod` by shape, not by including that
+ * header). Codegen lowers the site through the `int32_t` divisor-guard
+ * variant instead of the `int64_t` one — but, like `ProvenInt32Let`, only
+ * for the i386 freestanding target.
+ */
+struct ProvenInt32Divmod
+{
+    std::string function;
+    curlee::source::Span span;
+};
+
+/**
  * @brief Emit freestanding C from a verified Program.
  *
  * @param program The fully checked and verified program AST.
@@ -137,6 +165,21 @@ struct UnprovenNarrowingStore
  *   the verifier could not prove fits that element's width for every loop
  *   iteration. Each listed store gets a runtime range guard instead of the
  *   plain unguarded C assignment.
+ * @param proven_int32_lets Scalar `let x: Int` bindings the verifier proved
+ *   stay in the signed 32-bit range for every value they can hold (see
+ *   `ProvenInt32Let`). Each listed binding is emitted as `int32_t` instead
+ *   of `int64_t`, but ONLY for the i386 freestanding target, where 64-bit
+ *   multiply/divide/modulo lower to libgcc-ABI helper calls: on x86-64 the
+ *   list is ignored and the output is unchanged. A binding narrows only
+ *   when the (function, span) pair matches the declaration being emitted,
+ *   so span collisions across imported files can never narrow the wrong
+ *   binding. Null (the default) narrows nothing, matching the pre-existing
+ *   output byte-for-byte.
+ * @param proven_int32_divmods `/`/`%` sites whose operands were proved in
+ *   range (see `ProvenInt32Divmod`). Each listed site lowers through the
+ *   `int32_t` divisor-guard variant, so a fully narrowed loop performs no
+ *   64-bit division at all. Same i386-only, same (function, span) identity,
+ *   same null default as `proven_int32_lets`.
  */
 [[nodiscard]] CodegenResult codegen_freestanding_c(
     const curlee::parser::Program& program,
@@ -144,6 +187,8 @@ struct UnprovenNarrowingStore
     bool freestanding_i386 = false,
     const std::vector<curlee::source::Span>* unproven_array_accesses = nullptr,
     const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores =
-        nullptr);
+        nullptr,
+    const std::vector<ProvenInt32Let>* proven_int32_lets = nullptr,
+    const std::vector<ProvenInt32Divmod>* proven_int32_divmods = nullptr);
 
 } // namespace curlee::codegen
