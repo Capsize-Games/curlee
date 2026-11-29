@@ -1,5 +1,6 @@
 # Curlee
 
+[![CI](https://github.com/Capsize-Games/curlee/actions/workflows/ci.yml/badge.svg)](https://github.com/Capsize-Games/curlee/actions/workflows/ci.yml)
 [![license: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/7254Hkzc4T)
 [![last commit](https://img.shields.io/github/last-commit/Capsize-Games/curlee)](https://github.com/Capsize-Games/curlee/commits/master)
