@@ -323,7 +323,7 @@ static void check_types_slice_unreferenced_ast()
     type.is_mut = false;
     type.array_len.reset();
     expect_diag(types::type_check(program),
-                "only read-only slice parameters ('&[T]') are supported");
+                "only slice parameters ('&[T]' or '&mut [T]') are supported");
 }
 
 // Relocated wave coverage.

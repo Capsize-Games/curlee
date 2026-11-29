@@ -27,13 +27,15 @@ assigned with `name = expression;`. Module bindings use `static` for mutable
 storage and `const` for compile-time constants. Fixed-size arrays use
 `[T; N]`, repeat initializers `[value; N]` or element lists, and `array[index]`
 for access. Module ingestion uses `ingest("path.npy")` in an array initializer.
-A function parameter may instead borrow an array as a read-only slice,
-`a: &[T]`: any fixed `[T; N]` (or `&[T; N]`) argument coerces to it, the
-runtime length travels with the pointer, and `len(a)` yields that length as
-an `Int` in bodies and contracts. Slices are parameter-only and read-only:
-`&mut [T]`, slice locals/statics/fields, and slicing expressions
-(`a[lo..hi]`) are rejected. Element reads `a[i]` are proved against
-`0 <= i < len(a)`.
+A function parameter may instead borrow an array as a slice, `a: &[T]`,
+or a mutable slice, `a: &mut [T]`: any fixed `[T; N]` argument coerces to
+it with a matching mutability (`&mut` arguments for `&mut [T]` parameters),
+the runtime length travels with the pointer, and `len(a)` yields that
+length as an `Int` in bodies and contracts. Slices are parameter-only:
+slice locals/statics/fields and slicing expressions (`a[lo..hi]`) are
+rejected. Element reads `a[i]` — and, for `&mut [T]`, writes `a[i] = v;` —
+are proved against `0 <= i < len(a)`, and the existing reference-parameter
+alias rules apply (no two live `&mut` views of one array in one call).
 Explicit imported-module contracts use `interface path.to.mod { ... }`
 after the imports, with body-less `fn` entries carrying `requires` and
 `ensures` (see [Modules and imports](modules.md)).

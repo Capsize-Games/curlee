@@ -1,5 +1,5 @@
 // expect: fail
-// error: only read-only slice parameters
+// error: only slice parameters
 
 fn main() -> Int {
   let values: [Int] = [0; 1];
