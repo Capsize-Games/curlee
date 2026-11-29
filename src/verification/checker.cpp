@@ -420,7 +420,6 @@ class Verifier
     {
         return int32_divmod_sites_;
     }
-    }
 
   private:
     const curlee::types::TypeInfo& type_info_; Solver solver_;
