@@ -12,6 +12,23 @@ using the tag messages and commit history in this repository. Earlier tags
 (`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
 "no changes".
 
+## [1.10.1] - 2026-11-29
+
+Patch release: fixes the debug-suite hang on older Z3 solvers and a
+false orphan-golden flag. No language changes since v1.10.0. (The
+v1.10.0 tag was never published: its release pipeline stalled in the
+debug test step for the Z3 hang fixed here.)
+
+### Fixed
+
+- Bound strict-overflow solver queries (project-mode collection and
+  marked-function check) with a 5s per-obligation timeout, matching the
+  existing timeout idiom. Combined shift/div/mod facts stall Z3 4.8.x
+  indefinitely; a timeout reports Unknown, which records reliance in
+  project mode and fails closed for marked functions.
+- Registered `ptr.expected` in the golden-file comment driving the
+  orphan-golden audit (added by #372, flagged as orphan).
+
 ## [1.10.0] - 2026-11-29
 
 Minor release: verifier-driven language features and diagnostics.
