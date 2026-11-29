@@ -534,6 +534,14 @@ on signatures outside the verification model, and a strict ghost
 function is never expanded into callers. Like other contract clauses,
 it is erased from the compiled program.
 
+`curlee check --strict-overflow=warn` checks every function as if
+marked and reports each operation whose overflow cannot be disproved
+(one `possible integer overflow relies on unbounded arithmetic`
+warning per span) without failing; `--strict-overflow=error` fails
+the check on the same report. Marked functions keep the hard error
+in every mode, and omitting the flag leaves the default gate
+byte-identical.
+
 ## Right shifts
 
 `x >> k`, where `k` is a constant from 0 to 62, is checked as `floor(x / 2^k)`,

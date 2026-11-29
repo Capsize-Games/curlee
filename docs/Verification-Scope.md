@@ -64,7 +64,7 @@ implies a guarantee from another column.
 | Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
 | `addr_of` values used as plain `Int`s, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
 | Dereferences of `addr_of`-derived addresses | Spatial memory safety | Proved within the model: a `phys_read_u8` / `phys_write_u8` (and the other widths) over `addr_of(q)` with `+` / `-` offsets must prove the access `[addr, addr + width)` inside the same binding's `[base, base + len * elem_size)` ([issue #340](https://github.com/w4ffl35/curlee/issues/340), slice 1). Any other operation (including `&`, `>>`, `*`, comparisons, calls, and ghost snapshots) erases provenance and the address stays trusted, as before; a `U64` copy keeps it (same value, same base) |
-| Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)) |
+| Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)); project-level report via `curlee check --strict-overflow=<warn\|error>` ([issue #355](https://github.com/w4ffl35/curlee/issues/355)) |
 | Heap use-after-free / double-free | Temporal memory safety | Proved within the model for the scalar `Box<[T]>` fragment (issue #351, wave 2 of [issue #339](https://github.com/w4ffl35/curlee/issues/339)): ownership errors are pre-Z3 type errors and Z3 only sees live owners. The VM bounds-checks every element access, so a failed allocation has no accessible elements. Freestanding C (issues #353/#354) validates descriptor slot/generation and bounds on every access over its bounded arena. Stored or nested owners and general heap reasoning remain a gap in #339. |
 | General `Ptr<T>` provenance (pointer comparison/difference, loans, escape, stored and returned pointers) | Spatial memory safety | Gap in [issue #340](https://github.com/w4ffl35/curlee/issues/340) beyond the landed `addr_of`-deref slice above |
 | Stored capabilities (struct fields, enum payloads, statics, wrappers) | Privilege separation | Rejected at type check: authority flows only through explicit `cap` parameters and returns ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 1) |
@@ -242,7 +242,12 @@ implied.
   `possible integer overflow in 'strict_overflow' function`. Right
   shifts and the other bitwise operators cannot leave the range, so
   they carry no obligation. The marker is opt-in per function; making
-  it the default is not part of the current scope.
+  it the default is not part of the current scope. `curlee check
+  --strict-overflow=warn` reports the same unprovable operations in
+  unmarked functions without failing (one warning per span), and
+  `--strict-overflow=error` fails the check on them instead
+  ([issue #355](https://github.com/w4ffl35/curlee/issues/355)); the
+  default output is byte-identical with the flag absent.
 - Relational equivalence is limited to straight-line total bodies over
   Int/Bool ([issue #264](https://github.com/w4ffl35/curlee/issues/264)).
   Loop-bearing and non-total bodies fail closed; relational queries run

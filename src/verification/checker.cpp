@@ -307,7 +307,9 @@ struct ScopeState
 class Verifier
 {
   public:
-    explicit Verifier(const curlee::types::TypeInfo& type_info) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    explicit Verifier(const curlee::types::TypeInfo& type_info, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                      StrictOverflowMode overflow_mode =
+                          StrictOverflowMode::Off)
         : type_info_(type_info), solver_(), lower_ctx_(solver_.context()), // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
           cost_model_(solver_.context(),
                       [this](const curlee::parser::Expr& e, const LoweringContext&)
@@ -340,6 +342,7 @@ class Verifier
                           return std::optional<z3::expr>{}; // GCOVR_EXCL_LINE
                       }) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     {
+        overflow_mode_ = overflow_mode;
         // Wire the ghost function table into the shared
         // predicate calls in requires/ensures lower to
         lower_ctx_.ghost_fns = &ghost_fns_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -419,6 +422,11 @@ class Verifier
     unproven_narrowing_stores() const
     {
         return unproven_narrowing_stores_;
+    }
+
+    [[nodiscard]] const std::vector<Span>& overflow_reliance() const
+    {
+        return overflow_reliance_;
     }
 
   private:
@@ -3476,6 +3484,43 @@ class Verifier
         return strict_overflow_active_;
     }
 
+    // Project-level mode (issue #355): overflow-checked even without the
+    // per-function marker, with unprovable operations collected rather
+    // than failed. Marked functions still fail via check_strict_overflow.
+    [[nodiscard]] bool collecting_overflow_reliance() const
+    {
+        return overflow_mode_ != StrictOverflowMode::Off;
+    }
+
+    // Overflow obligation for one executed operation (issue #355). A marked
+    // function keeps the hard error; otherwise, under a project mode, an
+    // operation whose overflow cannot be disproved is recorded for the
+    // caller's warn/error report. Proven-safe operations record nothing.
+    void report_strict_overflow(const curlee::source::Span& span,
+                                const z3::expr& overflow_possible)
+    {
+        if (strict_overflow_active_)
+        {
+            check_strict_overflow(span, overflow_possible);
+            return;
+        }
+        // Reached only when collecting: every call site guards on
+        // `strict_overflow_enabled() || collecting_overflow_reliance()`,
+        // so a disabled mode never reaches the solver query below.
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        solver_.add(overflow_possible);
+        const auto res = solver_.check();
+        solver_.pop();
+        if (res != CheckResult::Unsat)
+        {
+            overflow_reliance_.push_back(span);
+        }
+    }
+
     z3::expr int64_min_expr()
     {
         return lower_ctx_.ctx.int_val("-9223372036854775808");
@@ -4441,9 +4486,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         }
                         {
                             z3::expr neg = -rhs.expr;
-                            if (strict_overflow_enabled())
+                            if (strict_overflow_enabled() ||
+                                collecting_overflow_reliance())
                             {
-                                check_strict_overflow( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                                report_strict_overflow( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                     e.span, rhs.expr == int64_min_expr());
                             }
                             return ExprValue{neg, TypeKind::Int,
@@ -4564,9 +4610,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                             z3::expr sum = node.op == TokenKind::Plus
                                                ? (lhs.expr + rhs.expr) // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
                                                : (lhs.expr - rhs.expr); // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
-                            if (strict_overflow_enabled()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                            if (strict_overflow_enabled() || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                                collecting_overflow_reliance())
                             {
-                                check_strict_overflow( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                                report_strict_overflow( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                     e.span, sum < int64_min_expr() ||
                                                 sum > int64_max_expr()); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                             }
@@ -4585,9 +4632,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         }
                         {
                             z3::expr prod = lhs.expr * rhs.expr; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                            if (strict_overflow_enabled()) // GCOVR_EXCL_BR_LINE: r14 shadowed arm; reachable arms driven in coverage_r14_top, other arm guarded by parser/typechecker/solver invariant
+                            if (strict_overflow_enabled() || // GCOVR_EXCL_BR_LINE: r14 shadowed arm; reachable arms driven in coverage_r14_top, other arm guarded by parser/typechecker/solver invariant
+                                collecting_overflow_reliance())
                             {
-                                check_strict_overflow( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                                report_strict_overflow( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                     e.span, prod < int64_min_expr() ||
                                                 prod > int64_max_expr()); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                             }
@@ -4611,11 +4659,12 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         {
                             const z3::expr div = trunc_div(lhs.expr, rhs.expr);
                             const bool lit = lhs.is_literal && rhs.is_literal; // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                            if (strict_overflow_enabled()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                            if (strict_overflow_enabled() || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                                collecting_overflow_reliance())
                             {
                                 const z3::expr neg_one = // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                     lower_ctx_.ctx.int_val(-1);
-                                check_strict_overflow(
+                                report_strict_overflow(
                                     e.span, lhs.expr == int64_min_expr() &&
                                                 rhs.expr == neg_one); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                             }
@@ -4637,11 +4686,12 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         // GCOVR_EXCL_STOP
                             const z3::expr rem = trunc_rem(lhs.expr, rhs.expr);
                             const bool lit = lhs.is_literal && rhs.is_literal; // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                            if (strict_overflow_enabled())
+                            if (strict_overflow_enabled() ||
+                                collecting_overflow_reliance())
                             {
                                 const z3::expr neg_one =
                                     lower_ctx_.ctx.int_val(-1); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                                check_strict_overflow( // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+                                report_strict_overflow( // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
                                     e.span, lhs.expr == int64_min_expr() &&
                                                 rhs.expr == neg_one);
                             }
@@ -4707,9 +4757,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                             // overflow. The bit-vector result wraps, so
                             // prove the shift is lossless: shifting the
                             // result back must recover the operand.
-                            if (strict_overflow_enabled())
+                            if (strict_overflow_enabled() ||
+                                collecting_overflow_reliance())
                             {
-                                check_strict_overflow(
+                                report_strict_overflow(
                                     e.span,
                                     z3::bv2int(z3::ashr(result_bv, rhs_bv),
                                                true) != lhs.expr);
@@ -6034,7 +6085,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         if (std::holds_alternative<curlee::parser::BinaryExpr>(e.node) || // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
             std::holds_alternative<curlee::parser::UnaryExpr>(e.node)) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         {
-            if (strict_overflow_enabled()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (strict_overflow_enabled() || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                collecting_overflow_reliance())
             {
                 auto lowered = lower_expr(e);
                 if (std::holds_alternative<Diagnostic>(lowered))
@@ -9204,13 +9256,18 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     void check_stmt_node(const ExprStmt& s, Span, TypeKind)
     {
         check_expr_for_calls(s.expr);
+        // Overflow-checked in a marked function (issue #338) or under the
+        // project mode (issue #355): the arithmetic walk below then sees
+        // every executed operation, including phys dereferences.
+        const bool overflow_checked =
+            strict_overflow_enabled() || collecting_overflow_reliance();
         // A statement-position runtime-phys dereference is never lowered
         // for a value, and the call-child walk above only visits its
         // operands: discharge its own bounds obligation here (issue #340,
-        // slice 1). Skipped under `strict_overflow`: the arithmetic walk
+        // slice 1). Skipped when overflow-checked: the arithmetic walk
         // below reaches the same node through the walk discharge, and each
         // position must report at most once.
-        if (!strict_overflow_enabled() &&
+        if (!overflow_checked &&
             (std::holds_alternative<RuntimePhysReadExpr>(s.expr.node) ||
              std::holds_alternative<RuntimePhysWriteExpr>(s.expr.node)))
         {
@@ -9219,7 +9276,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         // `strict_overflow` (issue #338): a discarded value still executes,
         // so its arithmetic carries the same obligations. The walk ignores
         // non-arithmetic by default (unbounded model).
-        if (strict_overflow_enabled())
+        if (overflow_checked)
         {
             walk_expr_for_obligations(s.expr);
         }
@@ -13138,6 +13195,13 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // `check_function`; read (branch-free) by the arithmetic lowering.
     bool strict_overflow_active_ = false;
 
+    // Project-level overflow mode (issue #355): when not `Off`, unmarked
+    // functions are overflow-checked like marked ones, but unprovable
+    // operations are collected into `overflow_reliance_` instead of
+    // failing. Set once per Verifier; never changes mid-run.
+    StrictOverflowMode overflow_mode_ = StrictOverflowMode::Off;
+    std::vector<Span> overflow_reliance_;
+
     // Fresh-name counter for call-result symbols created during post-state
     // inheritance. Kept per-Verifier so names never collide across calls.
     std::size_t call_result_counter_ = 0;
@@ -13175,9 +13239,12 @@ VerificationResult verify(const curlee::parser::Program& program,
                               out_unproven_array_accesses,
                           std::vector<UnprovenNarrowingStore>*
                               out_unproven_narrowing_stores,
-                          bool enforce_interfaces)
+                          bool enforce_interfaces,
+                          StrictOverflowMode strict_overflow_mode,
+                          std::vector<curlee::source::Span>*
+                              out_strict_overflow_reliance)
 {
-    Verifier verifier(type_info);
+    Verifier verifier(type_info, strict_overflow_mode);
     auto result = verifier.run(program, enforce_interfaces);
     // Surface the (non-fatal) Note diagnostics to the
     // render them while still exiting 0.
@@ -13192,6 +13259,10 @@ VerificationResult verify(const curlee::parser::Program& program,
     if (out_unproven_narrowing_stores != nullptr)
     {
         *out_unproven_narrowing_stores = verifier.unproven_narrowing_stores();
+    }
+    if (out_strict_overflow_reliance != nullptr)
+    {
+        *out_strict_overflow_reliance = verifier.overflow_reliance();
     }
     return result;
 }
