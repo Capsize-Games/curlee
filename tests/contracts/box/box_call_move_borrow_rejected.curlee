@@ -1,0 +1,18 @@
+// Moving an owner and borrowing it later in the same call is rejected:
+// the borrow would read a consumed binding.
+// expect: fail
+// error: use of Box 'b' after it has been moved or freed
+
+fn f2(o: Box<[Int]>, a: &[Int]) -> Int {
+  box_free(o);
+  return 0;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 9);
+  if (box_ok(b)) {
+    return f2(b, &b);
+  }
+  box_free(b);
+  return 0;
+}

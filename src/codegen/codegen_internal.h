@@ -28,6 +28,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -180,6 +181,32 @@ class CEmitter
     void set_unproven_narrowing_stores(
         const std::vector<UnprovenNarrowingStore>* stores);
 
+    // Int32 narrowing proofs (issue #358): (function, span) keys of scalar
+    // `let x: Int` bindings the verifier proved stay in int32 range. Only
+    // consulted for the i386 target (see is_narrowed_int32); empty unless
+    // the caller supplied them, so pre-existing callers (and their golden
+    // output) are unaffected.
+    void set_proven_int32_lets(const std::vector<ProvenInt32Let>* lets);
+
+    // True when the `let` at `span` in the function currently being emitted
+    // narrows to `int32_t`: the i386 target is active and the verifier
+    // proved this exact (function, span) binding in range. The function
+    // name is part of the key because spans are per-file byte offsets that
+    // collide across imported files.
+    [[nodiscard]] bool is_narrowed_int32(Span span) const;
+
+    // Int32 divisor-guard sites (issue #358): (function, span) keys of
+    // `/`/`%` sites whose operands the verifier proved stay in int32 range
+    // (see set_proven_int32_divmods). Only consulted for the i386 target.
+    void set_proven_int32_divmods(
+        const std::vector<ProvenInt32Divmod>* sites);
+
+    // True when the `/`/`%` at `span` in the function currently being
+    // emitted lowers through the `int32_t` divisor-guard variant: the i386
+    // target is active and the verifier proved this exact (function, span)
+    // site's operands in range.
+    [[nodiscard]] bool is_narrowed_divmod(Span span) const;
+
     // Box<[T]> (issues #353/#354): true when runnable code needs the
     // bounded arena runtime emitted into the prologue. Ghost functions
     // are erased, so their Box surface needs no runtime.
@@ -223,6 +250,11 @@ class CEmitter
     // the prologue must declare curlee_panic and define the helper.
     bool uses_divmod_guard_ = false;
 
+    // Same idea as uses_divmod_guard_, for `/`/`%` sites whose operands
+    // proved in int32 range (see is_narrowed_divmod): the prologue defines
+    // the `int32_t` guard variant instead for those sites.
+    bool uses_divmod_guard32_ = false;
+
     // (start, end) byte-span keys of array accesses that need a runtime
     // bounds guard (set_unproven_array_accesses); empty unless the caller
     // supplied them, so pre-existing callers (and their golden output) are
@@ -236,6 +268,17 @@ class CEmitter
     // the guard's bound depends on it.
     std::map<std::pair<std::size_t, std::size_t>, curlee::types::TypeKind>
         unproven_narrowing_spans_;
+
+    // (function, start, end) keys of Int lets the verifier proved stay in
+    // int32 range (set_proven_int32_lets); consulted only for the i386
+    // target, so the x86-64 output never changes.
+    std::set<std::tuple<std::string, std::size_t, std::size_t>>
+        narrowed_int32_lets_;
+
+    // Same idea as narrowed_int32_lets_, for `/`/`%` sites lowered through
+    // the `int32_t` divisor-guard variant (set_proven_int32_divmods).
+    std::set<std::tuple<std::string, std::size_t, std::size_t>>
+        narrowed_int32_divmods_;
 
     [[nodiscard]] std::optional<curlee::types::TypeKind>
     unproven_narrowing_kind(Span span) const;
@@ -401,6 +444,12 @@ class CEmitter
     // operator. One helper covers both operators via `is_mod`; a call
     // evaluates each operand exactly once.
     void emit_divmod_guard_helper();
+
+    // The `int32_t` divisor-guard variant (issue #358): same contract as
+    // emit_divmod_guard_helper, with the overflow case at `INT32_MIN / -1`
+    // instead. Emitted only when a proven-in-range site selected it (see
+    // uses_divmod_guard32_).
+    void emit_divmod_guard32_helper();
 
     // Emit the x86 port I/O builtins as `static inline` helpers wrapping the
     // `in`/`out` instructions. Helpers (rather than raw `__asm__` at each call

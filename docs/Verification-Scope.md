@@ -31,7 +31,7 @@ production integration has shipped.
 | Integer and Boolean predicates | Supported operators and type limits are listed in the syntax reference. | [Syntax](Language-Syntax.md) |
 | Bounded universal predicates | `forall v in lo..hi: p` ranges over the half-open interval; it is bounded, not unrestricted first-order quantification. | [Contract language](contract-language.md) |
 | Array reads | Reads in contracts require a proof of `0 <= index < length`. Static-array invariants and frame clauses provide the documented state reasoning. | [Contract language](contract-language.md) |
-| Read-only slices and `len()` | A `&[T]` parameter binds a fresh symbolic length; a fixed `[T; N]` argument adds `len(param) == N`. Reads require `0 <= i < len(a)` proved in Z3, and `len(x)` in contracts is that same symbol. Mutable/stored slices and slicing expressions are rejected. | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee` |
+| Slices and `len()` | A `&[T]` or `&mut [T]` parameter binds a fresh symbolic length; a fixed `[T; N]` argument adds `len(param) == N` (a `&mut [T]` parameter needs a `&mut` argument). Reads — and, for `&mut [T]`, writes — require `0 <= i < len(a)` proved in Z3, and `len(x)` in contracts is that same symbol. After a call that takes a `&mut` view, the caller's array is rebound to a fresh symbol with the same length, so later bounds still prove while stale element facts are forgotten. Stored slices and slicing expressions are rejected. | [Slices design](../plans/slices-heap-design.md), `tests/contracts/array_reads/slice_*.curlee` |
 | Single-owner `Box<[T]>` (issue #351) | Scalar `Box<[Int]>`/`U8`/`U16`/`U32`/`U64` owners from `box_new::<T>(len, init)`: a pre-Z3 ownership pass in the type checker makes use-after-move/free, double move/free, discarded owners, branch-join mismatches, loop back-edge changes, and live owners at scope exit type errors before Z3 runs. The verifier models each live owner with a length that is the requested length when `box_ok` holds and zero otherwise; element reads/writes carry the slice bounds obligation against that length, and `len`/`box_ok` are usable in `requires`/`ensures`: the flag is assumed in the body and discharged at calls, so a fresh owner from a Box-returning call cannot satisfy `requires box_ok` until guarded. Runs on the VM and in freestanding C (issues #353/#354): both use bounded allocation, failed allocations are consumable owners with `box_ok == false` and length 0, and the generated C lowers owners to descriptors over a 1 MiB / 64-slot first-fit arena whose accesses validate slot, generation and bounds at runtime. Stored/nested/extern/ghost Box, `&mut` Box borrows, and Box contract inheritance into a caller's fresh owner are rejected or unmodelled (fail closed). | [Heap temporal design](../plans/heap-temporal-design.md), `tests/contracts/box/*.curlee` |
 | Immutable `ingest` constants | An `ingest`-initialised `static` array no construct can write contributes its exact per-element values at constant indices; all other statics keep the #287 opacity. | [Contract language](contract-language.md) |
 | Ghost functions | A limited single-return expression can be expanded in contracts; other ghost calls do not reveal their body to callers. | [Contract language](contract-language.md) |
@@ -64,13 +64,13 @@ implies a guarantee from another column.
 | Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
 | `addr_of` values used as plain `Int`s, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
 | Dereferences of `addr_of`-derived addresses | Spatial memory safety | Proved within the model: a `phys_read_u8` / `phys_write_u8` (and the other widths) over `addr_of(q)` with `+` / `-` offsets must prove the access `[addr, addr + width)` inside the same binding's `[base, base + len * elem_size)` ([issue #340](https://github.com/w4ffl35/curlee/issues/340), slice 1). Any other operation (including `&`, `>>`, `*`, comparisons, calls, and ghost snapshots) erases provenance and the address stays trusted, as before; a `U64` copy keeps it (same value, same base). The `Ptr<T>` fragment below checks the same shapes with element-unit offsets and a distinct pointer type |
-| Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)) |
+| Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)); project-level report via `curlee check --strict-overflow=<warn\|error>` ([issue #355](https://github.com/w4ffl35/curlee/issues/355)) |
 | Heap use-after-free / double-free | Temporal memory safety | Proved within the model for the scalar `Box<[T]>` fragment (issue #351, wave 2 of [issue #339](https://github.com/w4ffl35/curlee/issues/339)): ownership errors are pre-Z3 type errors and Z3 only sees live owners. The VM bounds-checks every element access, so a failed allocation has no accessible elements. Freestanding C (issues #353/#354) validates descriptor slot/generation and bounds on every access over its bounded arena. Stored or nested owners and general heap reasoning remain a gap in #339. |
 | General `Ptr<T>` provenance (pointer comparison/difference, loans, escape, stored and returned pointers) | Spatial memory safety | Proved within the model for the first fragment ([issue #340](https://github.com/w4ffl35/curlee/issues/340)): same-function `Ptr<T>` over fixed-size arrays with checked offset formation (`0 <= off <= len`), checked reads (`0 <= off < len`), same-object comparison/difference, an explicit trusted `Int` conversion with no way back, noescape (no stored, returned, or parameter pointers), and scope-exit expiry. Loans into `Box`, cross-function borrows, and stored/escaped pointers remain a gap |
 | Stored capabilities (struct fields, enum payloads, statics, wrappers) | Privilege separation | Rejected at type check: authority flows only through explicit `cap` parameters and returns ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 1) |
 | Capabilities on extern/ghost signatures | Privilege separation | Rejected at type check: no `cap` parameter or return on `extern fn`, `ghost fn`, or interface entries, so unchecked code can neither mint nor receive authority ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 2) |
-| Capability confinement across units | Privilege separation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) (per-unit allowlists, target manifest, default-deny transfers) |
-| Multi-driver address-space sharing | Tenant isolation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) |
+| Capability confinement across units | Privilege separation | Proved within the model: stored, wrapped, extern/ghost, and unheld capabilities are type errors, and the verifier re-validates every call transfer (each callee `cap` must be a caller `cap`, [issue #345](https://github.com/w4ffl35/curlee/issues/345) phase 3) |
+| Multi-driver address-space sharing | Tenant isolation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) (per-unit allowlists, target manifest, default-deny transfers; the isolation unit, tenant, and address-region model is stated in [Stdlib and Capabilities](Stdlib-and-Capabilities.md)) |
 | Executable behavior of verified source | Correspondence, not proof | Gap in [issue #343](https://github.com/w4ffl35/curlee/issues/343) |
 | Hardware, boot, drivers, solver, toolchain | Assurance, not proof | Gap in [issue #344](https://github.com/w4ffl35/curlee/issues/344) |
 | Typestate and linear consumption | State safety | Implemented in [issue #263](https://github.com/w4ffl35/curlee/issues/263): `state` machines, flow-sensitive transitions, exactly-once `@linear` use; `state(f)` predicates discharge against the tracked states, never in the solver |
@@ -169,7 +169,7 @@ implied.
   known across the call.
 - Dynamically sized arrays, general pointer arithmetic, and unrestricted heap reasoning
   are outside the documented fragment. Fixed-size arrays have per-access
-  bounds obligations. Read-only `&[T]` slice parameters are the one
+  bounds obligations. `&[T]` and `&mut [T]` slice parameters are the one
   length-symbolic exception: they borrow a fixed array, never allocate, and
   carry no ownership or temporal guarantee. The one checked-pointer
   exception is a dereference of an `addr_of`-derived address through the
@@ -259,7 +259,12 @@ implied.
   `possible integer overflow in 'strict_overflow' function`. Right
   shifts and the other bitwise operators cannot leave the range, so
   they carry no obligation. The marker is opt-in per function; making
-  it the default is not part of the current scope.
+  it the default is not part of the current scope. `curlee check
+  --strict-overflow=warn` reports the same unprovable operations in
+  unmarked functions without failing (one warning per span), and
+  `--strict-overflow=error` fails the check on them instead
+  ([issue #355](https://github.com/w4ffl35/curlee/issues/355)); the
+  default output is byte-identical with the flag absent.
 - Relational equivalence is limited to straight-line total bodies over
   Int/Bool ([issue #264](https://github.com/w4ffl35/curlee/issues/264)).
   Loop-bearing and non-total bodies fail closed; relational queries run
@@ -297,9 +302,9 @@ pins each boundary with a rejection fixture (issue #244).
   is expanded in place; any other ghost call stays an uninterpreted
   function symbol that proves nothing about its arguments.
 - Array reads in contracts require a proof of `0 <= index < length`
-  wherever the read is evaluated; for a `&[T]` slice the length is the
-  parameter's symbolic `len()` symbol, bound to the argument's fixed `N` at
-  each call. Reads are rejected in `fuel` bounds,
+  wherever the read is evaluated; for a `&[T]` or `&mut [T]` slice the
+  length is the parameter's symbolic `len()` symbol, bound to the
+  argument's fixed `N` at each call. Reads are rejected in `fuel` bounds,
   `where` refinements and `ghost let`. Scalar statics cannot appear in
   contracts, enum values cannot be read, and an array-of-structs element
   (`ps[0].x` or `ps[0]`) cannot be read.

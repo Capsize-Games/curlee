@@ -107,10 +107,10 @@ static void import_forms()
 static void slice_outside_parameter()
 {
     expect_err("static x: [Int] = [1];\nfn main() -> Int { return 0; }",
-               "slices are only supported as read-only function parameters",
+               "slices are only supported as function parameters",
                "parse_static_decl L1265 static slice");
     expect_err("const x: [Int] = [1];\nfn main() -> Int { return 0; }",
-               "slices are only supported as read-only function parameters",
+               "slices are only supported as function parameters",
                "parse_const_decl L1497 const slice");
     expect_ok("fn main() -> Int { let x: [Int] = [1]; return x[0]; }",
               "parse_type L806 let slice parses (no rejection site)");

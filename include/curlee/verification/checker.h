@@ -7,6 +7,7 @@
 #include <curlee/types/type_check.h>
 #include <fstream>
 #include <sstream>
+#include <string>
 #include <variant>
 #include <vector>
 
@@ -38,9 +39,56 @@ struct UnprovenNarrowingStore
     curlee::types::TypeKind elem_kind = curlee::types::TypeKind::U8;
 };
 
+/**
+ * @brief A scalar `let x: Int` binding the verifier proved stays in the
+ * signed 32-bit range for every value it can hold (issue #358).
+ *
+ * `function` names the checked function that owns the binding: spans are
+ * per-file byte offsets that collide across imported files, so a span alone
+ * cannot identify the AST node in a merged program (unlike the guard lists
+ * above, a wrong match here would narrow a binding whose stores were never
+ * proven). A codegen consumer narrows the binding's storage to `int32_t`
+ * only on 32-bit targets, where the win materializes; the proof is silent
+ * (no diagnostics) and monotonic (a later unproven store drops the entry).
+ */
+struct ProvenInt32Let
+{
+    std::string function;
+    curlee::source::Span span;
+};
+
+/**
+ * @brief A `/`/`%` site whose operands the use-site probe proved stay in
+ * the signed 32-bit range (issue #358). Codegen lowers the site through
+ * the `int32_t` divisor-guard variant instead of the `int64_t` one, so a
+ * fully narrowed loop performs no 64-bit division at all. Same
+ * function-plus-span identity as `ProvenInt32Let`.
+ */
+struct ProvenInt32Divmod
+{
+    std::string function;
+    curlee::source::Span span;
+};
+
 /** @brief Result of verification: success marker or diagnostics. */
 using VerificationResult = std::variant<Verified,
      std::vector<curlee::diag::Diagnostic>>;
+
+/**
+ * @brief Project-level strict-overflow mode (issue #355).
+ *
+ * `Off` (the default) preserves the per-function `strict_overflow` marker
+ * exactly: only marked functions carry range obligations. `Warn`/`Error`
+ * additionally treat every other function as overflow-checked and report
+ * each operation whose overflow cannot be disproved; `Warn` reports without
+ * failing while `Error` fails the check.
+ */
+enum class StrictOverflowMode
+{
+    Off,
+    Warn,
+    Error,
+};
 
 /**
  * @brief Verify the program using provided type information; returns
@@ -68,11 +116,29 @@ using VerificationResult = std::variant<Verified,
  * @param out_unproven_narrowing_stores When non-null, filled the same way as
  *   `out_unproven_array_accesses`, for the narrowing-store obligation (see
  *   `UnprovenNarrowingStore`).
+ * @param out_proven_int32_lets When non-null, filled with every scalar
+ *   `let x: Int` binding proved to stay in the signed 32-bit range for
+ *   every value it can hold (see `ProvenInt32Let`). Tracking runs only when
+ *   this is non-null, so `check`/`run` pay no solver cost for a
+ *   codegen-only optimization.
+ * @param out_proven_int32_divmods When non-null, filled with every `/`/`%`
+ *   site whose operands the same probe proved in range (see
+ *   `ProvenInt32Divmod`). Tracked exactly when `out_proven_int32_lets` is.
  * @param enforce_interfaces When true (the default), explicit `interface`
  *   declarations are proved against the merged implementation. Pass false
  *   when verifying a single imported module bottom-up (issue #265): its
  *   interfaces name functions that only become visible after merging, so
  *   conformance is deferred to the merged verification.
+ * @param strict_overflow_mode Project-level overflow mode (issue #355).
+ *   When not `Off`, every function is overflow-checked like a
+ *   `strict_overflow` function, but unprovable operations in unmarked
+ *   functions are collected into `out_strict_overflow_reliance` instead of
+ *   failing: the caller decides whether they warn (`Warn`) or fail
+ *   (`Error`). Marked functions still fail as before in every mode.
+ * @param out_strict_overflow_reliance When non-null, filled with the span of
+ *   every executed arithmetic operation in an unmarked function whose
+ *   64-bit overflow cannot be disproved. Populated only when
+ *   `strict_overflow_mode` is not `Off`; empty means no reliance.
  */
 [[nodiscard]] VerificationResult verify(
     const curlee::parser::Program& program,
@@ -81,6 +147,11 @@ using VerificationResult = std::variant<Verified,
     std::vector<curlee::source::Span>* out_unproven_array_accesses = nullptr,
     std::vector<UnprovenNarrowingStore>* out_unproven_narrowing_stores =
         nullptr,
-    bool enforce_interfaces = true);
+    bool enforce_interfaces = true,
+    StrictOverflowMode strict_overflow_mode = StrictOverflowMode::Off,
+    std::vector<curlee::source::Span>* out_strict_overflow_reliance = nullptr,
+    std::vector<ProvenInt32Let>* out_proven_int32_lets = nullptr,
+    std::vector<ProvenInt32Divmod>* out_proven_int32_divmods =
+        nullptr);
 
 } // namespace curlee::verification

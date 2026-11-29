@@ -246,6 +246,8 @@ run_checker_internal_case_group_5(curlee::verification::Verifier& v)
 
 static void run_checker_internal_case_group_6(
     curlee::verification::Verifier& v);
+static void run_checker_internal_case_group_7(
+    curlee::verification::Verifier& v);
 
 void run_checker_internal_added_cases(curlee::verification::Verifier& v)
 {
@@ -255,4 +257,5 @@ void run_checker_internal_added_cases(curlee::verification::Verifier& v)
     run_checker_internal_case_group_4(v);
     run_checker_internal_case_group_5(v);
     run_checker_internal_case_group_6(v);
+    run_checker_internal_case_group_7(v);
 }

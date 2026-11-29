@@ -1,0 +1,15 @@
+// The existing reference-parameter alias rules apply to mutable slices:
+// the same array cannot be passed twice in one call when a parameter is
+// `&mut`, since the two views would reason about one array as two.
+// expect: fail
+// error: is passed twice in one call
+
+fn two(a: &mut [Int], b: &mut [Int]) -> Unit {
+  return;
+}
+
+fn main() -> Int {
+  let a: [Int; 2] = [1, 2];
+  two(&mut a, &mut a);
+  return 0;
+}

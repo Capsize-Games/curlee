@@ -882,10 +882,10 @@ class Checker
         }
         if (name.is_slice) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         {
-            if (!name.is_ref || name.is_mut)
+            if (!name.is_ref)
             {
                 error_at(name.span,
-                         "only read-only slice parameters ('&[T]') are supported");
+                         "only slice parameters ('&[T]' or '&mut [T]') are supported");
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
             const auto elem = core_type_from_name(name.name);
@@ -911,7 +911,7 @@ class Checker
                         .element_name = name.name, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .array_len = std::nullopt, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .is_ref = true,
-                        .is_mut = false,
+                        .is_mut = name.is_mut,
                         .is_slice = true}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
         // Fixed-size array type `[T; N]` (issues #278, #310): T must be a
@@ -2574,9 +2574,20 @@ class Checker
         std::unordered_map<std::string_view, std::optional<std::size_t>> vars;
         std::vector<std::size_t> declared;
     };
+    struct BoxBorrow
+    {
+        std::size_t id = 0;
+        int state = 0;
+    };
     std::vector<BoxBinding> box_bindings_;
     std::vector<BoxScope> box_scopes_;
     std::vector<std::size_t> box_loop_depths_;
+    // Borrows (including len/box_ok queries and index uses) seen while
+    // walking expressions, with the binding state at that moment. Issue
+    // #339: a call checks the segment recorded for its own argument set
+    // so a borrow mixed with a move of the same owner is rejected
+    // regardless of argument order.
+    std::vector<BoxBorrow> box_borrows_;
 
     [[nodiscard]] std::optional<std::size_t> box_lookup(std::string_view name) const
     {
@@ -2610,6 +2621,27 @@ class Checker
         if (b.state != 1)
         {
             box_error_use(span, b);
+        }
+    }
+
+    void box_note_borrow(std::size_t id)
+    {
+        box_borrows_.push_back(
+            BoxBorrow{.id = id, .state = box_bindings_[id].state});
+    }
+
+    void box_check_call_borrows(Span span, std::size_t borrow_mark)
+    {
+        for (std::size_t k = borrow_mark; k < box_borrows_.size(); ++k)
+        {
+            const BoxBorrow& noted = box_borrows_[k];
+            if (box_bindings_[noted.id].state != noted.state)
+            {
+                error_at(span, "Box '" +
+                                   std::string(box_bindings_[noted.id].name) +
+                                   "' cannot be borrowed, indexed, or queried "
+                                   "in the same call that moves it");
+            }
         }
     }
 
@@ -2815,6 +2847,7 @@ class Checker
                     if (const auto id = box_lookup(bn->name); id.has_value())
                     {
                         box_require_live(*id, base->span);
+                        box_note_borrow(*id);
                         handled_base = true;
                     }
                 }
@@ -2834,6 +2867,7 @@ class Checker
             if (const auto id = box_lookup(ref->name); id.has_value())
             {
                 box_require_live(*id, cur->span);
+                box_note_borrow(*id);
             }
             return;
         }
@@ -2939,6 +2973,7 @@ class Checker
                     if (const auto id = box_lookup(an->name); id.has_value())
                     {
                         box_require_live(*id, call.args[0].span);
+                        box_note_borrow(*id);
                     }
                     return;
                 }
@@ -2969,6 +3004,7 @@ class Checker
                 sig = &it->second;
             }
         }
+        const std::size_t borrow_mark = box_borrows_.size();
         for (std::size_t i = 0; i < call.args.size(); ++i)
         {
             const bool box_param =
@@ -2992,6 +3028,7 @@ class Checker
             }
             box_walk_expr(call.args[i], false, false);
         }
+        box_check_call_borrows(span, borrow_mark);
         (void)move_position;
     }
 
@@ -3318,6 +3355,7 @@ class Checker
         box_bindings_.clear();
         box_scopes_.clear();
         box_loop_depths_.clear();
+        box_borrows_.clear();
         box_scopes_.push_back(BoxScope{});
         const auto sig = functions_.find(f.name);
         for (std::size_t i = 0; i < f.params.size(); ++i)
@@ -6170,7 +6208,8 @@ class Checker
                 sig.params[i].is_slice && arg_t->kind == TypeKind::Array && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
                 arg_t->is_ref && // GCOVR_EXCL_BR_LINE: r8 shadowed: NameExpr array rule rejects bare arrays and RefArgExpr always sets is_ref (see check_slice_arms)
                 arg_t->element_kind == sig.params[i].element_kind && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
-                arg_t->element_name == sig.params[i].element_name;
+                arg_t->element_name == sig.params[i].element_name &&
+                (!sig.params[i].is_mut || arg_t->is_mut);
             if (*arg_t != sig.params[i] && !slice_coercion &&
                 !widens_to_int(arg_t->kind, sig.params[i].kind))
             {
