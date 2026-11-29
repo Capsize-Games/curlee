@@ -53,9 +53,23 @@ static void check_type_h()
           "L93 name eq");
     check(!(Type{TypeKind::Capability, "A"} == Type{TypeKind::Capability, "B"}),
           "L93 name ne");
-    check(!(Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8} == Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U16}), "L105 elem kind ne");
-    check(!(Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8, .element_name = "X"} == Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8, .element_name = "Y"}), "L105 elem name ne");
-    check(Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8, .element_name = "X"} == Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8, .element_name = "X"}, "L105 phys eq");
+    check(!(Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U8} ==
+            Type{.kind = TypeKind::Phys, .element_kind = TypeKind::U16}),
+          "L105 elem kind ne");
+    check(!(Type{.kind = TypeKind::Phys,
+                 .element_kind = TypeKind::U8,
+                 .element_name = "X"} ==
+            Type{.kind = TypeKind::Phys,
+                 .element_kind = TypeKind::U8,
+                 .element_name = "Y"}),
+          "L105 elem name ne");
+    check(Type{.kind = TypeKind::Phys,
+               .element_kind = TypeKind::U8,
+               .element_name = "X"} ==
+              Type{.kind = TypeKind::Phys,
+                   .element_kind = TypeKind::U8,
+                   .element_name = "X"},
+          "L105 phys eq");
     check(to_string(static_cast<TypeKind>(99)) == "<unknown>", "L181 unknown");
     check(to_string(TypeKind::Int) == "Int", "L181 valid");
     const Type arr_named{.kind = TypeKind::Array,
