@@ -28,7 +28,7 @@ static void fail(const std::string& msg)
 
 static void check_int_literal_gap_forms()
 {
-    using curlee::verification::int_literal_to_decimal;
+    using curlee::verification::checker_detail::int_literal_to_decimal;
     if (int_literal_to_decimal("0XAB") != "171")
     {
         fail("expected 0XAB to convert to 171");
