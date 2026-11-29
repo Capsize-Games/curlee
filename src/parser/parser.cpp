@@ -1544,7 +1544,7 @@ class Parser
         if (type.is_slice) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             return error_at_span(type.span, // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-                            "slices are only supported as read-only function parameters");
+                            "slices are only supported as function parameters");
         }
 
         if (auto err = consume(TokenKind::Equal, "expected '=' in static declaration");
@@ -1775,7 +1775,7 @@ class Parser
         if (type.is_slice)
         {
             return error_at_span(type.span, // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-                            "slices are only supported as read-only function parameters");
+                            "slices are only supported as function parameters");
         }
 
         const auto eq_err = consume(TokenKind::Equal, "expected '='");

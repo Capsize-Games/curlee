@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+// Mutable slice freestanding compile smoke. A fixed local array is passed
+// as a mutable slice, written through it with a proved bound, then the
+// slice is forwarded to another function that writes through the
+// reborrowed view; both length and indexed reads appear in generated C.
+
+fn set_at(values: &mut [Int], index: Int, v: Int) -> Unit
+  [ requires 0 <= index && index < len(values); ]
+{
+  values[index] = v;
+}
+
+fn forwarded(values: &mut [Int], index: Int) -> Int
+  [ requires 0 <= index && index < len(values);
+    requires len(values) >= 2; ]
+{
+  set_at(&mut values, index, 5);
+  return values[index] + len(values);
+}
+
+fn from_fixed() -> Int {
+  let values: [Int; 2] = [1; 2];
+  return forwarded(&mut values, 1);
+}
+
+fn main() -> Int {
+  return from_fixed();
+}

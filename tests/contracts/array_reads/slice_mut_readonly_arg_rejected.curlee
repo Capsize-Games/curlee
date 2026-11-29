@@ -1,0 +1,13 @@
+// A `&mut [T]` parameter needs a `&mut` argument: a read-only borrow
+// cannot coerce to a mutable slice (the reverse direction stays allowed).
+// expect: fail
+// error: argument type mismatch
+
+fn need_mut(values: &mut [Int]) -> Int {
+  return len(values);
+}
+
+fn main() -> Int {
+  let a: [Int; 2] = [0, 0];
+  return need_mut(&a);
+}
