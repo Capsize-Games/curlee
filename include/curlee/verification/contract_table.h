@@ -55,6 +55,11 @@ struct ContractInterface
     const curlee::parser::Function* decl = nullptr;
     std::vector<curlee::types::TypeKind> params;
     std::vector<std::optional<ArrayRefInfo>> param_array_info;
+    // Capability name per parameter position (issue #345 phase 3):
+    // the declared authority when that position is a `cap`
+    // parameter, empty otherwise. The proof model erases
+    // capabilities to Unit, so confinement keeps the names here.
+    std::vector<std::string> param_cap_names;
     curlee::types::TypeKind result = curlee::types::TypeKind::Unit;
 
     // True when a parameter or the result is F32/F64 (issue #305). The
