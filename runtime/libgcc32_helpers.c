@@ -66,6 +66,62 @@ u64 __muldi3(u64 a, u64 b)
 //
 // d == 0 is defined behavior for this runtime: quotient 0, remainder n.
 // ---------------------------------------------------------------------------
+// General case of udivmoddi4_impl: 65-bit restoring long division with
+// 32-bit ops only. Takes the split words so the dispatch stays small.
+static u64 udivmoddi4_general(u32 n1, u32 n0, u32 d1, u32 d0, u64* rp)
+{
+    u32 r_hi = 0, r_lo = 0; // 64-bit remainder accumulator
+    u32 r_ovf = 0;          // bit 64 of the accumulator
+    u32 q_hi = 0, q_lo = 0;
+    int i;
+    for (i = 63; i >= 0; --i)
+    {
+        u32 bit = (i >= 32) ? ((n1 >> (i - 32)) & 1u) : ((n0 >> i) & 1u);
+        u32 new_ovf = r_hi >> 31;
+        r_hi = (r_hi << 1) | (r_lo >> 31);
+        r_lo = (r_lo << 1) | bit;
+        r_ovf = new_ovf;
+        {
+            int ge = r_ovf; // r >= 2^64 >= d -> definitely greater
+            if (!ge)
+            {
+                if (r_hi > d1)
+                {
+                    ge = 1;
+                }
+                else if (r_hi < d1)
+                {
+                    ge = 0;
+                }
+                else
+                {
+                    ge = (r_lo >= d0);
+                }
+            }
+            if (ge)
+            {
+                u32 borrow = (r_lo < d0) ? 1u : 0u;
+                r_lo -= d0;
+                r_hi = r_hi - d1 - borrow; // mod 2^64 (r_ovf covers the top)
+                r_ovf = 0;
+                if (i >= 32)
+                {
+                    q_hi |= (1u << (i - 32));
+                }
+                else
+                {
+                    q_lo |= (1u << i);
+                }
+            }
+        }
+    }
+    if (rp)
+    {
+        *rp = ((u64)r_hi << 32) | r_lo;
+    }
+    return ((u64)q_hi << 32) | q_lo;
+}
+
 static u64 udivmoddi4_impl(u64 n, u64 d, u64* rp)
 {
     u32 n0 = (u32)n, n1 = (u32)(n >> 32);
@@ -88,7 +144,9 @@ static u64 udivmoddi4_impl(u64 n, u64 d, u64* rp)
         {
             // One divl: (n1:n0) / d0; quotient < 2^32 because n1 < d0.
             u32 q, r;
-            __asm__ volatile("divl %4" : "=a"(q), "=d"(r) : "0"(n0), "1"(n1), "r"(d0));
+            __asm__ volatile("divl %4"
+                             : "=a"(q), "=d"(r)
+                             : "0"(n0), "1"(n1), "r"(d0));
             if (rp)
             {
                 *rp = (u64)r;
@@ -100,8 +158,12 @@ static u64 udivmoddi4_impl(u64 n, u64 d, u64* rp)
             // Two divls: q1 = n1/d0, r1 = n1%d0 (EDX:EAX = 0:n1), then
             // q0 = (r1:n0)/d0, r0 = (r1:n0)%d0.
             u32 q1, r1, q0, r0;
-            __asm__ volatile("divl %4" : "=a"(q1), "=d"(r1) : "0"(n1), "1"(0), "r"(d0));
-            __asm__ volatile("divl %4" : "=a"(q0), "=d"(r0) : "0"(n0), "1"(r1), "r"(d0));
+            __asm__ volatile("divl %4"
+                             : "=a"(q1), "=d"(r1)
+                             : "0"(n1), "1"(0), "r"(d0));
+            __asm__ volatile("divl %4"
+                             : "=a"(q0), "=d"(r0)
+                             : "0"(n0), "1"(r1), "r"(d0));
             if (rp)
             {
                 *rp = (u64)r0;
@@ -111,58 +173,7 @@ static u64 udivmoddi4_impl(u64 n, u64 d, u64* rp)
     }
 
     // General case: 65-bit restoring long division, 32-bit ops only.
-    {
-        u32 r_hi = 0, r_lo = 0; // 64-bit remainder accumulator
-        u32 r_ovf = 0;          // bit 64 of the accumulator
-        u32 q_hi = 0, q_lo = 0;
-        int i;
-        for (i = 63; i >= 0; --i)
-        {
-            u32 bit = (i >= 32) ? ((n1 >> (i - 32)) & 1u) : ((n0 >> i) & 1u);
-            u32 new_ovf = r_hi >> 31;
-            r_hi = (r_hi << 1) | (r_lo >> 31);
-            r_lo = (r_lo << 1) | bit;
-            r_ovf = new_ovf;
-            {
-                int ge = r_ovf; // r >= 2^64 >= d -> definitely greater
-                if (!ge)
-                {
-                    if (r_hi > d1)
-                    {
-                        ge = 1;
-                    }
-                    else if (r_hi < d1)
-                    {
-                        ge = 0;
-                    }
-                    else
-                    {
-                        ge = (r_lo >= d0);
-                    }
-                }
-                if (ge)
-                {
-                    u32 borrow = (r_lo < d0) ? 1u : 0u;
-                    r_lo -= d0;
-                    r_hi = r_hi - d1 - borrow; // exact mod 2^64 (r_ovf covers the top)
-                    r_ovf = 0;
-                    if (i >= 32)
-                    {
-                        q_hi |= (1u << (i - 32));
-                    }
-                    else
-                    {
-                        q_lo |= (1u << i);
-                    }
-                }
-            }
-        }
-        if (rp)
-        {
-            *rp = ((u64)r_hi << 32) | r_lo;
-        }
-        return ((u64)q_hi << 32) | q_lo;
-    }
+    return udivmoddi4_general(n1, n0, d1, d0, rp);
 }
 
 u64 __udivdi3(u64 a, u64 b)

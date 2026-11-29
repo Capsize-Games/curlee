@@ -53,6 +53,7 @@ using BundleResult = std::variant<Bundle, BundleError>;
 [[nodiscard]] std::string hash_bytes(const std::vector<std::uint8_t>& bytes);
 
 [[nodiscard]] BundleResult read_bundle(const std::string& path);
-[[nodiscard]] BundleError write_bundle(const std::string& path, const Bundle& bundle);
+[[nodiscard]] BundleError write_bundle(const std::string& path,
+                                       const Bundle& bundle);
 
 } // namespace curlee::bundle

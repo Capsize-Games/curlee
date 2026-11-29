@@ -44,7 +44,8 @@ enum class TypeKind
     F32,
     F64,
 
-    // Physical memory pointer type (element kind stored in element_kind/element_name).
+    // Physical memory pointer type (element kind stored in
+    // element_kind/element_name).
     Phys,
 
     // Fixed-size array type `[T; N]` (element kind stored in element_kind/
@@ -60,7 +61,8 @@ enum class TypeKind
 /**
  * @brief A lightweight type descriptor.
  *
- * For nominal types (Struct/Enum) the `name` field stores the declared type name.
+ * For nominal types (Struct/Enum) the `name` field stores the declared
+ * type name.
  */
 struct Type
 {
@@ -88,13 +90,13 @@ struct Type
     bool is_mut = false;
     // True only for a borrowed read-only `&[T]` parameter. A null array_len
     // alone continues to mean a non-array for every other Type. Appended to
-    // preserve existing positional aggregate initializers. // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    // preserve existing positional aggregate initializers. // GCOVR_EXCL_LINE
     bool is_slice = false;
 }; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
 [[nodiscard]] constexpr bool operator==(Type a, Type b)
 {
-    if (a.kind != b.kind) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    if (a.kind != b.kind) // GCOVR_EXCL_BR_LINE
     {
         return false;
     }
@@ -103,7 +105,8 @@ struct Type
         // Typestates are part of the type (issue #263): `File<Open>` is not
         // `File<Closed>`. Stateless types all carry an empty state, so this
         // comparison is invisible to existing programs.
-        return a.name == b.name && a.state == b.state; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return a.name == b.name &&
+               a.state == b.state; // GCOVR_EXCL_BR_LINE
     }
     if (a.kind == TypeKind::Struct)
     {
@@ -114,26 +117,31 @@ struct Type
     }
     if (a.kind == TypeKind::Vec)
     {
-        return a.element_kind == b.element_kind && a.element_name == b.element_name;
+        return a.element_kind == b.element_kind &&
+               a.element_name == b.element_name;
     }
     if (a.kind == TypeKind::Set)
     {
-        return a.element_kind == b.element_kind && a.element_name == b.element_name;
+        return a.element_kind == b.element_kind &&
+               a.element_name == b.element_name;
     }
     if (a.kind == TypeKind::Phys)
     {
-        return a.element_kind == b.element_kind && a.element_name == b.element_name; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return a.element_kind == b.element_kind &&
+               a.element_name == b.element_name; // GCOVR_EXCL_BR_LINE
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if (a.kind == TypeKind::Array)
     {
-        return a.element_kind == b.element_kind && a.element_name == b.element_name &&
+        return a.element_kind == b.element_kind &&
+               a.element_name == b.element_name &&
                a.array_len == b.array_len && a.is_slice == b.is_slice &&
                a.is_ref == b.is_ref &&
                a.is_mut == b.is_mut;
     }
     if (a.kind == TypeKind::Box)
     {
-        return a.element_kind == b.element_kind && a.element_name == b.element_name;
+        return a.element_kind == b.element_kind &&
+               a.element_name == b.element_name;
     }
     return true;
 }
@@ -145,7 +153,8 @@ struct FunctionType
     Type result;
 };
 
-[[nodiscard]] inline bool operator==(const FunctionType& a, const FunctionType& b)
+[[nodiscard]] inline bool operator==(
+    const FunctionType& a, const FunctionType& b)
 {
     return a.params == b.params && a.result == b.result;
 }
@@ -157,12 +166,15 @@ struct CapabilityType
     std::string name;
 };
 
-[[nodiscard]] inline bool operator==(const CapabilityType& a, const CapabilityType& b)
+[[nodiscard]] inline bool operator==(
+    const CapabilityType& a, const CapabilityType& b)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     return a.name == b.name;
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
-/** @brief Stringify a TypeKind for diagnostics and tests. */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+/**
+ * @brief Stringify a TypeKind for diagnostics and tests.
+ */ // GCOVR_EXCL_LINE
 [[nodiscard]] constexpr std::string_view to_string(TypeKind kind)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     switch (kind)
@@ -204,12 +216,13 @@ struct CapabilityType
     case TypeKind::Box:
         return "Box";
     }
-    return "<unknown>"; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    return "<unknown>"; // GCOVR_EXCL_BR_LINE
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] constexpr std::string_view to_string(Type t)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-    if (t.kind == TypeKind::Capability || t.kind == TypeKind::Struct || t.kind == TypeKind::Enum)
+    if (t.kind == TypeKind::Capability || t.kind == TypeKind::Struct ||
+        t.kind == TypeKind::Enum)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         return t.name;
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -231,10 +244,12 @@ struct CapabilityType
 
 /** // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * @brief Human-readable display string for a Type, including array lengths
- * (`[Int; 8]`). Unlike the constexpr `to_string`, this can format the numeric // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+ * (`[Int; 8]`). Unlike the constexpr `to_string`, this can format the
+ * numeric // GCOVR_EXCL_LINE
  * array length, so diagnostics use it when an array type may be involved.
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-[[nodiscard]] inline std::string to_display_string(Type t) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+[[nodiscard]] inline std::string to_display_string(
+    Type t) // GCOVR_EXCL_BR_LINE
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if ((t.kind == TypeKind::Struct || t.kind == TypeKind::Enum ||
          t.kind == TypeKind::Capability) &&
@@ -245,22 +260,28 @@ struct CapabilityType
     }
     if (t.kind == TypeKind::Array)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-        const std::string elem = t.element_name.empty() // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-                                     ? std::string(to_string(t.element_kind.value_or(TypeKind::Int))) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-                                     : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        const std::string elem =
+            t.element_name.empty() // GCOVR_EXCL_BR_LINE
+                ? std::string(to_string(t.element_kind.value_or(
+                      TypeKind::Int))) // GCOVR_EXCL_BR_LINE
+                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE
         if (t.is_slice)
         {
             return "&[" + elem + "]";
         }
         const std::string len =
-            t.array_len.has_value() ? std::to_string(*t.array_len) : std::string("<unknown>"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            t.array_len.has_value() // GCOVR_EXCL_BR_LINE
+                ? std::to_string(*t.array_len)
+                : std::string("<unknown>");
         return "[" + elem + "; " + len + "]";
     }
     if (t.kind == TypeKind::Box)
     {
-        const std::string elem = t.element_name.empty()
-                                     ? std::string(to_string(t.element_kind.value_or(TypeKind::Int)))
-                                     : std::string(t.element_name);
+        const std::string elem =
+            t.element_name.empty()
+                ? std::string(to_string(t.element_kind.value_or(
+                      TypeKind::Int)))
+                : std::string(t.element_name);
         return "Box<[" + elem + "]>";
     }
     return std::string(to_string(t));
@@ -272,9 +293,11 @@ struct CapabilityType
  * #278) and, since issue #310, F32/F64. Bool arrays are out of scope.
  * // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  */
-[[nodiscard]] constexpr bool is_array_element_kind(TypeKind kind) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+[[nodiscard]] constexpr bool is_array_element_kind(
+    TypeKind kind) // GCOVR_EXCL_BR_LINE
 {
-    return kind == TypeKind::Int || kind == TypeKind::U8 || kind == TypeKind::U16 ||
+    return kind == TypeKind::Int || kind == TypeKind::U8 ||
+           kind == TypeKind::U16 ||
            kind == TypeKind::U32 || kind == TypeKind::U64 ||
            kind == TypeKind::F32 || kind == TypeKind::F64;
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -283,12 +306,17 @@ struct CapabilityType
  * Int, U8, U16, U32, U64 only — no Bool, floats, structs, or nested Box. */
 [[nodiscard]] constexpr bool is_box_element_kind(TypeKind kind)
 {
-    return kind == TypeKind::Int || kind == TypeKind::U8 || kind == TypeKind::U16 ||
+    return kind == TypeKind::Int || kind == TypeKind::U8 ||
+           kind == TypeKind::U16 ||
            kind == TypeKind::U32 || kind == TypeKind::U64;
 }
 
-/** @brief Resolve a core type name ("Int", "Bool", "String", "Unit") to a Type. */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-[[nodiscard]] inline std::optional<Type> core_type_from_name(std::string_view name)
+/**
+ * @brief Resolve a core type name ("Int", "Bool", "String", "Unit")
+ * to a Type.
+ */ // GCOVR_EXCL_LINE
+[[nodiscard]] inline std::optional<Type> core_type_from_name(
+    std::string_view name)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if (name == "Int")
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -334,12 +362,15 @@ struct CapabilityType
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 /**
- * @brief Resolve a Phys element-kind name ("U8", "U16", "U32", "U64") to a TypeKind. // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+ * @brief Resolve a Phys element-kind name ("U8", "U16", "U32", "U64") to
+ * a TypeKind. // GCOVR_EXCL_LINE
  *
- * Returns std::nullopt for any other name. Single source of truth for the set of // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+ * Returns std::nullopt for any other name. Single source of truth for
+ * the set of // GCOVR_EXCL_LINE
  * element kinds supported by `Phys<T>`.
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-[[nodiscard]] inline std::optional<TypeKind> phys_element_kind_from_name(std::string_view name)
+[[nodiscard]] inline std::optional<TypeKind> phys_element_kind_from_name(
+    std::string_view name)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if (name == "U8")
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -370,10 +401,14 @@ struct CapabilityType
     return kind == TypeKind::F32 || kind == TypeKind::F64;
 }
 
-/** @brief True if the kind is one of the supported Phys element kinds (U8/U16/U32/U64). */
+/**
+ * @brief True if the kind is one of the supported Phys element kinds
+ * (U8/U16/U32/U64).
+ */
 [[nodiscard]] constexpr bool is_phys_element_kind(TypeKind kind)
 {
-    return kind == TypeKind::U8 || kind == TypeKind::U16 || kind == TypeKind::U32 ||
+    return kind == TypeKind::U8 || kind == TypeKind::U16 ||
+           kind == TypeKind::U32 ||
            kind == TypeKind::U64;
 }
 

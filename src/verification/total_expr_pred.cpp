@@ -50,7 +50,8 @@ class Converter
     {
         auto value = decimal_of(i.lexeme);
         return value ? Result(
-                           make_pred(e_.span, curlee::parser::PredInt{*value})) // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
+                           make_pred( // GCOVR_EXCL_BR_LINE: r10
+                               e_.span, curlee::parser::PredInt{*value}))
                      : std::nullopt;
     }
 
@@ -71,7 +72,11 @@ class Converter
     {
         auto inner = convert(*g.inner);
         return inner
-                   ? Result(make_pred(e_.span, curlee::parser::PredGroup{boxed( // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
+                   ?
+                        Result(
+                       make_pred(e_.span,
+                        curlee::parser::PredGroup{
+                       boxed( // GCOVR_EXCL_BR_LINE: r10 inlined
                                                    std::move(*inner))}))
                    : std::nullopt;
     }
@@ -82,10 +87,13 @@ class Converter
         const bool supported =
             u.op == TokenKind::Bang || u.op == TokenKind::Minus;
         return supported && rhs
-                   ? Result(make_pred( // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
+                   ? Result(make_pred( // GCOVR_EXCL_BR_LINE: r10 inlined
                          e_.span,
-                         curlee::parser::PredUnary{ // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
-                             .op = u.op, .rhs = boxed(std::move(*rhs))})) // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
+                         curlee::parser::PredUnary{ // GCOVR_EXCL_BR_LINE: r10
+                             .op = u.op,
+                                  .rhs =
+                                  boxed(
+                                 std::move(*rhs))})) // GCOVR_EXCL_BR_LINE: r10
                    : std::nullopt;
     }
 
@@ -97,7 +105,8 @@ class Converter
         {
             return std::nullopt;
         }
-        return make_pred(e_.span, curlee::parser::PredBinary{ // GCOVR_EXCL_BR_LINE: r10 inlined visit/ternary; arms driven in coverage_r10_checker_tests totality cases
+        return make_pred(e_.span,
+             curlee::parser::PredBinary{ // GCOVR_EXCL_BR_LINE: r10 inlined
                                       .op = b.op,
                                       .lhs = boxed(std::move(*lhs)),
                                       .rhs = boxed(std::move(*rhs))});

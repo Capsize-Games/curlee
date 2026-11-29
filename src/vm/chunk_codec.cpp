@@ -118,13 +118,16 @@ struct Reader
         std::uint64_t v = 0;
         for (int i = 0; i < 8; ++i)
         {
-            v |= (static_cast<std::uint64_t>(in[pos + static_cast<std::size_t>(i)]) << (8 * i));
+            const std::uint64_t byte =
+                in[pos + static_cast<std::size_t>(i)];
+            v |= (byte << (8 * i));
         }
         pos += 8;
         return v;
     }
 
-    [[nodiscard]] std::optional<std::vector<std::uint8_t>> read_bytes(std::size_t n)
+    [[nodiscard]] std::optional<std::vector<std::uint8_t>> read_bytes(
+        std::size_t n)
     {
         if (!has(n))
         {
@@ -202,7 +205,8 @@ std::vector<std::uint8_t> encode_chunk(const Chunk& chunk)
         {
             append_u8(out, 2);
             append_u64(out, static_cast<std::uint64_t>(c.string_value.size()));
-            out.insert(out.end(), c.string_value.begin(), c.string_value.end());
+            out.insert(out.end(), c.string_value.begin(),
+                       c.string_value.end());
             continue;
         }
         if (c.kind == ValueKind::F32)
@@ -249,8 +253,8 @@ read_length(Reader& r, bool v1, const char* truncated, const char* overflow)
     }
     if constexpr (sizeof(std::size_t) < sizeof(std::uint64_t))
     {
-        const auto kMax =
-            static_cast<std::uint64_t>(std::numeric_limits<std::size_t>::max());
+        const auto kMax = static_cast<std::uint64_t>(
+            std::numeric_limits<std::size_t>::max());
         if (*v > kMax)
         {
             return ChunkDecodeError{overflow};
@@ -273,12 +277,14 @@ read_span(Reader& r, bool v1)
         return curlee::source::Span{.start = static_cast<std::size_t>(*start),
                                     .end = static_cast<std::size_t>(*end)};
     }
-    const auto start = read_length(r, false, "truncated span", "span offset too large");
+    const auto start =
+        read_length(r, false, "truncated span", "span offset too large");
     if (const auto* err = std::get_if<ChunkDecodeError>(&start))
     {
         return *err;
     }
-    const auto end = read_length(r, false, "truncated span", "span offset too large");
+    const auto end =
+        read_length(r, false, "truncated span", "span offset too large");
     if (const auto* err = std::get_if<ChunkDecodeError>(&end))
     {
         return *err;
@@ -494,7 +500,8 @@ finish_decode_chunk(Reader& r, const std::vector<std::uint8_t>& bytes,
     return out;
 }
 
-std::variant<Chunk, ChunkDecodeError> decode_chunk(const std::vector<std::uint8_t>& bytes)
+std::variant<Chunk, ChunkDecodeError> decode_chunk(
+    const std::vector<std::uint8_t>& bytes)
 {
     Reader r{.in = bytes};
 

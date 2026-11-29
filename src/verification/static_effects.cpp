@@ -122,7 +122,7 @@ void walk_functions(const curlee::parser::Program& program,
 
 const StaticNames& StaticEffects::writes_of(std::string_view callee) const
 {
-    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary attribution; hit/miss driven in coverage_r10_checker_tests
+    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary
     const auto it = writes.find(callee);
     return it == writes.end() ? none : it->second;
 }
@@ -136,7 +136,7 @@ const PhysFrame& StaticEffects::phys_writes_of(std::string_view callee) const
 
 const StaticNames& StaticEffects::touches_of(std::string_view callee) const
 {
-    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary attribution; hit/miss driven in coverage_r10_checker_tests
+    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary
     const auto it = touches.find(callee);
     return it == touches.end() ? none : it->second;
 }
@@ -144,7 +144,7 @@ const StaticNames& StaticEffects::touches_of(std::string_view callee) const
 const StaticNames&
 StaticEffects::contract_statics_of(std::string_view callee) const
 {
-    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary attribution; hit/miss driven in coverage_r10_checker_tests
+    static const StaticNames none; // GCOVR_EXCL_BR_LINE: r10 ternary
     const auto it = contract_statics.find(callee);
     return it == contract_statics.end() ? none : it->second;
 }
@@ -174,7 +174,8 @@ StaticEffects compute_static_effects(const curlee::parser::Program& program)
         detail::phys_frame_violations(program, bodies, declared_phys,
                                       out.phys_writes);
     out.frame_violations.insert(out.frame_violations.end(),
-                                phys_violations.begin(), phys_violations.end());
+                                phys_violations.begin(),
+                                     phys_violations.end());
     out.contract_statics = detail::contract_statics(program, statics);
     out.mentions = detail::mentioned_statics(bodies, out.contract_statics);
     out.touches = detail::touched_statics(bodies, out.writes, out.mentions);

@@ -46,7 +46,8 @@ struct Resolution
     std::vector<NameUse> uses;
 };
 
-using ResolveResult = std::variant<Resolution, std::vector<curlee::diag::Diagnostic>>;
+using ResolveResult =
+    std::variant<Resolution, std::vector<curlee::diag::Diagnostic>>;
 
 /**
  * @brief Retained imported-module ASTs with full contracts (issue #265).
@@ -136,11 +137,12 @@ using BuildDefine = curlee::parser::BuildDefine;
  *                that sizes static arrays from defines parses identically to
  *                the entry file). Empty by default.
  */
-[[nodiscard]] ResolveResult resolve(const curlee::parser::Program& program,
-                                    const curlee::source::SourceFile& source,
-                                    std::optional<std::filesystem::path> entry_dir,
-                                    std::vector<std::filesystem::path> stdlib_roots = {},
-                                    std::span<const BuildDefine> defines = {},
-                                    std::vector<PackageRoot> packages = {});
+[[nodiscard]] ResolveResult resolve(
+    const curlee::parser::Program& program,
+    const curlee::source::SourceFile& source,
+    std::optional<std::filesystem::path> entry_dir,
+    std::vector<std::filesystem::path> stdlib_roots = {},
+    std::span<const BuildDefine> defines = {},
+    std::vector<PackageRoot> packages = {});
 
 } // namespace curlee::resolver

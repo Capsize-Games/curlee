@@ -17,7 +17,7 @@ void names_in(const std::unique_ptr<curlee::parser::Pred>& sub,
               const StaticNames& statics, const StaticNames& params,
               StaticNames& out)
 {
-    if (sub != nullptr) // GCOVR_EXCL_BR_LINE: r10 shadowed: parser always sets predicate children; null arm guarded by AST invariant
+    if (sub != nullptr) // GCOVR_EXCL_BR_LINE: r10 shadowed: parser always
     {
         pred_mentions(*sub, statics, params, out);
     }
@@ -104,7 +104,8 @@ StaticNames contract_static_mentions(const curlee::parser::Function& f,
         for (const auto& entry : *f.modifies)
         {
             // Physical ranges name no static.
-            if (const auto* name = std::get_if<curlee::parser::ModifiesName>(&entry))
+            if (const auto* name = std::get_if<curlee::parser::ModifiesName>
+                (&entry))
             {
                 if (statics.contains(name->name))
                 {

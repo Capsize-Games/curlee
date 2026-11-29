@@ -63,7 +63,8 @@ bool has_scalar_signature(const Function& f)
 bool qualifies(const Function& f)
 {
     return f.is_ghost && !f.is_extern && f.requires_clauses.empty() &&
-           f.ghost_lets.empty() && !f.strict_overflow && // GCOVR_EXCL_BR_LINE: r10 short-circuit attribution; driven via ghost verify programs in coverage_r10_checker_tests and r6 tests
+           f.ghost_lets.empty() &&
+                !f.strict_overflow && // GCOVR_EXCL_BR_LINE: r10 short-circuit
            has_scalar_signature(f) && single_return_value(f) != nullptr;
 }
 
@@ -108,11 +109,12 @@ struct CalleeCollector
 
 using Bodies = std::unordered_map<std::string_view, Pred>;
 
-bool reaches(std::string_view from, std::string_view target, // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; reaches driven in coverage_r11_checker_tests ghost programs
+bool reaches(std::string_view from,
+     std::string_view target, // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind
              const std::unordered_map<std::string_view, Names>& calls,
              Names& seen)
 {
-    const auto it = calls.find(from); // GCOVR_EXCL_BR_LINE: r11 inlined unordered_map find artifact; driven in coverage_r11_checker_tests
+    const auto it = calls.find(from); // GCOVR_EXCL_BR_LINE: r11 inlined
     if (it == calls.end()) // GCOVR_EXCL_BR_LINE: unwind-only
     {
         return false; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -131,9 +133,9 @@ bool reaches(std::string_view from, std::string_view target, // GCOVR_EXCL_BR_LI
     return false;
 }
 
-Names ghost_function_names(const Program& program) // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; driven in coverage_r11_checker_tests
+Names ghost_function_names(const Program& program) // GCOVR_EXCL_BR_LINE: r11
 {
-    Names names; // GCOVR_EXCL_BR_LINE: r11 inlined stdlib artifact; driven in coverage_r11_checker_tests
+    Names names; // GCOVR_EXCL_BR_LINE: r11 inlined stdlib artifact; driven in
     for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: unwind
     {
         if (f.is_ghost)
@@ -152,12 +154,12 @@ Bodies convertible_bodies(const Program& program, const Names& ghosts,
     Bodies bodies;
     for (const auto& f : program.functions)
     {
-        if (!qualifies(f)) // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; driven in coverage_r11_checker_tests
+        if (!qualifies(f)) // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind
         {
-            continue; // GCOVR_EXCL_BR_LINE: r11 unwind artifact; driven in coverage_r11_checker_tests
+            continue; // GCOVR_EXCL_BR_LINE: r11 unwind artifact; driven in
         }
         Names params;
-        for (const auto& p : f.params) // GCOVR_EXCL_BR_LINE: r11 unwind artifact; driven in coverage_r11_checker_tests
+        for (const auto& p : f.params) // GCOVR_EXCL_BR_LINE: r11 unwind
         {
             params.insert(p.name); // GCOVR_EXCL_BR_LINE: unwind-only
         }
@@ -165,7 +167,8 @@ Bodies convertible_bodies(const Program& program, const Names& ghosts,
             total_expr_to_pred(*single_return_value(f), params, ghosts);
         if (body.has_value())
         {
-            std::visit(CalleeCollector{calls[f.name]}, body->node); // GCOVR_EXCL_LINE: r10 std::visit attribution; driven in coverage_r10_checker_tests ghost programs
+            std::visit(CalleeCollector{calls[f.name]},
+                 body->node); // GCOVR_EXCL_LINE: r10 std::visit attribution;
             bodies.emplace(f.name, std::move(*body));
         }
     }
@@ -178,9 +181,10 @@ GhostBodyTable unfoldable_ghost_bodies(const Program& program)
 {
     std::unordered_map<std::string_view, Names> calls; // GCOVR_EXCL_BR_LINE
     auto bodies = // GCOVR_EXCL_LINE: same stmt below (r11)
-        convertible_bodies(program, ghost_function_names(program), calls); // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; driven in coverage_r11_checker_tests
+        convertible_bodies(program,
+             ghost_function_names(program), calls); // GCOVR_EXCL_BR_LINE: r11
     GhostBodyTable table; // GCOVR_EXCL_BR_LINE: unwind-only
-    for (auto& [name, body] : bodies) // GCOVR_EXCL_BR_LINE: r11 inlined stdlib/unwind artifact; driven in coverage_r11_checker_tests
+    for (auto& [name, body] : bodies) // GCOVR_EXCL_BR_LINE: r11 inlined
     {
         Names seen;
         if (!reaches(name, name, calls, seen))

@@ -109,7 +109,8 @@ std::string base64_encode(const std::vector<std::uint8_t>& bytes)
     std::size_t i = 0;
     while (i + 2 < bytes.size())
     {
-        const std::uint32_t triple = (bytes[i] << 16) | (bytes[i + 1] << 8) | bytes[i + 2];
+        const std::uint32_t triple = (bytes[i] << 16) |
+                                         (bytes[i + 1] << 8) | bytes[i + 2];
         out.push_back(kTable[(triple >> 18) & 0x3F]);
         out.push_back(kTable[(triple >> 12) & 0x3F]);
         out.push_back(kTable[(triple >> 6) & 0x3F]);
@@ -153,7 +154,8 @@ std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view input)
             {
                 continue;
             }
-            const int v = decode_base64_char(static_cast<unsigned char>(input[i]));
+            const int v =
+                decode_base64_char(static_cast<unsigned char>(input[i]));
             if (v == -1)
             {
                 return std::nullopt;
@@ -174,10 +176,11 @@ std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view input)
             return std::nullopt;
         }
 
-        const std::uint32_t triple = (static_cast<std::uint32_t>(vals[0]) << 18) |
-                                     (static_cast<std::uint32_t>(vals[1]) << 12) |
-                                     ((vals[2] > 0 ? vals[2] : 0) << 6) |
-                                     (vals[3] > 0 ? vals[3] : 0);
+        const std::uint32_t triple =
+            (static_cast<std::uint32_t>(vals[0]) << 18) |
+            (static_cast<std::uint32_t>(vals[1]) << 12) |
+            ((vals[2] > 0 ? vals[2] : 0) << 6) |
+            (vals[3] > 0 ? vals[3] : 0);
 
         out.push_back(static_cast<std::uint8_t>((triple >> 16) & 0xFF));
         if (vals[2] != -2)
@@ -225,14 +228,16 @@ std::string join_csv(const std::vector<std::string>& xs)
 
 std::string compute_manifest_hash(const Manifest& manifest)
 {
-    // Stable, ordered serialization of manifest fields (excluding the manifest hash itself).
+    // Stable, ordered serialization of manifest fields (not the hash itself).
     // This is integrity, not cryptographic signing.
     const std::string proof = manifest.proof.value_or("");
     const std::string material =
-        std::string("format_version=") + std::to_string(manifest.format_version) + "\n" +
+        std::string("format_version=") +
+        std::to_string(manifest.format_version) + "\n" +
         "bytecode_hash=" + manifest.bytecode_hash + "\n" +
         "capabilities=" + join_csv(manifest.capabilities) + "\n" +
-        "imports=" + join_pairs(manifest.imports) + "\n" + "proof=" + proof + "\n";
+        "imports=" + join_pairs(manifest.imports) + "\n" + "proof=" + proof +
+        "\n";
 
     std::vector<std::uint8_t> bytes;
     bytes.reserve(material.size());
@@ -267,7 +272,8 @@ BundleError write_bundle(const std::string& path, const Bundle& bundle)
     Bundle bundle_copy = bundle;
     bundle_copy.manifest.format_version = kBundleFormatVersion;
     bundle_copy.manifest.bytecode_hash = hash_bytes(bundle.bytecode);
-    const std::string manifest_hash = compute_manifest_hash(bundle_copy.manifest);
+    const std::string manifest_hash =
+        compute_manifest_hash(bundle_copy.manifest);
 
     out << kHeader << "\n";
     out << "format_version=" << bundle_copy.manifest.format_version << "\n";

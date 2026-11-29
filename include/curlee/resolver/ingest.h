@@ -57,7 +57,8 @@ namespace curlee::resolver
  *        blob path resolves relative to its directory (import root #1).
  * @return `std::nullopt` on success, otherwise the hard error to render.
  */
-[[nodiscard]] std::optional<curlee::diag::Diagnostic>
-apply_ingest(curlee::parser::Program& program, const curlee::source::SourceFile& declaring_source);
+[[nodiscard]] std::optional<curlee::diag::Diagnostic> apply_ingest(
+    curlee::parser::Program& program,
+    const curlee::source::SourceFile& declaring_source);
 
 } // namespace curlee::resolver

@@ -89,7 +89,8 @@ parse_phys_address_lexeme(std::string_view lexeme)
  * @brief Access width of a `phys_write_*` builtin. The parser admits only
  * the four builtins, so the fallthrough is `phys_write_u64`.
  */
-[[nodiscard]] inline std::uint64_t runtime_phys_write_width(std::string_view op)
+[[nodiscard]] inline std::uint64_t
+runtime_phys_write_width(std::string_view op)
 {
     if (op == "phys_write_u8")
     {
@@ -220,7 +221,8 @@ struct StaticEffects
     [[nodiscard]] const StaticNames& writes_of(std::string_view callee) const;
 
     /** @brief The physical writes `callee` may perform; empty for unknown. */
-    [[nodiscard]] const PhysFrame& phys_writes_of(std::string_view callee) const;
+    [[nodiscard]] const PhysFrame&
+         phys_writes_of(std::string_view callee) const;
 
     /** @brief The statics `callee` touches; empty for an unknown name. */
     [[nodiscard]] const StaticNames& touches_of(std::string_view callee) const;

@@ -224,10 +224,12 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
             }
         } sigpipe_guard;
         const char* data = stdin_data.data();
-        std::size_t remaining = stdin_data.size(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        std::size_t remaining = // GCOVR_EXCL_BR_LINE: r11 shadow
+            stdin_data.size();
         while (remaining > 0)
         {
-            const ssize_t n = write(in_pipe[1], data, remaining); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            const ssize_t n = // GCOVR_EXCL_BR_LINE: r11 shadow
+                write(in_pipe[1], data, remaining);
             if (n < 0) // GCOVR_EXCL_LINE
             {
                 break; // GCOVR_EXCL_LINE
@@ -243,13 +245,14 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
     bool err_eof = false;
     bool limit_hit = false;
     std::size_t total_bytes = 0;
-    const auto start = std::chrono::steady_clock::now(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    const auto start = // GCOVR_EXCL_BR_LINE: r11 shadow
+        std::chrono::steady_clock::now();
     while (!out_eof || !err_eof)
     {
         const auto now = std::chrono::steady_clock::now();
         const auto elapsed_ms = // GCOVR_EXCL_LINE: head; 257 runs 194949x
             std::chrono::duration_cast<std::chrono::milliseconds>(now - start)
-                .count(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                .count(); // GCOVR_EXCL_BR_LINE: r11 shadow
         if (elapsed_ms > timeout_ms)
         {
             result.timed_out = true;
@@ -262,7 +265,8 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
         fds[1].fd = err_pipe[0];
         fds[1].events = POLLIN;
         const int remaining_ms = timeout_ms - static_cast<int>(elapsed_ms);
-        const int poll_ms = (remaining_ms < 50) ? remaining_ms : 50; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        const int poll_ms = // GCOVR_EXCL_BR_LINE: r11 shadow
+            (remaining_ms < 50) ? remaining_ms : 50;
         (void)poll(fds, 2, poll_ms);
         if (!out_eof)
         {
@@ -286,7 +290,7 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
     }
     close(out_pipe[0]);
     close(err_pipe[0]);
-    int status = 0; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    int status = 0; // GCOVR_EXCL_BR_LINE: r11 shadow
     if (waitpid(pid, &status, 0) < 0) // GCOVR_EXCL_LINE
     {
         result.exit_code = 127; // GCOVR_EXCL_LINE
@@ -305,38 +309,39 @@ ProcResult run_process_argv(const std::vector<const char*>& argv,
 std::optional<std::string> extract_error_message(std::string_view json)
 {
     const std::string_view needle = "\"message\":\"";
-    const std::size_t start = json.find(needle); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    const std::size_t start = // GCOVR_EXCL_BR_LINE: r11 shadow
+        json.find(needle);
     if (start == std::string_view::npos)
     {
         return std::nullopt;
     }
     std::size_t i = start + needle.size();
-    std::string out; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    std::string out; // GCOVR_EXCL_BR_LINE: r11 shadow
     while (i < json.size())
     {
-        const char c = json[i++]; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        const char c = json[i++]; // GCOVR_EXCL_BR_LINE: r11 shadow
         if (c == '"')
         {
             return out;
         }
         if (c == '\\' && i < json.size())
         {
-            const char esc = json[i++]; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            const char esc = json[i++]; // GCOVR_EXCL_BR_LINE: r11 shadow
             switch (esc)
             {
-            case '"': // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            case '"': // GCOVR_EXCL_BR_LINE: r11 shadow
                 out.push_back('"');
                 break;
-            case '\\': // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            case '\\': // GCOVR_EXCL_BR_LINE: r11 shadow
                 out.push_back('\\');
                 break;
-            case 'n': // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            case 'n': // GCOVR_EXCL_BR_LINE: r11 shadow
                 out.push_back('\n');
                 break;
-            case 'r': // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            case 'r': // GCOVR_EXCL_BR_LINE: r11 shadow
                 out.push_back('\r');
                 break;
-            case 't': // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            case 't': // GCOVR_EXCL_BR_LINE: r11 shadow
                 out.push_back('\t');
                 break;
             default:

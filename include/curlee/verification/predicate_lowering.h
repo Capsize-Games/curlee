@@ -48,15 +48,18 @@ struct GhostFnSig
 using GhostFnTable = std::unordered_map<std::string_view, GhostFnSig>;
 
 /**
- * @brief The floating-point verification carrier (issue #305 phase F3, §4.3 step 1).
+ * @brief The floating-point verification carrier (issue #305 phase F3, §4.3
+ * step 1).
  *
- * A distinctly-tagged carrier for an `F32`/`F64` term: `r` is a Z3 `Real` term,
+ * A distinctly-tagged carrier for an `F32`/`F64` term: `r` is a Z3 `Real`
+ * term,
  * the mathematical value the computation is intended to denote, and `e` is a
  * Z3 `Real` term (constrained `e >= 0` by every consumer) with the invariant
  *
  *     |value_actual − r| <= e
  *
- * for the runtime IEEE-754 value. The carrier is never an `Int`-tagged term, so
+ * for the runtime IEEE-754 value. The carrier is never an `Int`-tagged term,
+ * so
  * a float atom cannot pass an `Int`/`Bool` gate (equality compares tags,
  * ordering demands `Int`) and be silently proved with integer semantics.
  *
@@ -106,12 +109,14 @@ struct BranchFacts
 
 /** @brief Diagnostic message for the §4.3 step-3 positive divisor floor. */
 inline constexpr std::string_view kFloatDivisorFloorMessage =
-    "floating-point division requires a positive divisor floor (|r_b| - e_b >= rho > 0): the "
+    "floating-point division requires a positive divisor floor (|r_b| - e_b "
+        ">= rho > 0): the "
     "divisor can reach zero and Inf is not modelled";
 
-/** @brief Diagnostic message for the §5.2 Int -> float exactness obligation. */
+/* @brief Diagnostic message for the §5.2 Int -> float exactness obligation. */
 inline constexpr std::string_view kIntToFloatExactnessMessage =
-    "Int -> floating-point conversion is exact only for a value within the format's exact-integer "
+    "Int -> floating-point conversion is exact only for a value within the "
+        "format's exact-integer "
     "limit";
 
 /**
@@ -246,7 +251,8 @@ struct LoweringContext
     std::optional<z3::expr> result_string;
     std::unordered_map<std::string_view, z3::expr> string_vars;
     std::unordered_map<std::string_view, z3::expr> old_string_vars;
-    /// The `(r, e)` carrier of the returned value when the function's result is
+    /// The `(r, e)` carrier of the returned value when the function's result
+    /// is
     /// F32/F64 (`ensures` clauses mentioning `result` lower through it).
     std::optional<FloatTerm> result_float;
     std::unordered_map<std::string_view, z3::expr> int_vars;
@@ -298,7 +304,8 @@ struct LoweringContext
     // struct literal, or a name already tracked in struct_field_vars);
     // left empty otherwise, so `result.x` fails closed rather than
     // silently proving nothing.
-    std::unordered_map<std::string_view, StructFieldValue> result_struct_fields;
+    std::unordered_map<std::string_view,
+         StructFieldValue> result_struct_fields;
 
     // Fixed-size array-of-structs bindings (`let a: [P; N] = ...`), one Z3
     // array-sort term per scalar field: array name -> field name -> term.
@@ -311,19 +318,25 @@ struct LoweringContext
         array_field_vars;
 
     // Names whose type is F32/F64 in the current scope that the carrier CANNOT
-    // model (issue #305 phase F3). This set is the *fail-closed guard* only: it
+    // model (issue #305 phase F3). This set is the *fail-closed guard* only:
+    // it
     // supersedes nothing, but a name is registered here when no `(r, e)` pair
-    // exists for it, so predicate lowering reports an explicit float diagnostic
+    // exists for it, so predicate lowering reports an explicit float
+    // diagnostic
     // instead of an incidental "unknown predicate name".
     std::unordered_set<std::string_view> float_vars;
 
-    // Names whose F32/F64 type the carrier DOES model: name -> `(r, e)`. A float
-    // binding whose value the fragment can lower is registered here (and NOT in
-    // float_vars), which is what lets a contract/predicate/condition mention it.
+    // Names whose F32/F64 type the carrier DOES model: name -> `(r, e)`. A
+    // float
+    // binding whose value the fragment can lower is registered here (and NOT
+    // in
+    // float_vars), which is what lets a contract/predicate/condition mention
+    // it.
     std::unordered_map<std::string_view, FloatTerm> float_terms;
 
     // Every float term created while lowering the current clause, in creation
-    // order. The verifier drains this to raise the per-term magnitude/finiteness
+    // order. The verifier drains this to raise the per-term
+    // magnitude/finiteness
     // obligation (§4.3 step 4, B1): `|r| <= MAX(F)` is proved for every float
     // term that a contract, comparison or return uses, and an unprovable
     // magnitude is a verification failure, never an assumption.
@@ -334,7 +347,8 @@ struct LoweringContext
     // positive divisor floor `|r_b| − e_b > 0` of a float division, and the
     // §5.2 Int -> float exactness limit of `f32(x)`/`f64(x)`. Each carries its
     // own diagnostic message so the two are never conflated. A SAT answer is a
-    // *verification failure* (with a model), not a hard error: the construct is
+    // *verification failure* (with a model), not a hard error: the construct
+    // is
     // in fragment, its proof obligation just fails.
     std::vector<FloatObligation>* float_extra_obligations = nullptr;
 
@@ -353,8 +367,10 @@ struct LoweringContext
 };
 
 /** @brief Decode a quoted string literal lexeme (escapes \n \t \r \\ \"). */
-[[nodiscard]] std::optional<std::string> decode_string_literal(std::string_view lexeme,
-                                                               std::string& error);
+[[nodiscard]] std::optional<std::string>
+     decode_string_literal(std::string_view lexeme,
+                                                               std::string&
+                                                                    error);
 
 /** @brief Result of lowering: either a z3::expr or a diagnostic on error. */
 using LoweringResult = std::variant<z3::expr, curlee::diag::Diagnostic>;
@@ -363,7 +379,8 @@ using LoweringResult = std::variant<z3::expr, curlee::diag::Diagnostic>;
  * @brief A clause lowered for proof (issue #305 §4.3 step 5).
  *
  * `goal` is a *sufficient* condition for the clause to hold at runtime: for an
- * exact `Int`/`Bool` clause it IS the lowered predicate; for a float comparison
+ * exact `Int`/`Bool` clause it IS the lowered predicate; for a float
+ * comparison
  * it is the margin-dominated relation (`r_a + e_a <= r_b − e_b` style) that
  * implies the IEEE relation. `terms` collects every float term the clause
  * depends on, for the per-term magnitude obligation of §4.3 step 4.
@@ -375,11 +392,14 @@ struct FloatClauseObligation
 };
 
 /** @brief Result of proof-lowering a clause. */
-using ClauseLoweringResult = std::variant<FloatClauseObligation, curlee::diag::Diagnostic>;
+using ClauseLoweringResult = std::variant<FloatClauseObligation,
+     curlee::diag::Diagnostic>;
 
 /**
- * @brief True when `pred` (or `result`, when `ctx.result_float` is set) mentions
- * a floating-point carrier term — i.e. whether the clause needs the float-aware
+ * @brief True when `pred` (or `result`, when `ctx.result_float` is set)
+ * mentions
+ * a floating-point carrier term — i.e. whether the clause needs the
+ * float-aware
  * proof path instead of the exact `Int`/`Bool` one.
  */
 [[nodiscard]] bool predicate_mentions_float(const curlee::parser::Pred& pred,
@@ -388,50 +408,61 @@ using ClauseLoweringResult = std::variant<FloatClauseObligation, curlee::diag::D
 /**
  * @brief Lower a clause into the sufficient-condition form used to *prove* it.
  *
- * Exact `Int`/`Bool` sub-clauses lower exactly as `lower_predicate` does; float
+ * Exact `Int`/`Bool` sub-clauses lower exactly as `lower_predicate` does;
+ * float
  * comparisons lower to their §4.3 step-5 margin form and a `==`/`!=` on a
  * computed float is a span-precise hard error, unless the issue #309 opt-in
  * exact path (`CURLEE_VERIFY_FP=1`, see `fp_exact_enabled`) relaxes it to an
  * exact, margin-free obligation.
  */
-[[nodiscard]] ClauseLoweringResult lower_predicate_obligation(const curlee::parser::Pred& pred,
-                                                              const LoweringContext& ctx);
+[[nodiscard]] ClauseLoweringResult lower_predicate_obligation(
+    const curlee::parser::Pred& pred, const LoweringContext& ctx);
 
-/** @brief Result of lowering a float operation: a carrier term or a diagnostic. */
+/* @brief Result of lowering a float operation: a carrier term or a
+ * diagnostic. */
 using FloatTermLowerResult = std::variant<FloatTerm, curlee::diag::Diagnostic>;
 
-/** @brief Result of lowering a float relation: its branch facts or a diagnostic. */
+/* @brief Result of lowering a float relation: its branch facts or a
+ * diagnostic. */
 using FloatFactResult = std::variant<BranchFacts, curlee::diag::Diagnostic>;
 
 /**
  * @brief Lower a float `+`/`-`/`*`/`/` into the §4.3 step-3 carrier.
  *
- * Shared by the predicate path (contracts, refinements) and the expression path
- * (`if`/`while` conditions, float bindings and returns) so the two cannot drift
+ * Shared by the predicate path (contracts, refinements) and the expression
+ * path
+ * (`if`/`while` conditions, float bindings and returns) so the two cannot
+ * drift
  * apart. A symbolic product and a non-constant divisor are hard errors.
  */
 [[nodiscard]] FloatTermLowerResult float_binary_op(const LoweringContext& ctx,
                                                    curlee::lexer::TokenKind op,
-                                                   curlee::source::Span span, const FloatTerm& a,
+                                                   curlee::source::Span span,
+                                                        const FloatTerm& a,
                                                    const FloatTerm& b);
 
 /**
  * @brief The §4.3 step-6 branch facts of a float ordering comparison.
  *
  * `assume` is the margin-widened relation the runtime comparison implies, the
- * only side that may be asserted in a taken branch; `deny` is the mirrored side
- * for the not-taken branch; `prove` is the margin-dominated relation required to
- * *establish* the comparison. The exact un-margined relation never appears (B2).
+ * only side that may be asserted in a taken branch; `deny` is the mirrored
+ * side
+ * for the not-taken branch; `prove` is the margin-dominated relation required
+ * to
+ * *establish* the comparison. The exact un-margined relation never appears
+ * (B2).
  */
 [[nodiscard]] FloatFactResult float_relation(const LoweringContext& ctx,
                                              curlee::lexer::TokenKind op,
-                                             curlee::source::Span span, const FloatTerm& a,
+                                             curlee::source::Span span,
+                                                  const FloatTerm& a,
                                              const FloatTerm& b);
 
 /**
  * @brief The branch facts of a float `==`/`!=`.
  *
- * Legal only when both operands are exact terms (a parameter or a representable
+ * Legal only when both operands are exact terms (a parameter or a
+ * representable
  * literal, `e == 0`), in which case the result is decided at lowering time. A
  * computed operand has no margin argument and is a span-precise hard error,
  * unless the issue #309 opt-in exact path (`CURLEE_VERIFY_FP=1`, see
@@ -439,11 +470,14 @@ using FloatFactResult = std::variant<BranchFacts, curlee::diag::Diagnostic>;
  */
 [[nodiscard]] FloatFactResult float_equality_facts(const LoweringContext& ctx,
                                                    curlee::lexer::TokenKind op,
-                                                   curlee::source::Span span, const FloatTerm& a,
+                                                   curlee::source::Span span,
+                                                        const FloatTerm& a,
                                                    const FloatTerm& b);
 
-/** @brief The largest integer magnitude exactly representable in the format: 2^24 / 2^53. */
-[[nodiscard]] z3::expr float_exact_int_limit(z3::context& ctx, curlee::types::TypeKind kind);
+/* @brief The largest integer magnitude exactly representable in the format:
+ * 2^24 / 2^53. */
+[[nodiscard]] z3::expr float_exact_int_limit(z3::context& ctx,
+     curlee::types::TypeKind kind);
 
 /**
  * @brief Append `term` to `ctx.float_term_log` (when wired), de-duplicated.
@@ -454,20 +488,26 @@ using FloatFactResult = std::variant<BranchFacts, curlee::diag::Diagnostic>;
  */
 void record_float_term(const LoweringContext& ctx, const FloatTerm& term);
 
-/** @brief `2^k` as an exact Real numeral; `simplify`-ed so it stays a numeral. */
+/* @brief `2^k` as an exact Real numeral; `simplify`-ed so it stays a
+ * numeral. */
 [[nodiscard]] z3::expr float_pow2(z3::context& ctx, int k);
 
 /** @brief `|x|` as a piecewise-linear Real term (never a new theory). */
 [[nodiscard]] z3::expr float_abs(const z3::expr& x);
 
-/** @brief The RNE unit roundoff `u` as an exact rational: 2^-24 (F32) / 2^-53 (F64). */
-[[nodiscard]] z3::expr float_unit_roundoff(z3::context& ctx, curlee::types::TypeKind kind);
+/* @brief The RNE unit roundoff `u` as an exact rational: 2^-24 (F32) /
+ * 2^-53 (F64). */
+[[nodiscard]] z3::expr float_unit_roundoff(z3::context& ctx,
+     curlee::types::TypeKind kind);
 
 /** @brief The largest finite value `MAX(F)` as an exact rational Real. */
-[[nodiscard]] z3::expr float_max_finite(z3::context& ctx, curlee::types::TypeKind kind);
+[[nodiscard]] z3::expr float_max_finite(z3::context& ctx,
+     curlee::types::TypeKind kind);
 
-/** @brief The smallest positive normal (2^-126 for F32, 2^-1022 for F64) as an exact Real. */
-[[nodiscard]] z3::expr float_min_normal(z3::context& ctx, curlee::types::TypeKind kind);
+/* @brief The smallest positive normal (2^-126 for F32, 2^-1022 for F64) as
+ * an exact Real. */
+[[nodiscard]] z3::expr float_min_normal(z3::context& ctx,
+     curlee::types::TypeKind kind);
 
 /**
  * @brief Truncating integer division: `a / b` rounds toward zero (C11
@@ -513,19 +553,20 @@ constant_shift_right(const z3::expr& value, const z3::expr& amount);
 [[nodiscard]] z3::expr trunc_rem(const z3::expr& a, const z3::expr& b);
 
 /**
- * @brief Lower a decimal float literal lexeme into its `(r, e)` carrier (§4.3 step 2).
+ * @brief Lower a decimal float literal lexeme into its `(r, e)` carrier (§4.3
+ * step 2).
  *
  * `r` is the *exact* rational value of the decimal text; `e` is the exact
  * rounding residual `|fl(literal) − literal|` in the target format (0 when the
  * value is representable). A non-finite value, a value outside the format's
  * range, and a subnormal-range literal are rejected via `error` (§5.6 M14).
  */
-[[nodiscard]] std::optional<FloatTerm> lower_float_literal(z3::context& ctx,
-                                                           std::string_view lexeme,
-                                                           curlee::types::TypeKind kind,
-                                                           std::string& error);
+[[nodiscard]] std::optional<FloatTerm>
+lower_float_literal(z3::context& ctx, std::string_view lexeme,
+                    curlee::types::TypeKind kind, std::string& error);
 
-/** @brief Lower a parsed predicate into a Z3 expression using the given context. */
+/* @brief Lower a parsed predicate into a Z3 expression using the given
+ * context. */
 [[nodiscard]] LoweringResult lower_predicate(const curlee::parser::Pred& pred,
                                              const LoweringContext& ctx);
 
@@ -536,18 +577,20 @@ constant_shift_right(const z3::expr& value, const z3::expr& amount);
  * in loop contracts. Unlike `lower_predicate`, the predicate must resolve to
  * an Int (not Bool) term.
  */
-[[nodiscard]] LoweringResult lower_predicate_int(const curlee::parser::Pred& pred,
+[[nodiscard]] LoweringResult lower_predicate_int(const curlee::parser::Pred&
+     pred,
                                                  const LoweringContext& ctx);
 
 /**
- * @brief Lower a parsed predicate into an Int Z3 expression, naming the clause.
+ * @brief Lower a parsed predicate into an Int Z3 expression, naming the
+ * clause.
  *
  * Same as `lower_predicate_int` but allows the caller to supply the clause
  * name used in the "… clause must resolve to Int" diagnostic (e.g. "fuel" for
  * static WCET bounds).
  */
-[[nodiscard]] LoweringResult lower_predicate_int_named(const curlee::parser::Pred& pred,
-                                                       const LoweringContext& ctx,
-                                                       std::string_view clause_name);
+[[nodiscard]] LoweringResult lower_predicate_int_named(
+    const curlee::parser::Pred& pred, const LoweringContext& ctx,
+    std::string_view clause_name);
 
 } // namespace curlee::verification

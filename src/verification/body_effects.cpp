@@ -44,7 +44,8 @@ class BodyWalker
     // Rebinding or `&mut` borrowing the name drops the entry, so later
     // `name.write(v)` resolves to a constant range only while the binding
     // provably still holds the literal handle.
-    std::unordered_map<std::string_view, std::pair<std::uint64_t, std::uint64_t>> phys_handles_;
+    std::unordered_map<std::string_view, std::pair<std::uint64_t,
+         std::uint64_t>> phys_handles_;
 
     void expr(const Expr& e) { rec_.expr(e); }
     void declare(std::string_view name)
@@ -133,7 +134,9 @@ class BodyWalker
         {
             return;
         }
-        phys_handles_.emplace(name, std::make_pair(*addr, phys_element_width(phys->element_kind)));
+        phys_handles_.
+            emplace(name,
+             std::make_pair(*addr, phys_element_width(phys->element_kind)));
     }
 
     void node_effects(const curlee::parser::BlockStmt& s)

@@ -37,7 +37,8 @@ struct MilestoneContractInterface
 };
 
 /** @brief Contract index: flat or qualified name -> interface. */
-using MilestoneContractTable = std::unordered_map<std::string, MilestoneContractInterface>;
+using MilestoneContractTable = std::unordered_map<std::string,
+     MilestoneContractInterface>;
 
 /** @brief Join dotted interface path segments ("vec.vec"). */
 [[nodiscard]] inline std::string join_milestone_interface_path(
@@ -70,7 +71,8 @@ build_milestone_contract_table(const curlee::parser::Program& program)
     for (const auto& f : program.functions)
     {
         table.emplace(std::string(f.name),
-                      MilestoneContractInterface{.decl = &f, .module = "<entry>"});
+                      MilestoneContractInterface{.decl = &f,
+                           .module = "<entry>"});
     }
     for (const auto& iface : program.interfaces)
     {
@@ -79,11 +81,13 @@ build_milestone_contract_table(const curlee::parser::Program& program)
         {
             const std::string qualified = path + "." + std::string(m.name);
             table.emplace(qualified,
-                          MilestoneContractInterface{.decl = &m, .module = path});
+                          MilestoneContractInterface{.decl = &m,
+                               .module = path});
             if (!table.contains(std::string(m.name)))
             {
                 table.emplace(std::string(m.name),
-                              MilestoneContractInterface{.decl = &m, .module = path});
+                              MilestoneContractInterface{.decl = &m,
+                                   .module = path});
             }
         }
     }

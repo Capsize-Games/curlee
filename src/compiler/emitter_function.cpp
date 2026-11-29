@@ -69,35 +69,41 @@ namespace curlee::compiler
         }
         return true;
     }
+    bool Emitter::is_runnable_scalar_param(
+        const curlee::parser::TypeName& type) const
+    {
+        // Int/Bool plus the float widths (issue #305 phase F2) and the
+        // unsigned widths (a by-reference array parameter's element
+        // kind, e.g. `c: U8`, needs this to run in the VM at all).
+        // Every value lives in one local slot exactly like Int/Bool;
+        // unsigned-ness is a compile-time/verifier concept only (the
+        // narrowing-store obligation), never a runtime-tagged
+        // representation, matching how a U8 array element already
+        // lowers to a plain Int Value. A struct or enum value is
+        // likewise one Value (ValueKind::Struct/Enum already carry
+        // their own fields/payload — see value.h) in one local slot;
+        // no VM change was needed beyond accepting the type name here.
+        // Vec values are likewise one Value in one slot (a shared
+        // handle), so hosted stdlib vec wrappers can run, not only
+        // check. String parameters stay rejected (see compiler_tests:
+        // only the listed types are runnable parameters).
+        const bool scalar_param = // GCOVR_EXCL_LINE: decl head
+            type.name == "Int" || type.name == "Bool" ||
+            type.name == "F32" || type.name == "F64" ||
+            type.name == "U8" || type.name == "U16" ||
+            type.name == "U32" || type.name == "U64" || // GCOVR_EXCL_BR_LINE
+            type.name == "Vec" ||
+            structs_.contains(type.name) || // GCOVR_EXCL_BR_LINE
+            enum_names_.contains(type.name);
+        return scalar_param;
+    }
     bool Emitter::check_param_types(const Function& fn)
     {
         // Params live in this function's first slots.
         for (std::size_t i = 0; i < fn.params.size(); ++i)
         {
             const auto& p = fn.params[i];
-            // Int/Bool plus the float widths (issue #305 phase F2) and the
-            // unsigned widths (a by-reference array parameter's element
-            // kind, e.g. `c: U8`, needs this to run in the VM at all).
-            // Every value lives in one local slot exactly like Int/Bool;
-            // unsigned-ness is a compile-time/verifier concept only (the
-            // narrowing-store obligation), never a runtime-tagged
-            // representation, matching how a U8 array element already
-            // lowers to a plain Int Value. A struct or enum value is
-            // likewise one Value (ValueKind::Struct/Enum already carry
-            // their own fields/payload — see value.h) in one local slot;
-            // no VM change was needed beyond accepting the type name here.
-            // Vec values are likewise one Value in one slot (a shared
-            // handle), so hosted stdlib vec wrappers can run, not only
-            // check. String parameters stay rejected (see compiler_tests:
-            // only the listed types are runnable parameters).
-            const bool scalar_param = // GCOVR_EXCL_LINE: decl head
-                p.type.name == "Int" || p.type.name == "Bool" ||
-                p.type.name == "F32" || p.type.name == "F64" ||
-                p.type.name == "U8" || p.type.name == "U16" ||
-          p.type.name == "U32" || p.type.name == "U64" || // GCOVR_EXCL_BR_LINE
-                p.type.name == "Vec" ||
-                structs_.contains(p.type.name) || // GCOVR_EXCL_BR_LINE
-                enum_names_.contains(p.type.name);
+            const bool scalar_param = is_runnable_scalar_param(p.type);
             // `&[T; N]` / `&mut [T; N]` (this ticket): the VM already passes
             // arrays by reference for free (Value::array_value is a
             // shared_ptr<ArrayValue>), so a ref-array parameter needs no
@@ -105,7 +111,8 @@ namespace curlee::compiler
             // ordinary prologue, like scalar parameter.
             // A Box<[T]> parameter (issue #351) is likewise one
             // Array-backed Value in one local slot.
-            if (!p.type.is_capability && !scalar_param && !p.type.is_ref && !p.type.is_box)
+            if (!p.type.is_capability && !scalar_param && !p.type.is_ref &&
+                !p.type.is_box)
             {
                 diags_.push_back(
                     error_at(p.type.span, "parameter type not supported "
@@ -176,10 +183,9 @@ namespace curlee::compiler
         for (const auto& stmt : fn.body.stmts)
         {
             emit_stmt(stmt); // GCOVR_EXCL_BR_LINE: unwind-only; runs 459934x.
-            // r11: real source branch on the marked line; exclusion covers only the
-            // inlined compare/optional + EH unwind arcs gcov attributes to the same
-            // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-            if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+            // r11: real branch; exclusion covers inlined/EH arcs only (see
+            // docs/branch-artifact-audit.md).
+            if (!diags_.empty()) // GCOVR_EXCL_BR_LINE: r11
             {
                 return false;
             }

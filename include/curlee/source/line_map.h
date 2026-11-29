@@ -7,7 +7,8 @@
 
 /**
  * @file line_map.h
- * @brief Utilities to map byte offsets to line/column positions within source text.
+ * @brief Utilities to map byte offsets to line/column positions within
+ * source text.
  */
 
 namespace curlee::source
@@ -34,14 +35,15 @@ class LineMap
 
     /** @brief Convert a byte offset into a LineCol (1-based). */
     [[nodiscard]] LineCol offset_to_line_col(std::size_t offset) const;
-    /** @brief Return the start offset (byte index) of the given 1-based line. */
+    /** @brief Start offset (byte index) of the given 1-based line. */
     [[nodiscard]] std::size_t line_start_offset(std::size_t line) const;
     /** @brief Return the total number of lines in the mapped text. */
     [[nodiscard]] std::size_t line_count() const;
 
   private:
     std::size_t text_size_ = 0;
-    std::vector<std::size_t> line_starts_; // byte offsets of each line start (1st line included)
+    // Byte offsets of each line start (1st line included).
+    std::vector<std::size_t> line_starts_;
 };
 
 } // namespace curlee::source

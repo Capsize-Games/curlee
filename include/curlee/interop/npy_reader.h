@@ -102,8 +102,8 @@ parse_npy_header(std::span<const std::uint8_t> bytes);
  * @return `std::nullopt` when the length is exact, otherwise the diagnostic
  *         (truncated payload, or unexpected trailing bytes).
  */
-[[nodiscard]] std::optional<std::string>
-verify_npy_payload_size(std::span<const std::uint8_t> bytes, const NpyHeader& header);
+[[nodiscard]] std::optional<std::string> verify_npy_payload_size(
+    std::span<const std::uint8_t> bytes, const NpyHeader& header);
 
 /**
  * @brief Decode the payload into row-major little-endian bit patterns.
@@ -119,7 +119,8 @@ verify_npy_payload_size(std::span<const std::uint8_t> bytes, const NpyHeader& he
  * @return The elements in row-major order, or the diagnostic message.
  */
 [[nodiscard]] std::expected<std::vector<std::uint64_t>, std::string>
-read_npy_elements(std::span<const std::uint8_t> bytes, const NpyHeader& header);
+read_npy_elements(std::span<const std::uint8_t> bytes,
+                  const NpyHeader& header);
 
 /** @brief True for the accepted descriptor spellings (exact match). */
 [[nodiscard]] bool is_accepted_npy_descr(std::string_view descr);

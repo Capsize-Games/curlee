@@ -56,7 +56,8 @@ inline void record_success_fuel_profile(VmResult& result,
 {
     result.profile.steps = fuel_limit - fuel_remaining;
     result.profile.fuel_limit = fuel_limit;
-    result.profile.fuel_used = result.profile.steps; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    result.profile.fuel_used = // GCOVR_EXCL_BR_LINE: r11 shadow
+        result.profile.steps;
     result.profile.fuel_remaining = fuel_remaining;
 }
 inline VmResult profiled_success(Value value,
@@ -71,14 +72,15 @@ inline VmResult profiled_success(Value value,
     record_success_fuel_profile(result, fuel_limit, fuel_remaining);
     return result;
 }
-namespace vm_detail // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+namespace vm_detail // GCOVR_EXCL_LINE: non-code
 {
 inline const VM::Capabilities kEmptyCaps{};
 inline constexpr std::size_t kMaxFsBytes = 1 * 1024 * 1024;
 inline constexpr std::size_t kMaxFsPathBytes = 512;
 inline std::string find_bwrap_path()
 {
-    if (const char* env = std::getenv("CURLEE_BWRAP"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    if (const char* env = // GCOVR_EXCL_BR_LINE: r11 shadow
+            std::getenv("CURLEE_BWRAP");
         env != nullptr && *env != '\0')
     {
         return std::string(env);
@@ -90,10 +92,11 @@ inline std::string find_python_runner_path()
     if (const char* env = std::getenv("CURLEE_PYTHON_RUNNER");
         env != nullptr && *env != '\0')
     {
-        return std::string(env); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return std::string(env); // GCOVR_EXCL_BR_LINE: r11 shadow
     }
     char buf[4096];
-    const ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    const ssize_t n = // GCOVR_EXCL_BR_LINE: r11 shadow
+        readlink("/proc/self/exe", buf, sizeof(buf) - 1);
     if (n > 0) // GCOVR_EXCL_LINE
     {
         buf[n] = '\0';
@@ -111,11 +114,12 @@ inline std::string find_python_runner_path()
 
 inline bool response_ok_true(std::string_view json)
 {
-    return json.find("\"ok\":true") != std::string_view::npos; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    return json.find("\"ok\":true") != // GCOVR_EXCL_BR_LINE: r11 shadow
+           std::string_view::npos;
 }
 inline bool is_valid_fs_path(std::string_view path)
 {
-    namespace fs = std::filesystem; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    namespace fs = std::filesystem; // GCOVR_EXCL_LINE: non-code
     if (path.empty() || path.size() > kMaxFsPathBytes)
     {
         return false;
@@ -126,9 +130,9 @@ inline bool is_valid_fs_path(std::string_view path)
     }
 
     const fs::path p(path);
-    if (p.is_absolute()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    if (p.is_absolute()) // GCOVR_EXCL_BR_LINE: r11 shadow
     {
-        return false; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return false; // GCOVR_EXCL_BR_LINE: r11 shadow
     }
 
     const std::string generic = p.generic_string();
@@ -141,7 +145,7 @@ inline bool is_valid_fs_path(std::string_view path)
         const std::string s = part.string();
         if (s == "." || s == "..")
         {
-            return false; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            return false; // GCOVR_EXCL_BR_LINE: r11 shadow
         }
     }
 
@@ -169,7 +173,7 @@ inline bool has_owner_write_permission(const std::filesystem::path& p)
         return true;
     }
     return (st.permissions() & std::filesystem::perms::owner_write) !=
-           std::filesystem::perms::none; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+           std::filesystem::perms::none; // GCOVR_EXCL_BR_LINE: r11 shadow
 }
 inline std::string escape_tty_text(std::string_view text)
 {

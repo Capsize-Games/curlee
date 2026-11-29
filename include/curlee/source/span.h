@@ -14,7 +14,8 @@ namespace curlee::source
 /**
  * @brief Represents a byte-range within a source file.
  *
- * Offsets are byte-based and [start, end) where start is inclusive and end is exclusive.
+ * Offsets are byte-based and [start, end): start is inclusive and end is
+ * exclusive.
  */
 struct Span
 {

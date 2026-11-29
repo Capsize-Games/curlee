@@ -41,7 +41,7 @@ inline bool is_exact_zero(const z3::expr& e)
         return false;
     }
     const std::string text = e.to_string();
-    return text == "0" || text == "0.0"; // GCOVR_EXCL_BR_LINE: r10 inlined z3 to_string; driven via float lowering tests
+    return text == "0" || text == "0.0"; // GCOVR_EXCL_BR_LINE: r10 inlined z3
 }
 
 } // namespace curlee::verification::float_detail

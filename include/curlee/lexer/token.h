@@ -20,14 +20,16 @@ enum class TokenKind
 
     Identifier,
     IntLiteral,
-    // Floating-point literal (issue #305): decimal digits with a fractional part
-    // (`1.5`) and/or an exponent (`1.0e-3`, `2e10`). Kept distinct from IntLiteral
-    // so integer-only consumers (emitter, verifier) never see a float lexeme; a
-    // trailing `.` (`1.`) and an exponent with no digits (`1e`) are lex errors.
+    // Floating-point literal (issue #305): decimal digits with a fractional
+    // part (`1.5`) and/or an exponent (`1.0e-3`, `2e10`). Kept distinct from
+    // IntLiteral so integer-only consumers (emitter, verifier) never see a
+    // float lexeme; a trailing `.` (`1.`) and an exponent with no digits
+    // (`1e`) are lex errors.
     FloatLiteral,
-    // Physical address literal: hex (0x...) or underscore-separated decimal/hex form,
-    // only valid inside `phys<U>(...)`. Kept distinct from IntLiteral so generic
-    // expression consumers (emitter, verifier) never see non-decimal lexemes.
+    // Physical address literal: hex (0x...) or underscore-separated
+    // decimal/hex form, only valid inside `phys<U>(...)`. Kept distinct
+    // from IntLiteral so generic expression consumers (emitter, verifier)
+    // never see non-decimal lexemes.
     PhysAddrLiteral,
     StringLiteral,
 
@@ -138,8 +140,8 @@ struct Token
     curlee::source::Span span;
 };
 
-/** @brief Stringify a TokenKind for diagnostics and tests. */
-[[nodiscard]] constexpr std::string_view to_string(TokenKind kind)
+/** @brief Stringify literal TokenKinds; empty when `kind` is not one. */
+[[nodiscard]] constexpr std::string_view to_string_literal(TokenKind kind)
 {
     switch (kind)
     {
@@ -155,7 +157,17 @@ struct Token
         return "phys_addr";
     case TokenKind::StringLiteral:
         return "string";
+    default:
+        break;
+    }
+    return std::string_view{};
+}
 
+/** @brief Stringify declaration keywords; empty when `kind` is not one. */
+[[nodiscard]] constexpr std::string_view to_string_keyword_decl(TokenKind kind)
+{
+    switch (kind)
+    {
     case TokenKind::KwFn:
         return "kw_fn";
     case TokenKind::KwExtern:
@@ -174,12 +186,22 @@ struct Token
         return "kw_in";
     case TokenKind::KwReturn:
         return "kw_return";
-
     case TokenKind::KwTrue:
         return "kw_true";
     case TokenKind::KwFalse:
         return "kw_false";
+    default:
+        break;
+    }
+    return std::string_view{};
+}
 
+/** @brief Stringify contract keywords; empty when `kind` is not one. */
+[[nodiscard]] constexpr std::string_view
+to_string_keyword_contract(TokenKind kind)
+{
+    switch (kind)
+    {
     case TokenKind::KwRequires:
         return "kw_requires";
     case TokenKind::KwEnsures:
@@ -200,7 +222,17 @@ struct Token
         return "kw_equiv";
     case TokenKind::KwInterface:
         return "kw_interface";
+    default:
+        break;
+    }
+    return std::string_view{};
+}
 
+/** @brief Stringify module keywords; empty when `kind` is not one. */
+[[nodiscard]] constexpr std::string_view to_string_keyword_mod(TokenKind kind)
+{
+    switch (kind)
+    {
     case TokenKind::KwUnsafe:
         return "kw_unsafe";
     case TokenKind::KwCap:
@@ -211,7 +243,6 @@ struct Token
         return "kw_as";
     case TokenKind::KwPhys:
         return "kw_phys";
-
     case TokenKind::KwStruct:
         return "kw_struct";
     case TokenKind::KwEnum:
@@ -226,7 +257,17 @@ struct Token
         return "kw_break";
     case TokenKind::KwContinue:
         return "kw_continue";
+    default:
+        break;
+    }
+    return std::string_view{};
+}
 
+/** @brief Stringify grouping punctuation; empty when `kind` is not one. */
+[[nodiscard]] constexpr std::string_view to_string_punct(TokenKind kind)
+{
+    switch (kind)
+    {
     case TokenKind::LParen:
         return "l_paren";
     case TokenKind::RParen:
@@ -239,7 +280,6 @@ struct Token
         return "l_bracket";
     case TokenKind::RBracket:
         return "r_bracket";
-
     case TokenKind::Semicolon:
         return "semicolon";
     case TokenKind::Comma:
@@ -254,7 +294,17 @@ struct Token
         return "dot";
     case TokenKind::DotDot:
         return "dot_dot";
+    default:
+        break;
+    }
+    return std::string_view{};
+}
 
+/** @brief Stringify operator TokenKinds; empty when `kind` is not one. */
+[[nodiscard]] constexpr std::string_view to_string_operator(TokenKind kind)
+{
+    switch (kind)
+    {
     case TokenKind::Arrow:
         return "arrow";
     case TokenKind::Equal:
@@ -265,7 +315,6 @@ struct Token
         return "bang";
     case TokenKind::BangEqual:
         return "bang_equal";
-
     case TokenKind::Less:
         return "less";
     case TokenKind::LessEqual:
@@ -274,7 +323,6 @@ struct Token
         return "greater";
     case TokenKind::GreaterEqual:
         return "greater_equal";
-
     case TokenKind::Plus:
         return "plus";
     case TokenKind::Minus:
@@ -283,7 +331,6 @@ struct Token
         return "star";
     case TokenKind::Slash:
         return "slash";
-
     case TokenKind::Amp:
         return "amp";
     case TokenKind::Pipe:
@@ -298,11 +345,45 @@ struct Token
         return "shift_right";
     case TokenKind::Percent:
         return "percent";
-
     case TokenKind::AndAnd:
         return "and_and";
     case TokenKind::OrOr:
         return "or_or";
+    default:
+        break;
+    }
+    return std::string_view{};
+}
+
+/** @brief Stringify a TokenKind for diagnostics and tests. */
+[[nodiscard]] constexpr std::string_view to_string(TokenKind kind)
+{
+    if (const std::string_view s = to_string_literal(kind); !s.empty())
+    {
+        return s;
+    }
+    if (const std::string_view s = to_string_keyword_decl(kind);
+        !s.empty())
+    {
+        return s;
+    }
+    if (const std::string_view s = to_string_keyword_contract(kind);
+        !s.empty())
+    {
+        return s;
+    }
+    if (const std::string_view s = to_string_keyword_mod(kind);
+        !s.empty())
+    {
+        return s;
+    }
+    if (const std::string_view s = to_string_punct(kind); !s.empty())
+    {
+        return s;
+    }
+    if (const std::string_view s = to_string_operator(kind); !s.empty())
+    {
+        return s;
     }
     return "unknown";
 }

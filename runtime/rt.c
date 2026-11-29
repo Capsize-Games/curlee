@@ -72,8 +72,8 @@ CURLEE_RT_NORETURN void curlee_panic(const char* msg)
 {
     // No formatting in this runtime. If a host has overridden curlee_putc we
     // still get a minimal, driver-free way to surface the failure. curlee_putc
-    // is a weak symbol, so this is safe even when no driver exists: the default
-    // no-op keeps the reference resolvable at link time.
+    // is a weak symbol, so this is safe even when no driver exists: the
+    // default no-op keeps the reference resolvable at link time.
     while (*msg != '\0')
     {
         curlee_putc(*msg);

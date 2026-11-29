@@ -6,14 +6,16 @@
 
 /**
  * @file capabilities.h
- * @brief Host-supplied capability set used to gate unsafe or host interactions.
+ * @brief Host-supplied capability set used to gate unsafe or host
+ * interactions.
  */
 
 namespace curlee::runtime
 {
 
 /**
- * @brief Capabilities are explicit, opt-in permissions granted by the host (e.g. CLI).
+ * @brief Capabilities are explicit, opt-in permissions granted by the host
+ * (e.g. CLI).
  *
  * By default, no capabilities are granted.
  */

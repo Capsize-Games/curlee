@@ -179,7 +179,8 @@ std::string Solver::format_model(const Model& model)
     std::string out;
     auto entries = model.entries;
     std::sort(entries.begin(), entries.end(),
-              [](const ModelEntry& a, const ModelEntry& b) { return a.name < b.name; });
+              [](const ModelEntry& a,
+                   const ModelEntry& b) { return a.name < b.name; });
 
     for (std::size_t i = 0; i < entries.size(); ++i)
     {

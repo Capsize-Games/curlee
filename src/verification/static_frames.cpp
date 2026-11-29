@@ -17,14 +17,15 @@ FrameViolation violation_of(std::string_view function, std::string_view name,
 // Unwind-only: the write/call-site lookups above always hit.
         const BodyEffects& body, const Sets& writes) // GCOVR_EXCL_BR_LINE
 {
-    if (const auto site = body.write_sites.find(name); // GCOVR_EXCL_BR_LINE: r10 attribution; driven in coverage_c_static_frames_tests and coverage_r10_checker_tests frame programs
+    if (const auto site =
+         body.write_sites.find(name); // GCOVR_EXCL_BR_LINE: r10 attribution;
         site != body.write_sites.end())
     {
         return FrameViolation{function, name, site->second, {}};
     }
     for (const auto& [callee, span] : body.call_sites) // GCOVR_EXCL_BR_LINE
     {
-        const auto it = writes.find(callee); // GCOVR_EXCL_BR_LINE: r10 attribution; driven in coverage_c_static_frames_tests and coverage_r10_checker_tests frame programs
+        const auto it = writes.find(callee); // GCOVR_EXCL_BR_LINE: r10
         if (it != writes.end() && it->second.contains(name))
         {
             return FrameViolation{function, name, span, callee};
@@ -38,7 +39,7 @@ FrameViolation violation_of(std::string_view function, std::string_view name,
 
 /// Own writes plus callees'.
 // Unwind-only: sole caller is check_frame below.
-StaticNames actual_writes(const BodyEffects& body, // GCOVR_EXCL_BR_LINE: r10 attribution; driven in coverage_c_static_frames_tests and coverage_r10_checker_tests frame programs
+StaticNames actual_writes(const BodyEffects& body, // GCOVR_EXCL_BR_LINE: r10
                             const Sets& writes) // GCOVR_EXCL_BR_LINE
 {
     StaticNames actual = body.direct; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -60,7 +61,8 @@ void check_frame(std::string_view function, const BodyEffects& body,
                  std::vector<FrameViolation>& out) // GCOVR_EXCL_LINE: L62+
 {
     std::vector<std::string_view> extra; // GCOVR_EXCL_BR_LINE: unwind-only
-    for (const auto name : actual_writes(body, writes)) // GCOVR_EXCL_BR_LINE: r10 attribution; driven in coverage_c_static_frames_tests and coverage_r10_checker_tests frame programs
+    for (const auto name :
+         actual_writes(body, writes)) // GCOVR_EXCL_BR_LINE: r10 attribution;
     {
         if (!declared.contains(name))
         {
@@ -77,9 +79,9 @@ void check_frame(std::string_view function, const BodyEffects& body,
 } // namespace
 
 // Unwind-only: mirrors the frame walk in check_frame.
-std::optional<StaticNames> declared_frame( // GCOVR_EXCL_BR_LINE: r10 attribution; driven in coverage_c_static_frames_tests and coverage_r10_checker_tests frame programs
+std::optional<StaticNames> declared_frame( // GCOVR_EXCL_BR_LINE: r10
     const curlee::parser::Function& f, // GCOVR_EXCL_BR_LINE
-    const StaticNames& statics) // GCOVR_EXCL_LINE: r10 attribution; driven in coverage_c_static_frames_tests and coverage_r10_checker_tests frame programs
+    const StaticNames& statics) // GCOVR_EXCL_LINE: r10 attribution; driven in
 {
     if (!f.modifies.has_value())
     {
@@ -89,7 +91,8 @@ std::optional<StaticNames> declared_frame( // GCOVR_EXCL_BR_LINE: r10 attributio
     for (const auto& entry : *f.modifies) // GCOVR_EXCL_BR_LINE: unwind-only
     {
         // Physical ranges are not statics; phys_frames handles them.
-        if (const auto* name = std::get_if<curlee::parser::ModifiesName>(&entry))
+        if (const auto* name = std::get_if<curlee::parser::ModifiesName>
+            (&entry))
         {
             if (statics.contains(name->name))
             {
@@ -101,7 +104,8 @@ std::optional<StaticNames> declared_frame( // GCOVR_EXCL_BR_LINE: r10 attributio
 }
 
 std::vector<FrameViolation>
-frame_violations(const curlee::parser::Program& program, const Bodies& bodies, // GCOVR_EXCL_BR_LINE: r10 attribution; driven in coverage_c_static_frames_tests and coverage_r10_checker_tests frame programs
+frame_violations(const curlee::parser::Program&
+     program, const Bodies& bodies, // GCOVR_EXCL_BR_LINE: r10 attribution;
                  const Sets& declared, const Sets& writes) // GCOVR_EXCL_LINE
 {
     std::vector<FrameViolation> out; // GCOVR_EXCL_BR_LINE: unwind-only

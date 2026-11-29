@@ -79,7 +79,9 @@ inline std::optional<curlee::diag::Diagnostic> recursive_call_in_fuel_graph(
         for (const auto& [callee, span] : effects.call_sites)
         // GCOVR_EXCL_BR_STOP
         {
-            if (std::find(active.begin(), active.end(), callee) != // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
+            if (
+                std::find(active.begin(),
+                 active.end(), callee) != // GCOVR_EXCL_BR_LINE: r10 lambda
                 active.end())
             {
                 // Preserve cost_call's established diagnostic for a direct
@@ -93,20 +95,22 @@ inline std::optional<curlee::diag::Diagnostic> recursive_call_in_fuel_graph(
                     diagnostic.message = // GCOVR_EXCL_LINE: frag; see L92
     "recursive call: fuel cost is not bounded; declare a " // GCOVR_EXCL_LINE
             "'decreases'-based termination argument or an " // GCOVR_EXCL_LINE
-                        "explicit recursion bound"; // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
-                    diagnostic.span = span; // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
+                        "explicit recursion bound"; // GCOVR_EXCL_BR_LINE: r10
+                    diagnostic.span = span; // GCOVR_EXCL_BR_LINE: r10 lambda
                     return diagnostic;
                 }
                 continue; // GCOVR_EXCL_BR_LINE: unwind-only; runs 52x.
             }
-            const auto entry = fuel_table.find(callee); // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
+            const auto entry =
+                 fuel_table.find(callee); // GCOVR_EXCL_BR_LINE: r10 lambda
             if (entry == fuel_table.end() || entry->second.decl == nullptr ||
-                entry->second.is_extern || complete.contains(callee)) // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
+                entry->second.is_extern ||
+                     complete.contains(callee)) // GCOVR_EXCL_BR_LINE: r10
             {
                 continue; // GCOVR_EXCL_BR_LINE: unwind-only; runs 41x.
             }
             active.push_back(callee); // GCOVR_EXCL_BR_LINE: unwind-only
-            auto cycle = visit(*entry->second.decl); // GCOVR_EXCL_BR_LINE: r10 lambda attribution; driven via recursive cost programs in coverage_r10_checker_tests and r6 tests
+            auto cycle = visit(*entry->second.decl); // GCOVR_EXCL_BR_LINE: r10
             active.pop_back();
             if (cycle.has_value())
             {

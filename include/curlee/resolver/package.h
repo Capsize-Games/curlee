@@ -95,7 +95,7 @@ struct PackageManifest
  * @brief Load and validate `<dir>/curlee.package`.
  * @return Manifest, or an error string (empty manifest name on error).
  */
-[[nodiscard]] PackageManifest load_package_manifest(const std::filesystem::path& dir,
-                                                    std::string& error);
+[[nodiscard]] PackageManifest load_package_manifest(
+    const std::filesystem::path& dir, std::string& error);
 
 } // namespace curlee::resolver

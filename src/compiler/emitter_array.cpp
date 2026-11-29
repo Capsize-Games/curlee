@@ -250,10 +250,9 @@ namespace curlee::compiler
                                                     "was not resolved"));
             return;
         }
-        // r11: real source branch on the marked line; exclusion covers only the
-        // inlined compare/optional + EH unwind arcs gcov attributes to the same
-        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-        if (count > kVmConstantCeiling) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+        // r11: real branch; exclusion covers inlined/EH arcs only (see
+        // docs/branch-artifact-audit.md).
+        if (count > kVmConstantCeiling) // GCOVR_EXCL_BR_LINE: r11
         {
             diags_.push_back(error_at(span, "ingest: " + std::to_string(
                 count) +
@@ -313,7 +312,8 @@ namespace curlee::compiler
     // fully overwritten by the per-element stores below, but the VM checks
     // the repeat kind against the element type, so a float array needs a
     // float-typed zero.
-    void Emitter::emit_list_fill_constant(std::string_view elem_name, Span span)
+    void Emitter::emit_list_fill_constant(std::string_view elem_name,
+                                          Span span)
     {
         if (elem_name == "F32")
         {

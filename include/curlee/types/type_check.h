@@ -48,10 +48,12 @@ struct TypeInfo
     }
 };
 
-/** @brief Result of running type checking: either TypeInfo or a list of diagnostics. */
-using TypeCheckResult = std::variant<TypeInfo, std::vector<curlee::diag::Diagnostic>>;
+/** @brief Result of running type checking. Either TypeInfo or diagnostics. */
+using TypeCheckResult =
+    std::variant<TypeInfo, std::vector<curlee::diag::Diagnostic>>;
 
 /** @brief Run type checking on the program, returning types or diagnostics. */
-[[nodiscard]] TypeCheckResult type_check(const curlee::parser::Program& program);
+[[nodiscard]] TypeCheckResult
+type_check(const curlee::parser::Program& program);
 
 } // namespace curlee::types

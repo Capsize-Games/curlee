@@ -65,7 +65,8 @@ class Solver
     void push();
     void pop();
     [[nodiscard]] CheckResult check();
-    [[nodiscard]] std::optional<Model> model_for(const std::vector<z3::expr>& vars) const;
+    [[nodiscard]] std::optional<Model>
+         model_for(const std::vector<z3::expr>& vars) const;
     [[nodiscard]] static std::string format_model(const Model& model);
 
     // Bound every subsequent check to `ms` milliseconds (`0` disables

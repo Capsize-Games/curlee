@@ -56,10 +56,9 @@ namespace curlee::compiler
         const curlee::parser::IntExpr& expr, Span span)
     {
        const auto value = int_literal_value(expr.lexeme); // GCOVR_EXCL_BR_LINE
-        // r11: real source branch on the marked line; exclusion covers only the
-        // inlined compare/optional + EH unwind arcs gcov attributes to the same
-        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-        if (!value.has_value()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+        // r11: real branch; exclusion covers inlined/EH arcs only (see
+        // docs/branch-artifact-audit.md).
+        if (!value.has_value()) // GCOVR_EXCL_BR_LINE: r11
         {
             // same stmt; head L1383 execs.
             diags_.push_back(error_at(span, // GCOVR_EXCL_BR_LINE
@@ -147,10 +146,9 @@ namespace curlee::compiler
         Span span) // GCOVR_EXCL_BR_LINE: r11
     {
         bool as_f32 = false;
-        // r11: real source branch on the marked line; exclusion covers only the
-        // inlined compare/optional + EH unwind arcs gcov attributes to the same
-        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-        if (type_info_ != nullptr) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+        // r11: real branch; exclusion covers inlined/EH arcs only (see
+        // docs/branch-artifact-audit.md).
+        if (type_info_ != nullptr) // GCOVR_EXCL_BR_LINE: r11
         {
             // Literal type recorded against enclosing
             // Expr id set on dispatch by emit_expr.
@@ -159,10 +157,9 @@ namespace curlee::compiler
         }
 
         const std::string text = strip_float_underscores(expr.lexeme);
-        // r11: real source branch on the marked line; exclusion covers only the
-        // inlined compare/optional + EH unwind arcs gcov attributes to the same
-        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-        if (as_f32) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+        // r11: real branch; exclusion covers inlined/EH arcs only (see
+        // docs/branch-artifact-audit.md).
+        if (as_f32) // GCOVR_EXCL_BR_LINE: r11
         {
    const float value = std::strtof(text.c_str(),nullptr); // GCOVR_EXCL_BR_LINE
             if (!std::isfinite(value))
@@ -220,19 +217,17 @@ namespace curlee::compiler
         for (std::size_t i = 1; i + 1 < lexeme.size(); ++i)
         {
             const char c = lexeme[i];
-            // r11: real source branch on the marked line; exclusion covers only the
-            // inlined compare/optional + EH unwind arcs gcov attributes to the same
-            // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-            if (c != '\\') // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+            // r11: real branch; exclusion covers inlined/EH arcs only (see
+            // docs/branch-artifact-audit.md).
+            if (c != '\\') // GCOVR_EXCL_BR_LINE: r11
             {
                 out.push_back(c);
                 continue;
             }
 
-            // r11: real source branch on the marked line; exclusion covers only the
-            // inlined compare/optional + EH unwind arcs gcov attributes to the same
-            // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-            if (i + 1 >= lexeme.size() - 1) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+            // r11: real branch; exclusion covers inlined/EH arcs only (see
+            // docs/branch-artifact-audit.md).
+            if (i + 1 >= lexeme.size() - 1) // GCOVR_EXCL_BR_LINE: r11
             {
          error = "unterminated escape in string literal"; // GCOVR_EXCL_BR_LINE
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -457,10 +452,9 @@ namespace curlee::compiler
     void Emitter::emit_expr_node(const StructLiteralExpr& expr, Span span)
     {
         const auto struct_it = structs_.find(expr.type_name);
-        // r11: real source branch on the marked line; exclusion covers only the
-        // inlined compare/optional + EH unwind arcs gcov attributes to the same
-        // line (gcovr BR_LINE is per-line, not per-branch). See docs/branch-artifact-audit.md.
-        if (struct_it == structs_.end()) // GCOVR_EXCL_BR_LINE: r11 inlined compare/EH arcs on real branch line (docs/branch-artifact-audit.md)
+        // r11: real branch; exclusion covers inlined/EH arcs only (see
+        // docs/branch-artifact-audit.md).
+        if (struct_it == structs_.end()) // GCOVR_EXCL_BR_LINE: r11
         {
             diags_.push_back(error_at(span,
                 "unknown struct '" + std::string(expr.type_name) +
@@ -503,54 +497,6 @@ namespace curlee::compiler
         Span)
     {
         emit_expr(*expr.inner);
-    }
-    void Emitter::emit_expr_node(const curlee::parser::PhysExpr&,
-        Span span)
-    {
-        diags_.push_back(error_at(span,
-            "Phys is freestanding-only and not supported in the VM"));
-    }
-    void Emitter::emit_expr_node(
-        const curlee::parser::PhysReadExpr&, Span span)
-    {
-        diags_.push_back(error_at(span,
-            "Phys is freestanding-only and not supported in the VM"));
-    }
-
-    void Emitter::emit_expr_node(
-        const curlee::parser::PhysWriteExpr&, Span span)
-    {
-        diags_.push_back(error_at(span,
-            "Phys is freestanding-only and not supported in the VM"));
-    }
-    void Emitter::emit_expr_node(const curlee::parser::PortIOExpr&,
-        Span span)
-    {
-        diags_.push_back(error_at(span,
-            "port I/O is freestanding-only and not supported in the VM"));
-    }
-
-    void Emitter::emit_expr_node(
-        const curlee::parser::RuntimePhysReadExpr&, Span span)
-    {
-        diags_.push_back(error_at(span,
-            "physical memory reads are freestanding-only and not "
-            "supported in the VM"));
-    }
-    void Emitter::emit_expr_node(
-        const curlee::parser::RuntimePhysWriteExpr&, Span span)
-    {
-        diags_.push_back(error_at(span,
-            "physical memory writes are freestanding-only and not "
-            "supported in the VM")); // GCOVR_EXCL_LINE
-    }
-
-    void Emitter::emit_expr_node(const curlee::parser::AddrOfExpr&,
-        Span span)
-    {
-        diags_.push_back(error_at(span,
-            "address-of (addr_of) is freestanding-only and not supported "
-            "in the VM"));
     }
 
     void Emitter::emit_expr_node(const curlee::parser::RefArgExpr& expr,
@@ -625,18 +571,6 @@ namespace curlee::compiler
             return;
         }
         chunk_.emit(OpCode::ArrayGet, span);
-    }
-
-    void Emitter::emit_expr_node(
-        const curlee::parser::ArrayLiteralExpr&, Span span)
-    {
-        // `[v; N]` in a value position. Like the freestanding target, the
-        // repeat literal is only supported as a `let`/`static` initializer
-        // (handled by emit_array_initializer); the front-end rejects it
-        // anywhere else, so this is defense in depth.
-        diags_.push_back(error_at(span,
-            "array literals are only supported as 'let' initializers in "
-            "the VM"));
     }
 
     bool Emitter::emit_print_call(const CallExpr& expr, Span span)

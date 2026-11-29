@@ -31,7 +31,7 @@ using LoadResult = std::variant<SourceFile, LoadError>;
 /** @brief Load the file at `path` into a SourceFile or return a LoadError. */
 LoadResult load_source_file(const std::string& path);
 
-/** @brief Load source from the provided input stream; `path` is used for diagnostics. */
+/** @brief Load source from a stream; `path` is used in diagnostics. */
 LoadResult load_source_stream(std::istream& in, const std::string& path);
 
 } // namespace curlee::source

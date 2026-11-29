@@ -41,8 +41,9 @@ class Backend
     virtual Result<Tensor> add(const Tensor& lhs, const Tensor& rhs) = 0;
 };
 
-/** @brief Execute the program and return the tensor value for `output` using `backend`. */
-Result<Tensor> execute(const Program& program, ValueId output, Backend& backend);
+/** @brief Execute the program; return the tensor value for `output`. */
+Result<Tensor> execute(const Program& program, ValueId output,
+                       Backend& backend);
 
 /** @brief Reference CPU backend implementation for tests. */
 class CpuBackend final : public Backend

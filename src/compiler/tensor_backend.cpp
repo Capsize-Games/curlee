@@ -30,8 +30,9 @@ static Result<std::size_t> num_elements(const Shape& shape)
     {
         if (dim64 < 0)
         {
-            return ExecError{.message = "tensor backend: negative dimension in shape " +
-                                        shape_to_string(shape)};
+            return ExecError{
+                .message = "tensor backend: negative dimension in shape " +
+                           shape_to_string(shape)};
         }
 
         const auto dim = static_cast<std::size_t>(dim64);
@@ -43,8 +44,9 @@ static Result<std::size_t> num_elements(const Shape& shape)
 
         if (elems > (std::numeric_limits<std::size_t>::max() / dim))
         {
-            return ExecError{.message =
-                                 "tensor backend: shape too large " + shape_to_string(shape)};
+            const std::string too_large_msg =
+                "tensor backend: shape too large " + shape_to_string(shape);
+            return ExecError{.message = too_large_msg};
         }
         elems *= dim;
     }
@@ -85,9 +87,11 @@ Result<Tensor> CpuBackend::add(const Tensor& lhs, const Tensor& rhs)
     }
     if (!same_shape(lhs.shape, rhs.shape))
     {
-        return ExecError{.message = "tensor backend: add shape mismatch: lhs " +
-                                    shape_to_string(lhs.shape) + " rhs " +
-                                    shape_to_string(rhs.shape)};
+        const std::string mismatch_msg =
+            "tensor backend: add shape mismatch: lhs " +
+            shape_to_string(lhs.shape) + " rhs " +
+            shape_to_string(rhs.shape);
+        return ExecError{.message = mismatch_msg};
     }
     if (lhs.dtype != DType::I32)
     {
@@ -95,7 +99,8 @@ Result<Tensor> CpuBackend::add(const Tensor& lhs, const Tensor& rhs)
     }
     if (lhs.i32.size() != rhs.i32.size())
     {
-        return ExecError{.message = "tensor backend: add internal size mismatch"};
+        return ExecError{
+            .message = "tensor backend: add internal size mismatch"};
     }
 
     Tensor out;
@@ -105,8 +110,8 @@ Result<Tensor> CpuBackend::add(const Tensor& lhs, const Tensor& rhs)
 
     for (std::size_t i = 0; i < lhs.i32.size(); ++i)
     {
-        const std::int64_t sum =
-            static_cast<std::int64_t>(lhs.i32[i]) + static_cast<std::int64_t>(rhs.i32[i]);
+        const std::int64_t sum = static_cast<std::int64_t>(lhs.i32[i]) +
+                                 static_cast<std::int64_t>(rhs.i32[i]);
         if (sum < std::numeric_limits<std::int32_t>::min() ||
             sum > std::numeric_limits<std::int32_t>::max())
         {
@@ -118,7 +123,8 @@ Result<Tensor> CpuBackend::add(const Tensor& lhs, const Tensor& rhs)
     return out;
 }
 
-Result<Tensor> execute(const Program& program, ValueId output, Backend& backend)
+Result<Tensor> execute(const Program& program, ValueId output,
+                       Backend& backend)
 {
     const auto& ops = program.ops();
     if (output.id >= ops.size())
@@ -133,7 +139,8 @@ Result<Tensor> execute(const Program& program, ValueId output, Backend& backend)
     {
         const auto& op = ops[i];
 
-        Result<Tensor> produced = ExecError{.message = "tensor backend: internal error"};
+        Result<Tensor> produced =
+            ExecError{.message = "tensor backend: internal error"};
 
         if (op.name == "zeros")
         {
@@ -143,21 +150,25 @@ Result<Tensor> execute(const Program& program, ValueId output, Backend& backend)
         {
             if (op.inputs.size() != 2)
             {
-                return ExecError{.message = "tensor backend: add expects 2 inputs"};
+                return ExecError{
+                    .message = "tensor backend: add expects 2 inputs"};
             }
 
             const auto lhs_id = op.inputs[0].id;
             const auto rhs_id = op.inputs[1].id;
             if (lhs_id >= values.size() || rhs_id >= values.size())
             {
-                return ExecError{.message = "tensor backend: op uses forward reference"};
+                return ExecError{
+                    .message = "tensor backend: op uses forward reference"};
             }
 
             produced = backend.add(values[lhs_id], values[rhs_id]);
         }
         else
         {
-            return ExecError{.message = "tensor backend: unknown op '" + op.name + "'"};
+            const std::string unknown_msg =
+                "tensor backend: unknown op '" + op.name + "'";
+            return ExecError{.message = unknown_msg};
         }
 
         if (const auto* err = std::get_if<ExecError>(&produced))

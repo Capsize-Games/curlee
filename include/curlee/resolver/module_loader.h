@@ -30,7 +30,11 @@ struct ModuleSearchOptions
     /** @brief Local packages for `pkg.<name>.<module>` imports. */
     std::vector<PackageRoot> packages;
 
-    /** @brief Whether to allow standard library relative imports (e.g. 'std.io'). */
+    /**
+     * @brief Whether to allow standard library relative imports.
+     *
+     * E.g. 'std.io'.
+     */
     bool allow_stdlib = true;
 
     /** @brief Whether to print debug traces to stderr. */

@@ -53,39 +53,46 @@ struct VmRunOptions
 };
 
 /**
- * @brief Simple deterministic virtual machine used by the test harness and runtime.
+ * @brief Simple deterministic virtual machine used by the test harness and
+ * runtime.
  */
 class VM
 {
   public:
     using Capabilities = curlee::runtime::Capabilities;
 
-    /** @brief Run a chunk to completion using default fuel and capabilities. */
+    /** @brief Run a chunk to completion using default fuel and
+     * capabilities. */
     [[nodiscard]] VmResult run(const Chunk& chunk);
     /** @brief Run a chunk with a fuel limit (to bound execution). */
     [[nodiscard]] VmResult run(const Chunk& chunk, std::size_t fuel);
 
     /** @brief Run with explicit capabilities. */
-    [[nodiscard]] VmResult run(const Chunk& chunk, const Capabilities& capabilities);
+    [[nodiscard]] VmResult run(const Chunk& chunk,
+                               const Capabilities& capabilities);
     /** @brief Run with explicit capabilities and runtime options. */
-    [[nodiscard]] VmResult run(const Chunk& chunk, const Capabilities& capabilities,
+    [[nodiscard]] VmResult run(const Chunk& chunk,
+                               const Capabilities& capabilities,
                                const VmRunOptions& options);
     /** @brief Run with fuel and explicit capabilities. */
     [[nodiscard]] VmResult run(const Chunk& chunk, std::size_t fuel,
                                const Capabilities& capabilities);
     /** @brief Run with fuel, explicit capabilities, and runtime options. */
     [[nodiscard]] VmResult run(const Chunk& chunk, std::size_t fuel,
-                               const Capabilities& capabilities, const VmRunOptions& options);
+                               const Capabilities& capabilities,
+                               const VmRunOptions& options);
 
-    /** @brief Run with fuel, capabilities, and deterministic seeded RNG state. */
+    /** @brief Run with fuel, capabilities, and deterministic seeded RNG
+     * state. */
     [[nodiscard]] VmResult run(const Chunk& chunk, std::size_t fuel,
-                   const Capabilities& capabilities,
-                   std::optional<std::uint64_t> rng_seed);
-    /** @brief Run with fuel, capabilities, runtime options, and deterministic seeded RNG. */
+                               const Capabilities& capabilities,
+                               std::optional<std::uint64_t> rng_seed);
+    /** @brief Run with fuel, capabilities, runtime options, and deterministic
+     * seeded RNG. */
     [[nodiscard]] VmResult run(const Chunk& chunk, std::size_t fuel,
-             const Capabilities& capabilities,
-             std::optional<std::uint64_t> rng_seed,
-             const VmRunOptions& options);
+                               const Capabilities& capabilities,
+                               std::optional<std::uint64_t> rng_seed,
+                               const VmRunOptions& options);
 
   private:
     std::vector<Value> stack_;

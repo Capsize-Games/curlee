@@ -177,6 +177,8 @@ class Emitter
     void emit_function(const Function& fn, bool is_main);
     bool check_entry_params(const Function& fn, bool is_main);
     bool check_param_types(const Function& fn);
+    bool is_runnable_scalar_param(
+        const curlee::parser::TypeName& type) const;
     void emit_param_prologue(const Function& fn, bool is_main);
     bool emit_function_body(const Function& fn);
 

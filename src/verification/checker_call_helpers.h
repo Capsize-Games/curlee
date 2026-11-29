@@ -36,7 +36,7 @@ inline bool has_signature_contracts(const curlee::parser::Function& function)
 {
     return !function.requires_clauses.empty() || !function.ensures.empty() ||
            !function.ghost_lets.empty() ||
-           function.fuel_bound.has_value() || // GCOVR_EXCL_BR_LINE: r10 inlined; contract programs
+           function.fuel_bound.has_value() || // GCOVR_EXCL_BR_LINE: r10
            function.modifies.has_value() || function.strict_overflow ||
            std::any_of(
                function.params.begin(), function.params.end(),

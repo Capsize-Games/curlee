@@ -15,17 +15,19 @@
 
 /**
  * @file cost_model.h
- * @brief Symbolic worst-case execution cost (WCET) model for `fuel` contract clauses.
+ * @brief Symbolic worst-case execution cost (WCET) model for `fuel` contract
+ * clauses.
  *
- * Issue #262 (M3 of the Zero-External-Test roadmap) adds static, solver-checked
+ * Issue #262 (M3 of the Zero-External-Test roadmap) adds static,
+ * solver-checked
  * fuel bounds. Each statement/expression lowers to a symbolic Z3 Int cost
  * expression in terms of the function's inputs:
  *
  *   - `let x = e;`                              -> 1
- *   - `if c {A} else {B}`                       -> cost(c) + max(cost(A), cost(B))
- *   - `while c [decreases D;] {B}`              -> (D_0 + 1) * (cost(c) + cost(B))
- *   - `f(args)`                                 -> declared fuel of f (call-graph table)
- *   - `ghost let x = e;`                        -> 0 (verification-only, erased from codegen)
+ * - `if c {A} else {B}` -> cost(c) + max(cost(A), cost(B))
+ * - `while c [decreases D;] {B}` -> (D_0 + 1) * (cost(c) + cost(B))
+ * - `f(args)` -> declared fuel of f (call-graph table)
+ * - `ghost let x = e;` -> 0 (verification-only, erased from codegen)
  *   - block statements                          -> sum of statement costs
  *   - `return e;`                               -> cost(e) + 1
  *   - expression statement                      -> cost(e)
@@ -78,12 +80,14 @@ class CostModel
      * @brief Call-graph fuel table entry.
      *
      * Maps a callee's fuel cost to its declared `fuel` bound. The bound is a
-     * source-level predicate over the callee's parameters; at each call site the
+     * source-level predicate over the callee's parameters; at each call site
+     * the
      * cost model lowers it with the callee's parameters substituted by the
      * caller's argument expressions (so an input-dependent bound such as
      * `fuel 3 * n + 10;` is evaluated against the actual arguments).
      *
-     * A callee is only costable when it declares a `fuel` bound (user functions
+     * A callee is only costable when it declares a `fuel` bound (user
+     * functions
      * without one are out of MVP scope and fail closed when their cost is
      * needed). Extern functions must also declare a trusted cost.
      */
@@ -91,7 +95,8 @@ class CostModel
     {
         // The declared `fuel` bound predicate (non-null when present).
         const curlee::parser::Pred* declared_bound = nullptr;
-        // The callee's declaration (provides parameter names for substitution).
+        // The callee's declaration (provides parameter names for
+        // substitution).
         const curlee::parser::Function* decl = nullptr;
         bool is_extern = false;
     };
@@ -106,8 +111,8 @@ class CostModel
      * (lowered against `ctx`) when lowering succeeds, or std::nullopt (with a
      * diagnostic emitted by the caller) when it fails.
      */
-    using ExprLowerFn = std::function<std::optional<z3::expr>(const curlee::parser::Expr&,
-                                                              const LoweringContext& ctx)>;
+    using ExprLowerFn = std::function<std::optional<z3::expr>(
+        const curlee::parser::Expr&, const LoweringContext& ctx)>;
 
     explicit CostModel(z3::context& context, ExprLowerFn lower_expr = {})
         : ctx_(context), lower_expr_(std::move(lower_expr))
@@ -118,7 +123,7 @@ class CostModel
      * @brief Compute the symbolic cost of a function body.
      *
      * @param f              the function whose body is costed
-     * @param ctx            lowering context with parameter bindings already mapped
+     * @param ctx lowering context with parameter bindings already mapped
      * @param fuel_table     call-graph table; callees are looked up by name
      * @param loop_entry_ctxs optional loop-entry lowering contexts recorded by
      *                        the verifier (keyed by WhileStmt address). When
@@ -139,7 +144,8 @@ class CostModel
 
     // Call path currently being costed, for recursion/cycle detection. A call
     // to a callee already on the path is a recursive (unbounded) call: its
-    // static fuel cost is not bounded by re-charging the declared bound, so the
+    // static fuel cost is not bounded by re-charging the declared bound, so
+    // the
     // model fails closed with a clear diagnostic instead of under-charging.
     std::vector<std::string_view> call_stack_;
 
@@ -157,23 +163,31 @@ class CostModel
         const LoopEntryCtxMap* loop_entry_ctxs);
     [[nodiscard]] CostResult
     cost_expr(const curlee::parser::Expr& expr, const LoweringContext& ctx,
-              const std::unordered_map<std::string_view, FuelEntry>& fuel_table);
+              const std::unordered_map<std::string_view,
+                   FuelEntry>& fuel_table);
     [[nodiscard]] CostResult
     cost_call(const curlee::parser::CallExpr& call, const LoweringContext& ctx,
-              const std::unordered_map<std::string_view, FuelEntry>& fuel_table);
+              const std::unordered_map<std::string_view,
+                   FuelEntry>& fuel_table);
 
     /**
-     * @brief Collect the set of names a predicate (or expression subtree) binds.
+     * @brief Collect the set of names a predicate (or expression subtree)
+     * binds.
      *
-     * Used to detect when a loop body shadows (rebinds via `let`) a name that a
+     * Used to detect when a loop body shadows (rebinds via `let`) a name that
+     * a
      * `decreases` variant references: the variant's termination proof and the
-     * fuel iteration bound would both be vacuous in that case, so the cost model
+     * fuel iteration bound would both be vacuous in that case, so the cost
+     * model
      * rejects the loop (fail closed).
      */
     static void collect_let_bindings(const curlee::parser::Block& block,
-                                     std::unordered_set<std::string_view>& out);
-    [[nodiscard]] static bool pred_mentions_name(const curlee::parser::Pred& pred,
-                                                 const std::unordered_set<std::string_view>& names);
+                                     std::unordered_set<std::string_view>
+                                         & out);
+    [[nodiscard]] static bool pred_mentions_name(const curlee::parser::Pred&
+         pred,
+                                                 const std::unordered_set<
+                                                     std::string_view>& names);
 };
 
 } // namespace curlee::verification

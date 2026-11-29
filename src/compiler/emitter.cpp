@@ -9,13 +9,13 @@ namespace
 static bool is_reserved_builtin_name(std::string_view name)
 {
     static const std::unordered_set<std::string_view> reserved = {
-        "print",           "__read_line",      "__tty_clear",      "__fs_read_text",
-        "__fs_write_text", "__tty_write_at",   "__tty_flush",      "__rng_next_int",
-        "__vec_new_int",   "__vec_len_int",    "__vec_push_int",   "__vec_get_int",
-        "__vec_set_int",   "__vec_new_bool",   "__vec_len_bool",   "__vec_push_bool",
-        "__vec_get_bool",  "__vec_set_bool",   "__set_new_int",    "__set_has_int",
-        "__set_insert_int", "len",
-    }; // GCOVR_EXCL_BR_LINE: inlined std::unordered_set initializer; has no source-level arms
+        "print",           "__read_line",   "__tty_clear",    "__fs_read_text",
+        "__fs_write_text", "__tty_write_at", "__tty_flush",   "__rng_next_int",
+        "__vec_new_int",   "__vec_len_int",  "__vec_push_int", "__vec_get_int",
+        "__vec_set_int",   "__vec_new_bool", "__vec_len_bool",
+        "__vec_push_bool", "__vec_get_bool", "__vec_set_bool", "__set_new_int",
+        "__set_has_int",   "__set_insert_int", "len",
+    }; // GCOVR_EXCL_BR_LINE: no source-level arms
     return reserved.contains(name);
 }
 
@@ -76,8 +76,9 @@ static bool is_reserved_builtin_name(std::string_view name)
         {
             if (functions_.contains(f.name))
             {
-                diags_.push_back(error_at(f.span, "duplicate function declaration '" +
-                                                      std::string(f.name) + "'"));
+                diags_.push_back(
+                    error_at(f.span, "duplicate function declaration '" +
+                                     std::string(f.name) + "'"));
                 return false;
             }
             functions_.emplace(f.name, &f);
@@ -85,15 +86,17 @@ static bool is_reserved_builtin_name(std::string_view name)
         return true;
     }
 
-    bool Emitter::register_structs_and_enums(const curlee::parser::Program& program)
+    bool Emitter::register_structs_and_enums(
+        const curlee::parser::Program& program)
     {
         structs_.clear();
         for (const auto& s : program.structs)
         {
             if (structs_.contains(s.name))
             {
-                diags_.push_back(error_at(s.span, "duplicate struct declaration '" +
-                                                      std::string(s.name) + "'"));
+                diags_.push_back(
+                    error_at(s.span, "duplicate struct declaration '" +
+                                     std::string(s.name) + "'"));
                 return false;
             }
             structs_.emplace(s.name, &s);
@@ -113,8 +116,9 @@ static bool is_reserved_builtin_name(std::string_view name)
         {
             if (is_reserved_builtin_name(f.name))
             {
-                diags_.push_back(error_at(f.span, "cannot declare builtin function '" +
-                                                      std::string(f.name) + "'"));
+                diags_.push_back(
+                    error_at(f.span, "cannot declare builtin function '" +
+                                     std::string(f.name) + "'"));
                 return false;
             }
         }
@@ -128,7 +132,9 @@ static bool is_reserved_builtin_name(std::string_view name)
             if (f.is_extern)
             {
                 diags_.push_back(error_at(
-                    f.span, "extern functions are not supported by the VM; use curlee build --link"));
+                    f.span,
+                    "extern functions are not supported by the VM; use "
+                    "curlee build --link"));
                 return false;
             }
         }
@@ -143,7 +149,8 @@ static bool is_reserved_builtin_name(std::string_view name)
         return true;
     }
 
-    bool Emitter::declare_static_slots(const std::vector<StaticVarDecl>& statics)
+    bool Emitter::declare_static_slots(
+        const std::vector<StaticVarDecl>& statics)
     {
         // Module-level mutable state (issue #287): allocate a global slot per
         // `static` and emit its one-time initializer at program start. The
@@ -165,8 +172,9 @@ static bool is_reserved_builtin_name(std::string_view name)
             if (s.is_extern)
             {
                 diags_.push_back(
-                    error_at(s.span, "extern statics are freestanding-only and not supported "
-                                     "in the VM; use curlee build --link"));
+                    error_at(s.span, "extern statics are freestanding-only "
+                                     "and not supported in the VM; use "
+                                     "curlee build --link"));
                 return false;
             }
             globals_.emplace(s.name, global_slot++);
@@ -175,7 +183,8 @@ static bool is_reserved_builtin_name(std::string_view name)
         return true;
     }
 
-    bool Emitter::emit_static_initializers(const std::vector<StaticVarDecl>& statics)
+    bool Emitter::emit_static_initializers(
+        const std::vector<StaticVarDecl>& statics)
     {
         for (const auto& s : statics)
         {
@@ -186,7 +195,8 @@ static bool is_reserved_builtin_name(std::string_view name)
                 {
                     // The initializer span (not the whole declaration) so the
                     // VM-ceiling diagnostic points at `ingest(...)`.
-                    emit_ingest_array_initializer(s.value.span, s.name, s.type, *arr,
+                    emit_ingest_array_initializer(s.value.span, s.name,
+                                                  s.type, *arr,
                                                   globals_.at(s.name));
                 }
                 else if (arr != nullptr && arr->is_list)
@@ -206,7 +216,8 @@ static bool is_reserved_builtin_name(std::string_view name)
                     {
                         return false;
                     }
-                    chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
+                    chunk_.emit_local(OpCode::StoreLocal,
+                                      globals_.at(s.name), s.span);
                 }
             }
             else
@@ -216,7 +227,8 @@ static bool is_reserved_builtin_name(std::string_view name)
                 {
                     return false;
                 }
-                chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name), s.span);
+                chunk_.emit_local(OpCode::StoreLocal, globals_.at(s.name),
+                                  s.span);
             }
             if (!diags_.empty())
             {
@@ -226,7 +238,8 @@ static bool is_reserved_builtin_name(std::string_view name)
         return true;
     }
 
-    void Emitter::emit_all_functions(const curlee::parser::Program& program, const Function& entry)
+    void Emitter::emit_all_functions(
+        const curlee::parser::Program& program, const Function& entry)
     {
         // Emit main first so the VM entry point is ip=0.
         emit_function(entry, /*is_main=*/true);
@@ -248,9 +261,13 @@ static bool is_reserved_builtin_name(std::string_view name)
     void Emitter::patch_forward_calls()
     {
         // GCOVR_EXCL_START: over-4GiB guard is totality-only for tests.
-        if (chunk_.code.size() > std::numeric_limits<std::uint32_t>::max()) // GCOVR_EXCL_LINE
+        const bool over_4gib = chunk_.code.size() >
+                               std::numeric_limits<std::uint32_t>::max();
+        if (over_4gib) // GCOVR_EXCL_LINE
         {
-            diags_.push_back(error_at({}, "runnable bytecode exceeds the 32-bit address space")); // GCOVR_EXCL_LINE
+            const std::string too_big_msg =
+                "runnable bytecode exceeds the 32-bit address space";
+            diags_.push_back(error_at({}, too_big_msg)); // GCOVR_EXCL_LINE
             return; // GCOVR_EXCL_LINE: magnitude, see guard above.
         } // GCOVR_EXCL_STOP
         for (const auto& [name, patches] : pending_calls_)
@@ -259,7 +276,9 @@ static bool is_reserved_builtin_name(std::string_view name)
             // GCOVR_EXCL_START
             if (it == function_addrs_.end()) // GCOVR_EXCL_LINE
             {
-                diags_.push_back(error_at({}, "unknown function '" + std::string(name) + "'")); // GCOVR_EXCL_LINE
+                const std::string unknown_msg =
+                    "unknown function '" + std::string(name) + "'";
+                diags_.push_back(error_at({}, unknown_msg)); // GCOVR_EXCL_LINE
                 continue; // GCOVR_EXCL_LINE: dominated, see guard above.
             }
             // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
@@ -267,8 +286,11 @@ static bool is_reserved_builtin_name(std::string_view name)
             // GCOVR_EXCL_START
         if(addr > std::numeric_limits<std::uint32_t>::max()) // GCOVR_EXCL_LINE
             {
-                diags_.push_back(error_at({}, "function too large for 32-bit address '" + // GCOVR_EXCL_LINE
-                                                  std::string(name) + "'"));
+                const std::string too_large_msg =
+                    "function too large for 32-bit address '" +
+                    std::string(name) + "'";
+                diags_.push_back(
+                    error_at({}, too_large_msg)); // GCOVR_EXCL_LINE
                 continue; // GCOVR_EXCL_LINE: magnitude, see guard above.
             }
             // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
@@ -292,21 +314,26 @@ static bool is_reserved_builtin_name(std::string_view name)
     {
         for (unsigned byte = 0; byte < sizeof(value); ++byte)
         {
-            chunk_.code[pos + byte] = static_cast<std::uint8_t>(value >> (byte * 8));
+            chunk_.code[pos + byte] =
+                static_cast<std::uint8_t>(value >> (byte * 8));
         }
     }
-    std::uint16_t Emitter::emit_string_constant(std::string_view value, Span span,
+    std::uint16_t Emitter::emit_string_constant(std::string_view value,
+                                                Span span,
                                                 std::string_view context)
     {
-        const auto idx = chunk_.add_constant(Value::string_v(std::string(value))); // GCOVR_EXCL_BR_LINE
+        const auto idx = chunk_.add_constant( // GCOVR_EXCL_BR_LINE
+            Value::string_v(std::string(value)));
         if (idx > std::numeric_limits<std::uint16_t>::max())
         {
-            diags_.push_back(error_at(span, std::string(context) + " constant index overflow"));
+            diags_.push_back(error_at(span, std::string(context) +
+                                                " constant index overflow"));
             return 0;
         }
         return static_cast<std::uint16_t>(idx);
     }
-    void Emitter::emit_enum_constructor(std::string_view enum_name, std::string_view variant_name,
+    void Emitter::emit_enum_constructor(std::string_view enum_name,
+                                        std::string_view variant_name,
                                         const Expr* payload_expr, Span span)
     {
         if (payload_expr != nullptr)
@@ -321,12 +348,14 @@ static bool is_reserved_builtin_name(std::string_view name)
             }
         }
 
-        const auto enum_idx = emit_string_constant(enum_name, span, "enum name"); // GCOVR_EXCL_BR_LINE
+        const auto enum_idx = emit_string_constant( // GCOVR_EXCL_BR_LINE
+            enum_name, span, "enum name");
         if (!diags_.empty())
         {
             return;
         }
-        const auto variant_idx = emit_string_constant(variant_name, span, "enum variant"); // GCOVR_EXCL_BR_LINE
+        const auto variant_idx = emit_string_constant( // GCOVR_EXCL_BR_LINE
+            variant_name, span, "enum variant");
         if (!diags_.empty())
         {
             return;

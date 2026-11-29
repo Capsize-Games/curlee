@@ -39,14 +39,19 @@ struct UnprovenNarrowingStore
 };
 
 /** @brief Result of verification: success marker or diagnostics. */
-using VerificationResult = std::variant<Verified, std::vector<curlee::diag::Diagnostic>>;
+using VerificationResult = std::variant<Verified,
+     std::vector<curlee::diag::Diagnostic>>;
 
 /**
- * @brief Verify the program using provided type information; returns diagnostics on failure.
+ * @brief Verify the program using provided type information; returns
+ * diagnostics on failure.
  *
- * Note-severity diagnostics (e.g. the "extern boundary: contract assumed, not verified"
- * notice for extern declarations) are non-fatal: when the only diagnostics produced are
- * Notes, verification succeeds and the Notes are appended to `out_notes` (when non-null).
+ * Note-severity diagnostics (e.g. the "extern boundary: contract assumed, not
+ * verified"
+ * notice for extern declarations) are non-fatal: when the only diagnostics
+ * produced are
+ * Notes, verification succeeds and the Notes are appended to `out_notes` (when
+ * non-null).
  * Error/Warning diagnostics still fail verification as before.
  *
  * @param out_unproven_array_accesses When non-null, filled with the source

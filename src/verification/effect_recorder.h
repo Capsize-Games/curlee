@@ -221,7 +221,8 @@ class EffectRecorder
     void note_call(const Expr& sub)
     {
         const auto* call = std::get_if<curlee::parser::CallExpr>(&sub.node);
-        if (call == nullptr || call->callee == nullptr) // GCOVR_EXCL_BR_LINE: r10 inlined get_if; driven via verify programs with calls
+        if (call == nullptr ||
+             call->callee == nullptr) // GCOVR_EXCL_BR_LINE: r10 inlined
         {
             return;
         }

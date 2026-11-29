@@ -83,8 +83,8 @@ class ContractTable
     using const_iterator = Map::const_iterator;
 
     /** @brief Fully-qualified key for `name` published by `module_path`. */
-    [[nodiscard]] static std::string qualified_key(std::string_view module_path,
-                                                   std::string_view name)
+    [[nodiscard]] static std::string qualified_key(
+        std::string_view module_path, std::string_view name)
     {
         std::string key(module_path);
         key.push_back('.');
@@ -118,7 +118,8 @@ class ContractTable
     }
 
     // Map-parity lookup: heterogeneous, so string_views need no allocation.
-    [[nodiscard]] iterator find(std::string_view key) { return table_.find(key); }
+    [[nodiscard]] iterator find(std::string_view key) {
+         return table_.find(key); }
     [[nodiscard]] const_iterator find(std::string_view key) const
     {
         return table_.find(key);

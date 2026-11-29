@@ -93,9 +93,10 @@ enum class OpCode : std::uint8_t
     ArrayGet,
     ArraySet,
 
-    // Floating point (issue #305 phase F2). Each float value carries its width
-    // in its ValueKind (F32/F64) and the type checker forbids mixing widths, so
-    // one opcode per operator is enough: the VM dispatches on the operand kind.
+    // Floating point (issue #305 phase F2). Each float value carries its
+    // width in its ValueKind (F32/F64) and the type checker forbids mixing
+    // widths, so one opcode per operator is enough: the VM dispatches on the
+    // operand kind.
     // Arithmetic is performed at the operand's width (a `float` operation for
     // F32, a `double` operation for F64), so each result is single-rounded.
     // Comparisons push Bool. ToF32/ToF64 are the explicit `f32(e)`/`f64(e)`
@@ -143,9 +144,9 @@ enum class OpCode : std::uint8_t
 struct Chunk
 {
     std::vector<std::uint8_t> code;
-    std::vector<Value> constants; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    std::vector<Value> constants; // GCOVR_EXCL_LINE: non-code
     std::vector<curlee::source::Span> spans;
-    std::size_t max_locals = 0; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    std::size_t max_locals = 0; // GCOVR_EXCL_LINE: non-code
     std::size_t add_constant(Value value)
     {
         constants.push_back(value);
@@ -164,7 +165,8 @@ struct Chunk
         spans.push_back(span);
     }
 
-    void emit_u32(std::uint32_t value, curlee::source::Span span = {}) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    void emit_u32(std::uint32_t value, // GCOVR_EXCL_BR_LINE: r11 shadow
+                    curlee::source::Span span = {})
     {
         for (unsigned byte = 0; byte < sizeof(value); ++byte)
         {
@@ -178,11 +180,13 @@ struct Chunk
         emit(OpCode::Constant, span);
         emit_u16(static_cast<std::uint16_t>(idx), span);
     }
-    void emit_local(OpCode op, std::uint16_t slot, curlee::source::Span span = {}) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    void emit_local(OpCode op, // GCOVR_EXCL_BR_LINE: r11 shadow
+                    std::uint16_t slot, curlee::source::Span span = {})
     {
         emit(op, span);
         emit_u16(slot, span);
-        if (op == OpCode::StoreLocal && static_cast<std::size_t>(slot) + 1 > max_locals)
+        if (op == OpCode::StoreLocal &&
+            static_cast<std::size_t>(slot) + 1 > max_locals)
         {
             max_locals = static_cast<std::size_t>(slot) + 1;
         }

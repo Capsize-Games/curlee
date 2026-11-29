@@ -9,7 +9,8 @@
 
 /**
  * @file diagnostic.h
- * @brief Types for diagnostics (errors, warnings and notes) produced by the compiler.
+ * @brief Types for diagnostics (errors, warnings and notes) produced by
+ * the compiler.
  */
 
 namespace curlee::diag
@@ -23,7 +24,7 @@ enum class Severity
     Note,
 };
 
-/** @brief Additional related message attached to a diagnostic, with optional span. */
+/** @brief Related message attached to a diagnostic, with optional span. */
 struct Related
 {
     std::string message;

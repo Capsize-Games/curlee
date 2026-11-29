@@ -52,7 +52,8 @@ struct ImportedConstant
 };
 
 /** @brief Result of parsing: either a Program or diagnostics. */
-using ParseResult = std::variant<Program, std::vector<curlee::diag::Diagnostic>>;
+using ParseResult =
+    std::variant<Program, std::vector<curlee::diag::Diagnostic>>;
 
 /**
  * @brief Parse a sequence of tokens into a Program or diagnostics.
@@ -62,10 +63,11 @@ using ParseResult = std::variant<Program, std::vector<curlee::diag::Diagnostic>>
  *                array-length / repeat-count constant expressions and in
  *                primary-expression positions (issue #296). Empty by default.
  */
-[[nodiscard]] ParseResult parse(std::span<const curlee::lexer::Token> tokens,
-                                std::span<const BuildDefine> defines = {},
-                                std::span<const ImportedConstant> imported_constants = {},
-                                std::vector<ImportedConstant>* exported_constants = nullptr);
+[[nodiscard]] ParseResult
+parse(std::span<const curlee::lexer::Token> tokens,
+      std::span<const BuildDefine> defines = {},
+      std::span<const ImportedConstant> imported_constants = {},
+      std::vector<ImportedConstant>* exported_constants = nullptr);
 /** @brief Dump a Program to a human-readable string (for debugging/tests). */
 [[nodiscard]] std::string dump(const Program& program);
 

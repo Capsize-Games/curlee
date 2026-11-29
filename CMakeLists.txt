@@ -167,11 +167,24 @@ set(CURLEE_COMPILER_SOURCES
   src/compiler/emitter_array.cpp
   src/compiler/emitter_call.cpp
   src/compiler/emitter_expr.cpp
+  src/compiler/emitter_expr_freestanding.cpp
   src/compiler/emitter_function.cpp
   src/compiler/emitter_operators.cpp
   src/compiler/emitter_stmt.cpp
+  src/codegen/codegen_ast_scan_box.cpp
+  src/codegen/codegen_ast_scan_portio.cpp
+  src/codegen/codegen_emit_box.cpp
+  src/codegen/codegen_emit_expr.cpp
+  src/codegen/codegen_emit_expr_call.cpp
+  src/codegen/codegen_emit_expr_mem.cpp
+  src/codegen/codegen_emit_function.cpp
+  src/codegen/codegen_emit_helpers.cpp
+  src/codegen/codegen_emit_program.cpp
+  src/codegen/codegen_emit_stmt.cpp
+  src/codegen/codegen_emit_types.cpp
   src/diag/render.cpp
   src/interop/npy_reader.cpp
+  src/interop/npy_reader_text.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
@@ -1552,6 +1565,7 @@ add_executable(curlee_coverage_r6_functions_tests
   src/compiler/emitter_array.cpp
   src/compiler/emitter_call.cpp
   src/compiler/emitter_expr.cpp
+  src/compiler/emitter_expr_freestanding.cpp
   src/compiler/emitter_function.cpp
   src/compiler/emitter_operators.cpp
   src/compiler/emitter_stmt.cpp
@@ -2861,7 +2875,19 @@ add_executable(curlee_coverage_r11_compiler_codegen_tests
   src/compiler/emitter_array.cpp
   src/compiler/emitter_call.cpp
   src/compiler/emitter_expr.cpp
+  src/compiler/emitter_expr_freestanding.cpp
   src/compiler/emitter_function.cpp
+  src/codegen/codegen_ast_scan_box.cpp
+  src/codegen/codegen_ast_scan_portio.cpp
+  src/codegen/codegen_emit_box.cpp
+  src/codegen/codegen_emit_expr.cpp
+  src/codegen/codegen_emit_expr_call.cpp
+  src/codegen/codegen_emit_expr_mem.cpp
+  src/codegen/codegen_emit_function.cpp
+  src/codegen/codegen_emit_helpers.cpp
+  src/codegen/codegen_emit_program.cpp
+  src/codegen/codegen_emit_stmt.cpp
+  src/codegen/codegen_emit_types.cpp
   src/compiler/emitter_operators.cpp
   src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp

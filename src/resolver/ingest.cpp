@@ -34,8 +34,10 @@ constexpr std::uint64_t kU64ConstructionLimit = 4294967296ULL; // 2^32
 // representable on the `curlee run` path.
 constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
 
-[[nodiscard]] std::optional<curlee::diag::Diagnostic> fail(curlee::source::Span span,
-                                                           const std::string& message)
+[[nodiscard]] std::optional<curlee::diag::Diagnostic> fail(
+    curlee::source::Span span,
+                                                           const std::string&
+                                                               message)
 {
     curlee::diag::Diagnostic d;
     d.severity = curlee::diag::Severity::Error;
@@ -47,7 +49,8 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
 // The accepted descriptor -> declared element kind mapping (spec §3.2). The
 // kind must match *exactly*: a matched-width-but-wrong-kind blob is a hard
 // error, never a silent widening.
-[[nodiscard]] std::optional<interop::NpyKind> kind_for_element_name(std::string_view name)
+[[nodiscard]] std::optional<interop::NpyKind> kind_for_element_name(
+    std::string_view name)
 {
     if (name == "U8")
     {
@@ -74,7 +77,8 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
 
 // The declared `N` as a decimal value. The parser folds `--define` build
 // constants and keeps the source literal otherwise (underscores and all).
-[[nodiscard]] std::optional<std::uint64_t> parse_declared_length(std::string_view lexeme)
+[[nodiscard]] std::optional<std::uint64_t> parse_declared_length(
+    std::string_view lexeme)
 {
     std::string digits;
     digits.reserve(lexeme.size());
@@ -210,7 +214,8 @@ private:
 // canonical and validated above and pinned to this descriptor by the
 // `(st_dev, st_ino)` identity check — is used only if `/proc/self` is not
 // available on this host.
-[[nodiscard]] bool descriptor_within(int fd, const fs::path& parent, const fs::path& fallback_name)
+[[nodiscard]] bool descriptor_within(int fd, const fs::path& parent,
+    const fs::path& fallback_name)
 {
     std::string buffer(4096, '\0');
     const std::string link = "/proc/self/fd/" + std::to_string(fd);
@@ -235,7 +240,8 @@ private:
 }
 
 // The declared type as it appears in diagnostics, e.g. `[U8; 65536]`.
-[[nodiscard]] std::string declared_display(const parser::TypeName& type, std::uint64_t length)
+[[nodiscard]] std::string declared_display(const parser::TypeName& type,
+    std::uint64_t length)
 {
     return "[" + std::string(type.name) + "; " + std::to_string(length) + "]";
 }
@@ -244,30 +250,35 @@ private:
 // comes first so the most extreme payloads report the VM-representability
 // reason rather than the (equally violated) construction gate.
 [[nodiscard]] std::optional<curlee::diag::Diagnostic>
-check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& path,
+check_u64_domain(const std::vector<std::uint64_t>& values,
+    const std::string& path,
                  const std::string& display, curlee::source::Span span)
 {
     for (std::size_t i = 0; i < values.size(); ++i)
     {
         if (values[i] >= kInt64Limit)
         {
-            return fail(span, "ingest element " + std::to_string(i) + " of '" + path +
-                                  "' exceeds the VM's 64-bit signed range for " + display +
+            return fail(span,
+                "ingest element " + std::to_string(i) + " of '" + path +
+                                  "' exceeds the VM's "
+                                      "64-bit signed range for " + display +
                                   " (value >= 2^63)");
         }
         if (values[i] >= kU64ConstructionLimit)
         {
-            return fail(span, "ingest element " + std::to_string(i) + " of '" + path +
+            return fail(span,
+                "ingest element " + std::to_string(i) + " of '" + path +
                                   "' is out of range for " + display +
-                                  ": U64 out of range: Int -> U64 widening requires 0 <= value < "
+                                  ": U64 out of range: Int "
+                                      "-> U64 widening requires 0 <= value < "
                                   "2^32 (4294967296)");
         }
     }
     return std::nullopt;
 }
 
-[[nodiscard]] std::optional<curlee::diag::Diagnostic> ingest_one(parser::StaticVarDecl& decl,
-                                                                 const fs::path& source_dir)
+[[nodiscard]] std::optional<curlee::diag::Diagnostic> ingest_one(
+    parser::StaticVarDecl& decl, const fs::path& source_dir)
 {
     auto* arr = std::get_if<parser::ArrayLiteralExpr>(&decl.value.node);
     if (arr == nullptr || !arr->is_ingest)
@@ -281,11 +292,14 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     if (!decl.type.is_array() ||
         !decl.type.array_len.has_value()) // GCOVR_EXCL_BR_LINE
     {
-        return fail(span, "ingest is only allowed as a module-level static array initializer");
+        return fail(span,
+            "ingest is only allowed as a "
+            "module-level static array initializer");
     }
     if (is_unsafe_path(arr->ingest_path))
     {
-        return fail(span, "ingest path must be relative and must not contain '..'");
+        return fail(span,
+            "ingest path must be relative and must not contain '..'");
     }
     // A NUL (or any other control byte) in the literal must never reach
     // `open(2)`: a NUL silently truncates the string, so a DIFFERENT file
@@ -297,7 +311,9 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     const auto length = parse_declared_length(*decl.type.array_len);
     if (!length.has_value())
     {
-        return fail(span, "ingest: invalid declared array length '" + *decl.type.array_len + "'");
+        return fail(span,
+            "ingest: invalid declared array length '" + *decl.type.array_len +
+            "'");
     }
 
     // Filesystem half of the path rule: canonicalise the resolved path and
@@ -310,17 +326,21 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     const fs::path dir_canon = fs::weakly_canonical(source_dir, ec);
     if (ec) // GCOVR_EXCL_LINE: source_dir is the loaded file dir
     {
-        return fail(span, "ingest: cannot resolve the declaring directory for '" + // GCOVR_EXCL_LINE
+        return fail(span,
+            "ingest: cannot resolve the "
+            "declaring directory for '" + // GCOVR_EXCL_LINE
                               arr->ingest_path + "'"); // GCOVR_EXCL_LINE
     }
-    const fs::path file_canon = fs::weakly_canonical(source_dir / arr->ingest_path, ec);
+    const fs::path file_canon = fs::weakly_canonical(
+        source_dir / arr->ingest_path, ec);
     if (ec)
     {
         return fail(span, "ingest: cannot resolve '" + arr->ingest_path + "'");
     }
     if (!path_within(file_canon, dir_canon))
     {
-        return fail(span, "ingest path resolves outside the declaring directory: '" +
+        return fail(span,
+            "ingest path resolves outside the declaring directory: '" +
                               arr->ingest_path + "'");
     }
     // Check and read must share ONE filesystem object (issue #306 phase I-A).
@@ -349,11 +369,14 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     const bool stat_ok = ::stat(file_canon.c_str(), &check_stat) == 0;
     if (stat_ok && !S_ISREG(check_stat.st_mode))
     {
-        return fail(span, "ingest: cannot open '" + arr->ingest_path + "' (not a regular file)");
+        return fail(span,
+            "ingest: cannot open '" + arr->ingest_path +
+            "' (not a regular file)");
     }
 
     const OpenDescriptor fd(
-        ::open(file_canon.c_str(), O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
+        ::open(file_canon.c_str(),
+            O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (fd.get() < 0)
     {
         return fail(span, "ingest: cannot open '" + arr->ingest_path + "'");
@@ -363,11 +386,14 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     };
     if (::fstat(fd.get(), &fd_stat) != 0) // GCOVR_EXCL_LINE: live fd (see 357)
     {
-        return fail(span, "ingest: cannot read '" + arr->ingest_path + "'"); // GCOVR_EXCL_LINE
+        return fail(span,
+            "ingest: cannot read '" + arr->ingest_path +
+            "'"); // GCOVR_EXCL_LINE
     }
     if (!S_ISREG(fd_stat.st_mode)) // GCOVR_EXCL_LINE: stat rejects first (350)
     {
-        return fail(span, "ingest: cannot open '" + arr->ingest_path + // GCOVR_EXCL_LINE
+        return fail(span,
+            "ingest: cannot open '" + arr->ingest_path + // GCOVR_EXCL_LINE
                               "' (not a regular file)"); // GCOVR_EXCL_LINE
     }
     if (!stat_ok || check_stat.st_dev != fd_stat.st_dev || // GCOVR_EXCL_LINE
@@ -400,7 +426,9 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
                 // Defense in depth: an already-open regular file on a healthy
                 // filesystem should not fail here, but no ingest input may
                 // ever abort the process.
-                return fail(span, "ingest: cannot read '" + arr->ingest_path + "'"); // GCOVR_EXCL_LINE
+                return fail(span,
+                    "ingest: cannot read '" +
+                    arr->ingest_path + "'"); // GCOVR_EXCL_LINE
             }
             if (n == 0)
             {
@@ -421,23 +449,29 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     const auto declared_kind = kind_for_element_name(decl.type.name);
     if (!declared_kind.has_value() || *declared_kind != header->kind)
     {
-        return fail(span, "ingest element type mismatch: blob is '" + header->descr +
+        return fail(span,
+            "ingest element type mismatch: blob is '" + header->descr +
                               "', declared " + display);
     }
     if (header->element_count != *length)
     {
         return fail(span, "ingest shape mismatch: blob has " +
-                              std::to_string(header->element_count) + " elements, declared " +
+                              std::to_string(
+                                  header->element_count) +
+                                  " elements, declared " +
                               display);
     }
     if (header->payload_bytes > kByteCap)
     {
-        return fail(span, "ingest oversized: " + std::to_string(header->payload_bytes) +
-                              " payload bytes exceeds the 524288-byte (512 KiB) limit");
+        return fail(span,
+            "ingest oversized: " + std::to_string(header->payload_bytes) +
+                              " payload bytes "
+                                  "exceeds the 524288-byte (512 KiB) limit");
     }
     if (header->element_count > kElementCap)
     {
-        return fail(span, "ingest oversized: " + std::to_string(header->element_count) +
+        return fail(span,
+            "ingest oversized: " + std::to_string(header->element_count) +
                               " elements exceeds the 65536-element limit");
     }
     // Length exactness last: the ceilings above are decidable from the header,
@@ -455,7 +489,8 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
     }
     if (*declared_kind == interop::NpyKind::U64)
     {
-        if (auto err = check_u64_domain(*elements, arr->ingest_path, display, span))
+        if (auto err = check_u64_domain(*elements, arr->ingest_path, display,
+            span))
         {
             return err;
         }
@@ -469,7 +504,8 @@ check_u64_domain(const std::vector<std::uint64_t>& values, const std::string& pa
 } // namespace
 
 std::optional<curlee::diag::Diagnostic> apply_ingest(parser::Program& program,
-                                                     const curlee::source::SourceFile& source)
+                                                     const curlee::source::
+                                                         SourceFile& source)
 {
     const fs::path source_dir = fs::path(source.path).parent_path();
     for (auto& decl : program.statics)

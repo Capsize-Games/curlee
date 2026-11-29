@@ -19,20 +19,24 @@ namespace curlee::parser
 
 template <class F> void for_each_subexpr(const Expr& e, F& visit);
 
-template <class N, class F> void subexprs_of(const N&, F&) {} // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation, all variants walked in coverage_r10/r6)
+template <class N, class F>
+void subexprs_of(const N&, F&) {} // GCOVR_EXCL_LINE
 
-template <class F> void subexprs_of(const UnaryExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const UnaryExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     for_each_subexpr(*n.rhs, visit);
 }
 
-template <class F> void subexprs_of(const BinaryExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const BinaryExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     for_each_subexpr(*n.lhs, visit);
     for_each_subexpr(*n.rhs, visit);
 }
 
-template <class F> void subexprs_of(const CallExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const CallExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     for_each_subexpr(*n.callee, visit);
     for (const auto& arg : n.args)
@@ -41,7 +45,8 @@ template <class F> void subexprs_of(const CallExpr& n, F& visit) // GCOVR_EXCL_L
     }
 }
 
-template <class F> void subexprs_of(const MemberExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const MemberExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     // A null base is invalid AST (the type checker reports "invalid member
     // access"); skipping it here keeps robustness probes diagnostic-only
@@ -52,12 +57,14 @@ template <class F> void subexprs_of(const MemberExpr& n, F& visit) // GCOVR_EXCL
     }
 }
 
-template <class F> void subexprs_of(const GroupExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const GroupExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     for_each_subexpr(*n.inner, visit);
 }
 
-template <class F> void subexprs_of(const PhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const PhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     // A null base is invalid AST (the type checker reports "missing Phys
     // base in read()"); skipping it here keeps robustness probes
@@ -68,7 +75,8 @@ template <class F> void subexprs_of(const PhysReadExpr& n, F& visit) // GCOVR_EX
     }
 }
 
-template <class F> void subexprs_of(const PhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const PhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     // Null sides are invalid AST; skipping them keeps robustness probes
     // diagnostic-only instead of crashing the walk.
@@ -82,7 +90,8 @@ template <class F> void subexprs_of(const PhysWriteExpr& n, F& visit) // GCOVR_E
     }
 }
 
-template <class F> void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     for_each_subexpr(*n.port, visit);
     if (n.value != nullptr)
@@ -91,7 +100,8 @@ template <class F> void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL
     }
 }
 
-template <class F> void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     // A null address is invalid AST; skipping it keeps robustness probes
     // diagnostic-only instead of crashing the walk.
@@ -101,7 +111,9 @@ template <class F> void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // G
     }
 }
 
-template <class F> void subexprs_of(const RuntimePhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const RuntimePhysWriteExpr& n,
+                    F& visit) // GCOVR_EXCL_LINE
 {
     // Null sides are invalid AST; skipping them keeps robustness probes
     // diagnostic-only instead of crashing the walk.
@@ -115,7 +127,8 @@ template <class F> void subexprs_of(const RuntimePhysWriteExpr& n, F& visit) // 
     }
 }
 
-template <class F> void subexprs_of(const AddrOfExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const AddrOfExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     if (n.target != nullptr) // GCOVR_EXCL_BR_LINE: set (parse_addr_of_call)
     {
@@ -123,7 +136,8 @@ template <class F> void subexprs_of(const AddrOfExpr& n, F& visit) // GCOVR_EXCL
     }
 }
 
-template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     for (const auto& field : n.fields)
     {
@@ -134,7 +148,8 @@ template <class F> void subexprs_of(const StructLiteralExpr& n, F& visit) // GCO
     }
 }
 
-template <class F> void subexprs_of(const IndexExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const IndexExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     // Null sides are invalid AST (the type checker reports "invalid
     // array index expression"); skipping them here keeps robustness
@@ -161,7 +176,8 @@ template <class F> void subexprs_of(const BoxNewExpr& n, F& visit)
     }
 }
 
-template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+template <class F>
+    void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     if (n.value != nullptr)
     {
@@ -177,7 +193,9 @@ template <class F> void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOV
 template <class F> void for_each_subexpr(const Expr& e, F& visit)
 {
     visit(e);
-    std::visit([&](const auto& node) { subexprs_of(node, visit); }, e.node); // GCOVR_EXCL_LINE: r10 visit artifact (per-lambda instantiation)
+    std::visit(
+        [&](const auto& node) { subexprs_of(node, visit); },
+        e.node); // GCOVR_EXCL_LINE
 }
 
 } // namespace curlee::parser

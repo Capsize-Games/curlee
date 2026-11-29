@@ -34,19 +34,22 @@ struct LineSlice
 LineSlice slice_for_line(std::string_view text, std::size_t line_start)
 {
     const std::size_t nl = text.find('\n', line_start);
-    const std::size_t line_end = (nl == std::string_view::npos) ? text.size() : nl;
+    const std::size_t line_end =
+        (nl == std::string_view::npos) ? text.size() : nl;
     return LineSlice{.start = line_start, .end = line_end};
 }
 
 } // namespace
 
-std::string render(const Diagnostic& diagnostic, const curlee::source::SourceFile& file)
+std::string render(const Diagnostic& diagnostic,
+                   const curlee::source::SourceFile& file)
 {
     std::ostringstream out;
 
     if (!diagnostic.span.has_value())
     {
-        out << file.path << ": " << severity_string(diagnostic.severity) << ": "
+        out << file.path << ": "
+            << severity_string(diagnostic.severity) << ": "
             << diagnostic.message << "\n";
         for (const auto& note : diagnostic.notes)
         {
@@ -61,7 +64,8 @@ std::string render(const Diagnostic& diagnostic, const curlee::source::SourceFil
 
     const auto lc = map.offset_to_line_col(span.start);
     out << file.path << ":" << lc.line << ":" << lc.col << ": "
-        << severity_string(diagnostic.severity) << ": " << diagnostic.message << "\n";
+        << severity_string(diagnostic.severity) << ": "
+        << diagnostic.message << "\n";
 
     const std::size_t line_start = map.line_start_offset(lc.line);
     const auto line_slice = slice_for_line(text, line_start);
@@ -99,7 +103,8 @@ std::string render(const Diagnostic& diagnostic, const curlee::source::SourceFil
         caret_len, std::size_t{1},
         std::max<std::size_t>(1, first_line_remaining));
 
-    out << "  | " << std::string(safe_caret_start, ' ') << std::string(safe_caret_len, '^') << "\n";
+    out << "  | " << std::string(safe_caret_start, ' ')
+        << std::string(safe_caret_len, '^') << "\n";
 
     for (const auto& note : diagnostic.notes)
     {

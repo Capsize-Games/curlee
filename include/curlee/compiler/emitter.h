@@ -17,7 +17,9 @@ namespace curlee::compiler
 {
 
 /** @brief Result of emitting bytecode: a Chunk or diagnostics. */
-using EmitResult = std::variant<curlee::vm::Chunk, std::vector<curlee::diag::Diagnostic>>;
+using EmitResult =
+    std::variant<curlee::vm::Chunk,
+                 std::vector<curlee::diag::Diagnostic>>;
 
 /**
  * @brief Emit VM bytecode for the provided Program or return diagnostics.
@@ -26,11 +28,12 @@ using EmitResult = std::variant<curlee::vm::Chunk, std::vector<curlee::diag::Dia
  * @param type_info Optional expression types recorded by the type checker. The
  *   VM's float opcodes (issue #305 phase F2) are width- and operator-specific,
  *   so the emitter needs the type of a float expression to choose one; without
- *   @p type_info it falls back to a shape-based float test (a float literal, or
+ *   @p type_info it falls back to a shape-based float test: a float literal,
  *   an operator applied to one), which is enough for float *literals* but not
  *   for a float-typed name. Callers on the CLI paths always pass it.
  */
-[[nodiscard]] EmitResult emit_bytecode(const curlee::parser::Program& program,
-                                       const curlee::types::TypeInfo* type_info = nullptr);
+[[nodiscard]] EmitResult
+emit_bytecode(const curlee::parser::Program& program,
+              const curlee::types::TypeInfo* type_info = nullptr);
 
 } // namespace curlee::compiler

@@ -65,7 +65,8 @@ enum class ValueKind
 /**
  * @brief A simple value container used by the VM.
  *
- * Uses explicit fields for each variant for simplicity and testing convenience.
+ * Uses explicit fields for each variant for simplicity and testing
+ * convenience.
  */
 struct Value
 {
@@ -90,9 +91,9 @@ struct Value
     {
         return Value{
             .kind = ValueKind::Int,
-            .int_value = v, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+            .int_value = v, // GCOVR_EXCL_LINE: r9 shadow
             .bool_value = false,
-            .string_value = {}, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+            .string_value = {}, // GCOVR_EXCL_LINE: r9 shadow
             .struct_name = {},
             .struct_fields = {},
             .enum_name = {},
@@ -112,18 +113,19 @@ struct Value
             .bool_value = v,
             .string_value = {},
             .struct_name = {},
-            .struct_fields = {}, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+            .struct_fields = {}, // GCOVR_EXCL_LINE: r9 shadow
             .enum_name = {},
-            .variant_name = {}, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
-            .payload = nullptr, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
-            .vec_value = nullptr, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
-            .set_value = nullptr, // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+            .variant_name = {}, // GCOVR_EXCL_LINE: r9 shadow
+            .payload = nullptr, // GCOVR_EXCL_LINE: r9 shadow
+            .vec_value = nullptr, // GCOVR_EXCL_LINE: r9 shadow
+            .set_value = nullptr, // GCOVR_EXCL_LINE: r9 shadow
             .array_value = nullptr,
         };
     }
     /**
-     * @brief An F32 value: @p v is rounded to binary32 first (round-to-nearest,
-     * ties-to-even), then stored widened so the VM has one payload field.
+     * @brief An F32 value: @p v is rounded to binary32 first
+     * (round-to-nearest, ties-to-even), then stored widened so the VM has
+     * one payload field.
      */
     static Value f32_v(float v)
     {
@@ -144,38 +146,43 @@ struct Value
     static Value string_v(std::string v)
     {
         Value out;
-        out.kind = ValueKind::String; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-        out.int_value = 0; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        out.kind = ValueKind::String; // GCOVR_EXCL_BR_LINE: r11 shadow
+        out.int_value = 0; // GCOVR_EXCL_BR_LINE: r11 shadow
         out.bool_value = false;
-        out.string_value = std::move(v); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-        return out; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        out.string_value = std::move(v); // GCOVR_EXCL_BR_LINE: r11 shadow
+        return out; // GCOVR_EXCL_BR_LINE: r11 shadow
     }
     static Value unit_v() { return Value{}; }
 
-    static Value struct_v(std::string struct_name, std::vector<std::pair<std::string, Value>> fields)
+    static Value struct_v(std::string struct_name,
+                          std::vector<std::pair<std::string, Value>> fields)
     {
         Value out;
         out.kind = ValueKind::Struct;
         out.struct_name = std::move(struct_name);
         out.struct_fields.reserve(fields.size());
-        for (auto& [name, value] : fields) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        for (auto& [name, value] : fields) // GCOVR_EXCL_BR_LINE: r11 shadow
         {
-            out.struct_fields.emplace_back(std::move(name),
-                                           std::make_shared<Value>(std::move(value)));
+            out.struct_fields.emplace_back(
+                std::move(name),
+                std::make_shared<Value>(std::move(value)));
         }
         return out;
     }
-    static Value vec_v(std::size_t max_len, VecElementKind element_kind = VecElementKind::Int); // GCOVR_EXCL_LINE: r9 header-inline shadow (merge-use-line-min)
+    static Value vec_v( // GCOVR_EXCL_LINE: r9 shadow
+        std::size_t max_len,
+        VecElementKind element_kind = VecElementKind::Int);
     static Value set_v()
     {
         Value out;
-        out.kind = ValueKind::Set; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        out.kind = ValueKind::Set; // GCOVR_EXCL_BR_LINE: r11 shadow
         out.set_value = std::make_shared<SetValue>();
         return out;
     }
 
-    static Value enum_v(std::string enum_name, std::string variant_name,
-                        std::optional<Value> payload = std::nullopt) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    static Value enum_v( // GCOVR_EXCL_BR_LINE: r11 shadow
+        std::string enum_name, std::string variant_name,
+        std::optional<Value> payload = std::nullopt)
     {
         Value out;
         out.kind = ValueKind::Enum;
@@ -207,21 +214,22 @@ struct VecValue
 };
 struct SetValue
 {
-    std::unordered_set<std::int64_t> items; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    std::unordered_set<std::int64_t> items; // GCOVR_EXCL_LINE: non-code
 };
-struct ArrayValue // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+struct ArrayValue // GCOVR_EXCL_LINE: non-code
 {
     // Element type name as written in the source ("Int", "U8", "U16",
     // "U32", "U64", "F32", "F64"). Integer elements are stored as
     // ValueKind::Int; float elements as ValueKind::F32/F64 (issue #310).
-    std::string element_name; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    std::string element_name; // GCOVR_EXCL_LINE: non-code
     std::vector<Value> items;
     // Box<[T]> allocation success (issue #351): true for ordinary arrays
     // and successful (including zero-length) Box allocations, false only
     // for a failed Box allocation, which has no accessible elements.
     bool box_ok = true;
 };
-inline Value Value::array_v(std::string element_name, std::vector<Value> items) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+inline Value Value::array_v( // GCOVR_EXCL_BR_LINE: r11 shadow
+    std::string element_name, std::vector<Value> items)
 {
     Value out;
     out.kind = ValueKind::Array;
@@ -233,12 +241,78 @@ inline Value Value::array_v(std::string element_name, std::vector<Value> items) 
 inline Value Value::vec_v(std::size_t max_len, VecElementKind element_kind)
 {
     Value out;
-    out.kind = ValueKind::Vec; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    out.kind = ValueKind::Vec; // GCOVR_EXCL_BR_LINE: r11 shadow
     out.vec_value = std::make_shared<VecValue>();
     out.vec_value->max_len = max_len;
     out.vec_value->element_kind = element_kind;
     return out;
 }
+inline bool operator==(const Value& a, const Value& b);
+
+namespace detail
+{
+
+// Struct/enum/vec equality factored out of operator== so the kind dispatch
+// stays small. Each helper assumes `a.kind == b.kind` already holds.
+inline bool struct_values_equal(const Value& a, const Value& b)
+{
+    if (a.struct_name != b.struct_name || // GCOVR_EXCL_BR_LINE: r11 shadow
+        a.struct_fields.size() != b.struct_fields.size())
+    {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.struct_fields.size(); ++i)
+    {
+        if (a.struct_fields[i].first != b.struct_fields[i].first)
+        {
+            return false;
+        }
+        const auto& av = a.struct_fields[i].second;
+        const auto& bv = b.struct_fields[i].second;
+        if (av == nullptr || bv == nullptr)
+        {
+            if (av != nullptr || bv != nullptr)
+            {
+                return false;
+            }
+            continue;
+        }
+        if (!(*av == *bv))
+        {
+            return false;
+        }
+    }
+    return true; // GCOVR_EXCL_BR_LINE: r11 shadow
+}
+
+inline bool enum_values_equal(const Value& a, const Value& b)
+{
+    if (a.enum_name != b.enum_name || a.variant_name != b.variant_name)
+    {
+        return false; // GCOVR_EXCL_BR_LINE: r11 shadow
+    }
+    if (a.payload == nullptr || b.payload == nullptr)
+    {
+        return a.payload == nullptr && // GCOVR_EXCL_BR_LINE: r11 shadow
+               b.payload == nullptr;
+    }
+    return *a.payload == *b.payload;
+}
+
+inline bool vec_values_equal(const Value& a, const Value& b)
+{
+    if (a.vec_value == nullptr || b.vec_value == nullptr)
+    {
+        return a.vec_value == nullptr && b.vec_value == nullptr;
+    }
+    const bool same_shape = // GCOVR_EXCL_BR_LINE: r11 shadow
+        a.vec_value->max_len == b.vec_value->max_len &&
+        a.vec_value->element_kind == b.vec_value->element_kind;
+    return same_shape && a.vec_value->items == b.vec_value->items;
+}
+
+} // namespace detail
+
 /** @brief Equality comparison for values. */
 inline bool operator==(const Value& a, const Value& b)
 {
@@ -249,58 +323,20 @@ inline bool operator==(const Value& a, const Value& b)
     switch (a.kind)
     {
     case ValueKind::Int:
-        return a.int_value == b.int_value; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return a.int_value == // GCOVR_EXCL_BR_LINE: r11 shadow
+               b.int_value;
     case ValueKind::Bool:
         return a.bool_value == b.bool_value;
     case ValueKind::String:
         return a.string_value == b.string_value;
     case ValueKind::Unit:
-        return true; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return true; // GCOVR_EXCL_BR_LINE: r11 shadow
     case ValueKind::Struct:
-        if (a.struct_name != b.struct_name || a.struct_fields.size() != b.struct_fields.size()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-        {
-            return false;
-        }
-        for (std::size_t i = 0; i < a.struct_fields.size(); ++i)
-        {
-            if (a.struct_fields[i].first != b.struct_fields[i].first)
-            {
-                return false;
-            }
-            const auto& av = a.struct_fields[i].second;
-            const auto& bv = b.struct_fields[i].second;
-            if (av == nullptr || bv == nullptr)
-            {
-                if (av != nullptr || bv != nullptr)
-                {
-                    return false;
-                }
-                continue;
-            }
-            if (!(*av == *bv))
-            {
-                return false;
-            }
-        }
-        return true; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return detail::struct_values_equal(a, b);
     case ValueKind::Enum:
-        if (a.enum_name != b.enum_name || a.variant_name != b.variant_name)
-        {
-            return false; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-        }
-        if (a.payload == nullptr || b.payload == nullptr)
-        {
-            return a.payload == nullptr && b.payload == nullptr; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-        }
-        return *a.payload == *b.payload;
+        return detail::enum_values_equal(a, b);
     case ValueKind::Vec:
-        if (a.vec_value == nullptr || b.vec_value == nullptr)
-        {
-            return a.vec_value == nullptr && b.vec_value == nullptr;
-        }
-        return a.vec_value->max_len == b.vec_value->max_len && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-               a.vec_value->element_kind == b.vec_value->element_kind && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-               a.vec_value->items == b.vec_value->items;
+        return detail::vec_values_equal(a, b);
     case ValueKind::Set:
         if (a.set_value == nullptr || b.set_value == nullptr)
         {
@@ -325,6 +361,48 @@ inline bool operator==(const Value& a, const Value& b)
     return false;
 }
 
+inline std::string to_string(const Value& v);
+
+namespace detail
+{
+
+// Struct/vec display factored out of to_string so the kind dispatch stays
+// small. Each helper assumes the matching `v.kind` already holds.
+inline std::string struct_value_to_string(const Value& v)
+{
+    std::string out = v.struct_name + "{";
+    for (std::size_t i = 0; i < v.struct_fields.size(); ++i)
+    {
+        if (i > 0)
+        {
+            out += ", ";
+        }
+        out += v.struct_fields[i].first + ": ";
+        if (v.struct_fields[i].second == nullptr)
+        {
+            out += "<null>";
+        }
+        else
+        {
+            out += to_string(*v.struct_fields[i].second);
+        }
+    }
+    out += "}";
+    return out;
+}
+
+inline std::string vec_value_to_string(const Value& v)
+{
+    const char* kind_name =
+        v.vec_value->element_kind == VecElementKind::Bool ? "Vec<Bool>"
+                                                          : "Vec<Int>";
+    return std::string(kind_name) + "(len=" +
+           std::to_string(v.vec_value->items.size()) + "/" +
+           std::to_string(v.vec_value->max_len) + ")";
+}
+
+} // namespace detail
+
 /** @brief Convert a runtime Value to a human-readable string. */
 inline std::string to_string(const Value& v)
 {
@@ -339,48 +417,27 @@ inline std::string to_string(const Value& v)
     case ValueKind::Unit:
         return "()";
     case ValueKind::Struct:
-    {
-        std::string out = v.struct_name + "{";
-        for (std::size_t i = 0; i < v.struct_fields.size(); ++i)
-        {
-            if (i > 0)
-            {
-                out += ", ";
-            }
-            out += v.struct_fields[i].first + ": ";
-            if (v.struct_fields[i].second == nullptr)
-            {
-                out += "<null>";
-            }
-            else
-            {
-                out += to_string(*v.struct_fields[i].second);
-            }
-        }
-        out += "}";
-        return out;
-    }
+        return detail::struct_value_to_string(v);
     case ValueKind::Enum:
         if (v.payload == nullptr)
         {
             return v.enum_name + "::" + v.variant_name;
         }
-        return v.enum_name + "::" + v.variant_name + "(" + to_string(*v.payload) + ")";
+        return v.enum_name + "::" + v.variant_name + "(" +
+               to_string(*v.payload) + ")";
     case ValueKind::Vec:
         if (v.vec_value == nullptr)
         {
             return "Vec<?>(null)";
         }
-        return std::string(v.vec_value->element_kind == VecElementKind::Bool ? "Vec<Bool>" :
-                                                                             "Vec<Int>") +
-               "(len=" + std::to_string(v.vec_value->items.size()) + "/" +
-               std::to_string(v.vec_value->max_len) + ")";
+        return detail::vec_value_to_string(v);
     case ValueKind::Set:
         if (v.set_value == nullptr)
         {
             return "Set<Int>(null)";
         }
-        return "Set<Int>(len=" + std::to_string(v.set_value->items.size()) + ")";
+        return "Set<Int>(len=" + std::to_string(v.set_value->items.size()) +
+               ")";
     case ValueKind::Array:
         if (v.array_value == nullptr)
         {
