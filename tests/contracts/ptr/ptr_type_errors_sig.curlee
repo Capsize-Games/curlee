@@ -1,0 +1,23 @@
+// Issue #340: `Ptr<T>` noescape boundary diagnostics (signatures).
+//
+// Checked pointers cannot cross function boundaries yet: parameters
+// cannot borrow them and functions cannot return them. Both violations
+// are reported.
+// expect: fail
+// error: Ptr<T> cannot be a function parameter type
+// error: Ptr<T> cannot be a function return type
+
+fn t_param(p: Ptr<U8>, pm: cap phys.mem) -> Int {
+  return 0;
+}
+
+fn t_return(pm: cap phys.mem) -> Ptr<U8> {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    return ptr_of(q);
+  }
+}
+
+fn main(pm: cap phys.mem) -> Int {
+  return 0;
+}

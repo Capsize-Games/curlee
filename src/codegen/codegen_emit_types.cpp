@@ -150,6 +150,14 @@ namespace curlee::codegen
             return "void";
         }
 
+        if (type_name.name == "Ptr")
+        {
+            // Checked pointers lower to a plain address word (issue #340):
+            // provenance is a verification-only property, so the runtime
+            // representation is `int64_t` like `addr_of`'s result.
+            return "int64_t";
+        }
+
         if (structs_.contains(type_name.name))
         {
             return mangle_type_name(type_name.name);

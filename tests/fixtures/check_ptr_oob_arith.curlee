@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340: out-of-bounds offset formation (bad path).
+//
+// `p + 17` steps past the one-past position of a 16-element object, so
+// the pointer value itself is rejected at formation time — even though
+// nothing is read through it. `curlee check` must fail with a
+// span-precise out-of-bounds diagnostic naming the object.
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 16] = [0; 16];
+    let p: Ptr<U8> = ptr_of(q);
+    let bad: Ptr<U8> = p + 17;
+    return ptr_addr(bad);
+  }
+}

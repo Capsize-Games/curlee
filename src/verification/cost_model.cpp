@@ -647,6 +647,34 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
             else if constexpr (std::is_same_v<Node, IndexExpr>)
             { return cost_model_detail::cost_index_read(node, ctx, sub); }
             // GCOVR_EXCL_BR_STOP // GCOVR_EXCL_STOP
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrOfExpr>)
+            {
+                // Checked-pointer construction lowers to a `lea`-class
+                // address constant (issue #340): one instruction, like
+                // `addr_of`. The target is a binding name, not a computed
+                // value, so there is no child cost to add.
+                return CostResult{ctx.ctx.int_val(1)};
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrReadExpr>)
+            {
+                // Checked read: the address cost plus one load instruction
+                // (issue #340). Mirrors the runtime-phys read arm: the
+                // offset chain is general (it can hide a call), so the base
+                // is costed, not skipped.
+                auto base = cost_expr(*node.base, ctx, fuel_table);
+                if (std::holds_alternative<Diagnostic>(base))
+                {
+                    return std::get<Diagnostic>(std::move(base));
+                }
+                return CostResult{ctx.ctx.int_val(1) + std::get<z3::expr>(base)};
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrAddrExpr>)
+            {
+                // Explicit conversion reuses the pointer's address term
+                // (issue #340): no new instruction, so the cost is the
+                // base's own. A failing base propagates unchanged.
+                return cost_expr(*node.base, ctx, fuel_table);
+            }
             // Leaf nodes: flat instruction cost.
             return CostResult{ctx.ctx.int_val(static_cast<int>(leaf_instruction_cost(expr)))};
         },

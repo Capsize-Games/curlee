@@ -1,0 +1,18 @@
+// Issue #340: unknown pointer target.
+//
+// An unresolvable `ptr_of` target is a resolver error, which aborts the
+// rest of checking — so it lives in its own fixture. (All other fragment
+// diagnostics accumulate and share a pack.)
+// expect: fail
+// error: unknown name 'nope'
+
+fn t_unknown_target(pm: cap phys.mem) -> Int {
+  unsafe {
+    let p: Ptr<U8> = ptr_of(nope);
+    return ptr_addr(p);
+  }
+}
+
+fn main(pm: cap phys.mem) -> Int {
+  return 0;
+}

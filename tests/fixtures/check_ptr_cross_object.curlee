@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340: cross-object pointer comparison and difference (bad path).
+//
+// `p` and `q` point into different arrays. Even though both are valid
+// pointers, identity and difference across objects are rejected: the
+// verifier must never equate addresses from different bindings, even if
+// two native addresses happened to be adjacent. `curlee check` must fail
+// with span-precise diagnostics naming both objects.
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let a: [U8; 16] = [0; 16];
+    let b: [U8; 16] = [0; 16];
+    let p: Ptr<U8> = ptr_of(a);
+    let q: Ptr<U8> = ptr_of(b);
+    if (p == q) {
+      return 1;
+    }
+    let d: Int = p - q;
+    return d;
+  }
+}

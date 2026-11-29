@@ -1,0 +1,17 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340: constant out-of-bounds `ptr_read` (bad path).
+//
+// `p + 16` is the one-past position of a 16-element object: a valid
+// pointer value, but the read `[16, 17)` cannot lie inside it. `curlee
+// check` must fail with a span-precise out-of-bounds diagnostic naming
+// the object.
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 16] = [0; 16];
+    let p: Ptr<U8> = ptr_of(q);
+    let v: U8 = ptr_read(p + 16);
+    return v;
+  }
+}

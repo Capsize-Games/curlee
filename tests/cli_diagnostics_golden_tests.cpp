@@ -935,6 +935,15 @@ int main(int argc, char** argv)
         fs::path("tests/fixtures/check_addr_of_shadow_scoped.curlee");
     const fs::path rel_addr_of_shadow_honest =
         fs::path("tests/fixtures/check_addr_of_shadow_honest.curlee");
+    // Checked pointers (issue #340, first fragment): in-bounds offset
+    // formation/reads verify; out-of-bounds, cross-object and
+    // scope-escape uses fail with span-precise diagnostics.
+    const fs::path rel_ptr_oob_read =
+        fs::path("tests/fixtures/check_ptr_oob_read.curlee");
+    const fs::path rel_ptr_cross_object =
+        fs::path("tests/fixtures/check_ptr_cross_object.curlee");
+    const fs::path rel_ptr_scope_escape =
+        fs::path("tests/fixtures/check_ptr_scope_escape.curlee");
     const fs::path rel_unsigned_inspect =
         fs::path("tests/fixtures/check_unsigned_inspect.curlee");
     // U64 construction from Int/literal (issue #277).
@@ -1585,6 +1594,28 @@ int main(int argc, char** argv)
         if (!run_stderr_case("check-addr-of-shadow-honest",
                              {"curlee", "check", rel_addr_of_shadow_honest.string()},
                              dir / "check_addr_of_shadow_honest.golden", true))
+        {
+            return 1;
+        }
+
+        // Checked pointers (issue #340, first fragment): an out-of-bounds
+        // read, a cross-object comparison/difference, and a use after the
+        // owner's scope has exited all fail with span-precise diagnostics.
+        if (!run_stderr_case("check-ptr-oob-read",
+                             {"curlee", "check", rel_ptr_oob_read.string()},
+                             dir / "check_ptr_oob_read.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-ptr-cross-object",
+                             {"curlee", "check", rel_ptr_cross_object.string()},
+                             dir / "check_ptr_cross_object.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-ptr-scope-escape",
+                             {"curlee", "check", rel_ptr_scope_escape.string()},
+                             dir / "check_ptr_scope_escape.golden", false))
         {
             return 1;
         }

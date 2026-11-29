@@ -1,0 +1,5 @@
+tests/fixtures/check_ptr_oob_read.curlee:14:17: error: pointer read out of bounds for 'q' (0 <= offset < 16 elements)
+  |
+  |     let v: U8 = ptr_read(p + 16);
+  |                 ^^^^^^^^^^^^^^^^
+note: hint: add or strengthen preconditions/refinements to satisfy this contract
