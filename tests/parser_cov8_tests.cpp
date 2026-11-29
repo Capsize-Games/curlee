@@ -174,7 +174,8 @@ static void stmt_match_errors()
 
 static void stmt_match_ok()
 {
-    expect_ok("enum E { A(Int); B; } fn main(v: E) -> Int { match (v) { E::A(n) => { return n; } E::B => { return 0; } } return 1; }",
+    expect_ok("enum E { A(Int); B; } fn main(v: E) -> Int { match (v) { "
+              "E::A(n) => { return n; } E::B => { return 0; } } return 1; }",
               "parse_stmt L3712 match happy both arm kinds");
 }
 
@@ -233,7 +234,8 @@ static void call_member_and_phys_postfix()
                "expected identifier after '.'", "parse_call L4311");
     expect_err("fn main() -> Int { let fb: Phys<U32> = phys<U32>(4096); return fb.read(1); }",
                "read() expects no arguments", "parse_call L4321");
-    expect_ok("fn main() -> Int { let fb: Phys<U32> = phys<U32>(4096); fb.write(0xFF); let v: U32 = fb.read(); return 0; }",
+    expect_ok("fn main() -> Int { let fb: Phys<U32> = phys<U32>(4096); "
+              "fb.write(0xFF); let v: U32 = fb.read(); return 0; }",
               "parse_call L4318 read/write hex happy");
     expect_err("fn main() -> Unit { let fb: Phys<U32> = phys<U32>(4096); fb.write(;); }",
                "expected expression", "parse_call L4350 write bad value");
@@ -263,9 +265,13 @@ static void call_index_and_builtins()
 // parse_call L4467-L4521: plain calls, ref args, arg errors.
 static void call_plain_and_ref_args()
 {
-    expect_ok("fn f() -> Int { return 1; } fn g(a: Int, b: Int) -> Int { return a + b; } fn main() -> Int { return f() + g(1, 2); }",
+    expect_ok("fn f() -> Int { return 1; } "
+              "fn g(a: Int, b: Int) -> Int { return a + b; } "
+              "fn main() -> Int { return f() + g(1, 2); }",
               "parse_call L4467 plain calls");
-    expect_ok("fn take(a: &[Int; 2]) -> Int { return a[0]; } fn main() -> Int { let q: [Int; 2] = [1, 2]; return take(&q) + take(&mut q); }",
+    expect_ok("fn take(a: &[Int; 2]) -> Int { return a[0]; } "
+              "fn main() -> Int { let q: [Int; 2] = [1, 2]; "
+              "return take(&q) + take(&mut q); }",
               "parse_call L4485 ref and mut-ref args");
     expect_err("fn f(x: Int) -> Int { return x; } fn main() -> Int { return f(;); }",
                "expected expression", "parse_call L4493 bad arg");
@@ -278,7 +284,9 @@ static void call_plain_and_ref_args()
 // parse_primary L4776-L4826: literal primaries.
 static void primary_literals()
 {
-    expect_ok("fn main() -> Int { let f: Float = 1.5; let h: Int = 0x10; let s: String = \"hi\"; let b: Bool = true; let c: Bool = false; return h; }",
+    expect_ok("fn main() -> Int { let f: Float = 1.5; let h: Int = 0x10; "
+              "let s: String = \"hi\"; let b: Bool = true; "
+              "let c: Bool = false; return h; }",
               "parse_primary L4788 float/hex/string/bool");
     expect_ok("fn main() -> Int { return 42; }", "parse_primary L4776 int");
 }
