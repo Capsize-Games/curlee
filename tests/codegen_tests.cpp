@@ -977,7 +977,7 @@ int main(int argc, char** argv) {
     // phys_read_runtime.expected, phys_write_runtime.expected,
     // static_state.expected, addr_of.expected, shadow_arrays.expected,
     // extern_static.expected, define_array.expected, float.expected,
-    // ingest_u8_16.expected, else_if_chain.expected,
+    // ptr.expected, ingest_u8_16.expected, else_if_chain.expected,
     // else_if_chain_nested.expected, for_loop.expected,
     // for_loop_nested.expected, for_continue.expected,
     // while_continue_ok.expected, struct_array_64.expected,
