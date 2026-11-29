@@ -1024,6 +1024,16 @@ curlee_add_build_info(curlee_cli_check_strict_loops_tests)
 
 add_test(NAME curlee_cli_check_strict_loops_tests COMMAND curlee_cli_check_strict_loops_tests)
 
+add_executable(curlee_cli_check_strict_overflow_tests
+  tests/cli_check_strict_overflow_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_strict_overflow_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_strict_overflow_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_strict_overflow_tests)
+
+add_test(NAME curlee_cli_check_strict_overflow_tests COMMAND curlee_cli_check_strict_overflow_tests)
+
 add_executable(curlee_cli_check_strict_loops_condition_tests
   tests/cli_check_strict_loops_condition_tests.cpp
   ${CURLEE_COMPILER_SOURCES}

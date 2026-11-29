@@ -75,6 +75,22 @@ using VerificationResult = std::variant<Verified,
      std::vector<curlee::diag::Diagnostic>>;
 
 /**
+ * @brief Project-level strict-overflow mode (issue #355).
+ *
+ * `Off` (the default) preserves the per-function `strict_overflow` marker
+ * exactly: only marked functions carry range obligations. `Warn`/`Error`
+ * additionally treat every other function as overflow-checked and report
+ * each operation whose overflow cannot be disproved; `Warn` reports without
+ * failing while `Error` fails the check.
+ */
+enum class StrictOverflowMode
+{
+    Off,
+    Warn,
+    Error,
+};
+
+/**
  * @brief Verify the program using provided type information; returns
  * diagnostics on failure.
  *
@@ -113,6 +129,16 @@ using VerificationResult = std::variant<Verified,
  *   when verifying a single imported module bottom-up (issue #265): its
  *   interfaces name functions that only become visible after merging, so
  *   conformance is deferred to the merged verification.
+ * @param strict_overflow_mode Project-level overflow mode (issue #355).
+ *   When not `Off`, every function is overflow-checked like a
+ *   `strict_overflow` function, but unprovable operations in unmarked
+ *   functions are collected into `out_strict_overflow_reliance` instead of
+ *   failing: the caller decides whether they warn (`Warn`) or fail
+ *   (`Error`). Marked functions still fail as before in every mode.
+ * @param out_strict_overflow_reliance When non-null, filled with the span of
+ *   every executed arithmetic operation in an unmarked function whose
+ *   64-bit overflow cannot be disproved. Populated only when
+ *   `strict_overflow_mode` is not `Off`; empty means no reliance.
  */
 [[nodiscard]] VerificationResult verify(
     const curlee::parser::Program& program,
@@ -122,6 +148,8 @@ using VerificationResult = std::variant<Verified,
     std::vector<UnprovenNarrowingStore>* out_unproven_narrowing_stores =
         nullptr,
     bool enforce_interfaces = true,
+    StrictOverflowMode strict_overflow_mode = StrictOverflowMode::Off,
+    std::vector<curlee::source::Span>* out_strict_overflow_reliance = nullptr,
     std::vector<ProvenInt32Let>* out_proven_int32_lets = nullptr,
     std::vector<ProvenInt32Divmod>* out_proven_int32_divmods =
         nullptr);

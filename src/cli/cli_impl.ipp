@@ -97,7 +97,7 @@ void print_usage(std::ostream& out)
     out << "  curlee lex <file.curlee>\n";
     out << "  curlee parse <file.curlee>\n";
     out << "  curlee check [--define NAME=VALUE]... [--strict-loops] "
-           "<file.curlee>\n";
+           "[--strict-overflow=<warn|error>] <file.curlee>\n";
     out << "    --strict-loops: additionally reject any array access or\n";
     out << "      narrowing store (into a U8/U16/U32/U64 array element) the\n";
     out << "      verifier could not prove sound for every iteration of its\n";
@@ -107,6 +107,12 @@ void print_usage(std::ostream& out)
     out << "      the plain `check`/`build` gate is unchanged, and `build`\n";
     out << "      always emits a runtime guard at each such access/store\n";
     out << "      regardless of this flag.\n";
+    out << "    --strict-overflow=<warn|error>: additionally check every\n";
+    out << "      function as if marked `strict_overflow`, reporting each\n";
+    out << "      arithmetic operation whose 64-bit overflow cannot be\n";
+    out << "      disproved. `warn` reports without failing; `error`\n";
+    out << "      fails the check. Off by default: the plain `check` gate\n";
+    out << "      is unchanged (docs/Verification-Scope.md).\n";
     out << "  curlee run [--fuel <n>] [--seed <n>] [--profile] [--profile-format <text|json>] "
            "[--bundle <file.bundle>] [--cap <capability>]... <file.curlee>\n";
     out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
@@ -379,6 +385,62 @@ void emit_narrowing_strict_diagnostics(
         diags.push_back(make_narrowing_strict_diagnostic(store));
     }
     emit_diagnostics(out, diags, file, format);
+}
+
+// One span of `check --strict-overflow=<warn|error>`'s reliance report:
+// an executed arithmetic operation in a function without the
+// `strict_overflow` marker whose 64-bit overflow the verifier could not
+// disprove (issue #355). Warn mode renders a warning and exits 0; error
+// mode renders an error and exits non-zero.
+curlee::diag::Diagnostic make_strict_overflow_diagnostic(
+    curlee::source::Span span, bool is_error)
+{
+    curlee::diag::Diagnostic d;
+    d.severity = is_error ? curlee::diag::Severity::Error
+                          : curlee::diag::Severity::Warning;
+    d.message = "possible integer overflow relies on unbounded arithmetic";
+    d.span = span;
+    curlee::diag::Related hint;
+    hint.message = "hint: bound the operands with a contract, add a "
+                   "'strict_overflow' marker to prove this operation, or "
+                   "drop --strict-overflow to accept the default model "
+                   "(docs/Verification-Scope.md)";
+    d.notes.push_back(std::move(hint));
+    return d;
+}
+
+// One diagnostic per span in `spans` (`check --strict-overflow`'s
+// reliance list; see make_strict_overflow_diagnostic above).
+void emit_strict_overflow_diagnostics(
+    std::ostream& out, const std::vector<curlee::source::Span>& spans,
+    const curlee::source::SourceFile& file, DiagOutputFormat format,
+    bool is_error)
+{
+    std::vector<curlee::diag::Diagnostic> diags;
+    for (const auto& span : spans)
+    {
+        diags.push_back(make_strict_overflow_diagnostic(span, is_error));
+    }
+    emit_diagnostics(out, diags, file, format);
+}
+
+// Parse `check --strict-overflow=<warn|error>` (or the separate-argument
+// `--strict-overflow warn|error`) into `mode`. Returns an empty string on
+// success, or the usage error to report.
+std::string parse_strict_overflow_mode(
+    std::string_view value, curlee::verification::StrictOverflowMode& mode)
+{
+    if (value == "warn")
+    {
+        mode = curlee::verification::StrictOverflowMode::Warn;
+        return {};
+    }
+    if (value == "error")
+    {
+        mode = curlee::verification::StrictOverflowMode::Error;
+        return {};
+    }
+    return "expected warn or error after --strict-overflow";
 }
 
 void emit_profile(std::ostream& out, const curlee::vm::VmProfile& profile, bool ok,
@@ -894,7 +956,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   const std::vector<curlee::parser::BuildDefine>& defines = {},
                   bool freestanding_i386 = false,
                   bool strict_loops = false,
-                  const std::vector<resolver::PackageRoot>& packages = {})
+                  const std::vector<resolver::PackageRoot>& packages = {},
+                  verification::StrictOverflowMode strict_overflow_mode =
+                      verification::StrictOverflowMode::Off)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -948,6 +1012,13 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
     std::vector<verification::UnprovenNarrowingStore>
         unproven_narrowing_stores;
 
+    // Same idea as unproven_array_accesses, for `check
+    // --strict-overflow=<warn|error>` (issue #355): every executed
+    // arithmetic operation in a function without the `strict_overflow`
+    // marker whose 64-bit overflow cannot be disproved. Populated even
+    // when verification otherwise succeeds; the `check` gate below
+    // decides whether it warns or fails.
+    std::vector<source::Span> strict_overflow_reliance;
     // Scalar `let x: Int` bindings the verifier proved stay in the signed
     // 32-bit range for every value they can hold (issue #358). Collected
     // only for i386 builds, where codegen narrows them to `int32_t`.
@@ -1679,11 +1750,13 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         verify_notes.clear();
         unproven_array_accesses.clear();
         unproven_narrowing_stores.clear();
+        strict_overflow_reliance.clear();
         proven_int32_lets.clear();
         proven_int32_divmods.clear();
         const auto verified = verification::verify(
             program, type_info, &verify_notes, &unproven_array_accesses,
-            &unproven_narrowing_stores, true,
+            &unproven_narrowing_stores, /*enforce_interfaces=*/true,
+            strict_overflow_mode, &strict_overflow_reliance,
             freestanding_i386 ? &proven_int32_lets : nullptr,
             freestanding_i386 ? &proven_int32_divmods : nullptr);
 
@@ -1806,6 +1879,27 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                                               unproven_narrowing_stores, file,
                                               diag_format);
             return kExitError;
+        }
+
+        // `--strict-overflow=<warn|error>` (opt-in, issue #355): the
+        // default `check` above already passed, so a plain build of this
+        // file keeps working either way. This gate reports every executed
+        // arithmetic operation in a function without the `strict_overflow`
+        // marker whose 64-bit overflow the verifier could not disprove.
+        // `warn` reports without failing; `error` fails the check.
+        const bool overflow_gated =
+            strict_overflow_mode != verification::StrictOverflowMode::Off;
+        if (overflow_gated && !strict_overflow_reliance.empty())
+        {
+            const bool is_error = strict_overflow_mode ==
+                                  verification::StrictOverflowMode::Error;
+            emit_strict_overflow_diagnostics(std::cerr,
+                                             strict_overflow_reliance, file,
+                                             diag_format, is_error);
+            if (is_error)
+            {
+                return kExitError;
+            }
         }
 
         return kExitOk;
@@ -4244,6 +4338,8 @@ int run(int argc, char** argv)
         std::vector<curlee::parser::BuildDefine> defines;
         std::vector<std::filesystem::path> package_dirs;
         bool strict_loops = false;
+        curlee::verification::StrictOverflowMode strict_overflow_mode =
+            curlee::verification::StrictOverflowMode::Off;
         for (std::size_t i = 0; i < args.size();)
         {
             const std::string_view a = args[i];
@@ -4285,6 +4381,48 @@ int run(int argc, char** argv)
             {
                 strict_loops = true;
                 ++i;
+                continue;
+            }
+
+            // `--strict-overflow=<warn|error>` (issue #355): additionally
+            // check every function as if marked `strict_overflow`,
+            // reporting each arithmetic operation whose 64-bit overflow
+            // cannot be disproved. `warn` reports without failing;
+            // `error` fails the check. Off by default.
+            if (a.starts_with("--strict-overflow="))
+            {
+                const auto value =
+                    a.substr(std::string_view("--strict-overflow=").size());
+                const std::string msg = parse_strict_overflow_mode(
+                    value, strict_overflow_mode);
+                if (!msg.empty())
+                {
+                    std::cerr << "error: " << msg << "\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                ++i;
+                continue;
+            }
+
+            if (a == "--strict-overflow")
+            {
+                if (i + 1 >= args.size())
+                {
+                    std::cerr << "error: expected warn or error after "
+                                 "--strict-overflow\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                const std::string msg = parse_strict_overflow_mode(
+                    args[i + 1], strict_overflow_mode);
+                if (!msg.empty())
+                {
+                    std::cerr << "error: " << msg << "\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                i += 2;
                 continue;
             }
 
@@ -4363,7 +4501,8 @@ int run(int argc, char** argv)
         return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel, std::nullopt, false,
                              diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
                              nullptr, nullptr, defines,
-                             /*freestanding_i386=*/false, strict_loops, packages);
+                             /*freestanding_i386=*/false, strict_loops, packages,
+                             strict_overflow_mode);
     }
 
     if (args.size() != 1)

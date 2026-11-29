@@ -1,0 +1,30 @@
+// Borrowing one owner while moving a different owner in the same call is
+// allowed: only same-owner mixing is rejected.
+// expect: pass
+// run: result 10
+
+fn f(a: &[Int], o: Box<[Int]>) -> Int
+  [ requires len(a) > 0; ]
+{
+  let v: Int = a[0];
+  box_free(o);
+  return v + 1;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 9);
+  let c: Box<[Int]> = box_new::<Int>(1, 4);
+  if (box_ok(b)) {
+    if (box_ok(c)) {
+      let v: Int = f(&b, c);
+      box_free(b);
+      return v;
+    }
+    box_free(c);
+    box_free(b);
+    return 0;
+  }
+  box_free(c);
+  box_free(b);
+  return 0;
+}
