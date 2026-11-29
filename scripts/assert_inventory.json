@@ -39,6 +39,6 @@
     "file": "src/lsp/lsp_handlers.ipp",
     "expression": "sym_index<analysis.resolution.symbols.size()",
     "justification": "The resolver creates SymbolId values from the current symbols vector size immediately before appending that symbol, and records uses only from those definitions or imported exports. The LSP analyzes the document and consumes its matching resolution result; request offsets cannot alter symbol IDs.",
-    "sha256": "78072f1de82fb8f38b21517b3bef5c59938fc558448bd8e1dd493b93e39a2daf"
+    "sha256": "ef44dfd47c0fdad6a4a54cac7a142c41c1f85ede1d6a6f82daac429f8e6655c5"
   }
 }
