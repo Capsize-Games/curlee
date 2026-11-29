@@ -1019,6 +1019,13 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
     // when verification otherwise succeeds; the `check` gate below
     // decides whether it warns or fails.
     std::vector<source::Span> strict_overflow_reliance;
+    // Scalar `let x: Int` bindings the verifier proved stay in the signed
+    // 32-bit range for every value they can hold (issue #358). Collected
+    // only for i386 builds, where codegen narrows them to `int32_t`.
+    std::vector<verification::ProvenInt32Let> proven_int32_lets;
+    // `/`/`%` sites with operands proved in range (issue #358): lowered
+    // through the `int32_t` divisor-guard variant on i386 builds.
+    std::vector<verification::ProvenInt32Divmod> proven_int32_divmods;
 
     // Function name -> owning source file path, populated during the import
     // merge. Used to render codegen diagnostics (whose spans are plain byte
@@ -1744,10 +1751,14 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         unproven_array_accesses.clear();
         unproven_narrowing_stores.clear();
         strict_overflow_reliance.clear();
+        proven_int32_lets.clear();
+        proven_int32_divmods.clear();
         const auto verified = verification::verify(
             program, type_info, &verify_notes, &unproven_array_accesses,
             &unproven_narrowing_stores, /*enforce_interfaces=*/true,
-            strict_overflow_mode, &strict_overflow_reliance);
+            strict_overflow_mode, &strict_overflow_reliance,
+            freestanding_i386 ? &proven_int32_lets : nullptr,
+            freestanding_i386 ? &proven_int32_divmods : nullptr);
 
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(verified))
         {
@@ -1920,10 +1931,25 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         {
             codegen_narrowing_stores.push_back({store.span, store.elem_kind});
         }
+        // codegen.h deliberately does not depend on checker.h for the
+        // int32 list either (see the narrowing-store translation above).
+        std::vector<curlee::codegen::ProvenInt32Let> codegen_int32_lets;
+        codegen_int32_lets.reserve(proven_int32_lets.size());
+        for (const auto& proven : proven_int32_lets)
+        {
+            codegen_int32_lets.push_back({proven.function, proven.span});
+        }
+        std::vector<curlee::codegen::ProvenInt32Divmod> codegen_int32_divmods;
+        codegen_int32_divmods.reserve(proven_int32_divmods.size());
+        for (const auto& proven : proven_int32_divmods)
+        {
+            codegen_int32_divmods.push_back({proven.function, proven.span});
+        }
         const auto emitted = curlee::codegen::codegen_freestanding_c(
             program, last_type_info.has_value() ? &*last_type_info : nullptr,
             freestanding_i386, &unproven_array_accesses,
-            &codegen_narrowing_stores); // GCOVR_EXCL_BR_LINE: unwind-only
+            &codegen_narrowing_stores, &codegen_int32_lets,
+            &codegen_int32_divmods); // GCOVR_EXCL_BR_LINE: unwind-only
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             // Codegen diagnostics carry the name of the function whose body

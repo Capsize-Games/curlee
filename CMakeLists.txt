@@ -1067,6 +1067,17 @@ curlee_add_build_info(curlee_cli_check_narrowing_tests)
 add_test(NAME curlee_cli_check_narrowing_tests
         COMMAND curlee_cli_check_narrowing_tests)
 
+add_executable(curlee_cli_build_int32_narrowing_tests
+  tests/cli_build_int32_narrowing_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_build_int32_narrowing_tests PRIVATE include)
+target_link_libraries(curlee_cli_build_int32_narrowing_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_build_int32_narrowing_tests)
+
+add_test(NAME curlee_cli_build_int32_narrowing_tests
+        COMMAND curlee_cli_build_int32_narrowing_tests)
+
 add_executable(curlee_cli_check_narrowing_u64_tests
   tests/cli_check_narrowing_u64_tests.cpp
   ${CURLEE_COMPILER_SOURCES}

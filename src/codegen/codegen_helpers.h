@@ -192,13 +192,17 @@ inline std::string divmod_guard_message(std::string_view function_name,
 }
 
 // Wraps an already-emitted `/`/`%` operand pair with the runtime
-// divisor guard: a single call evaluates each side exactly once.
+// divisor guard: a single call evaluates each side exactly once. The
+// `int32_t` variant (issue #358) shares the shape; only the helper name
+// differs, so call sites select it by name.
 inline std::string divmod_guard_text(const std::string& lhs,
                                      const std::string& rhs,
-                                     const std::string& msg, bool is_mod)
+                                     const std::string& msg, bool is_mod,
+                                     const std::string& guard_name =
+                                         "curlee_divmod_guard")
 {
-    return "curlee_divmod_guard(" + lhs + ", " + rhs + ", \"" + msg +
-           "\", " + std::string(is_mod ? "1" : "0") + ")";
+    return guard_name + "(" + lhs + ", " + rhs + ", \"" + msg + "\", " +
+           std::string(is_mod ? "1" : "0") + ")";
 }
 
 // Shared entry-point lookup lives in src/frontend/entry_guard.h so the
