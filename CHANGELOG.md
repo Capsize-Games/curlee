@@ -12,15 +12,38 @@ using the tag messages and commit history in this repository. Earlier tags
 (`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
 "no changes".
 
-Licensing note: the entries below describe releases published before the
-Apache License 2.0 relicensing decision for the public launch. That
-decision does not retroactively change the license those releases were
-published under (then `LicenseRef-Capsize-Proprietary`; see
-[LICENSE_SCOPE.md](LICENSE_SCOPE.md)), and earlier grants preserved in
-[licenses/MIT-legacy.txt](licenses/MIT-legacy.txt) remain in force. The
-Apache-2.0 terms apply from the relicensed public tree onward, and
-compiler output and Curlee-written programs are not encumbered by the
-compiler's license.
+## [1.10.0] - 2026-11-29
+
+Minor release: verifier-driven language features and diagnostics.
+Closes #339, #350, #355, #358; progress recorded on #327, #334, #340, #345.
+Full debug suite 341/341, smoke, assert inventory and quality checks pass
+on the release revision. Known pre-existing gaps, unchanged from the base
+and out of scope: repo-wide `coverage.sh` 100% gate (51 bare exclusion
+markers in untouched files) and `format.sh` (xargs quote bug, clang-format
+v19 drift); targeted new-code coverage is 100% lines+branches throughout.
+
+### Added
+
+- `--strict-overflow=warn|error` project mode for `curlee check`
+  (issue #355): overflow reliance in unmarked functions warns or fails
+  with span-precise diagnostics; marked functions still fail as before.
+- `&mut [T]` mutable slice parameters (issue #350): call-site coercion,
+  symbolic lengths preserved across `&mut` havoc; slicing expressions
+  stay explicitly rejected.
+- i386 `Int` narrowing to `int32_t` on verifier proof with a
+  `curlee_divmod_guard32` helper (issue #358); x86-64 output
+  byte-identical.
+- Same-call borrow/move transfer rejection for `Box` owners (issue #339):
+  order-independent fail-closed diagnostics with new contract fixtures.
+- `Ptr<T>` provenance, first fragment (issue #340): checked formation
+  and reads over fixed-size arrays, same-object comparison, noescape,
+  scope-expiry; C lowering and VM freestanding-only rejection.
+- Capability transfer checks at every call plus the isolation-unit model
+  (issue #345, phase 3).
+- Decimal/lexeme helper extraction to `checker_literals.h`, step 1 of the
+  quality refactor (issue #327, remains open for later phases).
+- Shared compiler object libraries cut clean configure actions from 1317
+  to 1102 (issue #334, validation-only; no source change).
 
 ## [1.9.0] - 2026-11-28
 
