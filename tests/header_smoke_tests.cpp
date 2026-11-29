@@ -60,6 +60,7 @@ int main()
         expect_false(s1 == s3, "Struct name inequality");
 
         expect_eq(types::to_string(types::TypeKind::Int), "Int", "to_string(TypeKind::Int)");
+        expect_eq(types::to_string(types::TypeKind::Ptr), "Ptr", "to_string(TypeKind::Ptr)");
         expect_eq(types::to_string(static_cast<types::TypeKind>(123)), "<unknown>",
                   "to_string(TypeKind invalid)");
 

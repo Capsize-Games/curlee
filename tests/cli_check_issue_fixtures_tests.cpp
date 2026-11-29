@@ -157,6 +157,24 @@ int main()
     check_fails_with("check_ptr_provenance_unproved.curlee",
                      "physical memory read out of bounds for 'q'");
 
+    // Checked `Ptr<T>` provenance (issue #340, first fragment): element-unit
+    // offset arithmetic proves within bounds (one-past forms but never
+    // reads), same-object comparison/difference proves, and cross-object,
+    // scope-exit and join-erased uses fail with span-precise diagnostics.
+    check_passes("check_ptr_ok.curlee");
+    check_fails_with("check_ptr_oob_read.curlee",
+                     "pointer read out of bounds for 'q' (0 <= offset < 16 elements)");
+    check_fails_with("check_ptr_oob_arith.curlee",
+                     "pointer arithmetic out of bounds for 'q' (0 <= offset <= 16 elements)");
+    check_fails_with("check_ptr_unproved.curlee",
+                     "pointer read out of bounds for 'q'");
+    check_fails_with("check_ptr_cross_object.curlee",
+                     "cannot compare pointers into different objects ('a' and 'b')");
+    check_fails_with("check_ptr_scope_escape.curlee",
+                     "pointer into 'q' outlives its owner (the array's scope has exited)");
+    check_fails_with("check_ptr_join_forget.curlee",
+                     "cannot determine provenance of pointer read of");
+
     std::cout << "OK\n";
     return 0;
 }

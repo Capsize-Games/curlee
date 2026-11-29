@@ -260,6 +260,46 @@ static void check_loop_contract_errors_case_16()
     }
 }
 
+static void check_ptr_builtin_errors()
+{
+    // Checked-pointer builtins (issue #340): `ptr_of`, `ptr_read` and
+    // `ptr_addr` take exactly one argument; anything else is a parse
+    // error here so callers never see an arity mismatch.
+    if (!parse_fails_with("fn main() -> Int {\n"
+                          "  let q: [U8; 2] = [0; 2];\n"
+                          "  return ptr_of();\n"
+                          "}\n",
+                          "expected expression"))
+    {
+        fail("expected ptr_of without an argument to fail");
+    }
+    if (!parse_fails_with("fn main() -> Int {\n"
+                          "  let q: [U8; 2] = [0; 2];\n"
+                          "  return ptr_read(q, q);\n"
+                          "}\n",
+                          "expected ')' after ptr_read argument"))
+    {
+        fail("expected ptr_read with two arguments to fail");
+    }
+    if (!parse_fails_with("fn main() -> Int {\n"
+                          "  let q: [U8; 2] = [0; 2];\n"
+                          "  return ptr_addr(q;\n"
+                          "}\n",
+                          "expected ')' after ptr_addr argument"))
+    {
+        fail("expected unclosed ptr_addr to fail");
+    }
+    // Bare builtin names (no parens) parse as plain reads, covering the
+    // `check(LParen)`-false arm of the builtin dispatch.
+    (void)parse_ok("fn main() -> Int {\n"
+                   "  ptr_of;\n"
+                   "  ptr_read;\n"
+                   "  ptr_addr;\n"
+                   "  return 0;\n"
+                   "}\n",
+                   "bare checked-pointer names");
+}
+
 static void check_loop_contract_errors_case_17()
 {
 
@@ -515,4 +555,5 @@ void run_parser_added_cases_2()
     check_contract_clause_errors();
     check_loop_contract_errors();
     check_for_header_errors();
+    check_ptr_builtin_errors();
 }

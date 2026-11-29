@@ -69,6 +69,9 @@ using curlee::parser::PhysReadExpr;
 using curlee::parser::PhysWriteExpr;
 using curlee::parser::PortIOExpr;
 using curlee::parser::Program;
+using curlee::parser::PtrAddrExpr;
+using curlee::parser::PtrOfExpr;
+using curlee::parser::PtrReadExpr;
 using curlee::parser::RefArgExpr;
 using curlee::parser::RuntimePhysReadExpr;
 using curlee::parser::RuntimePhysWriteExpr;
@@ -87,6 +90,8 @@ using codegen_detail::body_terminates_in_return;
 using codegen_detail::c_call_prefix;
 using codegen_detail::c_type_for_core;
 using codegen_detail::c_type_for_phys_element;
+using codegen_detail::c_type_for_ptr_element;
+using codegen_detail::c_type_for_ptr_element;
 using codegen_detail::divmod_guard_message;
 using codegen_detail::divmod_guard_text;
 using codegen_detail::error_at;
@@ -865,6 +870,15 @@ class CEmitter
     // addresses, `>> 12` PFN arithmetic, and Int -> U64 widening for a
     // descriptor's U64 addr field).
     std::string emit_expr_node(const AddrOfExpr& expr, Span span);
+
+    // Checked pointers (issue #340): `ptr_of(arr)` emits exactly like
+    // `addr_of(arr)` (the storage address as `int64_t`); `ptr_read(p)`
+    // emits a volatile element-sized load through the pointer (the bounds
+    // were proved, so no guard is emitted — like the runtime phys reads);
+    // `ptr_addr(p)` reuses the pointer's address text unchanged.
+    std::string emit_expr_node(const PtrOfExpr& expr, Span span);
+    std::string emit_expr_node(const PtrReadExpr& expr, Span span);
+    std::string emit_expr_node(const PtrAddrExpr& expr, Span span);
 
     std::string emit_expr_node(const BoxNewExpr& expr, Span span);
 

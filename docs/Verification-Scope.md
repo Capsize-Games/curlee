@@ -63,10 +63,10 @@ implies a guarantee from another column.
 | Static invariants and frame clauses | Functional correctness of shared state | Proved within the model |
 | Fuel bounds | Resource exhaustion is bounded | Proved against the cost model |
 | `addr_of` values used as plain `Int`s, `phys` / port I/O, extern results | None (trusted input) | Explicitly out of scope |
-| Dereferences of `addr_of`-derived addresses | Spatial memory safety | Proved within the model: a `phys_read_u8` / `phys_write_u8` (and the other widths) over `addr_of(q)` with `+` / `-` offsets must prove the access `[addr, addr + width)` inside the same binding's `[base, base + len * elem_size)` ([issue #340](https://github.com/w4ffl35/curlee/issues/340), slice 1). Any other operation (including `&`, `>>`, `*`, comparisons, calls, and ghost snapshots) erases provenance and the address stays trusted, as before; a `U64` copy keeps it (same value, same base) |
+| Dereferences of `addr_of`-derived addresses | Spatial memory safety | Proved within the model: a `phys_read_u8` / `phys_write_u8` (and the other widths) over `addr_of(q)` with `+` / `-` offsets must prove the access `[addr, addr + width)` inside the same binding's `[base, base + len * elem_size)` ([issue #340](https://github.com/w4ffl35/curlee/issues/340), slice 1). Any other operation (including `&`, `>>`, `*`, comparisons, calls, and ghost snapshots) erases provenance and the address stays trusted, as before; a `U64` copy keeps it (same value, same base). The `Ptr<T>` fragment below checks the same shapes with element-unit offsets and a distinct pointer type |
 | Integer overflow behavior | None, or 64-bit range when marked | Opt-in per function via `strict_overflow` ([issue #338](https://github.com/w4ffl35/curlee/issues/338)) |
 | Heap use-after-free / double-free | Temporal memory safety | Proved within the model for the scalar `Box<[T]>` fragment (issue #351, wave 2 of [issue #339](https://github.com/w4ffl35/curlee/issues/339)): ownership errors are pre-Z3 type errors and Z3 only sees live owners. The VM bounds-checks every element access, so a failed allocation has no accessible elements. Freestanding C (issues #353/#354) validates descriptor slot/generation and bounds on every access over its bounded arena. Stored or nested owners and general heap reasoning remain a gap in #339. |
-| General `Ptr<T>` provenance (pointer comparison/difference, loans, escape, stored and returned pointers) | Spatial memory safety | Gap in [issue #340](https://github.com/w4ffl35/curlee/issues/340) beyond the landed `addr_of`-deref slice above |
+| General `Ptr<T>` provenance (pointer comparison/difference, loans, escape, stored and returned pointers) | Spatial memory safety | Proved within the model for the first fragment ([issue #340](https://github.com/w4ffl35/curlee/issues/340)): same-function `Ptr<T>` over fixed-size arrays with checked offset formation (`0 <= off <= len`), checked reads (`0 <= off < len`), same-object comparison/difference, an explicit trusted `Int` conversion with no way back, noescape (no stored, returned, or parameter pointers), and scope-exit expiry. Loans into `Box`, cross-function borrows, and stored/escaped pointers remain a gap |
 | Stored capabilities (struct fields, enum payloads, statics, wrappers) | Privilege separation | Rejected at type check: authority flows only through explicit `cap` parameters and returns ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 1) |
 | Capabilities on extern/ghost signatures | Privilege separation | Rejected at type check: no `cap` parameter or return on `extern fn`, `ghost fn`, or interface entries, so unchecked code can neither mint nor receive authority ([issue #345](https://github.com/w4ffl35/curlee/issues/345), phase 2) |
 | Capability confinement across units | Privilege separation | Gap in [issue #345](https://github.com/w4ffl35/curlee/issues/345) (per-unit allowlists, target manifest, default-deny transfers) |
@@ -179,6 +179,23 @@ implied.
   stay in the `+` / `-` family; anything else erases provenance and the
   resulting `Int` is trusted exactly as before, as is every address the
   verifier cannot trace to `addr_of`.
+- Checked `Ptr<T>` pointers (issue #340, first fragment) are the second
+  checked-pointer exception: `ptr_of(arr)` builds a `Ptr<T>` for a fixed
+  array binding (`U8`/`U16`/`U32`/`U64`/`Int` elements) inside `unsafe`
+  with `cap phys.mem`; `p + k` / `p - k` / `k + p` form offsets in element
+  units (formation proves `0 <= off <= len`, so one-past is a valid pointer
+  but never a valid read); `ptr_read(p)` proves `0 <= off < len` and emits
+  the same volatile-sized load the runtime phys reads use; `p - q` and
+  `p == q` / `p != q` require the same object; `ptr_addr(p)` is the explicit
+  trusted conversion to `Int` (no `Int`-to-`Ptr` conversion exists, so
+  provenance can never be reconstructed). Pointers never escape: no struct
+  fields, enum payloads, statics, globals, parameters, returns, or ghost
+  snapshots, and a use after the owner's scope has exited (including a
+  block-local owner, propagated through the single-post-state block join)
+  is rejected. Joins and loop back-edges erase provenance (re-derive the
+  pointer below them); loop bodies re-derive from the owner each iteration.
+  Loans into `Box`, cross-function borrows, stored pointers, pointer
+  writes, and arbitrary native import remain future work.
 - `Box<[T]>` (issue #351) is the single-owner heap exception, scalar
   elements only (`Int`/`U8`/`U16`/`U32`/`U64`). Owners live only as
   `let` bindings, by-value parameters, assignment targets, and returns;

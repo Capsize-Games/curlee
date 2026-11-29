@@ -187,6 +187,27 @@ void Dumper::dump_expr_node(const AddrOfExpr& e)
     out_ << ")";
 }
 
+void Dumper::dump_expr_node(const PtrOfExpr& e)
+{
+    out_ << "ptr_of(";
+    dump_expr(*e.target);
+    out_ << ")";
+}
+
+void Dumper::dump_expr_node(const PtrReadExpr& e)
+{
+    out_ << "ptr_read(";
+    dump_expr(*e.base);
+    out_ << ")";
+}
+
+void Dumper::dump_expr_node(const PtrAddrExpr& e)
+{
+    out_ << "ptr_addr(";
+    dump_expr(*e.base);
+    out_ << ")";
+}
+
 void Dumper::dump_expr_node(const RefArgExpr& e)
 {
     out_ << "&" << (e.is_mut ? "mut " : "") << e.name;

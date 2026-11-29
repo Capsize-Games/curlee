@@ -10,6 +10,7 @@
 #include <curlee/parser/ast.h>
 #include <curlee/source/source_file.h>
 #include <iostream>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -63,6 +64,48 @@ static void check_null_child_find_branches()
                  .node = curlee::parser::AddrOfExpr{.target = nullptr}};
     (void)find_expr_at(addr_of, 1, nullptr);
     (void)find_call_expr_at(addr_of, 1, nullptr);
+
+    // Checked-pointer nodes (issue #340): null children take the skip
+    // branches above; named children descend into the target/base, taking
+    // the outer node-type arms in both finders.
+    auto named_child = [&](std::size_t id)
+    {
+        auto child = std::make_unique<Expr>();
+        child->id = id;
+        child->span = span;
+        child->node = curlee::parser::NameExpr{.name = "q"};
+        return child;
+    };
+    Expr ptr_of{.id = 19,
+                .span = span,
+                .node = curlee::parser::PtrOfExpr{.target = named_child(20)}};
+    (void)find_expr_at(ptr_of, 1, nullptr);
+    (void)find_call_expr_at(ptr_of, 1, nullptr);
+    Expr ptr_of_null{.id = 21,
+                     .span = span,
+                     .node = curlee::parser::PtrOfExpr{.target = nullptr}};
+    (void)find_expr_at(ptr_of_null, 1, nullptr);
+    (void)find_call_expr_at(ptr_of_null, 1, nullptr);
+    Expr ptr_read{.id = 22,
+                  .span = span,
+                  .node = curlee::parser::PtrReadExpr{.base = named_child(23)}};
+    (void)find_expr_at(ptr_read, 1, nullptr);
+    (void)find_call_expr_at(ptr_read, 1, nullptr);
+    Expr ptr_read_null{.id = 24,
+                       .span = span,
+                       .node = curlee::parser::PtrReadExpr{.base = nullptr}};
+    (void)find_expr_at(ptr_read_null, 1, nullptr);
+    (void)find_call_expr_at(ptr_read_null, 1, nullptr);
+    Expr ptr_addr{.id = 25,
+                  .span = span,
+                  .node = curlee::parser::PtrAddrExpr{.base = named_child(26)}};
+    (void)find_expr_at(ptr_addr, 1, nullptr);
+    (void)find_call_expr_at(ptr_addr, 1, nullptr);
+    Expr ptr_addr_null{.id = 27,
+                       .span = span,
+                       .node = curlee::parser::PtrAddrExpr{.base = nullptr}};
+    (void)find_expr_at(ptr_addr_null, 1, nullptr);
+    (void)find_call_expr_at(ptr_addr_null, 1, nullptr);
 
     Expr index_null{.id = 17,
                     .span = span,

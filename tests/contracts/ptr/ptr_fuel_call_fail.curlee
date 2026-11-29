@@ -1,0 +1,20 @@
+// Issue #340: fuel pricing fails closed inside pointer offsets.
+//
+// `helper` declares no fuel bound, so the static cost of `ptr_read`'s
+// address expression is uncomputable. The cost failure propagates through
+// the checked-read cost arm and `curlee check` must fail.
+// expect: fail
+// error: fuel cost: no fuel cost computable for callee 'helper'
+
+fn helper(x: Int) -> Int {
+  return x + 1;
+}
+
+fn main(pm: cap phys.mem) -> Int [ fuel 100; ] {
+  unsafe {
+    let q: [U8; 16] = [0; 16];
+    let p: Ptr<U8> = ptr_of(q);
+    let v: U8 = ptr_read(p + helper(1));
+    return v;
+  }
+}

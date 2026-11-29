@@ -1,0 +1,28 @@
+tests/fixtures/check_ptr_scope_escape.curlee:20:17: error: pointer into 'q' outlives its owner (the array's scope has exited)
+  |
+  |     let v: U8 = ptr_read(p);
+  |                 ^^^^^^^^^^^
+tests/fixtures/check_ptr_scope_escape.curlee:21:26: error: pointer into 'q' outlives its owner (the array's scope has exited)
+  |
+  |     let moved: Ptr<U8> = p + 1;
+  |                          ^^^^^
+tests/fixtures/check_ptr_scope_escape.curlee:22:27: error: pointer into 'q' outlives its owner (the array's scope has exited)
+  |
+  |     let moved2: Ptr<U8> = 1 + p;
+  |                           ^^^^^
+tests/fixtures/check_ptr_scope_escape.curlee:23:22: error: pointer into 'q' outlives its owner (the array's scope has exited)
+  |
+  |     let same: Bool = p == p;
+  |                      ^^^^^^
+tests/fixtures/check_ptr_scope_escape.curlee:23:22: error: pointer into 'q' outlives its owner (the array's scope has exited)
+  |
+  |     let same: Bool = p == p;
+  |                      ^^^^^^
+tests/fixtures/check_ptr_scope_escape.curlee:24:21: error: pointer into 'q' outlives its owner (the array's scope has exited)
+  |
+  |     let diff: Int = p - p;
+  |                     ^^^^^
+tests/fixtures/check_ptr_scope_escape.curlee:24:21: error: pointer into 'q' outlives its owner (the array's scope has exited)
+  |
+  |     let diff: Int = p - p;
+  |                     ^^^^^

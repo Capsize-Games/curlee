@@ -274,10 +274,177 @@ static void check_codegen_null_guards_p8()
     }
 }
 
+static void check_codegen_null_guards_ptr()
+{
+    using curlee::parser::Program;
+    // Statements inside `unsafe { ... }` live in the UnsafeStmt body.
+    auto unsafe_body = [](Program& program) -> curlee::parser::Block&
+    {
+        auto& stmt = program.functions[0].body.stmts[0];
+        auto* unsafe_stmt =
+            std::get_if<curlee::parser::UnsafeStmt>(&stmt.node);
+        if (unsafe_stmt == nullptr || unsafe_stmt->body == nullptr)
+        {
+            fail("expected an unsafe block to mutate");
+        }
+        return *unsafe_stmt->body;
+    };
+    const char* const ptr_let_src =
+        "fn main(pm: cap phys.mem) -> U8 {\n"
+        "  unsafe {\n"
+        "    let q: [U8; 2] = [0; 2];\n"
+        "    let p: Ptr<U8> = ptr_of(q);\n"
+        "    return ptr_read(p);\n"
+        "  }\n"
+        "}\n";
+    expect_codegen_null_fail(
+        ptr_let_src, "missing pointer target", "null ptr_of target",
+        [&](Program& program)
+        {
+            auto& stmt = unsafe_body(program).stmts[1];
+            auto* let = std::get_if<curlee::parser::LetStmt>(&stmt.node);
+            if (let == nullptr)
+            {
+                fail("expected a let statement to mutate");
+            }
+            auto* of = std::get_if<curlee::parser::PtrOfExpr>(
+                &let->value.node);
+            if (of == nullptr)
+            {
+                fail("expected a ptr_of to mutate");
+            }
+            of->target = nullptr;
+        });
+    expect_codegen_null_fail(
+        "fn main(pm: cap phys.mem) -> U8 {\n"
+        "  unsafe {\n"
+        "    let q: [U8; 2] = [0; 2];\n"
+        "    let p: Ptr<U8> = ptr_of(q);\n"
+        "    let v: U8 = ptr_read(p);\n"
+        "    return v;\n"
+        "  }\n"
+        "}\n",
+        "missing pointer read base", "null ptr_read base",
+        [&](Program& program)
+        {
+            auto& stmt = unsafe_body(program).stmts[2];
+            auto* let = std::get_if<curlee::parser::LetStmt>(&stmt.node);
+            if (let == nullptr)
+            {
+                fail("expected a let statement to mutate");
+            }
+            auto* read = std::get_if<curlee::parser::PtrReadExpr>(
+                &let->value.node);
+            if (read == nullptr)
+            {
+                fail("expected a ptr_read to mutate");
+            }
+            read->base = nullptr;
+        });
+    expect_codegen_null_fail(
+        "fn main(pm: cap phys.mem) -> Int {\n"
+        "  unsafe {\n"
+        "    let q: [U8; 2] = [0; 2];\n"
+        "    let p: Ptr<U8> = ptr_of(q);\n"
+        "    let a: Int = ptr_addr(p);\n"
+        "    return a;\n"
+        "  }\n"
+        "}\n",
+        "missing pointer address base", "null ptr_addr base",
+        [&](Program& program)
+        {
+            auto& stmt = unsafe_body(program).stmts[2];
+            auto* let = std::get_if<curlee::parser::LetStmt>(&stmt.node);
+            if (let == nullptr)
+            {
+                fail("expected a let statement to mutate");
+            }
+            auto* addr = std::get_if<curlee::parser::PtrAddrExpr>(
+                &let->value.node);
+            if (addr == nullptr)
+            {
+                fail("expected a ptr_addr to mutate");
+            }
+            addr->base = nullptr;
+        });
+    // Without type information the emitter cannot size the checked load
+    // and fails closed (the pipeline always sets type information; the
+    // forged direct calls below drive the guards). The second function
+    // emits after the first already errored, driving the
+    // `!diags_.empty()` early-outs.
+    {
+        const char* const two_fns =
+            "fn f(pm: cap phys.mem) -> U8 {\n"
+            "  unsafe {\n"
+            "    let q: [U8; 2] = [0; 2];\n"
+            "    let p: Ptr<U8> = ptr_of(q);\n"
+            "    return ptr_read(p);\n"
+            "  }\n"
+            "}\n"
+            "fn main(pm: cap phys.mem) -> Int {\n"
+            "  unsafe {\n"
+            "    let q: [U8; 2] = [0; 2];\n"
+            "    let p: Ptr<U8> = ptr_of(q);\n"
+            "    return ptr_addr(p);\n"
+            "  }\n"
+            "}\n";
+        auto parsed = parse_mutable_program(two_fns, "ptr read null info");
+        const auto result =
+            curlee::codegen::codegen_freestanding_c(parsed.program);
+        using Diags = std::vector<curlee::diag::Diagnostic>;
+        if (!std::holds_alternative<Diags>(result))
+        {
+            fail("expected codegen to fail without type information");
+        }
+        const auto& diags = std::get<Diags>(result);
+        bool found = false;
+        for (const auto& d : diags)
+        {
+            if (d.message.find("without type information") != std::string::npos)
+            {
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            fail("expected without-type-information diagnostic");
+        }
+    }
+    // With type information that names nothing (empty map), the checked
+    // read fails closed instead of emitting a wrong-sized load, while
+    // ordinary binary emission degrades to plain text.
+    {
+        auto parsed = parse_mutable_program(ptr_let_src, "ptr read empty info");
+        curlee::types::TypeInfo empty;
+        const auto result = curlee::codegen::codegen_freestanding_c(
+            parsed.program, &empty);
+        using Diags = std::vector<curlee::diag::Diagnostic>;
+        if (!std::holds_alternative<Diags>(result))
+        {
+            fail("expected codegen to fail without a checked pointer type");
+        }
+        const auto& diags = std::get<Diags>(result);
+        bool found = false;
+        for (const auto& d : diags)
+        {
+            if (d.message.find("without a checked pointer type") !=
+                std::string::npos)
+            {
+                found = true;
+            }
+        }
+        if (!found)
+        {
+            fail("expected without-checked-pointer-type diagnostic");
+        }
+    }
+}
+
 int main()
 {
     check_codegen_null_guards_p5();
     check_codegen_null_guards_p6();
+    check_codegen_null_guards_ptr();
     check_codegen_null_guards_p7();
     check_codegen_null_guards_p8();
     std::cout << "codegen_cov4_tests: all passed\n";

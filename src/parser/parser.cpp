@@ -176,6 +176,30 @@ void assign_expr_ids(curlee::parser::Expr& expr, std::size_t& next_id)
                     assign_expr_ids(*node.target, next_id);
                 }
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrOfExpr>)
+            {
+                // The null arm is defensive (the parser always sets the
+                // target); it is driven by the parser_internal forged-AST
+                // probe, as is the matching arm for each sibling below.
+                if (node.target != nullptr)
+                {
+                    assign_expr_ids(*node.target, next_id);
+                }
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrReadExpr>)
+            {
+                if (node.base != nullptr)
+                {
+                    assign_expr_ids(*node.base, next_id);
+                }
+            }
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrAddrExpr>)
+            {
+                if (node.base != nullptr)
+                {
+                    assign_expr_ids(*node.base, next_id);
+                }
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::GroupExpr>)
             {
                 assign_expr_ids(*node.inner, next_id);
@@ -5015,6 +5039,17 @@ class Parser
                 return parse_addr_of_call(expr.span, *addr_name);
             }
 
+            // Checked pointers (issue #340): `ptr_of(arr)`, `ptr_read(p)`,
+            // `ptr_addr(p)`. Parsed as dedicated nodes (like `addr_of`) so
+            // the builtin names cannot be shadowed by user functions and
+            // the single child is carried explicitly.
+            if (const auto* ptr_name = std::get_if<NameExpr>(&expr.node);
+                ptr_name != nullptr && curlee::parser::is_ptr_builtin_name(ptr_name->name) &&
+                check(TokenKind::LParen))
+            {
+                return parse_ptr_builtin_call(expr.span, *ptr_name);
+            }
+
             // x86 port I/O builtins: `port_inb(0x3FD)`, `port_outw(0x1CE, v)`.
             // The port must be a compile-time constant literal; the optional
             // value (out* variants) is a general expression of the matching
@@ -5214,6 +5249,48 @@ class Parser
         expr.span = span_cover(start_span, rparen.span);
         expr.node = AddrOfExpr{.target = std::move(target)};
         (void)name; // GCOVR_EXCL_LINE: stmt head; cont L4587 execs
+        return expr;
+    }
+
+    // Parse a checked-pointer builtin call: `ptr_of(arr)`, `ptr_read(p)`,
+    // `ptr_addr(p)` (issue #340). The caller has verified the builtin name
+    // and the next token `(`, and `name` selects the node. All three take
+    // exactly one argument; anything else is a parse error here so the
+    // callers never see an arity mismatch.
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic>
+    parse_ptr_builtin_call(const curlee::source::Span& start_span, const NameExpr& name)
+    {
+        advance(); // consume '('
+
+        auto target_res = parse_expr();
+        if (std::holds_alternative<curlee::diag::Diagnostic>(target_res))
+        {
+            return std::get<curlee::diag::Diagnostic>(std::move(target_res));
+        }
+        auto target = std::make_unique<Expr>(std::get<Expr>(std::move(target_res)));
+
+        if (auto err = consume(TokenKind::RParen, "expected ')' after " +
+                                                      std::string(name.name) + " argument");
+            err.has_value())
+        {
+            return *err;
+        }
+        const Token rparen = previous();
+
+        Expr expr;
+        expr.span = span_cover(start_span, rparen.span);
+        if (name.name == "ptr_of")
+        {
+            expr.node = PtrOfExpr{.target = std::move(target)};
+        }
+        else if (name.name == "ptr_read")
+        {
+            expr.node = PtrReadExpr{.base = std::move(target)};
+        }
+        else
+        {
+            expr.node = PtrAddrExpr{.base = std::move(target)};
+        }
         return expr;
     }
 

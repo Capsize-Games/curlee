@@ -56,6 +56,30 @@ namespace curlee::compiler
             "in the VM"));
     }
 
+    void Emitter::emit_expr_node(const curlee::parser::PtrOfExpr&,
+        Span span)
+    {
+        diags_.push_back(error_at(span,
+            "checked pointers (ptr_of) are freestanding-only and not "
+            "supported in the VM"));
+    }
+
+    void Emitter::emit_expr_node(const curlee::parser::PtrReadExpr&,
+        Span span)
+    {
+        diags_.push_back(error_at(span,
+            "checked pointer reads (ptr_read) are freestanding-only and not "
+            "supported in the VM"));
+    }
+
+    void Emitter::emit_expr_node(const curlee::parser::PtrAddrExpr&,
+        Span span)
+    {
+        diags_.push_back(error_at(span,
+            "checked pointer addresses (ptr_addr) are freestanding-only and "
+            "not supported in the VM"));
+    }
+
     void Emitter::emit_expr_node(
         const curlee::parser::ArrayLiteralExpr&, Span span)
     {

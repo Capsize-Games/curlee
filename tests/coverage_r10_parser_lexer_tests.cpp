@@ -120,6 +120,18 @@ static void walk_io_and_literals()
     curlee::parser::AddrOfExpr addr;
     addr.target = box(leaf(curlee::parser::NameExpr{.name = "q"}));
     expect_walk(leaf(std::move(addr)), 2, "AddrOf with target");
+    expect_walk(leaf(curlee::parser::PtrOfExpr{}), 1, "PtrOf null target");
+    curlee::parser::PtrOfExpr pof;
+    pof.target = box(leaf(curlee::parser::NameExpr{.name = "q"}));
+    expect_walk(leaf(std::move(pof)), 2, "PtrOf with target");
+    expect_walk(leaf(curlee::parser::PtrReadExpr{}), 1, "PtrRead null base");
+    curlee::parser::PtrReadExpr prd;
+    prd.base = box(leaf(curlee::parser::NameExpr{.name = "q"}));
+    expect_walk(leaf(std::move(prd)), 2, "PtrRead with base");
+    expect_walk(leaf(curlee::parser::PtrAddrExpr{}), 1, "PtrAddr null base");
+    curlee::parser::PtrAddrExpr pad;
+    pad.base = box(leaf(curlee::parser::NameExpr{.name = "q"}));
+    expect_walk(leaf(std::move(pad)), 2, "PtrAddr with base");
     curlee::parser::StructLiteralExpr lit;
     lit.type_name = "P";
     curlee::parser::StructLiteralExprField null_field;

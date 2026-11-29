@@ -1,0 +1,8 @@
+tests/fixtures/check_ptr_cross_object.curlee:17:9: error: cannot compare pointers into different objects ('a' and 'b')
+  |
+  |     if (p == q) {
+  |         ^^^^^^
+tests/fixtures/check_ptr_cross_object.curlee:20:18: error: cannot subtract pointers into different objects ('a' and 'b')
+  |
+  |     let d: Int = p - q;
+  |                  ^^^^^

@@ -137,6 +137,39 @@ template <class F>
 }
 
 template <class F>
+    void subexprs_of(const PtrOfExpr& n, F& visit)
+{
+    // A null target is invalid AST (the parser always sets it; the type
+    // checker reports "missing pointer target" defensively). Skipping it
+    // here keeps robustness probes diagnostic-only instead of crashing the
+    // walk; both arms are driven by the coverage_r10 forged-node probes.
+    if (n.target != nullptr)
+    {
+        for_each_subexpr(*n.target, visit);
+    }
+}
+
+template <class F>
+    void subexprs_of(const PtrReadExpr& n, F& visit)
+{
+    // Null-base robustness, as for PtrOfExpr above.
+    if (n.base != nullptr)
+    {
+        for_each_subexpr(*n.base, visit);
+    }
+}
+
+template <class F>
+    void subexprs_of(const PtrAddrExpr& n, F& visit)
+{
+    // Null-base robustness, as for PtrOfExpr above.
+    if (n.base != nullptr)
+    {
+        for_each_subexpr(*n.base, visit);
+    }
+}
+
+template <class F>
     void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE
 {
     for (const auto& field : n.fields)

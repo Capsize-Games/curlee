@@ -650,6 +650,41 @@ int main()
         curlee::parser::reassign_expr_ids(program);
     }
 
+    {
+        // assign_expr_ids(): null single-child for the checked-pointer
+        // nodes (issue #340). Not constructible via parsing (the parser
+        // always sets the child), so exercised via a manually-built AST.
+        auto leaf_stmt = [](curlee::parser::Expr&& value)
+        {
+            curlee::parser::Stmt stmt;
+            stmt.span = curlee::source::Span{.start = 0, .end = 0};
+            stmt.node = curlee::parser::ExprStmt{.expr = std::move(value)};
+            return stmt;
+        };
+        auto null_expr = [](auto&& node)
+        {
+            curlee::parser::Expr e;
+            e.span = curlee::source::Span{.start = 0, .end = 0};
+            e.node = std::move(node);
+            return e;
+        };
+        curlee::parser::Program program;
+        curlee::parser::Block body;
+        body.span = curlee::source::Span{.start = 0, .end = 0};
+        body.stmts.push_back(leaf_stmt(null_expr(
+            curlee::parser::PtrOfExpr{.target = nullptr})));
+        body.stmts.push_back(leaf_stmt(null_expr(
+            curlee::parser::PtrReadExpr{.base = nullptr})));
+        body.stmts.push_back(leaf_stmt(null_expr(
+            curlee::parser::PtrAddrExpr{.base = nullptr})));
+        curlee::parser::Function fun;
+        fun.span = curlee::source::Span{.start = 0, .end = 0};
+        fun.name = "f";
+        fun.body = std::move(body);
+        program.functions.push_back(std::move(fun));
+        curlee::parser::reassign_expr_ids(program);
+    }
+
     // --- parse_function(): missing ')' after parameter list.
     {
         auto toks = make_tokens({

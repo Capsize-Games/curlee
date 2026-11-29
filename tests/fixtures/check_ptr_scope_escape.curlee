@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340: pointer outliving its owner (bad path).
+//
+// `p` is reassigned inside the block to point at the block-local `q`.
+// After the block, `q`'s scope has exited but the outer `p` still names
+// it — a use-after-scope escape. The block join propagates the
+// post-block pointer (single post-state), and scope exit expires `q`'s
+// binding id, so the read must fail with a span-precise diagnostic
+// naming the expired object.
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let a: [U8; 8] = [0; 8];
+    let p: Ptr<U8> = ptr_of(a);
+    {
+      let q: [U8; 4] = [0; 4];
+      p = ptr_of(q);
+    }
+    let v: U8 = ptr_read(p);
+    let moved: Ptr<U8> = p + 1;
+    let moved2: Ptr<U8> = 1 + p;
+    let same: Bool = p == p;
+    let diff: Int = p - p;
+    return v;
+  }
+}

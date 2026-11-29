@@ -2130,6 +2130,48 @@ fn main() -> Int {
             root.node = AddrOfExpr{.target = std::make_unique<Expr>(std::move(target))};
             expect_addr_of_reject(std::move(root));
         }
+
+        // Checked pointers (issue #340) are freestanding-only too.
+        using curlee::parser::PtrOfExpr;
+        using curlee::parser::PtrReadExpr;
+        using curlee::parser::PtrAddrExpr;
+        auto expect_ptr_reject = [&](Expr root, const char* needle)
+        {
+            const auto emitted = run_with_expr(std::move(root));
+            if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(emitted))
+            {
+                fail("expected emission to fail for checked-pointer node");
+            }
+            const auto& diags = std::get<std::vector<curlee::diag::Diagnostic>>(emitted);
+            if (diags.empty() || diags[0].message.find(needle) == std::string::npos)
+            {
+                fail("expected freestanding-only diagnostic for checked-pointer node");
+            }
+        };
+        {
+            // ptr_of(q) with a plain name target.
+            Expr target;
+            target.node = curlee::parser::NameExpr{.name = "q"};
+            Expr root;
+            root.node = PtrOfExpr{.target = std::make_unique<Expr>(std::move(target))};
+            expect_ptr_reject(std::move(root), "ptr_of");
+        }
+        {
+            // ptr_read(p) with a plain name base.
+            Expr base;
+            base.node = curlee::parser::NameExpr{.name = "p"};
+            Expr root;
+            root.node = PtrReadExpr{.base = std::make_unique<Expr>(std::move(base))};
+            expect_ptr_reject(std::move(root), "ptr_read");
+        }
+        {
+            // ptr_addr(p) with a plain name base.
+            Expr base;
+            base.node = curlee::parser::NameExpr{.name = "p"};
+            Expr root;
+            root.node = PtrAddrExpr{.base = std::make_unique<Expr>(std::move(base))};
+            expect_ptr_reject(std::move(root), "ptr_addr");
+        }
     }
 
     {

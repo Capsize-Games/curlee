@@ -65,6 +65,8 @@ using checker_detail::signature_involves_string;
 using checker_detail::is_string_kind; using curlee::diag::Diagnostic;
 using curlee::diag::Related; using curlee::diag::Severity;
 using curlee::parser::AddrOfExpr; using curlee::parser::ArrayLiteralExpr;
+using curlee::parser::PtrOfExpr; using curlee::parser::PtrReadExpr;
+using curlee::parser::PtrAddrExpr;
 using curlee::parser::AssignStmt; using curlee::parser::Block;
 using curlee::parser::BlockStmt; using curlee::parser::BreakStmt;
 using curlee::parser::CallExpr; using curlee::parser::ContinueStmt;
@@ -251,6 +253,27 @@ struct AddrProvenance
         : array_name(name), num_bytes(bytes), base(std::move(b)) {}
 };
 
+// Provenance of a `Ptr<T>` binding or expression (issue #340): the owned
+// array object the value points into, its length in ELEMENTS, and the
+// current element offset. Identity is the array binding's unique id (the
+// same key `addr_of` uses), so same-spelling/different-scope arrays never
+// conflate. Offsets ARE tracked here (unlike the byte-level slice-1
+// scheme): every offset construction proves `0 <= off <= len` (one-past is
+// a valid pointer, not a valid read) and every `ptr_read` proves
+// `0 <= off < len`.
+struct PtrProvenance
+{
+    std::string_view array_name;
+    std::uint64_t binding_id = 0;
+    std::uint64_t num_elems = 0;
+    TypeKind elem_kind = TypeKind::U8;
+    z3::expr offset;
+    PtrProvenance(std::string_view name, std::uint64_t id, std::uint64_t len,
+                  TypeKind kind, z3::expr off)
+        : array_name(name), binding_id(id), num_elems(len), elem_kind(kind),
+          offset(std::move(off)) {}
+};
+
 struct ScopeState
 {
     std::unordered_map<std::string_view, z3::expr> int_vars;
@@ -301,6 +324,12 @@ struct ScopeState
     // shadowing and branches see the right object; cleared per function.
     // Absence means erased/unknown: derefs stay trusted, as before.
     std::unordered_map<std::string_view, AddrProvenance> addr_provenance;
+    // `Ptr<T>` provenance (issue #340): Ptr-sort binding name -> the object
+    // and offset its value denotes. The lowered address term is derived
+    // from the entry on demand. Saved/restored exactly like addr_provenance.
+    // A missing entry is NOT trusted (a `Ptr` must always prove): any use
+    // of an untracked pointer is a fail-closed "re-derive" diagnostic.
+    std::unordered_map<std::string_view, PtrProvenance> ptr_provenance;
     std::size_t facts_size = 0;
 };
 
@@ -481,6 +510,14 @@ class Verifier
     // `addr_of` provenance for Int-sort bindings (issue #340, slice 1),
     // scoped like array_meta_ (restored by push/pop for shadowing).
     std::unordered_map<std::string_view, AddrProvenance> addr_provenance_;
+    // `Ptr<T>` provenance for Ptr-sort bindings (issue #340), scoped like
+    // addr_provenance_ (restored by push/pop). The lowered address term is
+    // derived on demand (`ptr_address_of`), so no second map is kept.
+    std::unordered_map<std::string_view, PtrProvenance> ptr_provenance_;
+    // Array binding ids whose declaring scope has exited in the current
+    // function: any `Ptr` still resolving to one outlives its owner and is
+    // rejected. Cleared per function with the tables above.
+    std::unordered_set<std::uint64_t> dead_ptr_objects_;
 
     // The opaque Int constant for an array binding's
     // Created on first use per function; the value is
@@ -722,6 +759,363 @@ class Verifier
         }
         solver_.pop();
     }
+
+    // Byte size of one `Ptr<T>` element (issue #340). The fragment admits
+    // only U8/U16/U32/U64/Int (enforced by the type checker), so the final
+    // arm is Int's 8 bytes — total by construction, no fallback branch.
+    [[nodiscard]] static std::uint64_t ptr_elem_size(TypeKind kind)
+    {
+        if (kind == TypeKind::U8)
+        {
+            return 1;
+        }
+        if (kind == TypeKind::U16)
+        {
+            return 2;
+        }
+        if (kind == TypeKind::U32)
+        {
+            return 4;
+        }
+        if (kind == TypeKind::U64)
+        {
+            return 8;
+        }
+        return 8;
+    }
+
+    // Provenance of a `Ptr<T>`-typed expression (issue #340): the array
+    // object the value points into and its element offset. `ptr_of(q)`
+    // carries its binding's (id, length) at offset 0; a plain pointer name
+    // carries its binding's entry; `+`/`-` offset chains adjust the offset
+    // by the lowered integer side (element units); grouping parens are
+    // transparent. Anything else yields no entry: the caller fails closed
+    // (a `Ptr` is never trusted).
+    [[nodiscard]] std::optional<PtrProvenance> ptr_provenance_of(const Expr& e)
+    {
+        if (const auto* group = std::get_if<curlee::parser::GroupExpr>(&e.node);
+            group != nullptr)
+        {
+            if (group->inner == nullptr)
+            {
+                return std::nullopt;
+            }
+            return ptr_provenance_of(*group->inner);
+        }
+        if (const auto* ptr_of = std::get_if<curlee::parser::PtrOfExpr>(&e.node);
+            ptr_of != nullptr)
+        {
+            if (ptr_of->target == nullptr)
+            {
+                return std::nullopt;
+            }
+            const Expr* target = ptr_of->target.get();
+            while (const auto* inner =
+                       std::get_if<curlee::parser::GroupExpr>(&target->node))
+            {
+                if (inner->inner == nullptr)
+                {
+                    return std::nullopt;
+                }
+                target = inner->inner.get();
+            }
+            const auto* target_name = std::get_if<curlee::parser::NameExpr>(&target->node);
+            if (target_name == nullptr)
+            {
+                return std::nullopt;
+            }
+            const auto meta_it = array_meta_.find(target_name->name);
+            if (meta_it == array_meta_.end())
+            {
+                return std::nullopt;
+            }
+            if (meta_it->second.symbolic_len.has_value() || meta_it->second.is_box)
+            {
+                return std::nullopt;
+            }
+            const TypeKind elem_kind = meta_it->second.elem_kind;
+            if (!curlee::types::is_box_element_kind(elem_kind))
+            {
+                return std::nullopt;
+            }
+            return PtrProvenance{target_name->name, meta_it->second.binding_id,
+                                 meta_it->second.len, elem_kind,
+                                 solver_.context().int_val(0)};
+        }
+        if (const auto* name = std::get_if<curlee::parser::NameExpr>(&e.node);
+            name != nullptr)
+        {
+            const auto it = ptr_provenance_.find(name->name);
+            if (it == ptr_provenance_.end())
+            {
+                return std::nullopt;
+            }
+            return it->second;
+        }
+        if (const auto* binary = std::get_if<curlee::parser::BinaryExpr>(&e.node);
+            binary != nullptr)
+        {
+            using curlee::lexer::TokenKind;
+            if (binary->op != TokenKind::Plus && binary->op != TokenKind::Minus)
+            {
+                return std::nullopt;
+            }
+            if (binary->lhs == nullptr || binary->rhs == nullptr)
+            {
+                return std::nullopt;
+            }
+            if (auto lhs_prov = ptr_provenance_of(*binary->lhs);
+                lhs_prov.has_value())
+            {
+                auto rhs_res = lower_expr(*binary->rhs);
+                if (!std::holds_alternative<ExprValue>(rhs_res))
+                {
+                    return std::nullopt;
+                }
+                auto rhs = std::get<ExprValue>(std::move(rhs_res));
+                z3::expr next = binary->op == TokenKind::Plus
+                                    ? lhs_prov->offset + rhs.expr
+                                    : lhs_prov->offset - rhs.expr;
+                lhs_prov->offset = std::move(next);
+                return lhs_prov;
+            }
+            if (binary->op == TokenKind::Plus)
+            {
+                auto rhs_prov = ptr_provenance_of(*binary->rhs);
+                if (!rhs_prov.has_value())
+                {
+                    return std::nullopt;
+                }
+                auto lhs_res = lower_expr(*binary->lhs);
+                if (!std::holds_alternative<ExprValue>(lhs_res))
+                {
+                    return std::nullopt;
+                }
+                auto lhs = std::get<ExprValue>(std::move(lhs_res));
+                rhs_prov->offset = rhs_prov->offset + lhs.expr;
+                return rhs_prov;
+            }
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
+
+    // Lowered address term for a resolved provenance at an explicit element
+    // offset: the opaque per-binding base plus the offset scaled to bytes.
+    // The base is the same constant `addr_of` uses, so `ptr_addr(p)`
+    // provably equals `addr_of(q)` when `p` points at element 0.
+    [[nodiscard]] z3::expr ptr_address_at(const PtrProvenance& prov, const z3::expr& offset)
+    {
+        auto& ctx = solver_.context();
+        z3::expr base = addr_of_const(prov.array_name, prov.binding_id);
+        if (ptr_elem_size(prov.elem_kind) == 1)
+        {
+            return base + offset;
+        }
+        return base + offset *
+                          ctx.int_val(std::to_string(ptr_elem_size(prov.elem_kind)).c_str());
+    }
+
+    // Lowered address term for resolved provenance at its own offset.
+    [[nodiscard]] z3::expr ptr_address_of(const PtrProvenance& prov)
+    {
+        return ptr_address_at(prov, prov.offset);
+    }
+
+    // Resolve a `Ptr<T>` operand for a check site (issue #340): provenance
+    // must exist (a missing entry means the pointer was assigned across a
+    // control-flow join, which erases it — re-derive after the join) and the
+    // object must still be live (its scope may have exited). Either failure
+    // is a span-precise diagnostic; success yields the entry.
+    [[nodiscard]] std::optional<PtrProvenance> require_ptr_provenance(
+        const Expr& e, Span span, const char* what)
+    {
+        // The cost-model pricing callback re-lowers expressions purely to
+        // price them: it must never emit bounds diagnostics (like
+        // check_phys_deref_bounds, gated on the same flag). Resolution
+        // still runs so pricing sees the same shape; failures stay silent
+        // there and are reported by the real check.
+        if (!bounds_check_enabled_)
+        {
+            return ptr_provenance_of(e);
+        }
+        auto prov = ptr_provenance_of(e);
+        if (!prov.has_value())
+        {
+            diags_.push_back(error_at(
+                span, std::string("cannot determine provenance of pointer ") + what +
+                          " (assignments across control-flow joins are not tracked; "
+                          "re-derive the pointer after the join)"));
+            return std::nullopt;
+        }
+        if (dead_ptr_objects_.contains(prov->binding_id))
+        {
+            diags_.push_back(error_at(
+                span, std::string("pointer into '") + std::string(prov->array_name) +
+                          "' outlives its owner (the array's scope has exited)"));
+            return std::nullopt;
+        }
+        return prov;
+    }
+
+    // Prove a `Ptr` element-offset obligation (issue #340): `0 <= off` and
+    // `off < len` for reads, `off <= len` for offset formation (one-past is
+    // a valid pointer value, never a valid read). Records the diagnostic
+    // (never returns it), mirroring out-of-bounds array indexing: the
+    // lowering continues with the computed term.
+    void check_ptr_offset_bounds(Span span, const PtrProvenance& prov,
+                                 const z3::expr& offset, bool allow_one_past,
+                                 const char* what)
+    {
+        if (!bounds_check_enabled_)
+        {
+            return;
+        }
+        solver_.push();
+        for (const auto& fact : facts_)
+        {
+            solver_.add(fact);
+        }
+        auto& ctx = solver_.context();
+        const z3::expr len = ctx.int_val(std::to_string(prov.num_elems).c_str());
+        const z3::expr obligation =
+            (ctx.int_val(0) <= offset) &&
+            (allow_one_past ? offset <= len : offset < len);
+        solver_.add(!obligation);
+        const auto res = solver_.check();
+        const std::string bound = allow_one_past ? "0 <= offset <= " : "0 <= offset < ";
+        if (res == CheckResult::Sat)
+        {
+            Diagnostic d = error_at(
+                span, std::string(what) + " out of bounds for '" +
+                          std::string(prov.array_name) + "' (" + bound +
+                          std::to_string(prov.num_elems) + " elements)");
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        else if (res == CheckResult::Unknown)
+        {
+            Diagnostic d = error_at(
+                span, std::string(what) + " out of bounds for '" +
+                          std::string(prov.array_name) +
+                          "' (solver returned unknown; cannot prove offset within " +
+                          std::to_string(prov.num_elems) + " elements)");
+            add_hint_note(d);
+            diags_.push_back(std::move(d));
+        }
+        if (single_pass_depth_ > 0)
+        {
+            unproven_array_accesses_.push_back(span);
+        }
+        solver_.pop();
+    }
+
+    // Refresh `Ptr<T>` provenance for a (re)binding from its source
+    // expression (issue #340): `ptr_of`-/name-/offset-chain shapes keep the
+    // object's (id, offset); anything unresolvable erases the entry so a
+    // later use fails closed instead of checking against a stale object.
+    // The lowered address term is derived from the entry on demand.
+    void track_ptr_assignment(std::string_view name, const Expr& rhs)
+    {
+        if (auto prov = ptr_provenance_of(rhs); prov.has_value())
+        {
+            ptr_provenance_.insert_or_assign(name, std::move(*prov));
+        }
+        else
+        {
+            ptr_provenance_.erase(name);
+        }
+    }
+
+    // Forget `Ptr` provenance for joined names (issue #340): after an
+    // if/while join, an assigned pointer may denote either path's object,
+    // so no single (object, offset) describes it. Erase the entries; any
+    // later use fails closed ("re-derive") instead of checking against a
+    // stale object. Shadowed names are skipped: an assignment inside the
+    // branch targets the branch-local shadow, and the outer binding is
+    // unchanged.
+    void forget_ptr_joins(const std::unordered_set<std::string_view>& assigned,
+                          const std::unordered_set<std::string_view>& shadowed)
+    {
+        for (const auto& name : assigned)
+        {
+            if (shadowed.count(name) != 0)
+            {
+                continue;
+            }
+            ptr_provenance_.erase(name);
+        }
+    }
+
+    // Lower a type-checked `Ptr`-involving binary expression (issue #340):
+    // `Ptr +/- Int` and `Int + Ptr` form an offset (formation proves
+    // `0 <= off <= len`), `Ptr - Ptr` is the element-count difference and
+    // `Ptr ==/!= Ptr` is identity — all requiring the same object. A
+    // failed resolution or a cross-object use records a span-precise
+    // diagnostic and continues with a fresh symbol (the check already
+    // fails; the value only feeds later positions).
+    [[nodiscard]] ExprLowerResult lower_ptr_binary(const Expr& e, const curlee::parser::BinaryExpr& node,
+                                                   const ExprValue& lhs, const ExprValue& rhs)
+    {
+        using curlee::lexer::TokenKind;
+        if (lhs.kind == TypeKind::Ptr && rhs.kind == TypeKind::Ptr)
+        {
+            const char* const what =
+                node.op == TokenKind::Minus ? "difference of" : "comparison of";
+            auto lhs_prov = require_ptr_provenance(*node.lhs, e.span, what);
+            auto rhs_prov = require_ptr_provenance(*node.rhs, e.span, what);
+            if (!lhs_prov.has_value() || !rhs_prov.has_value())
+            {
+                return ExprValue{fresh_symbol("ptr", TypeKind::Bool), TypeKind::Bool, false};
+            }
+            const bool same_object = lhs_prov->binding_id == rhs_prov->binding_id;
+            if (!same_object)
+            {
+                const std::string op_word =
+                    node.op == TokenKind::Minus ? "subtract" : "compare";
+                diags_.push_back(error_at(
+                    e.span, "cannot " + op_word + " pointers into different objects ('" +
+                                std::string(lhs_prov->array_name) + "' and '" +
+                                std::string(rhs_prov->array_name) + "')"));
+                if (node.op == TokenKind::Minus)
+                {
+                    return ExprValue{fresh_symbol("ptr", TypeKind::Int), TypeKind::Int,
+                                     false};
+                }
+                return ExprValue{fresh_symbol("ptr", TypeKind::Bool), TypeKind::Bool, false};
+            }
+            if (node.op == TokenKind::Minus)
+            {
+                return ExprValue{lhs_prov->offset - rhs_prov->offset, TypeKind::Int, false};
+            }
+            const z3::expr same = lhs_prov->offset == rhs_prov->offset;
+            return ExprValue{node.op == TokenKind::EqualEqual ? same : !same, TypeKind::Bool,
+                             false};
+        }
+        if (lhs.kind == TypeKind::Ptr)
+        {
+            auto prov = require_ptr_provenance(*node.lhs, e.span, "offset of");
+            if (!prov.has_value())
+            {
+                return ExprValue{fresh_symbol("ptr", TypeKind::Int), TypeKind::Ptr, false};
+            }
+            z3::expr next = node.op == TokenKind::Plus ? prov->offset + rhs.expr
+                                                       : prov->offset - rhs.expr;
+            check_ptr_offset_bounds(e.span, *prov, next, /*allow_one_past=*/true,
+                                    "pointer arithmetic");
+            return ExprValue{ptr_address_at(*prov, next), TypeKind::Ptr, false};
+        }
+        auto prov = require_ptr_provenance(*node.rhs, e.span, "offset of");
+        if (!prov.has_value())
+        {
+            return ExprValue{fresh_symbol("ptr", TypeKind::Int), TypeKind::Ptr, false};
+        }
+        z3::expr next = prov->offset + lhs.expr;
+        check_ptr_offset_bounds(e.span, *prov, next, /*allow_one_past=*/true,
+                                "pointer arithmetic");
+        return ExprValue{ptr_address_at(*prov, next), TypeKind::Ptr, false};
+    }
+
     // Uniform contract index over local and imported functions (issue #265
     // M6): entry-program functions plus explicit `interface` seams, keyed
     // by flat or qualified name. Rebuilt in run() from the merged Program.
@@ -905,6 +1299,25 @@ class Verifier
     // GCOVR_EXCL_STOP
     std::unordered_map<const WhileStmt*, LoweringContext> loop_entry_ctxs_; // GCOVR_EXCL_LINE: non-code line
 
+    // Array binding ids the popped scope takes out of scope: any `Ptr`
+    // provenance that still names one is expired (issue #340). Only names
+    // that actually leave scope are recorded — a shadowing inner array
+    // expires (its own id), while the outer binding it shadowed stays
+    // live under its own id.
+    void expire_popped_arrays()
+    {
+        // Called from pop_scope after its own empty check: a scope is open.
+        const auto& outer_meta = scopes_.back().array_meta;
+        for (const auto& [name, meta] : array_meta_)
+        {
+            const auto outer = outer_meta.find(name);
+            if (outer == outer_meta.end() || outer->second.binding_id != meta.binding_id)
+            {
+                dead_ptr_objects_.insert(meta.binding_id);
+            }
+        }
+    }
+
     void push_scope() // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     {
         scopes_.emplace_back(); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -925,6 +1338,7 @@ class Verifier
         state.struct_field_vars = lower_ctx_.struct_field_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         state.array_field_vars = lower_ctx_.array_field_vars;
         state.addr_provenance = addr_provenance_;
+        state.ptr_provenance = ptr_provenance_;
         state.facts_size = facts_.size();
     }
 
@@ -934,6 +1348,10 @@ class Verifier
         {
             return;
         }
+        // Arrays declared in the popped scope expire now: any `Ptr` still
+        // resolving to one outlives its owner (issue #340). Runs before
+        // the restore below, which is exactly the dying state.
+        expire_popped_arrays();
         const auto state = scopes_.back(); scopes_.pop_back();
         lower_ctx_.int_vars = state.int_vars;
         lower_ctx_.bool_vars = state.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -950,6 +1368,7 @@ class Verifier
         lower_ctx_.struct_field_vars = state.struct_field_vars;
         lower_ctx_.array_field_vars = state.array_field_vars;
         addr_provenance_ = state.addr_provenance;
+        ptr_provenance_ = state.ptr_provenance;
         if (facts_.size() > state.facts_size)
         {
             facts_.erase(facts_.begin() + static_cast<std::ptrdiff_t>(state.facts_size),
@@ -1813,6 +2232,15 @@ class Verifier
             const z3::sort& sort = phys_sort(it->second);
             return ExprValue{solver_.context().constant(const_name.c_str(), sort), TypeKind::Phys, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                              false};
+        }
+        // A `Ptr<T>` binding lowers to its tracked address term (issue
+        // #340): the opaque base plus the tracked offset, derived from the
+        // provenance entry. The term is Int-sorted; the `Ptr` kind marks
+        // the value for pointer-only positions (arithmetic, comparison,
+        // checked reads).
+        if (auto it = ptr_provenance_.find(name); it != ptr_provenance_.end())
+        {
+            return ExprValue{ptr_address_of(it->second), TypeKind::Ptr, false};
         }
         return std::nullopt;
     }
@@ -4480,6 +4908,15 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
 
                  using curlee::lexer::TokenKind; // GCOVR_EXCL_LINE: used L3691
 
+                    // Checked-pointer arithmetic, difference and identity
+                    // (issue #340). Shapes are type-checked (`Ptr +/- Int`,
+                    // `Int + Ptr`, `Ptr - Ptr`, `Ptr ==/!= Ptr`); anything
+                    // else with a `Ptr` operand was rejected before lowering.
+                    if (lhs.kind == TypeKind::Ptr || rhs.kind == TypeKind::Ptr)
+                    {
+                        return lower_ptr_binary(e, node, lhs, rhs);
+                    }
+
  // Floating point (issue #305 F3 §4.3). A float operand may
   // only meet another float operand — never an Int/Bool one
   // (step 1's "no coercion"), and the two share the carrier
@@ -5085,6 +5522,92 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     }
                     return ExprValue{addr_of_const(target_name->name, meta_it->second.binding_id),
                                      TypeKind::Int, false}; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
+                }
+                else if constexpr (std::is_same_v<Node, PtrOfExpr>)
+                {
+                    // `ptr_of(arr)` lowers to the array's opaque base address
+                    // (issue #340): the same per-binding constant `addr_of`
+                    // uses, so an offset-0 pointer provably equals the
+                    // array's address. The (id, length, offset 0)
+                    // provenance is resolved on demand (inline uses) or
+                    // recorded by the let/assignment tracker — never here.
+                    if (node.target == nullptr)
+                    {
+                        return error_at(e.span, "missing pointer target");
+                    }
+                    const Expr* target = node.target.get();
+                    while (const auto* inner =
+                               std::get_if<curlee::parser::GroupExpr>(&target->node))
+                    {
+                        if (inner->inner == nullptr)
+                        {
+                            return error_at(e.span, "missing pointer target");
+                        }
+                        target = inner->inner.get();
+                    }
+                    const auto* target_name = std::get_if<NameExpr>(&target->node);
+                    if (target_name == nullptr)
+                    {
+                        return error_at(e.span,
+                                        "ptr_of requires a fixed-size array binding");
+                    }
+                    const auto meta_it = array_meta_.find(target_name->name);
+                    if (meta_it == array_meta_.end())
+                    {
+                        return error_at(e.span,
+                                        "ptr_of requires a fixed-size array binding");
+                    }
+                    return ExprValue{addr_of_const(target_name->name,
+                                                   meta_it->second.binding_id),
+                                     TypeKind::Ptr, false};
+                }
+                else if constexpr (std::is_same_v<Node, PtrReadExpr>)
+                {
+                    // Checked read (issue #340): resolve provenance
+                    // (fail-closed), prove `0 <= off < len`, and lower to
+                    // the same opaque volatile-sized load the runtime phys
+                    // reads use. Failures are recorded, not returned, so
+                    // the lowering continues like an out-of-bounds index.
+                    if (node.base == nullptr)
+                    {
+                        return error_at(e.span, "missing pointer read base");
+                    }
+                    auto prov = require_ptr_provenance(*node.base, e.span, "read of");
+                    z3::expr addr = fresh_symbol("ptr", TypeKind::Int);
+                    TypeKind elem_kind = TypeKind::U8;
+                    if (prov.has_value())
+                    {
+                        check_ptr_offset_bounds(e.span, *prov, prov->offset,
+                                                /*allow_one_past=*/false, "pointer read");
+                        addr = ptr_address_of(*prov);
+                        elem_kind = prov->elem_kind;
+                    }
+                    const std::string_view tag = curlee::types::to_string(elem_kind);
+                    const z3::expr read_val = phys_read_at_fn(tag)(addr);
+                    if (const auto range_kind = range_fact_kind_for_tag(tag);
+                        range_kind.has_value())
+                    {
+                        push_range_fact(read_val, *range_kind);
+                    }
+                    return ExprValue{read_val, TypeKind::Int, false};
+                }
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                {
+                    // Explicit trusted conversion (issue #340): the numeric
+                    // address as a plain `Int`, exactly like `addr_of`'s
+                    // result. Provenance is erased by construction — the
+                    // value is an `Int` with no entry anywhere.
+                    if (node.base == nullptr)
+                    {
+                        return error_at(e.span, "missing pointer address base");
+                    }
+                    auto prov = require_ptr_provenance(*node.base, e.span, "address of");
+                    if (!prov.has_value())
+                    {
+                        return ExprValue{fresh_symbol("ptr", TypeKind::Int), TypeKind::Int,
+                                         false};
+                    }
+                    return ExprValue{ptr_address_of(*prov), TypeKind::Int, false};
                 }
                 else if constexpr (std::is_same_v<Node, curlee::parser::BoxNewExpr>)
                 {
@@ -5899,6 +6422,16 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     visit_expr_if_set(node.addr, visit); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
                     visit_expr_if_set(node.value, visit);
                 }
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                {
+                    // A checked-pointer address wraps a general offset
+                    // expression (issue #340): descend so a nested index
+                    // inside it is discharged. (`ptr_of` targets are bare
+                    // array names with nothing to discharge, and `ptr_read`
+                    // is discharged directly by the holds-check above, so
+                    // neither needs an arm here.)
+                    visit_expr_if_set(node.base, visit);
+                }
                 else // GCOVR_EXCL_LINE: body at L4954
                 {
                     handled = false;
@@ -5925,6 +6458,20 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // so the walk is the only path that proves its access. Mirrors
     // discharge_index_obligation (issue #313 for the return shape).
     void discharge_phys_deref_obligation(const Expr& e)
+    {
+        auto lowered = lower_expr(e);
+        if (std::holds_alternative<Diagnostic>(lowered))
+        {
+            diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
+        }
+    }
+
+    // Lower a checked pointer read purely to discharge its `0 <= off < len`
+    // obligation (issue #340): a statement-position read (and either form
+    // in a no-`ensures` return) is never lowered for a value, so the walk
+    // is the only path that proves it. Mirrors
+    // discharge_phys_deref_obligation above.
+    void discharge_ptr_read_obligation(const Expr& e)
     {
         auto lowered = lower_expr(e);
         if (std::holds_alternative<Diagnostic>(lowered))
@@ -5999,6 +6546,14 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             std::holds_alternative<RuntimePhysWriteExpr>(e.node))
         {
             discharge_phys_deref_obligation(e);
+            return;
+        }
+        // A checked pointer read carries its own `0 <= off < len`
+        // obligation (issue #340): same routing — value positions already
+        // discharged it during lowering, the walk covers the rest.
+        if (std::holds_alternative<PtrReadExpr>(e.node))
+        {
+            discharge_ptr_read_obligation(e);
             return;
         }
         if (const auto* member = std::get_if<MemberExpr>(&e.node);
@@ -7875,6 +8430,19 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     visit_expr_if_set(node.addr, visit); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                     visit_expr_if_set(node.value, visit);
                 }
+                else if constexpr (std::is_same_v<Node, PtrReadExpr>)
+                {
+                    // A checked read wraps a general offset expression
+                    // (issue #340): descend so a nested call inside an
+                    // offset gets its requires checked wherever the
+                    // pointer flows. (`ptr_of` targets are bare array
+                    // names with no calls inside, so it needs no arm.)
+                    visit_expr_if_set(node.base, visit);
+                }
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                {
+                    visit_expr_if_set(node.base, visit);
+                }
                 else
                 {
                     handled = false; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
@@ -8784,6 +9352,32 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             return;
         }
 
+        // A `Ptr<T>` binding tracks provenance (issue #340): resolve the
+        // source first so an untracked pointer fails closed with the
+        // re-derive diagnostic (rather than the verifier-internal
+        // "unknown name" the lowering would report), then lower it
+        // (discharging any formation obligation inside) and record the
+        // (object, offset) entry. The name lives only in the provenance
+        // table — like Phys bindings, it never enters the Int/Bool maps
+        // below.
+        if (s.type.name == "Ptr")
+        {
+            check_expr_for_calls(s.value);
+            if (!require_ptr_provenance(s.value, s.value.span, "binding of").has_value())
+            {
+                ptr_provenance_.erase(s.name);
+                return;
+            }
+            // Provenance resolved: lower to discharge formation (failures
+            // record, like array indexing) and refresh the entry. Lowering
+            // cannot fail here — the require above validated every shape
+            // the lowering re-checks, and the remaining Int operands are
+            // type-checked — so the result is intentionally unchecked.
+            (void)lower_expr(s.value);
+            track_ptr_assignment(s.name, s.value);
+            return;
+        }
+
         const auto core_t = curlee::types::core_type_from_name(s.type.name);
         if (!core_t.has_value())
         {
@@ -9154,6 +9748,15 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         {
             discharge_phys_deref_obligation(s.expr);
         }
+        // A statement-position checked read is never lowered for a value
+        // either: discharge its `0 <= off < len` obligation here (issue
+        // #340). Same skip under `strict_overflow` (the walk below reaches
+        // it through the walk discharge instead).
+        if (!strict_overflow_enabled() &&
+            std::holds_alternative<PtrReadExpr>(s.expr.node))
+        {
+            discharge_ptr_read_obligation(s.expr);
+        }
         // `strict_overflow` (issue #338): a discarded value still executes,
         // so its arithmetic carries the same obligations. The walk ignores
         // non-arithmetic by default (unbounded model).
@@ -9238,6 +9841,25 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
     }
 
+    // Model `p = rhs;` for a `Ptr` binding (issue #340): resolve first so
+    // an untracked source fails closed with the re-derive diagnostic,
+    // then lower the RHS (its own formation failures are recorded, never
+    // returned) and refresh the (provenance, offset) entry. A non-value
+    // lowering after a successful resolution can only come from a nested
+    // unmodelled call; fail closed if it ever happens.
+    void check_ptr_assignment(std::string_view name, const Expr& rhs, Span span)
+    {
+        if (!require_ptr_provenance(rhs, span, "assignment of").has_value())
+        {
+            ptr_provenance_.erase(name);
+            return;
+        }
+        // As in the `let` arm above: formation failures record during the
+        // lowering, which cannot otherwise fail after the require passed.
+        (void)lower_expr(rhs);
+        track_ptr_assignment(name, rhs);
+    }
+
     void check_stmt_node(const AssignStmt& s, Span span, TypeKind) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     {
@@ -9267,6 +9889,17 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         float_signature_call_seen_ = false; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         check_expr_for_calls(s.value, &rhs_call_result);
         const bool rhs_has_float_call = float_signature_call_seen_; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+
+        // A `Ptr` target rebinds the pointer (issue #340): resolve first
+        // (fail-closed re-derive), lower the RHS (discharging the formation
+        // obligation inside) and refresh the entry. Calls cannot produce a
+        // `Ptr` (no function returns one), so the call-result paths below
+        // do not apply.
+        if (ptr_provenance_.contains(s.name))
+        {
+            check_ptr_assignment(s.name, s.value, s.value.span);
+            return;
+        }
 
         // Non-scalar bindings (structs/Phys/Unit) are not
         // solver fragment; nothing to do beyond the call
@@ -9692,6 +10325,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         const auto post_bool = lower_ctx_.bool_vars; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         const auto post_array = lower_ctx_.array_vars;
         const auto post_float = snapshot_float_states(assigned_names); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        const auto post_ptr = ptr_provenance_;
         const std::vector<z3::expr> learned(
             facts_.begin() + static_cast<std::ptrdiff_t>(facts_start),
             facts_.end()); pop_scope();
@@ -9706,6 +10340,25 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                            std::vector<std::vector<z3::expr>>(1), // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
                            assigned_names, shadowed_names);
         havoc_construct_state(assigned_names, shadowed_names);
+        // A block has a single post-state, so an assigned pointer keeps
+        // its post-block entry (issue #340) — the single-candidate
+        // counterpart of the int/bool join above. Shadowed names are
+        // skipped (the assignment targeted the block-local shadow).
+        // Post-block expiry already ran inside pop_scope above, so a
+        // pointer into a block-local array stays expired here.
+        for (const auto& name : assigned_names)
+        {
+            if (shadowed_names.count(name) != 0)
+            {
+                continue;
+            }
+            const auto post = post_ptr.find(name);
+            if (post == post_ptr.end())
+            {
+                continue;
+            }
+            ptr_provenance_.insert_or_assign(name, post->second);
+        }
     }
 
     void check_stmt_node(const BlockStmt& s, Span, TypeKind expected_return) // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
@@ -9849,6 +10502,21 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         std::unordered_set<std::string_view> assigned_names;
         std::unordered_set<std::string_view> shadowed_names;
         collect_branch_names(s, assigned_names, shadowed_names);
+        // Per-arm assignment/shadow sets for the pointer join below: only
+        // a FALLING arm can carry a new pointer into the continuation, so
+        // a diverged arm's assignments must not erase the pre-branch entry
+        // (issue #340). The union sets above still drive the int/bool join.
+        std::unordered_set<std::string_view> then_assigned;
+        std::unordered_set<std::string_view> then_shadowed;
+        collect_assigned_names(*s.then_block, then_assigned);
+        collect_declared_names(*s.then_block, then_shadowed);
+        std::unordered_set<std::string_view> else_assigned;
+        std::unordered_set<std::string_view> else_shadowed;
+        if (s.else_block != nullptr)
+        {
+            collect_assigned_names(*s.else_block, else_assigned);
+            collect_declared_names(*s.else_block, else_shadowed);
+        }
         const auto pre_float = snapshot_float_states(assigned_names);
 
         const BranchOutcome then_state = run_branch(
@@ -9899,6 +10567,20 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
      else_side_diverged, else_state.facts), // GCOVR_EXCL_LINE: same stmt L7973
             assigned_names, shadowed_names);
         havoc_construct_state(assigned_names, shadowed_names);
+        // A pointer assigned on a FALLING path may denote a different
+        // object after the join: erase it (issue #340) so a later use
+        // fails closed instead of checking against a stale object. A
+        // diverged arm carries nothing forward (its post-state is
+        // discarded, like the int/bool join above), so its assignments
+        // must not erase the pre-branch entry the continuation keeps.
+        if (!then_state.diverged)
+        {
+            forget_ptr_joins(then_assigned, then_shadowed);
+        }
+        if (has_else && !else_side_diverged)
+        {
+            forget_ptr_joins(else_assigned, else_shadowed);
+        }
 
         // The if statement as a whole diverges only when
         // the then-branch, and (if present) the
@@ -10851,6 +11533,10 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             }
                 // GCOVR_EXCL_STOP
             havoc_construct_state(assigned_names, shadowed_names);
+            // A pointer assigned in the body may denote a different object
+            // on the next iteration: erase it (issue #340). Loop-carried
+            // pointers are re-derived from the owner inside the body.
+            forget_ptr_joins(assigned_names, shadowed_names);
             return;
         }
 
@@ -11003,6 +11689,10 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 }
             }
             havoc_construct_state(assigned_names, shadowed_names);
+            // A pointer assigned in the body is re-derived each iteration:
+            // erase it here so the preservation body cannot check against
+            // the entry-iteration object (issue #340).
+            forget_ptr_joins(assigned_names, shadowed_names);
 
             // Assume the invariants (facts) for the body,
             // abstracted loop-carried symbols.
@@ -11114,6 +11804,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             frame = std::move(loop_stack_.back()); loop_stack_.pop_back();
             control_diverged_ = false; pop_scope();
         }
+        // The pop restored the pre-loop bindings: a pointer assigned in
+        // the body must not keep them (issue #340). Erase it here so the
+        // continuation re-derives it, on both the fall-through and the
+        // break-join paths below.
+        forget_ptr_joins(assigned_names, shadowed_names);
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
         // Post-state. The loop is left either through its
@@ -11590,6 +12285,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         lower_ctx_.array_field_vars.clear(); phys_vars_.clear();
         state_vars_.clear(); array_meta_.clear();
         addr_of_consts_.clear(); addr_provenance_.clear();
+        ptr_provenance_.clear();
+        dead_ptr_objects_.clear();
         lower_ctx_.float_vars.clear();
         lower_ctx_.float_terms.clear(); lower_ctx_.state_vars.clear();
         lower_ctx_.state_codes = state_code_exprs_;
@@ -12362,7 +13059,10 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                 std::holds_alternative<
                     curlee::parser::RuntimePhysReadExpr>(node) ||
                 std::holds_alternative<
-                    curlee::parser::RuntimePhysWriteExpr>(node))
+                    curlee::parser::RuntimePhysWriteExpr>(node) ||
+                std::holds_alternative<curlee::parser::PtrOfExpr>(node) ||
+                std::holds_alternative<curlee::parser::PtrReadExpr>(node) ||
+                std::holds_alternative<curlee::parser::PtrAddrExpr>(node))
             {
                 found = "uses address-of, physical memory, or port I/O, "
                         "which is outside the equivalence fragment";

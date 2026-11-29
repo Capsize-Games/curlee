@@ -48,6 +48,12 @@ enum class TypeKind
     // element_kind/element_name).
     Phys,
 
+    // Checked pointer into a Curlee-owned fixed-size array `Ptr<T>`
+    // (issue #340): element kind stored in element_kind/element_name
+    // like Phys. Appended to preserve the numeric values of existing
+    // kinds.
+    Ptr,
+
     // Fixed-size array type `[T; N]` (element kind stored in element_kind/
     // element_name, length in array_len).
     Array,
@@ -130,6 +136,11 @@ struct Type
         return a.element_kind == b.element_kind &&
                a.element_name == b.element_name; // GCOVR_EXCL_BR_LINE
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
+    if (a.kind == TypeKind::Ptr)
+    {
+        return a.element_kind == b.element_kind &&
+               a.element_name == b.element_name;
+    }
     if (a.kind == TypeKind::Array)
     {
         return a.element_kind == b.element_kind &&
@@ -211,6 +222,8 @@ struct CapabilityType
         return "F64";
     case TypeKind::Phys:
         return "Phys";
+    case TypeKind::Ptr:
+        return "Ptr";
     case TypeKind::Array:
         return "Array";
     case TypeKind::Box:
