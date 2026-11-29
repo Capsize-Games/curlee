@@ -8,7 +8,7 @@ supported only when the [supported fragment](Stability-and-Supported-Fragment.md
 and [verification scope](Verification-Scope.md) say so, with tests in the
 same change.
 
-Curlee is pre-alpha and in production-readiness stabilization. Linux is
+Curlee is in production-readiness stabilization. Linux is
 the only supported build and test host; the freestanding output targets
 are x86-64 and i386. No package-manager distribution, Windows or macOS
 host, or production-readiness claim is made here.
