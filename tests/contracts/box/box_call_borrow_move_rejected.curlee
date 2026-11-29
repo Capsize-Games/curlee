@@ -1,0 +1,18 @@
+// Borrowing an owner in the same call that moves it is rejected regardless
+// of argument order: the borrowed view would survive the move.
+// expect: fail
+// error: cannot be borrowed, indexed, or queried in the same call
+
+fn f(a: &[Int], o: Box<[Int]>) -> Int {
+  box_free(o);
+  return 0;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(1, 9);
+  if (box_ok(b)) {
+    return f(&b, b);
+  }
+  box_free(b);
+  return 0;
+}
