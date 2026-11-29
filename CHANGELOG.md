@@ -48,6 +48,17 @@ compiler's license.
 - Branch-lineage decision record for issue #320 (`docs/branch-lineage.md`):
   `master` is the line of development; stale copies must not be merged.
 
+## [1.9.2] - 2026-11-29
+
+Patch release: lands the safe subset of the quality-refactor batch
+(wraps and the emitter/codegen splits that build and pass) and reverts
+the batch's broken file splits to the verified baseline. Includes the
+missing AST split headers and a refreshed assert-inventory hash.
+No behavior change; full debug suite 338/338 and quality-gate ratchet
+with no regressions. The audit still reports pre-existing hard lines
+in restored monoliths (improved from the 1.9.1 baseline), tracked as
+`#327` follow-up; `#334` remains open.
+
 ## [1.9.1] - 2026-11-28
 
 Patch release: reasoned coverage exclusions in
