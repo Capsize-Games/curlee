@@ -1,6 +1,6 @@
 # Stability and supported fragment
 
-Curlee is research software. Linux is the supported compiler host;
+Linux is the supported compiler host;
 the freestanding output targets are x86-64 and i386. Host and runtime
 requirements are in [platform support](platform-support.md).
 

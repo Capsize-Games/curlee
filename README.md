@@ -5,7 +5,7 @@
 
 Curlee is a C++23 implementation of a verification-first programming language. It checks contracts with Z3 before `run` or `build` proceeds. **No proof, no run.** The current language and target limits are documented in the [supported fragment](docs/Stability-and-Supported-Fragment.md) and [verification scope](docs/Verification-Scope.md).
 
-Curlee is research software in **production-readiness stabilization**. Expect language and toolchain changes. It is not yet a general-purpose production language: only the documented supported fragment is verified, and everything outside that fragment either fails with a diagnostic or is explicitly outside a proof.
+Curlee is in **production-readiness stabilization**. Expect language and toolchain changes. It is not yet a general-purpose production language: only the documented supported fragment is verified, and everything outside that fragment either fails with a diagnostic or is explicitly outside a proof.
 
 ## Who it is for
 
