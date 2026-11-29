@@ -76,6 +76,9 @@ using curlee::parser::IntExpr;
 using curlee::parser::LetStmt;
 using curlee::parser::MatchStmt;
 using curlee::parser::Program;
+using curlee::parser::PtrAddrExpr;
+using curlee::parser::PtrOfExpr;
+using curlee::parser::PtrReadExpr;
 using curlee::parser::ReturnStmt;
 using curlee::parser::StructLiteralExpr;
 using curlee::parser::UnaryExpr;
@@ -317,6 +320,75 @@ static void check_types_cov_b13_p3()
         }
 }
 
+static void check_types_cov_b13_ptr()
+{
+    // Null checked-pointer children: collecting names and the Box walk
+    // skip them. The aliasing collection runs over the callee body, so
+    // the forged nulls live in `f`, not the caller.
+    {
+        const std::string src =
+            "static gq: [U8; 4] = [0; 4];\n"
+            "fn f(a: &[U8; 4], pm: cap phys.mem) -> Int {\n"
+            "  unsafe {\n"
+            "    let p: Ptr<U8> = ptr_of(gq);\n"
+            "    let b: U8 = ptr_read(p);\n"
+            "    let c: Int = ptr_addr(p);\n"
+            "    return 0;\n"
+            "  }\n"
+            "}\n"
+            "fn main(pm: cap phys.mem) -> Int {\n"
+            "  let x: [U8; 4] = [0; 4];\n"
+            "  return f(&x, pm);\n"
+            "}\n";
+        Program program = parse_ok(src);
+        auto* unsafe = std::get_if<curlee::parser::UnsafeStmt>(
+            &program.functions[0].body.stmts[0].node);
+        if (unsafe == nullptr || unsafe->body->stmts.size() < 3)
+        {
+            fail("expected unsafe block with statements");
+        }
+        auto* let_of = std::get_if<LetStmt>(
+            &unsafe->body->stmts[0].node);
+        auto* let_rd = std::get_if<LetStmt>(
+            &unsafe->body->stmts[1].node);
+        auto* let_ad = std::get_if<LetStmt>(
+            &unsafe->body->stmts[2].node);
+        if (let_of == nullptr || let_rd == nullptr || let_ad == nullptr)
+        {
+            fail("expected lets of ptr_of/ptr_read/ptr_addr");
+        }
+        auto* of = std::get_if<PtrOfExpr>(&let_of->value.node);
+        auto* rd = std::get_if<PtrReadExpr>(&let_rd->value.node);
+        auto* ad = std::get_if<PtrAddrExpr>(&let_ad->value.node);
+        if (of == nullptr || rd == nullptr || ad == nullptr)
+        {
+            fail("expected checked-pointer expressions");
+        }
+        of->target = nullptr;
+        rd->base = nullptr;
+        ad->base = nullptr;
+        expect_ok(types::type_check(program));
+    }
+
+    // An unresolvable `ptr_of` target fails closed in the type checker
+    // (in the full pipeline the resolver reports it first and aborts, so
+    // this defensive arm is only reachable without a resolver pass).
+    {
+        const std::string src =
+            "fn f(pm: cap phys.mem) -> Int {\n"
+            "  unsafe {\n"
+            "    let p: Ptr<U8> = ptr_of(nope);\n"
+            "    return 0;\n"
+            "  }\n"
+            "}\n"
+            "fn main(pm: cap phys.mem) -> Int {\n"
+            "  return 0;\n"
+            "}\n";
+        Program program = parse_ok(src);
+        expect_diag(types::type_check(program), "unknown name 'nope'");
+    }
+}
+
 static void check_types_cov_b13_p4()
 {
         // Overflowing magnitudes are not constant bounds.
@@ -361,6 +433,7 @@ int main()
     check_types_cov_b13_p2();
     check_types_cov_b13_p3();
     check_types_cov_b13_p4();
+    check_types_cov_b13_ptr();
     std::cout << "types_extra_cov9_tests: all passed\n";
     return 0;
 }

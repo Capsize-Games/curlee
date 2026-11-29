@@ -390,6 +390,70 @@ struct RefArgExpr
     return name == "addr_of";
 }
 
+/**
+ * @brief Checked pointer construction: `ptr_of(arr)` (issue #340).
+ *
+ * Returns a `Ptr<T>` provenance-carrying pointer to the storage of a
+ * Curlee-owned fixed-size array binding (`let q: [T; N]` or `static q:
+ * [T; N]`), where `T` is one of U8/U16/U32/U64/Int. Unlike `addr_of`
+ * (which returns a trusted opaque `Int`), the result tracks its object
+ * identity through `+`/`-` offset arithmetic, and every `ptr_read`
+ * through it must prove `0 <= offset < len`. Gated like `addr_of`
+ * (`unsafe` + `cap phys.mem`); freestanding-only like every other
+ * physical-address primitive.
+ */
+struct PtrOfExpr
+{
+    // The target expression: a bare array binding name (a freestanding-local
+    // `let` or a module-level `static`). The type checker requires it to
+    // resolve to a fixed-size Array binding with a supported element kind;
+    // indexed elements, scalars, borrowed slices and Box arrays are rejected.
+    std::unique_ptr<Expr> target;
+};
+
+/**
+ * @brief Checked pointer read: `ptr_read(p)` (issue #340).
+ *
+ * Reads one element through a `Ptr<T>` value. The verifier must prove
+ * `0 <= offset < len` for the pointer's (object, offset) provenance; an
+ * unprovable or violated bound is a span-precise error. Lowers to the same
+ * opaque volatile load the runtime phys reads use.
+ */
+struct PtrReadExpr
+{
+    // The pointer expression: a `Ptr<T>`-typed value (name, `ptr_of`, or
+    // `+`/`-` offset chain over one). The type checker requires `Ptr<T>`;
+    // anything else is rejected.
+    std::unique_ptr<Expr> base;
+};
+
+/**
+ * @brief Explicit trusted raw-address conversion: `ptr_addr(p)` (issue #340).
+ *
+ * Returns the numeric address of a `Ptr<T>` value as a plain trusted `Int`,
+ * exactly like `addr_of`'s result: provenance is erased and the value can
+ * feed ordinary `Int` arithmetic or `phys_read_*`/`phys_write_*` (which
+ * then stay trusted, as before). There is no `Int`-to-`Ptr` conversion, so
+ * provenance can never be reconstructed from the integer.
+ */
+struct PtrAddrExpr
+{
+    // The pointer expression, as for `PtrReadExpr`.
+    std::unique_ptr<Expr> base;
+};
+
+/** @brief True if `name` is a checked-pointer builtin (`ptr_of`,
+ * `ptr_read`, `ptr_addr`; issue #340).
+ *
+ * Single source of truth for the checked-pointer builtin surface,
+ * shared by parser, resolver, the type checker, verifier, codegen and
+ * VM emitter.
+ */
+[[nodiscard]] inline bool is_ptr_builtin_name(std::string_view name)
+{
+    return name == "ptr_of" || name == "ptr_read" || name == "ptr_addr";
+}
+
 /** @brief True if `name` is a Box builtin (`box_ok`/`box_free`, issue
  * #351). */
 [[nodiscard]] inline bool is_box_builtin_name(std::string_view name)
@@ -417,7 +481,7 @@ struct Expr
                  ScopedNameExpr, StructLiteralExpr, PhysExpr,
                  PhysReadExpr, PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr,
                  RuntimePhysWriteExpr, AddrOfExpr, IndexExpr, ArrayLiteralExpr,
-                 RefArgExpr, BoxNewExpr>
+                 RefArgExpr, BoxNewExpr, PtrOfExpr, PtrReadExpr, PtrAddrExpr>
         node;
 };
 

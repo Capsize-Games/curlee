@@ -135,8 +135,41 @@ rebindings, ghost snapshots, or `Int`-returning calls; `U64` copies keep it.
 Unprovable and provably-violated accesses fail with a span-precise
 `physical memory read/write out of bounds for '<array>'` diagnostic.
 Executable correspondence for the emitted raw volatile access stays trusted
-([issue #343](https://github.com/w4ffl35/curlee/issues/343)); a general
-`Ptr<T>` with comparison/difference, loans, and escape remains future work
+([issue #343](https://github.com/w4ffl35/curlee/issues/343)).
+
+## Checked pointers (issue #340, first fragment)
+
+`addr_of` stays a trusted opaque `Int` and never silently acquires the
+checked guarantee. The checked spelling is a distinct `Ptr<T>` type:
+
+- Construction: `ptr_of(arr)` for a fixed-size array binding with
+  `U8`/`U16`/`U32`/`U64`/`Int` elements, inside `unsafe` with
+  `cap phys.mem` (freestanding-only, like every physical-address
+  primitive). Borrowed slices, `Box` arrays, and other element kinds are
+  rejected.
+- Offset arithmetic in element units: `p + k`, `p - k`, `k + p` form a new
+  pointer after proving `0 <= off <= len` (one-past is a valid pointer
+  value, never a valid read). `*`, `/`, bitwise ops, ordering, and mixing
+  with non-`Int` scalars are hard type errors.
+- Checked reads: `ptr_read(p)` proves `0 <= off < len` and emits the same
+  volatile element-sized load the runtime phys reads use.
+- Identity: `p == q` / `p != q` and the element-count difference `p - q`
+  require the same object; cross-object use is a span-precise error even
+  when two native addresses happen to be adjacent.
+- Explicit escape hatch: `ptr_addr(p)` converts to a plain trusted `Int`
+  (usable for PFN arithmetic and `phys_read_*`, which stay trusted, as
+  before). There is no `Int`-to-`Ptr` conversion, so provenance can never
+  be reconstructed from the integer.
+- Noescape: `Ptr<T>` cannot appear in struct fields, enum payloads,
+  statics, globals, parameters, returns, or ghost snapshots, and a use
+  after the owner's scope has exited is rejected (block-local owners are
+  tracked through the single-post-state block join, which propagates the
+  post-block pointer). Control-flow joins and loop back-edges erase
+  provenance — re-derive the pointer below them; loop bodies re-derive
+  from the owner each iteration.
+
+Loans into `Box`, cross-function borrows, stored or returned pointers,
+pointer writes, and arbitrary native import remain future work
 ([issue #340](https://github.com/w4ffl35/curlee/issues/340)).
 
 ## Fixtures
@@ -152,6 +185,16 @@ Executable correspondence for the emitted raw volatile access stays trusted
   `check_ptr_provenance_oob_read` / `check_ptr_provenance_oob_write`
   (negative — constant out-of-bounds; the write names the shadowing-local
   object), `check_ptr_provenance_unproved` (negative — symbolic offset).
+  Checked pointers (issue #340, first fragment): `check_ptr_ok` (positive —
+  offsets, one-past formation, comparison, difference, `ptr_addr` erasure,
+  aliasing, block propagation, shadowing), `check_ptr_oob_read` /
+  `check_ptr_oob_arith` / `check_ptr_unproved` (negative — read, formation,
+  symbolic offset), `check_ptr_cross_object` (negative — comparison and
+  difference across objects), `check_ptr_scope_escape` (negative — use
+  after the owner's scope exits), `check_ptr_join_forget` (negative —
+  use after an `if` join without re-deriving) and
+  `tests/contracts/ptr/` (fragment-boundary diagnostics, fuel pricing,
+  equivalence exclusion).
 - Codegen: `tests/codegen/addr_of.curlee` + `shadow_arrays.curlee` (nested
   shadowed arrays emit valid scoped C) + `.expected` + freestanding
   compile-smoke.

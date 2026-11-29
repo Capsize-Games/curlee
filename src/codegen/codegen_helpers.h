@@ -232,4 +232,29 @@ inline std::string_view c_type_for_phys_element(std::string_view element_kind)
     return std::string_view("uint32_t");
 }
 
+// Element C type for a `Ptr<T>` value (issue #340): the fragment admits
+// U8/U16/U32/U64/Int (enforced by the type checker), so the final arm is
+// Int's `int64_t` — total by construction, no fallback branch.
+inline std::string_view c_type_for_ptr_element(curlee::types::TypeKind kind)
+{
+    using curlee::types::TypeKind;
+    if (kind == TypeKind::U8)
+    {
+        return std::string_view("uint8_t");
+    }
+    if (kind == TypeKind::U16)
+    {
+        return std::string_view("uint16_t");
+    }
+    if (kind == TypeKind::U32)
+    {
+        return std::string_view("uint32_t");
+    }
+    if (kind == TypeKind::U64)
+    {
+        return std::string_view("uint64_t");
+    }
+    return std::string_view("int64_t");
+}
+
 } // namespace curlee::codegen::codegen_detail

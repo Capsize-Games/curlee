@@ -1,0 +1,22 @@
+// Issue #340: `Ptr<T>` noescape boundary diagnostics (declarations).
+//
+// Checked pointers cannot escape into aggregates or globals: every
+// declaration below violates exactly one rule, and `curlee check`
+// reports all three.
+// expect: fail
+// error: Ptr<T> cannot be stored in a struct field
+// error: Ptr<T> cannot be stored in an enum payload
+// error: Ptr<T> cannot be stored in a global or static
+
+struct HasPtr {
+  p: Ptr<U8>;
+}
+
+enum WithPtr {
+  A(Ptr<U8>);
+  B;
+}
+
+static gbuf: [U8; 4] = [0; 4];
+
+static gptr: Ptr<U8> = ptr_of(gbuf);

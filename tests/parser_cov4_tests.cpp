@@ -200,6 +200,29 @@ static void check_dumper_expr_forms_p1()
     }
 }
 
+static void check_dumper_expr_forms_ptr()
+{
+    const std::string src = "fn f(pm: cap phys.mem) -> Int {\n"
+                            "  unsafe {\n"
+                            "    let q: [U8; 4] = [0; 4];\n"
+                            "    let p: Ptr<U8> = ptr_of(q);\n"
+                            "    let v: U8 = ptr_read(p + 1);\n"
+                            "    let raw: Int = ptr_addr(p);\n"
+                            "    return v;\n"
+                            "  }\n"
+                            "}\n"
+                            "fn main() -> Int {\n"
+                            "}\n";
+    const auto prog = parse_ok(src, "checked-pointer builtins");
+    const std::string dumped = curlee::parser::dump(prog);
+    if (dumped.find("ptr_of(q)") == std::string::npos ||
+        dumped.find("ptr_read((p plus 1))") == std::string::npos ||
+        dumped.find("ptr_addr(p)") == std::string::npos)
+    {
+        fail("dump missing the checked-pointer forms");
+    }
+}
+
 static void check_dumper_expr_forms_p2()
 {
     const std::string mixed_src = "fn f(n: Int) -> Int "
@@ -297,6 +320,7 @@ int main()
     check_dumper_expr_forms_p1();
     check_dumper_expr_forms_p2();
     check_dumper_expr_forms_p3();
+    check_dumper_expr_forms_ptr();
     std::cout << "parser_cov4_tests: all passed\n";
     return 0;
 }

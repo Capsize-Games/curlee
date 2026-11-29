@@ -629,6 +629,27 @@ const curlee::parser::Expr* find_expr_at(const curlee::parser::Expr& expr, std::
             best = find_expr_at(*addr_of->target, offset, best);
         }
     }
+    else if (const auto* ptr_of = std::get_if<curlee::parser::PtrOfExpr>(&expr.node))
+    {
+        if (ptr_of->target)
+        {
+            best = find_expr_at(*ptr_of->target, offset, best);
+        }
+    }
+    else if (const auto* ptr_read = std::get_if<curlee::parser::PtrReadExpr>(&expr.node))
+    {
+        if (ptr_read->base)
+        {
+            best = find_expr_at(*ptr_read->base, offset, best);
+        }
+    }
+    else if (const auto* ptr_addr = std::get_if<curlee::parser::PtrAddrExpr>(&expr.node))
+    {
+        if (ptr_addr->base)
+        {
+            best = find_expr_at(*ptr_addr->base, offset, best);
+        }
+    }
     else if (const auto* group = std::get_if<curlee::parser::GroupExpr>(&expr.node))
     {
         if (group->inner)
@@ -760,6 +781,27 @@ const curlee::parser::Expr* find_call_expr_at(const curlee::parser::Expr& expr, 
         if (addr_of->target)
         {
             best = find_call_expr_at(*addr_of->target, offset, best);
+        }
+    }
+    else if (const auto* ptr_of = std::get_if<curlee::parser::PtrOfExpr>(&expr.node))
+    {
+        if (ptr_of->target)
+        {
+            best = find_call_expr_at(*ptr_of->target, offset, best);
+        }
+    }
+    else if (const auto* ptr_read = std::get_if<curlee::parser::PtrReadExpr>(&expr.node))
+    {
+        if (ptr_read->base)
+        {
+            best = find_call_expr_at(*ptr_read->base, offset, best);
+        }
+    }
+    else if (const auto* ptr_addr = std::get_if<curlee::parser::PtrAddrExpr>(&expr.node))
+    {
+        if (ptr_addr->base)
+        {
+            best = find_call_expr_at(*ptr_addr->base, offset, best);
         }
     }
     else if (const auto* group = std::get_if<curlee::parser::GroupExpr>(&expr.node))

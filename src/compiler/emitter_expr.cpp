@@ -75,9 +75,10 @@ namespace curlee::compiler
     // TypeInfo (unit tests) fallback recognises float
     // literal, or unary/binary/grouping expr from one;
     // float *name* only recognised via TypeInfo.
-    // GCOVR_EXCL_START: dead visit arms (searched): AddrOf/ArrayLiteral/
-    // Phys/PhysRead/PhysWrite/PortIO/RuntimePhysRead/RuntimePhysWrite
-    // operands always push a diagnostic in emit_expr_node, and both
+    // GCOVR_EXCL_START: dead visit arms (searched): AddrOf/PtrOf/PtrRead/
+    // PtrAddr/ArrayLiteral/Phys/PhysRead/PhysWrite/PortIO/RuntimePhysRead/
+    // RuntimePhysWrite operands always push a diagnostic in emit_expr_node,
+    // and both
     // callers (Unary Minus, Binary float check) emit operands and
     // return on diagnostics before calling is_float_expr, so those
     // eight instantiations have no reachable caller.

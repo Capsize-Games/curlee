@@ -290,6 +290,9 @@ class Emitter
     void emit_expr_node(const curlee::parser::RuntimePhysWriteExpr&,
         Span span);
     void emit_expr_node(const curlee::parser::AddrOfExpr&, Span span);
+    void emit_expr_node(const curlee::parser::PtrOfExpr&, Span span);
+    void emit_expr_node(const curlee::parser::PtrReadExpr&, Span span);
+    void emit_expr_node(const curlee::parser::PtrAddrExpr&, Span span);
     void emit_expr_node(const curlee::parser::RefArgExpr& expr, Span span);
     void emit_expr_node(const curlee::parser::BoxNewExpr& expr, Span span);
     bool try_emit_box_call(std::string_view callee, const CallExpr& expr,

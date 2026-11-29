@@ -1,0 +1,210 @@
+// Issue #340: `Ptr<T>` fragment boundary diagnostics (bodies).
+//
+// Every function below violates exactly one fragment rule. `curlee check`
+// reports each diagnostic.
+// expect: fail
+// error: Ptr requires an element type argument
+// error: unsupported Ptr element kind 'Foo'
+// error: unsupported Ptr element kind 'F32'
+// error: checked pointer construction requires an unsafe block
+// error: ptr_of expects a fixed-size array binding, got 'x' of type Int
+// error: ptr_of expects a fixed-size array binding (e.g. ptr_of(rx_buf)), not an element or expression
+// error: ptr_of does not support borrowed arrays
+// error: not available until its initializer completes
+// error: ptr_of element kind 'F32' is not supported
+// error: ptr_read expects a Ptr<T> value, got Int
+// error: ptr_addr expects a Ptr<T> value, got Int
+// error: pointer '+' requires Ptr<T> and Int
+// error: pointer '-' requires Ptr<T> minus Int, or the difference of two Ptr<T> values
+// error: pointer comparison (==, !=) requires two Ptr<T> values
+// error: pointers support only '+', '-', '==' and '!='
+// error: Ptr<T> is not supported as a ghost snapshot
+// error: read() can only be called on a Phys<T> value
+// error: type mismatch in let: expected Ptr, got Int
+
+fn t_missing_arg(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr = ptr_of(q);
+    return ptr_addr(p);
+  }
+}
+
+fn t_bad_kind_foo(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<Foo> = ptr_of(q);
+    return ptr_addr(p);
+  }
+}
+
+fn t_bad_kind_f32(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<F32> = ptr_of(q);
+    return ptr_addr(p);
+  }
+}
+
+fn t_outside_unsafe(pm: cap phys.mem) -> Int {
+  let q: [U8; 4] = [0; 4];
+  let p: Ptr<U8> = ptr_of(q);
+  return 0;
+}
+
+fn t_scalar_target(pm: cap phys.mem) -> Int {
+  unsafe {
+    let x: Int = 5;
+    let p: Ptr<U8> = ptr_of(x);
+    return ptr_addr(p);
+  }
+}
+
+fn t_element_target(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q[0]);
+    return ptr_addr(p);
+  }
+}
+
+fn t_slice_target(a: &[U8; 4], pm: cap phys.mem) -> Int {
+  unsafe {
+    let p: Ptr<U8> = ptr_of(a);
+    return ptr_addr(p);
+  }
+}
+
+fn t_init_target(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [Int; 1] = [ptr_addr(ptr_of(q)); 1];
+    return q[0];
+  }
+}
+
+fn t_float_target(pm: cap phys.mem) -> Int {
+  unsafe {
+    let f: [F32; 2] = [0.0; 2];
+    let p: Ptr<U8> = ptr_of(f);
+    return 0;
+  }
+}
+
+fn t_read_int(pm: cap phys.mem) -> Int {
+  unsafe {
+    let v: Int = ptr_read(5);
+    return v;
+  }
+}
+
+fn t_addr_int(pm: cap phys.mem) -> Int {
+  unsafe {
+    let v: Int = ptr_addr(5);
+    return v;
+  }
+}
+
+fn t_plus_ptr(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    let r: Ptr<U8> = p + p;
+    return ptr_addr(r);
+  }
+}
+
+fn t_minus_int(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    let d: Int = 1 - p;
+    return d;
+  }
+}
+
+fn t_eq_int(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    if (p == 1) {
+      return 1;
+    }
+    return 0;
+  }
+}
+
+fn t_int_eq(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    if (1 == p) {
+      return 1;
+    }
+    return 0;
+  }
+}
+
+fn t_star(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    let r: Ptr<U8> = p * p;
+    return ptr_addr(r);
+  }
+}
+
+fn t_lt(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    if (p < p) {
+      return 1;
+    }
+    return 0;
+  }
+}
+
+fn t_ghost(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    ghost let g: Ptr<U8> = ptr_of(q);
+    return 0;
+  }
+}
+
+fn t_method_read(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    let v: U8 = p.read();
+    return v;
+  }
+}
+
+fn t_let_mismatch(pm: cap phys.mem) -> Int {
+  unsafe {
+    let p: Ptr<U8> = 5;
+    return ptr_addr(p);
+  }
+}
+
+fn t_read_bad_base(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    let v: U8 = ptr_read(p + p);
+    return v;
+  }
+}
+
+fn t_addr_bad_base(pm: cap phys.mem) -> Int {
+  unsafe {
+    let q: [U8; 4] = [0; 4];
+    let p: Ptr<U8> = ptr_of(q);
+    return ptr_addr(p + p);
+  }
+}
+
+fn main(pm: cap phys.mem) -> Int {
+  return 0;
+}

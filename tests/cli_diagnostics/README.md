@@ -27,6 +27,10 @@ These are intentionally separate from `tests/diagnostics/` (renderer unit tests)
   `check_addr_of_shadow_scoped.golden` (empty on success) asserts shadowing does not leak
   across scopes and `check_addr_of_shadow_honest.golden` (empty on success) asserts the
   honest shadowing pattern checks cleanly.
+- Checked pointers (issue #340, first fragment): `check_ptr_oob_read.golden` covers
+  the out-of-bounds read rejection, `check_ptr_cross_object.golden` the cross-object
+  comparison/difference rejection, and `check_ptr_scope_escape.golden` the use-after-
+  scope-exit rejection.
 - Runtime-address physical memory reads (issue #279): `check_phys_read_runtime.golden`
   (empty on success) covers the mb2.c multiboot2 tag walk (runtime base + mutable byte
   cursor, opaque reads); `check_phys_read_runtime_addr.golden` covers the non-integer

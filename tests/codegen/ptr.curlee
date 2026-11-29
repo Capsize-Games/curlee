@@ -1,0 +1,40 @@
+// Checked pointers (issue #340): `ptr_of` emits the storage address as
+// `int64_t` (like `addr_of`); `ptr_read` emits a volatile element-sized
+// load; offset arithmetic scales through the element C type; difference
+// yields an element count; `ptr_addr` reuses the address text.
+static sbuf: [U8; 16] = [0; 16];
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let p: Ptr<U8> = ptr_of(sbuf);
+    let a: U8 = ptr_read(p);
+    let b: U8 = ptr_read(p + 15);
+    let q: Ptr<U8> = p + 1;
+    let r: Ptr<U8> = 1 + p;
+    let m: Ptr<U8> = (p + 5) - 1;
+    let back: U8 = ptr_read(q);
+    let also: U8 = ptr_read(r);
+    let mb: U8 = ptr_read(m);
+    let d: Int = (p + 15) - p;
+    let raw: Int = ptr_addr(p);
+    let words: [U32; 4] = [0; 4];
+    let w: Ptr<U32> = ptr_of(words);
+    let last: U32 = ptr_read(w + 3);
+    let wide: [U64; 2] = [0; 2];
+    let g: Ptr<U64> = ptr_of(wide);
+    let gv: U64 = ptr_read(g + 1);
+    let cells: [U16; 4] = [0; 4];
+    let u: Ptr<U16> = ptr_of(cells);
+    let uv: U16 = ptr_read(u + 3);
+    let nums: [Int; 2] = [0; 2];
+    let n: Ptr<Int> = ptr_of(nums);
+    let nv: Int = ptr_read(n + 1);
+    ptr_read(p + 2);
+    let zero64: U64 = 0;
+    if (a == 0 && b == 0 && back == 0 && also == 0 && mb == 0 && d == 15 &&
+        last == 0 && gv == zero64 && uv == 0 && nv == 0 && raw == raw) {
+      return 0;
+    }
+    return 1;
+  }
+}

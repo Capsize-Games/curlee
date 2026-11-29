@@ -990,7 +990,7 @@ int main(int argc, char** argv) {
           "while_loop_unit", "multi_function", "extern_fn", "assign", "bitwise",
           "io_port", "io_port_runtime", "unsigned_widen", "u64_widen", "array",
           "phys_read_runtime", "phys_write_runtime", "static_state", "addr_of",
-          "shadow_arrays", "extern_static", "float", "ingest_u8_16",
+          "shadow_arrays", "extern_static", "float", "ingest_u8_16", "ptr",
           "else_if_chain", "else_if_chain_nested",
           "for_loop", "for_loop_nested",
           "for_continue", "while_continue_ok",

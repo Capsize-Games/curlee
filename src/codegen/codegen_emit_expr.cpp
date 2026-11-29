@@ -131,11 +131,68 @@ namespace curlee::codegen
             return "0";
         }
 
+        // Checked-pointer arithmetic (issue #340): pointers lower to
+        // `int64_t` addresses, so an element offset scales through the
+        // element C type. Difference yields an element count; identity
+        // compares addresses directly (same object by proof). Type
+        // information names the pointer operand; without it the emitter
+        // cannot scale and fails closed for a pointer shape, while
+        // ordinary arithmetic is unaffected.
+        bool ptr_lhs = false;
+        bool ptr_rhs = false;
+        std::string ptr_c_type;
+        if (type_info_ != nullptr)
+        {
+            if (const auto lhs_t = type_info_->type_of(expr.lhs->id);
+                lhs_t.has_value() && lhs_t->kind == curlee::types::TypeKind::Ptr)
+            {
+                ptr_lhs = true;
+                ptr_c_type = std::string(c_type_for_ptr_element(
+                    lhs_t->element_kind.value_or(curlee::types::TypeKind::U8)));
+            }
+            if (const auto rhs_t = type_info_->type_of(expr.rhs->id);
+                rhs_t.has_value() && rhs_t->kind == curlee::types::TypeKind::Ptr)
+            {
+                ptr_rhs = true;
+                ptr_c_type = std::string(c_type_for_ptr_element(
+                    rhs_t->element_kind.value_or(curlee::types::TypeKind::U8)));
+            }
+        }
+
         switch (expr.op)
         {
         case TokenKind::Plus:
+            if (ptr_lhs || ptr_rhs)
+            {
+                // `p + k` and `k + p` (the only type-checked shapes with a
+                // `Ptr` operand): scale the integer side by the element
+                // type through C pointer arithmetic, then back to an
+                // address word.
+                if (ptr_lhs)
+                {
+                    return "((int64_t)(uintptr_t)(((const " + ptr_c_type +
+                           "*)(uintptr_t)(" + lhs + ")) + (" + rhs + ")))";
+                }
+                return "((int64_t)(uintptr_t)(((const " + ptr_c_type +
+                       "*)(uintptr_t)(" + rhs + ")) + (" + lhs + ")))";
+            }
             return "(" + lhs + " + " + rhs + ")";
         case TokenKind::Minus:
+            if (ptr_lhs || ptr_rhs)
+            {
+                // `p - k` scales like `+`; `p - q` is the element-count
+                // difference (a bare `Int - Ptr` is rejected by the type
+                // checker, so a pointer on the right always meets one on
+                // the left here).
+                if (ptr_rhs)
+                {
+                    return "((int64_t)(((const " + ptr_c_type +
+                           "*)(uintptr_t)(" + lhs + ")) - ((const " + ptr_c_type +
+                           "*)(uintptr_t)(" + rhs + "))))";
+                }
+                return "((int64_t)(uintptr_t)(((const " + ptr_c_type +
+                       "*)(uintptr_t)(" + lhs + ")) - (" + rhs + ")))";
+            }
             return "(" + lhs + " - " + rhs + ")";
         case TokenKind::Star:
             return "(" + lhs + " * " + rhs + ")";

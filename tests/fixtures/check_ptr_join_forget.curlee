@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340: joins erase pointer provenance (bad path).
+//
+// A pointer assigned on either side of an `if` (or in a loop body) may
+// denote a different object on each path, so no single (object, offset)
+// describes it after the join. Every later use must fail closed with a
+// "re-derive" diagnostic instead of checking against the stale object.
+// Re-deriving below the join verifies cleanly.
+
+fn main(pm: cap phys.mem, c: Bool) -> Int {
+  unsafe {
+    let a: [U8; 16] = [0; 16];
+    let b: [U8; 16] = [0; 16];
+    let p: Ptr<U8> = ptr_of(a);
+    if (c) {
+      p = ptr_of(b);
+    }
+    // All three uses see the erased join state and fail closed.
+    let v: U8 = ptr_read(p);
+    let same: Bool = p == ptr_of(a);
+    let moved: Ptr<U8> = p + 1;
+    // Re-deriving below the join restores provenance.
+    p = ptr_of(a);
+    let ok: U8 = ptr_read(p);
+    if (v == 0 && !same && ok == 0 && ptr_read(moved) == 0) {
+      return 0;
+    }
+    return 1;
+  }
+}

@@ -1,0 +1,27 @@
+// Issue #340: fuel pricing for checked pointers (happy path).
+//
+// The cost model prices `ptr_of` as one address instruction, `ptr_read`
+// as its address cost plus one load, and `ptr_addr` as its base's cost.
+// A generous bound verifies; the call arguments below also drive the
+// cost-model lowering callback (bounds diagnostics stay silent there and
+// are reported by the real check).
+// expect: pass
+
+fn helper(x: Int) -> Int [ fuel 5; ] {
+  return x + 1;
+}
+
+fn main(pm: cap phys.mem) -> Int [ fuel 100; ] {
+  unsafe {
+    let q: [U8; 16] = [0; 16];
+    let p: Ptr<U8> = ptr_of(q);
+    let v: U8 = ptr_read(p + 2);
+    let w: Int = helper(ptr_addr(p));
+    let r: Ptr<U8> = p + 3;
+    let back: U8 = ptr_read(r);
+    if (v == 0 && back == 0 && w == helper(ptr_addr(p + 1))) {
+      return 0;
+    }
+    return 1;
+  }
+}

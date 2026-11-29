@@ -59,6 +59,9 @@ using curlee::parser::StructLiteralExpr;
 using curlee::parser::PhysReadExpr;
 using curlee::parser::PhysWriteExpr;
 using curlee::parser::PortIOExpr;
+using curlee::parser::PtrAddrExpr;
+using curlee::parser::PtrOfExpr;
+using curlee::parser::PtrReadExpr;
 using curlee::parser::RefArgExpr;
 using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
@@ -400,6 +403,16 @@ class Checker
                                  cap_direct_struct_field_message());
                     continue;
                 }
+                if (ft->kind == TypeKind::Ptr)
+                {
+                    // Provenance (issue #340): a struct field would hide a
+                    // checked pointer from the noescape analysis, so the
+                    // fragment rejects it here rather than tracking it
+                    // unsoundly.
+                    error_at(field.type.span, "Ptr<T> cannot be stored in a struct field "
+                                              "(checked pointers cannot escape into aggregates)");
+                    continue;
+                }
                 info.fields.emplace(field.name, *ft);
             }
             it->second = std::move(info);
@@ -450,6 +463,16 @@ class Checker
                             error_at(v.payload->span,
                                      type_check_detail::
                                          cap_direct_enum_payload_message());
+                            continue;
+                        }
+                        if (pt->kind == TypeKind::Ptr)
+                        {
+                            // Provenance (issue #340): as for struct
+                            // fields, a payload must not hide a checked
+                            // pointer from the noescape analysis.
+                            error_at(v.payload->span,
+                                     "Ptr<T> cannot be stored in an enum payload "
+                                     "(checked pointers cannot escape into aggregates)");
                             continue;
                         }
                         vi.payload = *pt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
@@ -538,6 +561,12 @@ class Checker
             if (declared->kind == TypeKind::Box)
             {
                 error_at(g.type.span, "Box<[T]> cannot be stored in a global or static");
+                continue;
+            }
+            if (declared->kind == TypeKind::Ptr)
+            {
+                error_at(g.type.span, "Ptr<T> cannot be stored in a global or static "
+                                      "(checked pointers cannot escape their function)");
                 continue;
             }
 
@@ -966,6 +995,31 @@ class Checker
                         .element_name = elem};
         }
 
+        // Checked pointer into a Curlee-owned fixed-size array: `Ptr<T>`
+        // (issue #340). The fragment supports the scalar element kinds
+        // U8/U16/U32/U64/Int (the Box scalar fragment); floats, structs and
+        // anything else are rejected here so no unmodellable element kind
+        // reaches the verifier.
+        if (name.name == "Ptr")
+        {
+            if (!name.type_arg.has_value())
+            {
+                error_at(name.span, "Ptr requires an element type argument (Ptr<U8|U16|U32|U64|Int>)");
+                return std::nullopt;
+            }
+            const std::string_view elem = *name.type_arg;
+            const auto elem_type = core_type_from_name(elem);
+            if (!elem_type.has_value() ||
+                !is_box_element_kind(elem_type->kind))
+            {
+                error_at(name.span, "unsupported Ptr element kind '" + std::string(elem) +
+                                        "' (expected U8, U16, U32, U64 or Int)");
+                return std::nullopt;
+            }
+            return Type{.kind = TypeKind::Ptr, .name = "Ptr", .element_kind = elem_type->kind,
+                        .element_name = elem};
+        }
+
         // Hosted vector handle: `Vec` / `Vec<T>`. The `__vec_*` builtins
         // produce and consume this type, and the stdlib wrappers name it in
         // signatures, so it must resolve here like `Phys<T>` does. A bare
@@ -1108,6 +1162,16 @@ class Checker
         {
             return std::nullopt;
         }
+        // Provenance (issue #340): a returned pointer would escape its
+        // function, and the fragment has no cross-function loan model, so
+        // checked pointers cannot be return types. Checked nonescaping
+        // borrow signatures are future work.
+        if (ret->kind == TypeKind::Ptr)
+        {
+            error_at(f.return_type->span, "Ptr<T> cannot be a function return type "
+                                          "(checked pointers cannot escape their function)");
+            return std::nullopt;
+        }
 
         FunctionType sig;
         sig.result = *ret;
@@ -1127,6 +1191,15 @@ class Checker
             auto pt = type_from_ast(p.type);
             if (!pt.has_value())
             {
+                return std::nullopt;
+            }
+            // Provenance (issue #340): parameters cannot borrow pointers
+            // yet; a Ptr parameter would smuggle a loan across the call
+            // boundary with no analysis to discharge it.
+            if (pt->kind == TypeKind::Ptr)
+            {
+                error_at(p.type.span, "Ptr<T> cannot be a function parameter type "
+                                      "(checked pointer borrowing is not supported yet)");
                 return std::nullopt;
             }
             sig.params.push_back(*pt);
@@ -2866,6 +2939,24 @@ class Checker
                 {
                     if (node.target != nullptr) box_walk_expr(*node.target, false, false);
                 }
+                else if constexpr (std::is_same_v<Node, PtrOfExpr>)
+                {
+                    // Checked-pointer children can only name arrays or other
+                    // pointers (the type checker rejects Box and anything
+                    // else), but the walk still descends so a future
+                    // move-position rule sees the same shape as `addr_of`.
+                    // The null arms are defensive; the forged-AST probe in
+                    // types_extra_cov9 drives them.
+                    if (node.target != nullptr) box_walk_expr(*node.target, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, PtrReadExpr>)
+                {
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
+                }
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                {
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
+                }
             },
             cur->node);
     }
@@ -3516,6 +3607,14 @@ class Checker
             declared = type_from_ast(*s.type); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             if (!declared.has_value())
             {
+                return;
+            }
+            // Provenance (issue #340): a snapshot would hide a checked
+            // pointer from the noescape analysis.
+            if (declared->kind == TypeKind::Ptr)
+            {
+                error_at(stmt_span, "Ptr<T> is not supported as a ghost snapshot "
+                                    "(checked pointers cannot escape into snapshots)");
                 return;
             }
         }
@@ -4802,6 +4901,14 @@ class Checker
 
         using curlee::lexer::TokenKind;
 
+        // Checked pointers (issue #340): any `Ptr<T>` operand routes to the
+        // pointer operator table (offsets, difference, identity); nothing
+        // below models provenance, so a `Ptr` must never reach it.
+        if (lhs->kind == TypeKind::Ptr || rhs->kind == TypeKind::Ptr)
+        {
+            return check_ptr_binary(e.op, *lhs, *rhs, span);
+        }
+
         // float (#305 §5.2): F32/F64 takes float arm
         // takes the float arm; `&&`/`||` keep the Bool-only rule below.
         if ((is_float_kind(lhs->kind) || is_float_kind(rhs->kind)) && e.op != TokenKind::AndAnd &&
@@ -5120,6 +5227,30 @@ class Checker
                     if (node.target != nullptr)
                     {
                         collect_direct_array_names(*node.target, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, PtrOfExpr>)
+                {
+                    // A `ptr_of(static_q)` names a global array exactly like
+                    // `addr_of` does, so the Rule B aliasing scan descends
+                    // the same way (null arms defensive; forged-AST probe).
+                    if (node.target != nullptr)
+                    {
+                        collect_direct_array_names(*node.target, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, PtrReadExpr>)
+                {
+                    if (node.base != nullptr)
+                    {
+                        collect_direct_array_names(*node.base, out);
+                    }
+                }
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                {
+                    if (node.base != nullptr)
+                    {
+                        collect_direct_array_names(*node.base, out);
                     }
                 }
                 // Phantom: arm body at line 2393 executes
@@ -6528,6 +6659,187 @@ class Checker
         // descriptor U64 `addr` reachable via Int->U64
         // widening (issue #277).
         return Type{.kind = TypeKind::Int};
+    }
+
+    [[nodiscard]] std::optional<Type> check_expr_node(const PtrOfExpr& e, Span span)
+    {
+        // Construction gates mirror `addr_of`: only inside `unsafe`, and the
+        // caller asserts via `cap phys.mem` that it hands the address to a
+        // device that may DMA into it. Unlike `addr_of` the result keeps its
+        // provenance: a `Ptr<T>` the verifier tracks through offset
+        // arithmetic (issue #340).
+        if (unsafe_depth_ == 0)
+        {
+            error_at(span, "checked pointer construction requires an unsafe block");
+            return std::nullopt;
+        }
+        require_capability("phys.mem", span);
+
+        // The target must be a plain array binding name (unlike `addr_of`,
+        // only scalar-element arrays qualify: the verifier models elements,
+        // not bytes, so struct/float elements, borrowed slices and Box
+        // arrays are rejected here rather than tracked unsoundly).
+        if (e.target == nullptr)
+        {
+            return std::nullopt;
+        }
+        const Expr* target = e.target.get();
+        while (const auto* g = std::get_if<GroupExpr>(&target->node))
+        {
+            target = g->inner.get();
+        }
+        const auto* target_name = std::get_if<NameExpr>(&target->node);
+        if (target_name == nullptr)
+        {
+            error_at(span, "ptr_of expects a fixed-size array binding "
+                           "(e.g. ptr_of(rx_buf)), not an element or expression");
+            return std::nullopt;
+        }
+        const auto target_t = lookup_var(target_name->name);
+        if (!target_t.has_value())
+        {
+            error_at(span, "unknown name '" + std::string(target_name->name) + "'");
+            return std::nullopt;
+        }
+        if (target_t->kind != TypeKind::Array)
+        {
+            error_at(span, "ptr_of expects a fixed-size array binding, got '" +
+                               std::string(target_name->name) + "' of type " +
+                               std::string(to_string(*target_t)));
+            return std::nullopt;
+        }
+        // Borrowed arrays (`&[T; N]` / `&mut [T; N]` / `&[T]` parameters)
+        // are always by-reference (is_ref); is_slice only refines the
+        // length-symbolic case, so testing is_ref covers every borrow.
+        if (target_t->is_ref)
+        {
+            error_at(span, "ptr_of does not support borrowed arrays "
+                           "(checked loans across calls are future work, issue #339)");
+            return std::nullopt;
+        }
+        if (initializing_arrays_.contains(target_name->name))
+        {
+            error_at(span, "array '" + std::string(target_name->name) +
+                               "' is not available until its initializer completes");
+            return std::nullopt;
+        }
+        // Fixed-size arrays always carry an element kind (set when the
+        // `[T; N]` annotation resolves); the fallback names an unsupported
+        // kind so a missing one fails closed with the same diagnostic.
+        const auto elem_kind = target_t->element_kind.value_or(TypeKind::Struct);
+        if (!is_box_element_kind(elem_kind))
+        {
+            error_at(span, "ptr_of element kind '" +
+                               std::string(to_string(elem_kind)) +
+                               "' is not supported (expected U8, U16, U32, U64 or Int)");
+            return std::nullopt;
+        }
+        return Type{.kind = TypeKind::Ptr, .name = "Ptr", .element_kind = elem_kind,
+                    .element_name = target_t->element_name};
+    }
+
+    [[nodiscard]] std::optional<Type> check_expr_node(const PtrReadExpr& e, Span span)
+    {
+        // A checked read needs no gate of its own: construction (`ptr_of`),
+        // arithmetic and the noescape rules already confine the value, and
+        // the verifier discharges `0 <= offset < len` at this node.
+        if (e.base == nullptr)
+        {
+            return std::nullopt;
+        }
+        const auto base_t = check_expr(*e.base);
+        if (!base_t.has_value())
+        {
+            return std::nullopt;
+        }
+        if (base_t->kind != TypeKind::Ptr)
+        {
+            error_at(span, "ptr_read expects a Ptr<T> value, got " +
+                               std::string(to_display_string(*base_t)));
+            return std::nullopt;
+        }
+        return Type{.kind = *base_t->element_kind, .name = base_t->element_name};
+    }
+
+    [[nodiscard]] std::optional<Type> check_expr_node(const PtrAddrExpr& e, Span span)
+    {
+        // The explicit trusted conversion: any `Ptr<T>` yields its numeric
+        // address as a plain `Int`, exactly like `addr_of`'s result. The
+        // value is verifier-opaque from here on (provenance erased); there
+        // is no `Int`-to-`Ptr` conversion, so provenance can never be
+        // reconstructed from the integer (issue #340).
+        if (e.base == nullptr)
+        {
+            return std::nullopt;
+        }
+        const auto base_t = check_expr(*e.base);
+        if (!base_t.has_value())
+        {
+            return std::nullopt;
+        }
+        if (base_t->kind != TypeKind::Ptr)
+        {
+            error_at(span, "ptr_addr expects a Ptr<T> value, got " +
+                               std::string(to_display_string(*base_t)));
+            return std::nullopt;
+        }
+        return Type{.kind = TypeKind::Int};
+    }
+
+    // Pointer-involved binary operators (issue #340): at least one operand
+    // has `Ptr<T>` type (the caller gates on that). Offset arithmetic keeps
+    // the pointer (`Ptr +/- Int`, commutative `Int + Ptr` mirroring the
+    // `addr_of` offset chains); same-fragment difference yields an element
+    // count; equality compares identity. Anything else is a hard error:
+    // provenance has no model for products, shifts, bitwise combinations,
+    // or ordering, and a `Ptr` mixed with a non-`Int` scalar is never an
+    // offset.
+    [[nodiscard]] std::optional<Type> check_ptr_binary(curlee::lexer::TokenKind op, const Type& lhs,
+                                                       const Type& rhs, Span span)
+    {
+        using curlee::lexer::TokenKind;
+        const bool lhs_ptr = lhs.kind == TypeKind::Ptr;
+        const bool rhs_ptr = rhs.kind == TypeKind::Ptr;
+        if (op == TokenKind::Plus)
+        {
+            if (lhs_ptr && rhs.kind == TypeKind::Int)
+            {
+                return lhs;
+            }
+            if (rhs_ptr && lhs.kind == TypeKind::Int)
+            {
+                return rhs;
+            }
+            error_at(span, "pointer '+' requires Ptr<T> and Int "
+                           "(use '-' for the difference of two pointers)");
+            return std::nullopt;
+        }
+        if (op == TokenKind::Minus)
+        {
+            if (lhs_ptr && rhs.kind == TypeKind::Int)
+            {
+                return lhs;
+            }
+            if (lhs_ptr && rhs_ptr)
+            {
+                return Type{.kind = TypeKind::Int};
+            }
+            error_at(span, "pointer '-' requires Ptr<T> minus Int, or the difference "
+                           "of two Ptr<T> values");
+            return std::nullopt;
+        }
+        if (op == TokenKind::EqualEqual || op == TokenKind::BangEqual)
+        {
+            if (lhs_ptr && rhs_ptr)
+            {
+                return Type{.kind = TypeKind::Bool};
+            }
+            error_at(span, "pointer comparison (==, !=) requires two Ptr<T> values");
+            return std::nullopt;
+        }
+        error_at(span, "pointers support only '+', '-', '==' and '!=' "
+                       "(offsets, difference and identity; no ordering or bitwise ops)");
+        return std::nullopt;
     }
 
     [[nodiscard]] std::optional<Type> // GCOVR_EXCL_LINE

@@ -998,6 +998,35 @@ class Resolver
         }
     }
 
+    void resolve_expr_node(const curlee::parser::PtrOfExpr& e, Span)
+    {
+        // `ptr_of(arr)` references its array binding exactly like `addr_of`
+        // (issue #340). The null arm is defensive (the parser always sets
+        // the target); the coverage_r10 forged-node probe drives it.
+        if (e.target != nullptr)
+        {
+            resolve_expr(*e.target);
+        }
+    }
+
+    void resolve_expr_node(const curlee::parser::PtrReadExpr& e, Span)
+    {
+        // `ptr_read(p)` references its pointer value; same null-robustness.
+        if (e.base != nullptr)
+        {
+            resolve_expr(*e.base);
+        }
+    }
+
+    void resolve_expr_node(const curlee::parser::PtrAddrExpr& e, Span)
+    {
+        // `ptr_addr(p)` references its pointer value; same null-robustness.
+        if (e.base != nullptr)
+        {
+            resolve_expr(*e.base);
+        }
+    }
+
     void resolve_expr_node(const curlee::parser::RefArgExpr& e, Span span)
     {
         // `&a` / `&mut a` (this ticket) references the array binding `a`

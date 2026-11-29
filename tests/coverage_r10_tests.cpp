@@ -213,6 +213,18 @@ static void check_ast_walk()
     addr.target = box(NameExpr{"a"});
     expect(walk(expr(std::move(addr))) == 2, "walk AddrOf");
     expect(walk(expr(AddrOfExpr{})) == 1, "walk AddrOf null");
+    PtrOfExpr pof;
+    pof.target = box(NameExpr{"a"});
+    expect(walk(expr(std::move(pof))) == 2, "walk PtrOf");
+    expect(walk(expr(PtrOfExpr{})) == 1, "walk PtrOf null");
+    PtrReadExpr prd;
+    prd.base = box(NameExpr{"a"});
+    expect(walk(expr(std::move(prd))) == 2, "walk PtrRead");
+    expect(walk(expr(PtrReadExpr{})) == 1, "walk PtrRead null");
+    PtrAddrExpr pad;
+    pad.base = box(NameExpr{"a"});
+    expect(walk(expr(std::move(pad))) == 2, "walk PtrAddr");
+    expect(walk(expr(PtrAddrExpr{})) == 1, "walk PtrAddr null");
     ArrayLiteralExpr arr;
     arr.value = box(IntExpr{"7"});
     arr.list_elements.push_back(leaf_int());
@@ -257,6 +269,9 @@ static void check_resolver_null_children()
     rpw.op = "phys_write_u8";
     resolves(program_with(std::move(rpw)));
     resolves(program_with(AddrOfExpr{}));
+    resolves(program_with(PtrOfExpr{}));
+    resolves(program_with(PtrReadExpr{}));
+    resolves(program_with(PtrAddrExpr{}));
 }
 
 static void resolve_source(const std::string& src)

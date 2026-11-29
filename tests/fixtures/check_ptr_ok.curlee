@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #340: `Ptr<T>` provenance for pointer arithmetic on owned arrays
+// (happy path).
+//
+// A `ptr_of(arr)` pointer tracks its (object, offset) provenance through
+// `+`/`-` offset chains (element units, `Int + Ptr` included); every
+// `ptr_read` proves `0 <= offset < len`, formation proves
+// `0 <= offset <= len` (one-past is a valid pointer, never a valid read),
+// and `==`/`!=`/`-` require the same object. `ptr_addr` erases to a plain
+// trusted `Int`. This fixture must verify cleanly.
+
+static sbuf: [U8; 16] = [0; 16];
+
+// A callee that names a global array through a checked pointer: calling
+// it by reference exercises the ref-array aliasing scan over `ptr_of`,
+// `ptr_read` and `ptr_addr` children.
+fn use_it(a: &[U8; 4], pm: cap phys.mem) -> Int {
+  unsafe {
+    let p: Ptr<U8> = ptr_of(sbuf);
+    let raw: Int = ptr_addr(p);
+    let second: U8 = ptr_read(p + 1);
+    if (raw == raw && second == a[0]) {
+      return raw + second;
+    }
+    return raw;
+  }
+}
+
+fn main(pm: cap phys.mem) -> Int {
+  unsafe {
+    let x: [U8; 4] = [0; 4];
+    let via_call: Int = use_it(&x, pm);
+    // Offset zero and small provable offsets read in bounds.
+    let p: Ptr<U8> = ptr_of(sbuf);
+    let back0: U8 = ptr_read(p);
+    let q: Ptr<U8> = p + 4;
+    let back4: U8 = ptr_read(q);
+    let r: Ptr<U8> = 4 + p;
+    let back4b: U8 = ptr_read(r);
+    // Formation admits the one-past position as a value ...
+    let past: Ptr<U8> = p + 16;
+    // ... but identity still compares against live pointers.
+    if (ptr_read(p + 15) == 0x7F && back0 == 0 && back4 == 0 && back4b == 0) {
+      return 1;
+    }
+    // Difference of two same-object pointers is an element count.
+    let d: Int = (p + 15) - p;
+    // An inline `ptr_of` carries provenance without a binding.
+    let inlined: U8 = ptr_read(ptr_of(sbuf));
+    // A wider element kind scales the object: [U32; 4] is 4 elements.
+    let words: [U32; 4] = [0; 4];
+    let w: Ptr<U32> = ptr_of(words);
+    let last: U32 = ptr_read(w + 3);
+    // Other widths track too.
+    let w16: [U16; 4] = [0; 4];
+    let p16: Ptr<U16> = ptr_of(w16);
+    let v16: U16 = ptr_read(p16 + 3);
+    let big: [U64; 2] = [0; 2];
+    let p64: Ptr<U64> = ptr_of(big);
+    let v64: U64 = ptr_read(p64 + 1);
+    let nums: [Int; 4] = [0; 4];
+    let pi: Ptr<Int> = ptr_of(nums);
+    let vi: Int = ptr_read(pi + 3);
+    // Aliasing keeps the object; reassignment refreshes it.
+    let alias: Ptr<U8> = p;
+    alias = p + 1;
+    alias = ptr_of(sbuf);
+    // `ptr_addr` erases to a trusted `Int` (PFN-style arithmetic stays
+    // usable, exactly as with `addr_of`).
+    let raw: Int = ptr_addr(p);
+    let pfn: Int = raw >> 12;
+    // A block join propagates the post-block pointer (single post-state).
+    {
+      alias = alias + 2;
+      // A shadowed assignment inside the block targets the block-local
+      // shadow only.
+      let t: Int = 0;
+      t = t + 1;
+    }
+    let moved: U8 = ptr_read(alias);
+    // Element-unit offsets compose; grouping parens are transparent; a
+    // discarded read still proves.
+    let back3: U8 = ptr_read((p + 5) - 2);
+    let grouped: U8 = ptr_read(ptr_of((sbuf)));
+    let grouped_let: Ptr<U8> = ptr_of((sbuf));
+    let grouped_read: U8 = ptr_read(grouped_let);
+    ptr_read(p + 2);
+    // A block-local array shadowing the static expires at block end while
+    // the outer static stays live (distinct binding ids).
+    {
+      let sbuf: [U8; 4] = [0; 4];
+      let inner: U8 = ptr_read(ptr_of(sbuf));
+      if (inner != 0) {
+        return 1;
+      }
+    }
+    let zero64: U64 = 0;
+    if (d == 15 && inlined == 0 && last == 0 && v16 == 0 && v64 == zero64 &&
+        vi == 0 && moved == 0 && pfn == pfn && past != p && raw == raw &&
+        via_call == via_call && back3 == 0 && grouped == 0 &&
+        grouped_read == 0) {
+      return 0;
+    }
+    return 1;
+  }
+}

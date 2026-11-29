@@ -326,6 +326,71 @@ namespace curlee::codegen
         return "(int64_t)(uintptr_t)(" + target + ")";
     }
 
+    std::string CEmitter::emit_expr_node(const PtrOfExpr& expr, Span span)
+    {
+        // `ptr_of(arr)` is the storage address as `int64_t` (issue #340),
+        // exactly like `addr_of(arr)`: provenance is verification-only.
+        // No `!diags_.empty()` early-out: every emitter that can reach
+        // this node stops after an error, and the single child is a bare
+        // array name whose emission cannot fail, so there is no failed
+        // state to guard against (unlike nodes with fallible children).
+        if (expr.target == nullptr)
+        {
+            push_error(span, "missing pointer target");
+            return "0";
+        }
+        const std::string target = emit_expr_as_text(*expr.target);
+        return "(int64_t)(uintptr_t)(" + target + ")";
+    }
+
+    std::string CEmitter::emit_expr_node(const PtrReadExpr& expr, Span span)
+    {
+        // Checked read (issue #340): a volatile element-sized load through
+        // the pointer. The bounds were proved, so no guard is emitted —
+        // like the runtime phys reads. The element C type comes from the
+        // checked `Ptr<T>` type; without type information the emitter
+        // cannot size the load and fails closed.
+        if (expr.base == nullptr)
+        {
+            push_error(span, "missing pointer read base");
+            return "0";
+        }
+        const std::string base = emit_expr_as_text(*expr.base);
+        // The element C type comes from the checked `Ptr<T>` type. The
+        // pipeline always sets type information (and the type checker
+        // guarantees the base is a `Ptr` with an element kind); anything
+        // else fails closed here instead of emitting a wrong-sized load.
+        if (type_info_ == nullptr)
+        {
+            push_error(span, "cannot emit checked pointer read without type information");
+            return "0";
+        }
+        const auto base_t = type_info_->type_of(expr.base->id);
+        if (!base_t.has_value() || base_t->kind != curlee::types::TypeKind::Ptr)
+        {
+            push_error(span, "cannot emit checked pointer read without a checked pointer type");
+            return "0";
+        }
+        const curlee::types::TypeKind elem_kind =
+            base_t->element_kind.value_or(curlee::types::TypeKind::U8);
+        const std::string c_type =
+            std::string(c_type_for_ptr_element(elem_kind));
+        return "(*(volatile " + c_type + "*)(uintptr_t)(" + base + "))";
+    }
+
+    std::string CEmitter::emit_expr_node(const PtrAddrExpr& expr, Span span)
+    {
+        // Explicit trusted conversion (issue #340): the pointer's address
+        // text unchanged — provenance is already erased at this point.
+        if (expr.base == nullptr)
+        {
+            push_error(span, "missing pointer address base");
+            return "0";
+        }
+        const std::string base = emit_expr_as_text(*expr.base);
+        return "(" + base + ")";
+    }
+
     std::string CEmitter::emit_expr_node(const BoxNewExpr& expr, Span span)
     {
         if (expr.length == nullptr || expr.initial == nullptr)
