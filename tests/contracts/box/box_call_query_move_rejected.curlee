@@ -1,0 +1,19 @@
+// Querying an owner in the same call that moves it is rejected: C leaves
+// argument evaluation order unspecified, so the query could read a
+// consumed descriptor.
+// expect: fail
+// error: cannot be borrowed, indexed, or queried in the same call
+
+fn g(x: Int, o: Box<[Int]>) -> Int {
+  box_free(o);
+  return x;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(2, 5);
+  if (box_ok(b)) {
+    return g(len(b), b);
+  }
+  box_free(b);
+  return 0;
+}

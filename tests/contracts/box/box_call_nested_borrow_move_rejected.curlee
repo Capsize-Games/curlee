@@ -1,0 +1,24 @@
+// A borrow hidden inside a nested call is still part of the outer call's
+// argument set: mixing it with a move of the same owner is rejected.
+// expect: fail
+// error: cannot be borrowed, indexed, or queried in the same call
+
+fn id(a: &[Int]) -> Int
+  [ requires len(a) > 0; ]
+{
+  return a[0];
+}
+
+fn g(x: Int, o: Box<[Int]>) -> Int {
+  box_free(o);
+  return x;
+}
+
+fn main() -> Int {
+  let b: Box<[Int]> = box_new::<Int>(2, 5);
+  if (box_ok(b)) {
+    return g(id(&b), b);
+  }
+  box_free(b);
+  return 0;
+}
