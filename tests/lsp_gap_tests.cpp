@@ -7,6 +7,7 @@
 
 #include <curlee/diag/diagnostic.h>
 #include <curlee/lexer/lexer.h>
+#include <curlee/lexer/token.h>
 #include <curlee/parser/ast.h>
 #include <curlee/parser/ast_walk.h>
 #include <curlee/source/source_file.h>
@@ -172,6 +173,170 @@ void case_string_walker()
     visits = 0;
     curlee::parser::for_each_subexpr(grouped, visit);
     expect(visits == 2, "grouped StringExpr visits twice");
+
+    // cov5-C walker-times-node-type matrix: every remaining Expr
+    // variant through this caller's visit lambda, with exact counts.
+    auto walk_expect = [&](curlee::parser::Expr e, int want,
+                           const std::string& what)
+    {
+        visits = 0;
+        curlee::parser::for_each_subexpr(e, visit);
+        expect(visits == want, what);
+    };
+    auto boxed = [](curlee::parser::Expr e)
+    {
+        return std::make_unique<curlee::parser::Expr>(std::move(e));
+    };
+    auto leaf = [](auto node)
+    {
+        curlee::parser::Expr e;
+        e.node = std::move(node);
+        return e;
+    };
+    auto name = [&](const char* id)
+    {
+        return leaf(curlee::parser::NameExpr{.name = id});
+    };
+    auto int_lit = [&]()
+    {
+        return leaf(curlee::parser::IntExpr{.lexeme = "1"});
+    };
+    walk_expect(leaf(curlee::parser::IntExpr{.lexeme = "1"}), 1,
+                "walk Int");
+    walk_expect(leaf(curlee::parser::FloatExpr{.lexeme = "1.5"}), 1,
+                "walk Float");
+    walk_expect(leaf(curlee::parser::BoolExpr{.value = true}), 1,
+                "walk Bool");
+    walk_expect(name("x"), 1, "walk Name");
+    walk_expect(leaf(curlee::parser::ScopedNameExpr{.lhs = "m",
+                                                    .rhs = "x"}),
+                1, "walk ScopedName");
+    walk_expect(leaf(curlee::parser::PhysExpr{.element_kind = "U32",
+                                              .lexeme = "4096"}),
+                1, "walk Phys");
+    walk_expect(leaf(curlee::parser::RefArgExpr{.name = "a",
+                                                .is_mut = true}),
+                1, "walk RefArg");
+    {
+        curlee::parser::UnaryExpr u;
+        u.op = curlee::lexer::TokenKind::Minus;
+        u.rhs = boxed(int_lit());
+        walk_expect(leaf(std::move(u)), 2, "walk Unary");
+    }
+    {
+        curlee::parser::BinaryExpr b;
+        b.op = curlee::lexer::TokenKind::Plus;
+        b.lhs = boxed(int_lit());
+        b.rhs = boxed(int_lit());
+        walk_expect(leaf(std::move(b)), 3, "walk Binary");
+    }
+    {
+        curlee::parser::CallExpr c;
+        c.callee = boxed(name("f"));
+        c.args.push_back(int_lit());
+        walk_expect(leaf(std::move(c)), 3, "walk Call");
+    }
+    {
+        curlee::parser::MemberExpr m;
+        m.base = boxed(name("s"));
+        m.member = "x";
+        walk_expect(leaf(std::move(m)), 2, "walk Member");
+    }
+    {
+        curlee::parser::IndexExpr i;
+        i.base = boxed(name("a"));
+        i.index = boxed(int_lit());
+        walk_expect(leaf(std::move(i)), 3, "walk Index");
+    }
+    {
+        curlee::parser::PhysReadExpr r;
+        r.base = boxed(name("p"));
+        walk_expect(leaf(std::move(r)), 2, "walk PhysRead");
+    }
+    {
+        curlee::parser::PhysWriteExpr w;
+        w.base = boxed(name("p"));
+        w.value = boxed(int_lit());
+        walk_expect(leaf(std::move(w)), 3, "walk PhysWrite");
+    }
+    {
+        curlee::parser::PortIOExpr in_port;
+        in_port.op = "port_inb";
+        in_port.port = boxed(int_lit());
+        walk_expect(leaf(std::move(in_port)), 2, "walk PortIO in");
+    }
+    {
+        curlee::parser::PortIOExpr out_port;
+        out_port.op = "port_outb";
+        out_port.port = boxed(int_lit());
+        out_port.value = boxed(int_lit());
+        walk_expect(leaf(std::move(out_port)), 3, "walk PortIO out");
+    }
+    {
+        curlee::parser::RuntimePhysReadExpr r;
+        r.op = "phys_read_u8";
+        r.addr = boxed(int_lit());
+        walk_expect(leaf(std::move(r)), 2, "walk RuntimePhysRead");
+    }
+    {
+        curlee::parser::RuntimePhysWriteExpr w;
+        w.op = "phys_write_u8";
+        w.addr = boxed(int_lit());
+        w.value = boxed(int_lit());
+        walk_expect(leaf(std::move(w)), 3, "walk RuntimePhysWrite");
+    }
+    {
+        curlee::parser::AddrOfExpr a;
+        a.target = boxed(name("q"));
+        walk_expect(leaf(std::move(a)), 2, "walk AddrOf");
+    }
+    {
+        curlee::parser::StructLiteralExpr lit;
+        lit.type_name = "P";
+        curlee::parser::StructLiteralExprField field;
+        field.name = "x";
+        field.value = boxed(int_lit());
+        lit.fields.push_back(std::move(field));
+        walk_expect(leaf(std::move(lit)), 2, "walk StructLiteral");
+    }
+    {
+        curlee::parser::ArrayLiteralExpr arr;
+        arr.value = boxed(int_lit());
+        arr.count_lexeme = "2";
+        walk_expect(leaf(std::move(arr)), 2, "walk ArrayLiteral");
+    }
+    {
+        curlee::parser::ArrayLiteralExpr list;
+        list.is_list = true;
+        list.list_elements.push_back(int_lit());
+        walk_expect(leaf(std::move(list)), 2, "walk ArrayLiteral list");
+    }
+    {
+        curlee::parser::BoxNewExpr b;
+        b.element_name = "Int";
+        b.length = boxed(int_lit());
+        b.initial = boxed(int_lit());
+        walk_expect(leaf(std::move(b)), 3, "walk BoxNew");
+    }
+    {
+        walk_expect(leaf(curlee::parser::BoxNewExpr{}), 1,
+                    "walk BoxNew empty");
+    }
+    {
+        curlee::parser::PtrOfExpr p;
+        p.target = boxed(name("q"));
+        walk_expect(leaf(std::move(p)), 2, "walk PtrOf");
+    }
+    {
+        curlee::parser::PtrReadExpr p;
+        p.base = boxed(name("q"));
+        walk_expect(leaf(std::move(p)), 2, "walk PtrRead");
+    }
+    {
+        curlee::parser::PtrAddrExpr p;
+        p.base = boxed(name("q"));
+        walk_expect(leaf(std::move(p)), 2, "walk PtrAddr");
+    }
 }
 
 } // namespace

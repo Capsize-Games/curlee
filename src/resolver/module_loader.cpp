@@ -16,7 +16,7 @@ namespace
     curlee::diag::Diagnostic d;
     d.severity = curlee::diag::Severity::Error;
     d.message = message;
-    d.notes.push_back(curlee::diag::Related{
+    d.notes.push_back(curlee::diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only; push of a throwing temporary into an empty vector has no source-level untaken arm
         .message = "import: '" + import_name + "'",
         .span = std::nullopt});
     return std::unexpected(d);
@@ -43,7 +43,7 @@ namespace
             "invalid package import: '" + import_name + "'"); // GCOVR_EXCL_LINE: unreachable: lexical escape impossible by construction; hostile segments rejected above
     }
     std::error_code ec;
-    if (!fs::exists(abs, ec) || ec)
+    if (!fs::exists(abs, ec) || ec) // GCOVR_EXCL_BR_LINE: defensive: exists-false dominates (an error yields false), so the ec disjunct never decides; no filesystem state reaches it
     {
         return package_import_error(import_name,
             "import not found: '" + import_name + "'");
@@ -66,7 +66,7 @@ namespace
     }
     const fs::path canonical_rel = canonical_abs.lexically_relative( // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
         canonical_root);
-    if (canonical_rel.empty() || *canonical_rel.begin() == "..")
+    if (canonical_rel.empty() || *canonical_rel.begin() == "..") // GCOVR_EXCL_BR_LINE: empty() unreachable on POSIX (lexically_relative of two absolute paths never yields empty; equal paths yield "."); the ".." escape arm is driven by the dir-symlink escape test
     {
         return package_import_error(import_name,
             "invalid package import: '" + import_name + "'");
@@ -233,7 +233,7 @@ resolve_module_path(const std::vector<std::string_view>& import_path,
 
         const curlee::diag::Related hint{
             .message =
-                "remove/rename one of the modules "
+                "remove/rename one of the modules " // GCOVR_EXCL_LINE: string-fragment continuation; the statement executes (see the next line)
                 "so the import is unambiguous", // GCOVR_EXCL_LINE: stmt fragment; cont execs
             .span = std::nullopt,
         };

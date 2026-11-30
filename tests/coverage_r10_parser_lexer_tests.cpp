@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 // Coverage round 10 (final residual) for parser + lexer + dumper:
 // ast_walk.h for_each_subexpr over every Expr variant, including
-// GroupExpr and StringExpr (the walk_count residual arms) and the
-// null-child arms (AddrOf without target, StructLiteral field
-// without value, PortIO without value, ArrayLiteral without repeat
-// value). Every overload in ast_walk.h is semantically reachable
-// through this walker; the remaining per-translation-unit
-// std::visit instantiations for other callers' lambda types are
-// compiler artifacts excluded in ast_walk.h, not exercised here.
+// GroupExpr and StringExpr (the walk_count residual arms), BoxNew
+// (full, length-only and empty) and the null-child arms (AddrOf
+// without target, StructLiteral field without value, PortIO without
+// value, ArrayLiteral without repeat value). Every overload in
+// ast_walk.h is semantically reachable through this walker; the
+// remaining per-translation-unit std::visit instantiations for
+// other callers' lambda types are inlining artifacts (their twins
+// execute), not exercised here.
 // Also drives lex -> parse -> dump for a grouped string program
 // so the lexer/parser/dumper path is covered end to end.
 #include "parser_test_support.h"
@@ -153,6 +154,18 @@ static void walk_io_and_literals()
     list.list_elements.push_back(leaf(curlee::parser::IntExpr{.lexeme = "5"}));
     list.list_elements.push_back(leaf(curlee::parser::IntExpr{.lexeme = "6"}));
     expect_walk(leaf(std::move(list)), 3, "ArrayLiteral list");
+    // BoxNew: the one variant this caller never visited (cov5-C matrix
+    // completion; the null arms drive the ast_walk.h BoxNew branch pair).
+    curlee::parser::BoxNewExpr full;
+    full.element_name = "Int";
+    full.length = box(leaf(curlee::parser::IntExpr{.lexeme = "2"}));
+    full.initial = box(leaf(curlee::parser::IntExpr{.lexeme = "0"}));
+    expect_walk(leaf(std::move(full)), 3, "BoxNew");
+    curlee::parser::BoxNewExpr len_only;
+    len_only.element_name = "Int";
+    len_only.length = box(leaf(curlee::parser::IntExpr{.lexeme = "2"}));
+    expect_walk(leaf(std::move(len_only)), 2, "BoxNew length only");
+    expect_walk(leaf(curlee::parser::BoxNewExpr{}), 1, "BoxNew empty");
 }
 
 static void check_parse_dump_walk()

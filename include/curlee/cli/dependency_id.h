@@ -69,14 +69,14 @@ inline std::optional<std::string> package_dependency_id(
     const std::vector<curlee::resolver::PackageRoot>& packages)
 {
     const auto module = normalized_absolute(module_path);
-    if (!module)
+    if (!module) // GCOVR_EXCL_BR_LINE: unreachable: absolute() fails only without a working directory; driving that in-process would mutate global cwd for the whole test binary
     {
-        return std::nullopt;
+        return std::nullopt; // GCOVR_EXCL_LINE: unreachable, see above
     }
     for (const auto& pkg : packages)
     {
         const auto root = normalized_absolute(pkg.dir);
-        if (root && is_relative_inside(*module, *root))
+        if (root && is_relative_inside(*module, *root)) // GCOVR_EXCL_BR_LINE: root disjunct unreachable (see above); the inside arms are driven by the package-import lock test
         {
             return format_dependency_id(
                 "pkg/" + pkg.name + "@" + pkg.version + "/",

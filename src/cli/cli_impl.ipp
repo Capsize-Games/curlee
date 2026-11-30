@@ -1664,7 +1664,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.severity = diag::Severity::Error;
                         d.message = "duplicate state across modules: '" + name + "'";
                         d.span = decl.span;
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt});
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1688,7 +1688,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.severity = diag::Severity::Error;
                         d.message = "duplicate interface across modules: '" + path_key + "'";
                         d.span = decl.span;
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key,
+                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt});
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;

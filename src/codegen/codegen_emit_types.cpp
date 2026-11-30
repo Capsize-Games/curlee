@@ -356,7 +356,10 @@ namespace curlee::codegen
                 return false;
             }
         }
-        return true;
+        // Unreachable: this function is only called when an emission pass
+        // makes no progress, which implies an unemitted name exists, so the
+        // loop above always reports a cycle and returns false first.
+        return true; // GCOVR_EXCL_LINE: unreachable, see above
     }
 
     bool CEmitter::emit_nominal_types_in_order(
@@ -419,7 +422,7 @@ namespace curlee::codegen
                     progress = true;
                 }
             }
-            if (!progress &&
+            if (!progress && // GCOVR_EXCL_BR_LINE: unreachable: progress is false here only with an unemitted name, so report always finds a cycle and returns false
                 !report_nominal_dependency_cycle(names, emitted))
             {
                 return false;

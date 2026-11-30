@@ -135,6 +135,43 @@ static void walk_literal_variants()
     expect_walk(leaf(std::move(list)), 2, "ArrayLiteralExpr list");
 }
 
+static void walk_box_ptr_variants()
+{
+    // cov5-C: the walker-times-node-type matrix rows this caller never
+    // visited (String, Group, BoxNew and the checked-pointer shapes).
+    expect_walk(leaf(curlee::parser::StringExpr{.lexeme = "\"s\""}), 1,
+                "StringExpr");
+    expect_walk(leaf(curlee::parser::GroupExpr{
+                    box(leaf(curlee::parser::StringExpr{.lexeme = "\"g\""}))}),
+                2, "GroupExpr of String");
+    curlee::parser::BoxNewExpr full;
+    full.element_name = "Int";
+    full.length = box(leaf(curlee::parser::IntExpr{.lexeme = "2"}));
+    full.initial = box(leaf(curlee::parser::IntExpr{.lexeme = "0"}));
+    expect_walk(leaf(std::move(full)), 3, "BoxNewExpr");
+    curlee::parser::BoxNewExpr len_only;
+    len_only.element_name = "Int";
+    len_only.length = box(leaf(curlee::parser::IntExpr{.lexeme = "2"}));
+    expect_walk(leaf(std::move(len_only)), 2, "BoxNewExpr length only");
+    curlee::parser::BoxNewExpr empty;
+    empty.element_name = "Int";
+    expect_walk(leaf(std::move(empty)), 1, "BoxNewExpr empty");
+    curlee::parser::PtrOfExpr pof;
+    pof.target = box(leaf(curlee::parser::NameExpr{.name = "q"}));
+    expect_walk(leaf(std::move(pof)), 2, "PtrOfExpr");
+    expect_walk(leaf(curlee::parser::PtrOfExpr{}), 1, "PtrOfExpr null");
+    curlee::parser::PtrReadExpr prd;
+    prd.base = box(leaf(curlee::parser::NameExpr{.name = "q"}));
+    expect_walk(leaf(std::move(prd)), 2, "PtrReadExpr");
+    expect_walk(leaf(curlee::parser::PtrReadExpr{}), 1,
+                "PtrReadExpr null");
+    curlee::parser::PtrAddrExpr pad;
+    pad.base = box(leaf(curlee::parser::NameExpr{.name = "q"}));
+    expect_walk(leaf(std::move(pad)), 2, "PtrAddrExpr");
+    expect_walk(leaf(curlee::parser::PtrAddrExpr{}), 1,
+                "PtrAddrExpr null");
+}
+
 static void dump_remaining_arms()
 {
     expect_dump("enum E { A; B(Int); } fn f(e: E) -> Int { match (e) { "
@@ -168,6 +205,7 @@ int main()
     walk_parent_variants();
     walk_io_variants();
     walk_literal_variants();
+    walk_box_ptr_variants();
     dump_remaining_arms();
     std::cout << "parser_cov11_tests: all passed\n";
     return 0;

@@ -617,6 +617,417 @@ static void check_box_ghost_unknown_name()
                     "ghost snapshot of unknown name");
 }
 
+// Coverage round 17 for src/types/type_check.cpp: close the residual
+// gate gaps (94 branches + 6 funcs). The tests below execute the
+// reachable untaken arcs; genuinely uncoverable defensive/dead arcs
+// carry reasoned GCOVR_EXCL markers at the site. The six dead
+// box_walk_expr instantiations are excluded by the phantom marker on
+// the visit (their shapes are intercepted before it).
+static void check_cov17_state_enum_collision()
+{
+    expect_diag_msg("state S { A, B }\n"
+                    "enum S { V; }\n"
+                    "fn main() -> Int { return 0; }\n",
+                    "duplicate type name 'S'",
+                    "enum colliding with a state machine name");
+}
+
+static void check_cov17_vec_nullopt_arg()
+{
+    expect_diag_msg("fn main() -> Int { return __vec_len_int(nosuch); }\n",
+                    "unknown name 'nosuch'",
+                    "vec builtin with an erroring argument skips the element check");
+}
+
+static void check_cov17_box_unknown_elem()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[Nope]> = box_new::<Int>(1, 0);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "Box element type 'Nope' is not supported",
+                    "unknown Box element name");
+}
+
+static void check_cov17_vec_unknown_elem()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let v: Vec<Nope> = __vec_new_int(4);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "unsupported Vec element type 'Nope'",
+                    "unknown Vec element name");
+}
+
+static void check_cov17_call_transition()
+{
+    expect_ok("state File { Open, Closed }\n"
+              "extern fn open() -> File<Open>;\n"
+              "extern fn touch(f: File<Open>) -> File<Open>;\n"
+              "extern fn step(f: File<Open>) -> File<Closed>;\n"
+              "fn main() -> Int {\n"
+              "  let a: File<Open> = open();\n"
+              "  touch(a);\n"
+              "  let b: File<Open> = open();\n"
+              "  let c: File<Closed> = step(b);\n"
+              "  return 0;\n"
+              "}\n",
+              "same-state call keeps state, cross-state call transitions");
+}
+
+static void check_cov17_linear_builtin_param()
+{
+    expect_diag_msg("fn f(tok: @linear Int) -> Unit {\n"
+                    "  print(tok);\n"
+                    "  return;\n"
+                    "}\n"
+                    "fn main() -> Unit { return; }\n",
+                    "passed to non-linear parameter",
+                    "linear value passed to a builtin without a body");
+}
+
+static void check_cov17_linear_join()
+{
+    expect_ok("extern fn sink(t: @linear Int) -> Unit;\n"
+              "fn f(tok: @linear Int, c: Bool) -> Unit {\n"
+              "  if (c) {\n"
+              "    let y: Int = tok;\n"
+              "    sink(y);\n"
+              "  } else {\n"
+              "    sink(tok);\n"
+              "  }\n"
+              "  return;\n"
+              "}\n"
+              "fn main() -> Unit { return; }\n",
+              "branch join with a then-only linear name");
+}
+
+static void check_cov17_branch_join_erase()
+{
+    expect_ok("state File { Open, Closed }\n"
+              "extern fn open() -> File<Open>;\n"
+              "extern fn close(f: File<Open>) -> File<Closed>;\n"
+              "fn g1(c: Bool, d: Bool) -> Int {\n"
+              "  let f: File<Open> = open();\n"
+              "  if (c) {\n"
+              "    while (d) { f = close(f); }\n"
+              "  }\n"
+              "  return 0;\n"
+              "}\n"
+              "fn g2(c: Bool, d: Bool) -> Int {\n"
+              "  let f: File<Open> = open();\n"
+              "  if (c) { let z: Int = 0; } else { while (d) { f = close(f); } }\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "branch joins where a loop erases a tracked state");
+}
+
+static void check_cov17_let_shadow_linear()
+{
+    expect_ok("extern fn sink(t: @linear Int) -> Unit;\n"
+              "fn f(x: @linear Int, y: @linear Int) -> Unit {\n"
+              "  let y: Int = x;\n"
+              "  sink(y);\n"
+              "  return;\n"
+              "}\n"
+              "fn main() -> Unit { return; }\n",
+              "linear move into an already-linear name");
+}
+
+static void check_cov17_nested_loop_erase()
+{
+    expect_ok("state File { Open, Closed }\n"
+              "extern fn open() -> File<Open>;\n"
+              "extern fn close(f: File<Open>) -> File<Closed>;\n"
+              "fn h(c: Bool, d: Bool) -> Int {\n"
+              "  let f: File<Open> = open();\n"
+              "  while (c) {\n"
+              "    while (d) { f = close(f); }\n"
+              "  }\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "nested loop erasing a tracked state");
+}
+
+static void check_cov17_grouped_callee_arg()
+{
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "extern fn open() -> File<Open>;\n"
+                    "extern fn take(f: File<Open>) -> Int;\n"
+                    "fn main() -> Int {\n"
+                    "  return take((open)());\n"
+                    "}\n",
+                    "only direct calls",
+                    "grouped callee as a stateful argument");
+}
+
+static void check_cov17_inner_call_states()
+{
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "extern fn open() -> File<Open>;\n"
+                    "extern fn take(f: File<Open>) -> Int;\n"
+                    "fn main() -> Int {\n"
+                    "  return take(nosuchfn());\n"
+                    "}\n",
+                    "unknown function",
+                    "unknown inner call as a stateful argument");
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "extern fn open() -> File<Open>;\n"
+                    "extern fn mk() -> Int;\n"
+                    "extern fn take(f: File<Open>) -> Int;\n"
+                    "fn main() -> Int {\n"
+                    "  return take(mk());\n"
+                    "}\n",
+                    "type mismatch",
+                    "stateless inner call as a stateful argument");
+}
+
+static void check_cov17_wrong_type_arg()
+{
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "state Conn { Up, Down }\n"
+                    "extern fn openc() -> Conn<Up>;\n"
+                    "extern fn takef(f: File<Open>) -> Int;\n"
+                    "fn main() -> Int {\n"
+                    "  let c: Conn<Up> = openc();\n"
+                    "  return takef(c);\n"
+                    "}\n",
+                    "takef",
+                    "wrong state machine passed to a stateful parameter");
+}
+
+static void check_cov17_extra_stateful_arg()
+{
+    expect_diag("state File { Open, Closed }\n"
+                "extern fn open() -> File<Open>;\n"
+                "extern fn close1(f: File<Open>) -> File<Closed>;\n"
+                "fn main() -> Int {\n"
+                "  let f: File<Open> = open();\n"
+                "  let g: File<Closed> = close1(f, 1);\n"
+                "  return 0;\n"
+                "}\n",
+                "extra argument to a stateful call");
+}
+
+static void check_cov17_self_let_move()
+{
+    expect_ok("state File { Open, Closed }\n"
+              "extern fn open() -> File<Open>;\n"
+              "fn main() -> Int {\n"
+              "  let f: File<Open> = open();\n"
+              "  let f: File<Open> = f;\n"
+              "  return 0;\n"
+              "}\n",
+              "self move of a tracked name");
+}
+
+static void check_cov17_callee_named_param()
+{
+    expect_diag_msg("extern fn sink(t: @linear Int) -> Unit;\n"
+                    "fn f(tok: @linear Int) -> Unit {\n"
+                    "  tok(1);\n"
+                    "  return;\n"
+                    "}\n"
+                    "fn main() -> Unit { return; }\n",
+                    "unknown function 'tok'",
+                    "linear parameter used as a callee is not counted as a use");
+}
+
+static void check_cov17_discarded_box_call()
+{
+    expect_diag_msg("fn f(b: Box<[Int]>) -> Box<[Int]> { return b; }\n"
+                    "fn main() -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                    "  f(b);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "discarded Box value",
+                    "statement call returning an owning Box");
+}
+
+static void check_cov17_match_join_agree()
+{
+    expect_diag_msg("enum E { A; B; }\n"
+                    "fn f(e: E) -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                    "  let c: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                    "  match (e) {\n"
+                    "    E::A => { box_free(b); }\n"
+                    "    E::B => { let y: Int = 3; }\n"
+                    "  }\n"
+                    "  box_free(b);\n"
+                    "  box_free(c);\n"
+                    "  return 0;\n"
+                    "}\n"
+                    "fn main() -> Int { return 0; }\n",
+                    "differs at branch join",
+                    "match join comparing an agreeing binding after a differing one");
+}
+
+static void check_cov17_assign_mismatch_shapes()
+{
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "extern fn open() -> File<Open>;\n"
+                    "fn main() -> Int {\n"
+                    "  let x: Int = 0;\n"
+                    "  x = open();\n"
+                    "  return x;\n"
+                    "}\n",
+                    "type mismatch in assignment",
+                    "stateful value assigned to a non-stateful binding");
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "state Conn { Up, Down }\n"
+                    "extern fn openf() -> File<Open>;\n"
+                    "extern fn openc() -> Conn<Up>;\n"
+                    "fn main() -> Int {\n"
+                    "  let f: File<Open> = openf();\n"
+                    "  let c: Conn<Up> = openc();\n"
+                    "  f = c;\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "type mismatch in assignment",
+                    "other state machine assigned to a stateful binding");
+}
+
+static void check_cov17_mutref_whole_assign()
+{
+    expect_ok("fn f(arr: &mut [Int; 2]) -> Int {\n"
+              "  arr[0] = 1;\n"
+              "  return arr[0];\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "element store through a mutable reference parameter");
+}
+
+static void check_cov17_return_shapes()
+{
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "extern fn open() -> File<Open>;\n"
+                    "fn g() -> Int {\n"
+                    "  let f: File<Open> = open();\n"
+                    "  return f;\n"
+                    "}\n"
+                    "fn main() -> Int { return 0; }\n",
+                    "return type mismatch",
+                    "stateful value returned where a plain value is expected");
+    expect_diag_msg("state File { Open, Closed }\n"
+                    "state Conn { Up, Down }\n"
+                    "extern fn openc() -> Conn<Up>;\n"
+                    "fn h() -> File<Open> {\n"
+                    "  let c: Conn<Up> = openc();\n"
+                    "  return c;\n"
+                    "}\n"
+                    "fn main() -> Int { return 0; }\n",
+                    "return type mismatch",
+                    "other state machine returned where a stateful type is expected");
+    expect_ok("enum E { A; B; }\n"
+              "fn f(e: E) -> E {\n"
+              "  return e;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "enum identity return");
+}
+
+static void check_cov17_box_new_bad_elem()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Nope>(1, 0);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "Box element type 'Nope' is not supported",
+                    "box_new with an unknown element name");
+}
+
+static void check_cov17_box_new_bad_shapes()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Int>(nosuch, 0);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "unknown name 'nosuch'",
+                    "box_new with an erroring length skips the length check");
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Int>(2, nosuch);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "unknown name 'nosuch'",
+                    "box_new with an erroring initializer skips the init check");
+}
+
+static void check_cov17_box_new_widening()
+{
+    expect_ok("fn f(n: U8) -> Int {\n"
+              "  let b: Box<[Int]> = box_new::<Int>(n, 0);\n"
+              "  box_free(b);\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "box_new length widened from U8");
+    expect_ok("fn f(u: U8) -> Int {\n"
+              "  let b: Box<[Int]> = box_new::<Int>(2, u);\n"
+              "  box_free(b);\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "box_new initializer widened from U8");
+    expect_ok("fn main() -> Int {\n"
+              "  let b: Box<[U8]> = box_new::<U8>(2, 5);\n"
+              "  box_free(b);\n"
+              "  return 0;\n"
+              "}\n",
+              "box_new physical initializer adapted from an Int literal");
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let n: Int = 5;\n"
+                    "  let b: Box<[U8]> = box_new::<U8>(4, n);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "box_new initial value type mismatch",
+                    "box_new physical initializer from a non-literal");
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[U8]> = box_new::<U8>(4, 999);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "box_new initial value type mismatch",
+                    "box_new physical initializer overflowing the element");
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[U8]> = box_new::<U8>(4, 99999999999999999999999);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "box_new initial value type mismatch",
+                    "box_new physical initializer with an unparsable magnitude");
+}
+
+static void check_cov17_ptr_arithmetic()
+{
+    expect_ok("fn f(pm: cap phys.mem) -> Int {\n"
+              "  unsafe {\n"
+              "    let q: [U8; 4] = [0; 4];\n"
+              "    let p: Ptr<U8> = ptr_of(q);\n"
+              "    let v: U8 = ptr_read(1 + p);\n"
+              "    return 0;\n"
+              "  }\n"
+              "}\n"
+              "fn main(pm: cap phys.mem) -> Int {\n"
+              "  return 0;\n"
+              "}\n",
+              "commutative Int plus pointer");
+    expect_ok("fn f(pm: cap phys.mem) -> Int {\n"
+              "  unsafe {\n"
+              "    let q: [U8; 4] = [0; 4];\n"
+              "    let p: Ptr<U8> = ptr_of(q);\n"
+              "    let r: Ptr<U8> = ptr_of(q);\n"
+              "    let d: Int = p - r;\n"
+              "    return d;\n"
+              "  }\n"
+              "}\n"
+              "fn main(pm: cap phys.mem) -> Int {\n"
+              "  return 0;\n"
+              "}\n",
+              "difference of two pointers");
+}
+
 int main()
 {
     check_iface_bad_sig();
@@ -655,6 +1066,31 @@ int main()
     check_box_nested_dead_after_return();
     check_box_ghost_scalar_ok();
     check_box_ghost_unknown_name();
+    check_cov17_state_enum_collision();
+    check_cov17_vec_nullopt_arg();
+    check_cov17_box_unknown_elem();
+    check_cov17_vec_unknown_elem();
+    check_cov17_call_transition();
+    check_cov17_linear_builtin_param();
+    check_cov17_linear_join();
+    check_cov17_branch_join_erase();
+    check_cov17_let_shadow_linear();
+    check_cov17_nested_loop_erase();
+    check_cov17_grouped_callee_arg();
+    check_cov17_inner_call_states();
+    check_cov17_wrong_type_arg();
+    check_cov17_extra_stateful_arg();
+    check_cov17_self_let_move();
+    check_cov17_callee_named_param();
+    check_cov17_discarded_box_call();
+    check_cov17_match_join_agree();
+    check_cov17_assign_mismatch_shapes();
+    check_cov17_mutref_whole_assign();
+    check_cov17_return_shapes();
+    check_cov17_box_new_bad_elem();
+    check_cov17_box_new_bad_shapes();
+    check_cov17_box_new_widening();
+    check_cov17_ptr_arithmetic();
     std::cout << "types_extra_cov15_tests: all passed\n";
     return 0;
 }

@@ -232,6 +232,23 @@ static void check_ast_walk()
     ArrayLiteralExpr list;
     list.list_elements.push_back(leaf_int());
     expect(walk(expr(std::move(list))) == 2, "walk Array list");
+    // BoxNew (cov5-C: the one variant this caller never visited; the
+    // null arms below also drive the ast_walk.h BoxNew branch pair).
+    BoxNewExpr full;
+    full.element_name = "Int";
+    full.length = box(IntExpr{"7"});
+    full.initial = box(IntExpr{"0"});
+    expect(walk(expr(std::move(full))) == 3, "walk BoxNew");
+    BoxNewExpr len_only;
+    len_only.element_name = "Int";
+    len_only.length = box(IntExpr{"7"});
+    expect(walk(expr(std::move(len_only))) == 2, "walk BoxNew length only");
+    BoxNewExpr init_only;
+    init_only.element_name = "Int";
+    init_only.initial = box(IntExpr{"0"});
+    expect(walk(expr(std::move(init_only))) == 2,
+           "walk BoxNew initial only");
+    expect(walk(expr(BoxNewExpr{})) == 1, "walk BoxNew empty");
 }
 
 static curlee::parser::Program program_with(auto node)

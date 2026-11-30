@@ -749,7 +749,7 @@ class Checker
     // scope (statics carry no state).
     void retype_var(std::string_view name, Type t)
     {
-        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
+        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) // GCOVR_EXCL_BR_LINE: retype_var runs only for state transitions, whose targets are always stateful locals (stateful statics cannot exist), so the name is always found; the exhaustion arm is dead
         {
             if (auto found = it->vars.find(name); found != it->vars.end())
             {
@@ -864,7 +864,7 @@ class Checker
     {
         if (name.is_box)
         {
-            const auto elem = name.type_arg.has_value()
+            const auto elem = name.type_arg.has_value() // GCOVR_EXCL_BR_LINE: defensive; the parser only sets is_box on the Box<[T]> path, which always yields type_arg, so the missing-arg arm is unreachable
                                   ? core_type_from_name(*name.type_arg)
                                   : std::nullopt; // GCOVR_EXCL_LINE: defensive; parser always yields type_arg for is_box (Box<[T]> requires it)
             if (!elem.has_value() || !is_box_element_kind(elem->kind))
@@ -1435,7 +1435,7 @@ class Checker
                     {
                         flow_walk_expr(arg);
                     }
-                    else if (const auto* an =
+                    else if (const auto* an = // GCOVR_EXCL_BR_LINE: redundant re-test; the ==nullptr guard above guarantees a NameExpr here, so this is always true
                                  std::get_if<curlee::parser::NameExpr>(&arg.node))
                     {
                         flow_use_name(an->name, arg.span);
@@ -1577,8 +1577,8 @@ class Checker
     {
         for (const auto& [name, uses] : saved_uses)
         {
-            const int t = then_uses.count(name) ? then_uses.at(name) : uses;
-            const int e = flow_uses_.count(name) ? flow_uses_.at(name) : uses;
+            const int t = then_uses.count(name) ? then_uses.at(name) : uses; // GCOVR_EXCL_BR_LINE: saved/then/flow uses are full snapshots of one map and entries are never erased, so a saved name is always present; the default is dead
+            const int e = flow_uses_.count(name) ? flow_uses_.at(name) : uses; // GCOVR_EXCL_BR_LINE: saved/then/flow uses are full snapshots of one map and entries are never erased, so a saved name is always present; the default is dead
             if (t != e)
             {
                 error_at(span, "linear value '" + std::string(name) +
@@ -1927,7 +1927,7 @@ class Checker
         for (const auto& p : f.params)
         {
             const auto tit = flow_types_.find(p.name);
-            if (tit != flow_types_.end() && !tit->second.state.empty())
+            if (tit != flow_types_.end() && !tit->second.state.empty()) // GCOVR_EXCL_BR_LINE: flow_types_ is populated from f.params immediately above, so every AST param name is present; the miss arm is dead
             {
                 flow_env_.emplace(p.name, tit->second.state);
             }
@@ -1944,7 +1944,7 @@ class Checker
         for (const auto& name : flow_linear_order_)
         {
             const auto uit = flow_uses_.find(name);
-            const int uses = uit != flow_uses_.end() ? uit->second : 0;
+            const int uses = uit != flow_uses_.end() ? uit->second : 0; // GCOVR_EXCL_BR_LINE: order_ entries are pushed only together with a flow_uses_ insertion and nothing erases mid-walk (see note below), so the lookup always hits; the default is dead
             // No contains guard: order_ entries are pushed only together
             // with a flow_linear_ insertion, and nothing erases mid-walk.
             if (uses == 0)
@@ -1991,7 +1991,7 @@ class Checker
             return std::nullopt;
         }
         const auto it = states_.find(t.name);
-        if (it == states_.end() || t.state_args.size() != 1)
+        if (it == states_.end() || t.state_args.size() != 1) // GCOVR_EXCL_BR_LINE: the parser caps state_args at exactly one (single arg then '>' expected), so with has_state() true the size is always 1; unknown machines still take the it==end arm
         {
             return std::nullopt;
         }
@@ -2318,7 +2318,7 @@ class Checker
     {
         TypestateEnv env;
         if (const FunctionType* sig = callee_sig(f.name);
-            sig != nullptr && sig->params.size() == f.params.size())
+            sig != nullptr && sig->params.size() == f.params.size()) // GCOVR_EXCL_BR_LINE: check_function returns early unless f.name is in functions_ and functions_ is not mutated during body checking, so callee_sig here is never null; the null arm is dead
         {
             for (std::size_t i = 0; i < f.params.size(); ++i)
             {
@@ -2711,7 +2711,7 @@ class Checker
 
     void box_restore(const std::vector<int>& states)
     {
-        for (std::size_t i = 0; i < states.size() && i < box_bindings_.size(); ++i)
+        for (std::size_t i = 0; i < states.size() && i < box_bindings_.size(); ++i) // GCOVR_EXCL_BR_LINE: box_bindings_ only grows within a function walk and states is an earlier snapshot prefix, so i < states.size() implies i < box_bindings_.size(); the second-disjunct-false arc is dead
         {
             box_bindings_[i].state = states[i];
         }
@@ -2729,7 +2729,7 @@ class Checker
 
     [[nodiscard]] std::optional<std::string_view> box_call_name(const CallExpr& call) const
     {
-        if (call.callee == nullptr)
+        if (call.callee == nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always sets the call callee and the main pass dereferences it first; the null arm is unreachable
         {
             return std::nullopt; // GCOVR_EXCL_LINE: defensive; parser always sets callee, main pass derefs it first
         }
@@ -2738,7 +2738,7 @@ class Checker
             return n->name;
         }
         std::vector<std::string_view> parts;
-        if (collect_member_chain(*call.callee, parts) && !parts.empty())
+        if (collect_member_chain(*call.callee, parts) && !parts.empty()) // GCOVR_EXCL_BR_LINE: collect_member_chain pushes at least one part on every true return (Name/Member arms), so !empty is always true here
         {
             return parts.back();
         }
@@ -2752,7 +2752,7 @@ class Checker
         {
             return false;
         }
-        if (*name == "box_free")
+        if (*name == "box_free") // GCOVR_EXCL_BR_LINE: defensive; box_free calls are intercepted before this query runs (see the line marker below); the true arm is unreachable
         {
             return true; // GCOVR_EXCL_LINE: defensive; box_free calls are intercepted at L2987 before this query
         }
@@ -2784,7 +2784,7 @@ class Checker
         if (const auto* call = std::get_if<CallExpr>(&cur->node); call != nullptr)
         {
             const auto name = box_call_name(*call);
-            if (name.has_value())
+            if (name.has_value()) // GCOVR_EXCL_BR_LINE: main accepts only direct (Name/Member) callees and rejects the rest, and the box pass runs only when clean, so box_call_name always yields a name here
             {
                 const auto it = functions_.find(*name);
                 return it != functions_.end() && it->second.result.kind == TypeKind::Box;
@@ -2803,11 +2803,11 @@ class Checker
                 error_at(cur->span, "Box allocation, free, or owning call must appear "
                                     "as a whole statement, binding initializer, or return");
             }
-            if (box_new->length != nullptr)
+            if (box_new->length != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always fills box_new length/initial and the main pass checks them for null (L4502) with a diagnostic, so with a clean main pass this is always set
             {
                 box_walk_expr(*box_new->length, false, false);
             }
-            if (box_new->initial != nullptr)
+            if (box_new->initial != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always fills box_new length/initial and the main pass checks them for null (L4502) with a diagnostic, so with a clean main pass this is always set
             {
                 box_walk_expr(*box_new->initial, false, false);
             }
@@ -2839,10 +2839,10 @@ class Checker
         if (const auto* index = std::get_if<IndexExpr>(&cur->node); index != nullptr)
         {
             bool handled_base = false;
-            if (index->base != nullptr)
+            if (index->base != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always sets both index sides (only construction site) and the main pass rejects null bases ahead of the box pass, which runs only when clean
             {
                 const Expr* base = box_unwrap(*index->base);
-                if (const auto* bn = std::get_if<NameExpr>(&base->node); bn != nullptr)
+                if (const auto* bn = std::get_if<NameExpr>(&base->node); bn != nullptr) // GCOVR_EXCL_BR_LINE: the main pass only accepts array bindings as index bases (L4461 rejects the rest), so after box_unwrap strips groups the base is always a NameExpr here
                 {
                     if (const auto id = box_lookup(bn->name); id.has_value())
                     {
@@ -2856,7 +2856,7 @@ class Checker
                     box_walk_expr(*index->base, false, false);
                 }
             }
-            if (index->index != nullptr)
+            if (index->index != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always sets both index sides (only construction site) and the main pass rejects null indexes ahead of the box pass, which runs only when clean
             {
                 box_walk_expr(*index->index, false, false);
             }
@@ -2878,16 +2878,16 @@ class Checker
         }
         // All other nodes: walk each child expression once, non-move.
         std::visit(
-            [&](const auto& node) {
+            [&](const auto& node) { // GCOVR_EXCL_LINE: phantom; visit L2880 execs, arm bodies exec (the six never-called instantiations are intercepted before the visit)
                 using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L2880 execs, arm bodies exec
                 if constexpr (std::is_same_v<Node, UnaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2885 execs
                 {
-                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false);
+                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides the operand and the box pass runs only when the main pass (which dereferences it) is clean
                 }
                 else if constexpr (std::is_same_v<Node, BinaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2889 execs
                 {
-                    if (node.lhs != nullptr) box_walk_expr(*node.lhs, false, false);
-                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false);
+                    if (node.lhs != nullptr) box_walk_expr(*node.lhs, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides both sides and the main pass dereferences them unconditionally (L4898), so with a clean main pass they are always set
+                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides both sides and the main pass dereferences them unconditionally (L4898), so with a clean main pass they are always set
                 }
                 // GCOVR_EXCL_START: dead; box_unwrap strips every GroupExpr at L2798, so a Group never reaches this visit
                 else if constexpr (std::is_same_v<Node, GroupExpr>)
@@ -2897,13 +2897,13 @@ class Checker
                 // GCOVR_EXCL_STOP
                 else if constexpr (std::is_same_v<Node, MemberExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2898 execs
                 {
-                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser builds the base non-null and the main pass checks it for null (unreachable-marked) ahead of the box pass, which runs only when clean
                 }
                 else if constexpr (std::is_same_v<Node, StructLiteralExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2902 execs
                 {
                     for (const auto& f : node.fields)
                     {
-                        if (f.value != nullptr) box_walk_expr(*f.value, false, false);
+                        if (f.value != nullptr) box_walk_expr(*f.value, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; struct literal fields always carry values from surface syntax and the box pass runs only when the main pass is clean
                     }
                 }
                 else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
@@ -2916,26 +2916,26 @@ class Checker
                 }
                 else if constexpr (std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2917 execs
                 {
-                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides the base and the box pass runs only when the main pass (which dereferences it) is clean
                 }
                 else if constexpr (std::is_same_v<Node, PhysWriteExpr>)
                 {
-                    if (node.base != nullptr) box_walk_expr(*node.base, false, false);
-                    if (node.value != nullptr) box_walk_expr(*node.value, false, false);
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides base and value and the box pass runs only when the main pass (which dereferences them) is clean
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides base and value and the box pass runs only when the main pass (which dereferences them) is clean
                 }
                 else if constexpr (std::is_same_v<Node, PortIOExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2926 execs
                 {
-                    if (node.port != nullptr) box_walk_expr(*node.port, false, false);
+                    if (node.port != nullptr) box_walk_expr(*node.port, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides port and value and the box pass runs only when the main pass (which dereferences them) is clean
                     if (node.value != nullptr) box_walk_expr(*node.value, false, false);
                 }
                 else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2931 execs
                 {
-                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false);
+                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides the address and the box pass runs only when the main pass (which dereferences it) is clean
                 }
                 else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
                 {
-                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false);
-                    if (node.value != nullptr) box_walk_expr(*node.value, false, false);
+                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides address and value and the box pass runs only when the main pass (which dereferences them) is clean
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides address and value and the box pass runs only when the main pass (which dereferences them) is clean
                 }
                 else if constexpr (std::is_same_v<Node, AddrOfExpr>)
                 {
@@ -2968,9 +2968,9 @@ class Checker
         const auto callee = box_call_name(call);
         if (callee.has_value() && (*callee == "len" || *callee == "box_ok"))
         {
-            if (call.args.size() == 1)
+            if (call.args.size() == 1) // GCOVR_EXCL_BR_LINE: defensive; the main pass validates len/box_ok arity (L5596/L5627), so with a clean main pass the box walk only sees single-argument calls
             {
-                if (const auto* an = std::get_if<NameExpr>(&call.args[0].node); an != nullptr)
+                if (const auto* an = std::get_if<NameExpr>(&call.args[0].node); an != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the main pass validates len/box_ok shape (Name argument required), so with a clean main pass this is always a name
                 {
                     if (const auto id = box_lookup(an->name); id.has_value())
                     {
@@ -3012,13 +3012,13 @@ class Checker
         for (std::size_t i = 0; i < call.args.size(); ++i)
         {
             const bool box_param = // GCOVR_EXCL_LINE: same stmt; tail L3013 execs
-                sig != nullptr && i < sig->params.size() && sig->params[i].kind == TypeKind::Box;
+                sig != nullptr && i < sig->params.size() && sig->params[i].kind == TypeKind::Box; // GCOVR_EXCL_BR_LINE: the box pass runs only when the main pass is clean, which resolves every callee and rejects arity mismatches, so sig is always found and i is always in range here
             if (box_param)
             {
                 const Expr* arg = box_unwrap(call.args[i]);
                 if (const auto* an = std::get_if<NameExpr>(&arg->node); an != nullptr)
                 {
-                    if (const auto id = box_lookup(an->name); id.has_value())
+                    if (const auto id = box_lookup(an->name); id.has_value()) // GCOVR_EXCL_BR_LINE: defensive; every Box-typed name visible here is declared as a binding (Box params at entry, Box lets when set live), and names that fail main type resolution never reach the box pass clean
                     {
                         box_consume(*id, arg->span);
                     }
@@ -3038,7 +3038,7 @@ class Checker
 
     bool box_walk_block(const curlee::parser::Block& block)
     {
-        box_scopes_.push_back(BoxScope{});
+        box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH/unwind-only arc; straight-line scope push, no source branch (both normal arcs taken)
         bool diverged = false;
         for (const auto& s : block.stmts)
         {
@@ -3066,12 +3066,12 @@ class Checker
                 {
                     const auto declared = type_from_ast(node.type);
                     const bool is_box =
-                        declared.has_value() && declared->kind == TypeKind::Box;
+                        declared.has_value() && declared->kind == TypeKind::Box; // GCOVR_EXCL_BR_LINE: the box pass runs only when the main pass is clean, and the main pass resolves the same let annotation, so declared is always set here; the nullopt arm is dead
                     if (is_box)
                     {
                         box_declare(node.name, s.span, 0);
                         box_walk_expr(node.value, true, true);
-                        if (const auto id = box_lookup(node.name); id.has_value())
+                        if (const auto id = box_lookup(node.name); id.has_value()) // GCOVR_EXCL_BR_LINE: box_declare just bound this name in the innermost scope via insert_or_assign, so the immediate lookup cannot miss
                         {
                             box_bindings_[*id].state = 1;
                         }
@@ -3100,7 +3100,7 @@ class Checker
                                                  std::string(node.name) +
                                                  "'; free it before assigning a new owner"); // GCOVR_EXCL_LINE: same stmt; head L3097 execs
                         }
-                        else if (before == 0)
+                        else if (before == 0) // GCOVR_EXCL_BR_LINE: assigning over a pending Box would require assigning to a binding inside its own initializer; no surface program does this (pending is always set live at declare)
                         {
                             box_error_use(s.span, box_bindings_[*target]); // GCOVR_EXCL_LINE: defensive; pending is always set live at declare L3074, no surface program assigns over a pending Box
                         }
@@ -3135,11 +3135,11 @@ class Checker
                 }
                 else if constexpr (std::is_same_v<Node, BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3136 execs
                 {
-                    diverged = node.block != nullptr && box_walk_block(*node.block);
+                    diverged = node.block != nullptr && box_walk_block(*node.block); // GCOVR_EXCL_BR_LINE: defensive; the parser always provides the block and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
                 }
                 else if constexpr (std::is_same_v<Node, UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3140 execs
                 {
-                    diverged = node.body != nullptr && box_walk_block(*node.body);
+                    diverged = node.body != nullptr && box_walk_block(*node.body); // GCOVR_EXCL_BR_LINE: defensive; the parser always provides the body and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
                 }
                 else if constexpr (std::is_same_v<Node, IfStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3144 execs
                 {
@@ -3177,14 +3177,14 @@ class Checker
         if (const auto* call = std::get_if<CallExpr>(&cur->node); call != nullptr)
         {
             const auto callee = box_call_name(*call);
-            if (callee.has_value() && *callee == "box_free")
+            if (callee.has_value() && *callee == "box_free") // GCOVR_EXCL_BR_LINE: main accepts only direct (Name/Member) callees and rejects the rest, so box_call_name always yields a name for clean calls; the empty arm is dead
             {
-                if (call->args.size() == 1)
+                if (call->args.size() == 1) // GCOVR_EXCL_BR_LINE: defensive; the main pass validates box_free arity (exactly one argument), so with a clean main pass the box walk only sees single-argument frees
                 {
-                    if (const auto* an = std::get_if<NameExpr>(&call->args[0].node);
+                    if (const auto* an = std::get_if<NameExpr>(&call->args[0].node); // GCOVR_EXCL_BR_LINE: defensive; the main pass requires a Box binding name here, so with a clean main pass this is always a name
                         an != nullptr) // GCOVR_EXCL_LINE: same stmt; head L3182 execs
                     {
-                        if (const auto id = box_lookup(an->name); id.has_value())
+                        if (const auto id = box_lookup(an->name); id.has_value()) // GCOVR_EXCL_BR_LINE: defensive; the main pass requires a known Box binding here and every Box binding is declared, so with a clean main pass the lookup always hits
                         {
                             box_consume(*id, call->args[0].span);
                         }
@@ -3211,7 +3211,7 @@ class Checker
         const auto entry = box_snapshot();
         const std::size_t entry_count = entry.size();
         bool then_diverged = false;
-        if (node.then_block != nullptr)
+        if (node.then_block != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser requires a then-block and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
         {
             then_diverged = box_walk_block(*node.then_block);
         }
@@ -3257,7 +3257,7 @@ class Checker
         box_walk_expr(node.cond, false, false);
         const auto entry = box_snapshot();
         box_loop_depths_.push_back(box_scopes_.size());
-        if (node.body != nullptr)
+        if (node.body != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser requires a loop body and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
         {
             (void)box_walk_block(*node.body);
         }
@@ -3295,7 +3295,7 @@ class Checker
             bool arm_diverged = true;
             if (arm.body != nullptr)
             {
-                box_scopes_.push_back(BoxScope{});
+                box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH/unwind-only arc; straight-line scope push, no source branch (both normal arcs taken)
                 if (arm.pattern.payload_name.has_value())
                 {
                     box_shadow(*arm.pattern.payload_name);
@@ -3360,11 +3360,11 @@ class Checker
         box_scopes_.clear();
         box_loop_depths_.clear();
         box_borrows_.clear();
-        box_scopes_.push_back(BoxScope{});
+        box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH/unwind-only arc; straight-line scope push, no source branch (both normal arcs taken)
         const auto sig = functions_.find(f.name);
         for (std::size_t i = 0; i < f.params.size(); ++i)
         {
-            const bool is_box = sig != functions_.end() && i < sig->second.params.size() &&
+            const bool is_box = sig != functions_.end() && i < sig->second.params.size() && // GCOVR_EXCL_BR_LINE: check_function returns early unless f.name is in functions_ and the signature is built from these same params, so sig is always found with matching length here
                                 sig->second.params[i].kind == TypeKind::Box;
             if (is_box)
             {
@@ -3726,7 +3726,7 @@ class Checker
             value_t->kind == TypeKind::Struct &&
             target->first.kind == TypeKind::Struct &&
             value_t->name == target->first.name && !value_t->state.empty() &&
-            !target->first.state.empty();
+            !target->first.state.empty(); // GCOVR_EXCL_BR_LINE: a same-name target of a stateful value is always stateful (bare machine names are rejected and stateless structs cannot share the machine's name); the stateless-target arm is dead
         if (*value_t != target->first && !assign_widens && !assign_transitions)
         {
             error_at(stmt_span, "type mismatch in assignment: expected " +
@@ -4499,7 +4499,7 @@ class Checker
 
     [[nodiscard]] std::optional<Type> check_expr_node(const BoxNewExpr& e, Span span)
     {
-        if (e.length == nullptr || e.initial == nullptr)
+        if (e.length == nullptr || e.initial == nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always fills box_new length/initial (only construction site), so the null arms are unreachable from surface input
         {
             error_at(span, "invalid box_new expression"); // GCOVR_EXCL_LINE: defensive; parser always fills length/initial (forged-AST only)
             return std::nullopt; // GCOVR_EXCL_LINE: defensive; same unreachable null arm as L4502

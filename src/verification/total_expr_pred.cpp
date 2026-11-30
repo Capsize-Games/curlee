@@ -51,7 +51,7 @@ class Converter
         auto value = decimal_of(i.lexeme);
         return value ? Result(
                            make_pred( // GCOVR_EXCL_BR_LINE: r10
-                               e_.span, curlee::parser::PredInt{*value}))
+                               e_.span, curlee::parser::PredInt{*value})) // GCOVR_EXCL_BR_LINE: unwind-only; both outcomes of the ternary execute, no source-level arm
                      : std::nullopt;
     }
 
@@ -74,8 +74,8 @@ class Converter
         return inner
                    ?
                         Result(
-                       make_pred(e_.span,
-                        curlee::parser::PredGroup{
+                       make_pred(e_.span, // GCOVR_EXCL_BR_LINE: unwind-only; both outcomes of the ternary execute, no source-level arm
+                        curlee::parser::PredGroup{ // GCOVR_EXCL_BR_LINE: unwind-only; both outcomes of the ternary execute, no source-level arm
                        boxed( // GCOVR_EXCL_BR_LINE: r10 inlined
                                                    std::move(*inner))}))
                    : std::nullopt;
@@ -92,7 +92,7 @@ class Converter
                          curlee::parser::PredUnary{ // GCOVR_EXCL_BR_LINE: r10
                              .op = u.op,
                                   .rhs =
-                                  boxed(
+                                  boxed( // GCOVR_EXCL_BR_LINE: unwind-only; both outcomes of the ternary execute, no source-level arm
                                  std::move(*rhs))})) // GCOVR_EXCL_BR_LINE: r10
                    : std::nullopt;
     }

@@ -59,7 +59,7 @@ inline std::string c_call_prefix(
 )
 {
     const std::string prefix =
-        callee.is_extern ? std::string(name) : mangle_name(name);
+        callee.is_extern ? std::string(name) : mangle_name(name); // GCOVR_EXCL_BR_LINE: unwind-only; extern and internal callees are both emitted by call tests, no source-level arm
     return prefix + "("; // GCOVR_EXCL_BR_LINE: unwind/short-circuit
 }
 

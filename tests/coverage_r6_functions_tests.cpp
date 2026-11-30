@@ -153,6 +153,28 @@ static void check_ast_walk()
         lst.list_elements.push_back(int_expr(s));
         if (count_of(make_expr(s, std::move(lst))) != 3) fail("ast_walk ArrayList");
     }
+    { // BoxNew (full, length-only, empty), PtrOf, PtrRead, PtrAddr
+        // (cov5-C: completes the walker-times-node-type matrix for this
+        // caller; every Expr variant is visited through for_each_subexpr)
+        curlee::parser::BoxNewExpr full; full.element_name = "Int";
+        full.length = make_expr_ptr(int_expr(s));
+        full.initial = make_expr_ptr(int_expr(s));
+        if (count_of(make_expr(s, std::move(full))) != 3) fail("ast_walk BoxNew");
+        curlee::parser::BoxNewExpr len_only; len_only.element_name = "Int";
+        len_only.length = make_expr_ptr(int_expr(s));
+        if (count_of(make_expr(s, std::move(len_only))) != 2) fail("ast_walk BoxNewLen");
+        curlee::parser::BoxNewExpr empty; empty.element_name = "Int";
+        if (count_of(make_expr(s, std::move(empty))) != 1) fail("ast_walk BoxNewEmpty");
+        curlee::parser::PtrOfExpr pof;
+        pof.target = make_expr_ptr(name_expr(s, "q"));
+        if (count_of(make_expr(s, std::move(pof))) != 2) fail("ast_walk PtrOf");
+        curlee::parser::PtrReadExpr prd;
+        prd.base = make_expr_ptr(name_expr(s, "q"));
+        if (count_of(make_expr(s, std::move(prd))) != 2) fail("ast_walk PtrRead");
+        curlee::parser::PtrAddrExpr pad;
+        pad.base = make_expr_ptr(name_expr(s, "q"));
+        if (count_of(make_expr(s, std::move(pad))) != 2) fail("ast_walk PtrAddr");
+    }
 }
 
 // checker.cpp walkers: direct for_each_* calls (cov3 precedent)

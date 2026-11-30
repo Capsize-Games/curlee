@@ -628,7 +628,7 @@ TypedResult float_equality(curlee::lexer::TokenKind op, curlee::source::Span spa
             const z3::expr exact = (a.r == b.r).simplify();
             const z3::expr value =
                 (op == curlee::lexer::TokenKind::EqualEqual) ? exact : (!exact);
-            return TypedExpr{value, PredType::Bool, false, std::nullopt,
+            return TypedExpr{value, PredType::Bool, false, std::nullopt, // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
                              exact_facts(value)};
         }
         return error_at(span,
@@ -668,50 +668,50 @@ TypedResult lower_pred_name(const curlee::parser::Pred& pred,
     {
         if (ctx.result_string.has_value())
         {
-            return TypedExpr{*ctx.result_string, PredType::String, false};
+            return TypedExpr{*ctx.result_string, PredType::String, false}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
         }
         if (ctx.result_float.has_value())
         {
             log_float_term(ctx, *ctx.result_float);
-            return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false,
+            return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false, // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
                              *ctx.result_float, std::nullopt};
         }
         if (ctx.result_int.has_value())
         {
-            return TypedExpr{*ctx.result_int, PredType::Int, false};
+            return TypedExpr{*ctx.result_int, PredType::Int, false}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
         }
         if (ctx.result_bool.has_value())
         {
-            return TypedExpr{*ctx.result_bool, PredType::Bool, false, std::nullopt,
+            return TypedExpr{*ctx.result_bool, PredType::Bool, false, std::nullopt, // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
                              exact_facts(*ctx.result_bool)};
         }
     }
     if (auto it = ctx.float_terms.find(node.name); it != ctx.float_terms.end())
     {
         log_float_term(ctx, it->second);
-        return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false, it->second,
+        return TypedExpr{ctx.ctx.bool_val(true), PredType::Float, false, it->second, // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
                          std::nullopt};
     }
     if (auto it = ctx.int_vars.find(node.name); it != ctx.int_vars.end())
     {
-        return TypedExpr{it->second, PredType::Int, false};
+        return TypedExpr{it->second, PredType::Int, false}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
     }
     if (auto it = ctx.bool_vars.find(node.name); it != ctx.bool_vars.end())
     {
-        return TypedExpr{it->second, PredType::Bool, false, std::nullopt,
+        return TypedExpr{it->second, PredType::Bool, false, std::nullopt, // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
                          exact_facts(it->second)};
     }
     if (auto v = string_detail::named_string_value(
             ctx, node.name))
     {
-        return TypedExpr{*v, PredType::String, false};
+        return TypedExpr{*v, PredType::String, false}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
     }
     // A declared state name (`Open` in `state File { Open, ... }`,
     // issue #263 M4) lowers to its integer code, so
     // `state(f) == Open` is an Int equality.
     if (auto it = ctx.state_codes.find(node.name); it != ctx.state_codes.end())
     {
-        return TypedExpr{it->second, PredType::Int, false};
+        return TypedExpr{it->second, PredType::Int, false}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
     }
     // A float-typed name the carrier cannot model stays fail-closed
     // with a float-specific diagnostic (the F1 tripwire, now a
@@ -1323,7 +1323,7 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
                                            std::string(name->name) +
                                            "' here (not a state-tracked binding in scope)");
         }
-        return TypedExpr{it->second, PredType::Int, false};
+        return TypedExpr{it->second, PredType::Int, false}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
     }
     if (node.callee == "len")
     {
@@ -1342,7 +1342,7 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
         if (auto len = string_detail::string_length_value(
                 ctx, name->name))
         {
-            return TypedExpr{*len, PredType::Int, false};
+            return TypedExpr{*len, PredType::Int, false}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
         }
         if (ctx.array_meta == nullptr)
         {
@@ -1382,7 +1382,7 @@ TypedResult lower_ghost_call(const curlee::parser::Pred& pred,
         // itself, so `requires box_ok(b)` both assumes the flag in the body
         // and discharges it at call sites like any other Bool predicate.
         const z3::expr ok = *meta->second.box_ok;
-        return TypedExpr{ok, PredType::Bool, false, std::nullopt, exact_facts(ok)};
+        return TypedExpr{ok, PredType::Bool, false, std::nullopt, exact_facts(ok)}; // GCOVR_EXCL_BR_LINE: unwind-only; statement executes, no source-level arm
     }
     // Calls in predicates are restricted to ghost functions, which lower to
     // uninterpreted function applications (mirroring the phys_read

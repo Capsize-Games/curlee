@@ -3202,6 +3202,18 @@ target_link_libraries(curlee_coverage_r14b_b_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r14b_b_tests
   COMMAND curlee_coverage_r14b_b_tests)
 
+add_executable(curlee_coverage_cov5c_smallfile_tests
+  tests/coverage_cov5c_smallfile_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_coverage_cov5c_smallfile_tests PRIVATE include)
+target_link_libraries(curlee_coverage_cov5c_smallfile_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_cov5c_smallfile_tests)
+add_test(NAME curlee_coverage_cov5c_smallfile_tests
+  COMMAND curlee_coverage_cov5c_smallfile_tests)
+set_tests_properties(curlee_coverage_cov5c_smallfile_tests
+  PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 add_executable(curlee_coverage_r15_tests
   tests/coverage_r15_tests.cpp
   src/lexer/lexer.cpp
