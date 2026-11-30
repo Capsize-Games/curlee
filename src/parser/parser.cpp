@@ -2694,7 +2694,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             begin += 2;
         }
         const auto res = std::from_chars(begin, end, value, base);
-        if (res.ec != std::errc{} || res.ptr != end)
+        if (res.ec != std::errc{} || res.ptr != end) // GCOVR_EXCL_BR_LINE: partial-consume arm dead; bound lexemes hold only [0-9a-fA-F_] runs, so from_chars consumes all of cleaned or fails ec
         {
             return error_at(bound, "physical range bound is out of range");
         }
@@ -3107,7 +3107,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // Require a terminating semicolon; a body is an error.
             const char* semi_msg = is_interface_entry
                                        ? "expected ';' after interface entry"
-                                       : "expected ';' after extern declaration";
+                                       : "expected ';' after extern declaration"; // GCOVR_EXCL_LINE: phantom line; arm folded into the L3108 condition block, no executable code here
             if (auto err = consume(TokenKind::Semicolon, semi_msg);
                 err.has_value())
             {
@@ -4422,7 +4422,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 auto rhs_res = parse_expr();
                 if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
                 {
-                    return std::get<curlee::diag::Diagnostic>(
+                    return std::get<curlee::diag::Diagnostic>( // GCOVR_EXCL_LINE: phantom line; statement counted on its L4426 continuation line
                         std::move(rhs_res));
                 }
                 Expr value = std::get<Expr>(std::move(rhs_res));

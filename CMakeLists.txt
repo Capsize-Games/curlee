@@ -2623,6 +2623,16 @@ curlee_add_build_info(curlee_parser_cov12_tests)
 
 add_test(NAME curlee_parser_cov12_tests COMMAND curlee_parser_cov12_tests)
 
+add_executable(curlee_parser_cov13_tests
+  tests/parser_cov13_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_parser_cov13_tests PRIVATE include)
+target_link_libraries(curlee_parser_cov13_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_parser_cov13_tests)
+
+add_test(NAME curlee_parser_cov13_tests COMMAND curlee_parser_cov13_tests)
+
 add_test(NAME curlee_parser_cov10_tests COMMAND curlee_parser_cov10_tests)
 
 add_executable(curlee_types_extra_cov2_tests
