@@ -1513,6 +1513,1334 @@ static void equiv_refuted_pair()
     }
 }
 
+static void check_diag_has(V& v, const char* needle, const char* what)
+{
+    for (const auto& d : v.diags_)
+    {
+        if (d.message.find(needle) != std::string::npos)
+        {
+            return;
+        }
+    }
+    fail(std::string("expected a diagnostic containing '") + needle +
+         "' for " + what);
+}
+
+static void check_no_diags(V& v, const char* what)
+{
+    if (!v.diags_.empty())
+    {
+        fail(std::string("expected no diagnostics for ") + what + "; got '" +
+             v.diags_.front().message + "'");
+    }
+}
+
+static z3::expr heavy_nonlinear_goal(V& v)
+{
+    auto& ctx = v.solver_.context();
+    z3::expr goal = ctx.bool_val(true);
+    for (int i = 0; i < 200; ++i)
+    {
+        z3::expr xi = ctx.int_const(("cov5a_gap_n" + std::to_string(i)).c_str());
+        goal = goal && ((xi * xi) == (i + 1));
+    }
+    return goal;
+}
+
+static void force_unknown(V& v)
+{
+    z3::params p(v.solver_.context());
+    p.set("rlimit", static_cast<unsigned>(1));
+    v.solver_.solver_.set(p);
+}
+
+static void seed_phys_array(V& v, const char* arr, TypeKind kind,
+                             std::uint64_t len, std::uint64_t id)
+{
+    v.array_meta_.insert_or_assign(
+        arr, ver::ArrayMeta{.elem_kind = kind, .len = len, .binding_id = id});
+}
+
+static void track_addr(V& v, const char* bind, const char* arr)
+{
+    parser::AddrOfExpr aof;
+    aof.target = name_p(arr);
+    v.track_addr_assignment(bind, mk(std::move(aof)));
+}
+
+static void seed_addr_eq(V& v, const char* bind, const z3::expr& base)
+{
+    z3::expr sym = v.solver_.context().int_const(bind);
+    v.lower_ctx_.int_vars.insert_or_assign(bind, sym);
+    v.facts_.push_back(sym == base);
+}
+
+// Sad: a physical write the solver cannot decide reports the write form of
+// the unknown diagnostic (covers the is_write arm of the Unknown path).
+static void phys_write_unknown_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    force_unknown(v);
+    seed_phys_array(v, "pq", TypeKind::U8, 16, 41);
+    track_addr(v, "pa", "pq");
+    seed_addr_eq(v, "pa", v.addr_of_const("pq", 41));
+    v.facts_.push_back(heavy_nonlinear_goal(v));
+    Expr w = mk(parser::RuntimePhysWriteExpr{.op = "phys_write_u8",
+                                            .addr = name_p("pa"),
+                                            .value = int_p("1")});
+    const auto r = v.lower_expr(w);
+    if (!std::holds_alternative<ExprValue>(r))
+    {
+        fail("expected a prov-unknown write to lower");
+    }
+    check(std::get<ExprValue>(r).kind == TypeKind::Unit, "unknown write is Unit");
+    check(v.diags_.size() == 1, "unknown write reports once");
+    check_diag_has(v, "physical memory write out of bounds for 'pq'",
+                   "unknown write text");
+    check_diag_has(v, "cannot prove access within 16 bytes",
+                   "unknown write bounds");
+    check_diag_has(v, "solver returned unknown", "unknown write suffix");
+}
+
+// Happy: with bounds checking disabled (the cost-model pricing mode) a
+// provenance-carrying write lowers silently to Unit (covers the disabled
+// arm, which must never emit bounds diagnostics).
+static void phys_cost_model_silent_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    seed_phys_array(v, "pq", TypeKind::U8, 16, 41);
+    track_addr(v, "pa", "pq");
+    seed_addr_eq(v, "pa", v.addr_of_const("pq", 41));
+    v.bounds_check_enabled_ = false;
+    Expr w = mk(parser::RuntimePhysWriteExpr{.op = "phys_write_u8",
+                                            .addr = name_p("pa"),
+                                            .value = int_p("1")});
+    const auto r = v.lower_expr(w);
+    if (!std::holds_alternative<ExprValue>(r))
+    {
+        fail("expected the pricing-mode write to lower");
+    }
+    check(std::get<ExprValue>(r).kind == TypeKind::Unit, "silent write is Unit");
+    check_no_diags(v, "pricing-mode write");
+}
+
+// Sad (white-box, forged type): a ghost function whose parameter has an
+// unsupported element type stops at the parameter check.
+static void ghost_bad_param_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "ghost fn g(x: Box<[Int]>) -> Int { return x; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "ghost bad param");
+    static const std::string bad_elem = "String";
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != "g")
+        {
+            continue;
+        }
+        for (auto& p : fn.params)
+        {
+            p.type.type_arg = bad_elem;
+        }
+    }
+    check(!program.functions.empty(), "ghost function parsed");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    ver::GhostBodyTable empty;
+    v.register_ghost_fn(program.functions.front(), TypeKind::Int, empty);
+    check(v.diags_.size() == 1, "bad ghost param reports once");
+    check_diag_has(v, "Box element type 'String' is not supported",
+                   "bad ghost param text");
+}
+
+// Sad (white-box): a ghost function with a String parameter fails closed
+// even when the result is a modelled scalar.
+static void ghost_string_param_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "ghost fn h(x: String) -> Int { return 1; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "ghost string param");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    ver::GhostBodyTable empty;
+    v.register_ghost_fn(program.functions.front(), TypeKind::Int, empty);
+    check(v.diags_.size() == 1, "string ghost param reports once");
+    check_diag_has(v, "verification does not support type 'String'",
+                   "string ghost param text");
+}
+
+// Sad (white-box, forged type): a ghost function whose parameter cannot be
+// supported never reaches ghost registration (covers the !ok arm with a
+// ghost declarator).
+static void ghost_bad_param_signature_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "ghost fn g(x: Box<[Int]>) -> Int { return x; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "ghost bad param signature");
+    static const std::string bad_elem = "String";
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != "g")
+        {
+            continue;
+        }
+        for (auto& p : fn.params)
+        {
+            p.type.type_arg = bad_elem;
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    ver::GhostBodyTable empty;
+    v.register_signature(program.functions.front(), empty);
+    check(v.functions_.find("g") == v.functions_.end(),
+          "bad ghost signature is not registered");
+    check(!v.diags_.empty(), "bad ghost signature reports");
+}
+
+static parser::LetStmt* find_box_let(curlee::parser::Program& program,
+                                   const char* what)
+{
+    for (auto& s : program.functions.front().body.stmts)
+    {
+        if (auto* l = std::get_if<parser::LetStmt>(&s.node))
+        {
+            return l;
+        }
+    }
+    fail(std::string("expected a box let for ") + what);
+    return nullptr;
+}
+
+// Sad (white-box, forged shape): a Box allocation with no length binds
+// without a length fact instead of crashing (covers the null-length arm).
+static void box_null_length_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn f() -> Int { let b: Box<[Int]> = box_new::<Int>(2, 5); "
+        "box_free(b); return 0; }\n",
+        "box null length");
+    parser::LetStmt* let = find_box_let(program, "null length");
+    auto* box =
+        std::get_if<parser::BoxNewExpr>(&let->value.node);
+    check(box != nullptr, "box allocation present");
+    box->length.reset();
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.check_box_let(*let);
+    check_no_diags(v, "null-length box binds");
+    check(v.array_meta_.count("b") != 0, "null-length box tracked");
+}
+
+// Sad (white-box, forged shape): a Box allocation with no initial value
+// binds without per-slot facts (covers the null-initial arm).
+static void box_null_initial_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn f() -> Int { let b: Box<[Int]> = box_new::<Int>(2, 5); "
+        "box_free(b); return 0; }\n",
+        "box null initial");
+    parser::LetStmt* let = find_box_let(program, "null initial");
+    auto* box =
+        std::get_if<parser::BoxNewExpr>(&let->value.node);
+    check(box != nullptr, "box allocation present");
+    box->initial.reset();
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.check_box_let(*let);
+    check_no_diags(v, "null-initial box binds");
+    check(v.array_meta_.count("b") != 0, "null-initial box tracked");
+}
+
+// Happy: a Box initial value read from another binding still binds the
+// owner, but contributes no per-slot facts (covers the non-literal arm).
+static void box_nonliteral_init_cov5a()
+{
+    expect_verified_ok(
+        "fn f() -> Int { let n: Int = 5; "
+        "let b: Box<[Int]> = box_new::<Int>(2, n); box_free(b); return 0; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "non-literal box initial verifies");
+}
+
+// Sad (white-box, forged initial): a non-Int Box initial value binds the
+// owner without a narrowing check (covers the non-Int-kind arm).
+static void box_bool_init_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn f() -> Int { let b: Box<[Int]> = box_new::<Int>(2, 5); "
+        "box_free(b); return 0; }\n",
+        "box bool initial");
+    parser::LetStmt* let = find_box_let(program, "bool initial");
+    auto* box =
+        std::get_if<parser::BoxNewExpr>(&let->value.node);
+    check(box != nullptr, "box allocation present");
+    box->initial = ptr(parser::BoolExpr{true});
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.check_box_let(*let);
+    check_no_diags(v, "bool-initial box binds");
+    check(v.array_meta_.count("b") != 0, "bool-initial box tracked");
+}
+
+// Sad (white-box): moving from an untracked name binds a fresh owner
+// instead of aliasing anything (covers the meta-miss arm).
+static void box_move_untracked_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.bind_box_from_value("b2", mk(parser::NameExpr{"ghost"}), TypeKind::Int);
+    check_no_diags(v, "untracked box move");
+    const auto it = v.array_meta_.find("b2");
+    check(it != v.array_meta_.end(), "moved box tracked");
+    check(it->second.is_box, "moved box is a box");
+}
+
+// Sad (white-box, seeded state): moving from a live non-Box array binds a
+// fresh owner and leaves the source alone (covers the non-box arm).
+static void box_move_plain_array_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.array_meta_.insert_or_assign(
+        "a", ver::ArrayMeta{.elem_kind = TypeKind::Int,
+                            .len = 2,
+                            .binding_id = 3,
+                            .box_ok = std::nullopt});
+    v.lower_ctx_.array_vars.insert_or_assign(
+        "a", v.solver_.context().int_const("arr_a"));
+    v.bind_box_from_value("b2", mk(parser::NameExpr{"a"}), TypeKind::Int);
+    check_no_diags(v, "plain-array box move");
+    check(v.array_meta_.count("a") != 0, "source array survives");
+    const auto it = v.array_meta_.find("b2");
+    check(it != v.array_meta_.end(), "moved box tracked");
+    check(it->second.is_box, "moved box is a box");
+}
+
+// Sad (white-box, seeded state): moving from a Box entry with no array
+// term binds a fresh owner instead of aliasing (covers the term-miss arm).
+static void box_move_missing_term_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.array_meta_.insert_or_assign(
+        "a", ver::ArrayMeta{.elem_kind = TypeKind::Int,
+                            .len = 2,
+                            .binding_id = 3,
+                            .is_box = true,
+                            .box_ok = std::nullopt});
+    v.bind_box_from_value("b2", mk(parser::NameExpr{"a"}), TypeKind::Int);
+    check_no_diags(v, "termless box move");
+    check(v.array_meta_.count("b2") != 0, "moved box tracked");
+}
+
+// Sad (white-box, seeded state): a self-move rebinds a fresh owner
+// without erasing the entry first (covers the self-name arm).
+static void box_move_self_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.array_meta_.insert_or_assign(
+        "b", ver::ArrayMeta{.elem_kind = TypeKind::Int,
+                            .len = 2,
+                            .binding_id = 3,
+                            .is_box = true,
+                            .box_ok = std::nullopt});
+    v.lower_ctx_.array_vars.insert_or_assign(
+        "b", v.solver_.context().int_const("arr_b"));
+    v.bind_box_from_value("b", mk(parser::NameExpr{"b"}), TypeKind::Int);
+    check_no_diags(v, "self box move");
+    check(v.array_meta_.count("b") != 0, "self-moved box tracked");
+}
+
+// Bad: assigning an unsupported kind is a silent no-op, never a crash and
+// never a binding (covers the fallthrough arm).
+static void assign_unsupported_kind_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.assign_var("u", TypeKind::Unit, v.solver_.context().bool_val(true));
+    check(v.lower_ctx_.int_vars.count("u") == 0, "unit has no int binding");
+    check(v.lower_ctx_.bool_vars.count("u") == 0, "unit has no bool binding");
+    check(v.lower_ctx_.string_vars.count("u") == 0,
+          "unit has no string binding");
+}
+
+// Sad (white-box): a predicate with a bare name on the left and a state
+// call on the right is not a state predicate (covers the swapped-side arm).
+static void match_state_swapped_sides_cov5a()
+{
+    parser::PredCall call;
+    call.callee = "state";
+    call.args.push_back(
+        parser::Pred{.span = Span{}, .node = parser::PredName{.name = "f"}});
+    parser::PredBinary bin;
+    bin.op = TokenKind::EqualEqual;
+    bin.lhs = std::make_unique<parser::Pred>(
+        parser::Pred{.span = Span{}, .node = parser::PredBool{.value = true}});
+    bin.rhs = std::make_unique<parser::Pred>(
+        parser::Pred{.span = Span{}, .node = std::move(call)});
+    const auto got = V::match_state_predicate(
+        parser::Pred{.span = Span{}, .node = std::move(bin)});
+    check(!got.has_value(), "bool-vs-state is not a state predicate");
+}
+
+// Sad (white-box, seeded state): a state predicate that does not hold is
+// diagnosed as not satisfied (covers the mismatch arm).
+static void discharge_predicate_fails_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.state_vars_.insert_or_assign("f", "Closed");
+    parser::PredCall call;
+    call.callee = "state";
+    call.args.push_back(
+        parser::Pred{.span = Span{}, .node = parser::PredName{.name = "f"}});
+    parser::PredBinary bin;
+    bin.op = TokenKind::EqualEqual;
+    bin.lhs = std::make_unique<parser::Pred>(
+        parser::Pred{.span = Span{}, .node = std::move(call)});
+    bin.rhs = std::make_unique<parser::Pred>(
+        parser::Pred{.span = Span{}, .node = parser::PredName{.name = "Open"}});
+    parser::Pred pred{.span = Span{}, .node = std::move(bin)};
+    check(v.discharge_state_predicate(pred, Span{}), "mismatch is handled");
+    check_diag_has(v, "is not satisfied", "mismatch text");
+    check_diag_has(v, "== 'Open'", "mismatch expected state");
+}
+
+// Sad (white-box, seeded state): a negated state predicate that does not
+// hold names the negated expectation (covers the != arm).
+static void discharge_predicate_fails_negated_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.state_vars_.insert_or_assign("f", "Closed");
+    parser::PredCall call;
+    call.callee = "state";
+    call.args.push_back(
+        parser::Pred{.span = Span{}, .node = parser::PredName{.name = "f"}});
+    parser::PredBinary bin;
+    bin.op = TokenKind::BangEqual;
+    bin.lhs = std::make_unique<parser::Pred>(
+        parser::Pred{.span = Span{}, .node = std::move(call)});
+    bin.rhs = std::make_unique<parser::Pred>(
+        parser::Pred{.span = Span{}, .node = parser::PredName{.name = "Closed"}});
+    parser::Pred pred{.span = Span{}, .node = std::move(bin)};
+    check(v.discharge_state_predicate(pred, Span{}), "negated mismatch handled");
+    check_diag_has(v, "!= 'Closed'", "negated mismatch text");
+}
+
+// Sad (white-box): a well-formed state predicate with no declaration
+// context declines quietly (covers the null-decl arm).
+static void discharge_call_null_decl_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn f(g: Int) -> Int [ requires state(g) == Open; ] { return g; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "null decl discharge");
+    const parser::Pred* pred = nullptr;
+    for (const auto& fn : program.functions)
+    {
+        if (fn.name == "f" && !fn.requires_clauses.empty())
+        {
+            pred = &fn.requires_clauses.front();
+        }
+    }
+    check(pred != nullptr, "requires clause present");
+    parser::CallExpr call;
+    call.callee = name_p("f");
+    call.args.push_back(mk(parser::NameExpr{"x"}));
+    FunctionSig sig;
+    sig.decl = nullptr;
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    check(!v.discharge_call_state_predicate(*pred, call, sig, "requires"),
+          "null decl declines");
+    check_no_diags(v, "null decl stays quiet");
+}
+
+// Sad (white-box): a state predicate naming a parameter beyond the call
+// arity declines quietly (covers the short-args arm).
+static void discharge_call_short_args_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn f(g: Int, h: Int) -> Int [ requires state(h) == Open; ]\n"
+        "{ return h; }\n"
+        "fn main() -> Int { return f(1); }\n",
+        "short args discharge");
+    const parser::Function* decl = nullptr;
+    const parser::CallExpr* call = nullptr;
+    for (const auto& fn : program.functions)
+    {
+        if (fn.name == "f" && fn.params.size() == 2)
+        {
+            decl = &fn;
+        }
+        if (fn.name == "main")
+        {
+            for (const auto& s : fn.body.stmts)
+            {
+                if (const auto* ret =
+                        std::get_if<parser::ReturnStmt>(&s.node))
+                {
+                    if (ret->value.has_value())
+                    {
+                        call = std::get_if<parser::CallExpr>(
+                            &ret->value->node);
+                    }
+                }
+            }
+        }
+    }
+    check(decl != nullptr, "two-param declaration present");
+    check(call != nullptr, "one-arg call present");
+    const parser::Pred* pred = nullptr;
+    if (!decl->requires_clauses.empty())
+    {
+        pred = &decl->requires_clauses.front();
+    }
+    check(pred != nullptr, "requires clause present");
+    FunctionSig sig;
+    sig.decl = decl;
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    check(!v.discharge_call_state_predicate(*pred, *call, sig, "requires"),
+          "short args decline");
+    check_no_diags(v, "short args stay quiet");
+}
+
+static curlee::parser::TypeName file_type(const char* state)
+{
+    curlee::parser::TypeName t;
+    t.span = Span{};
+    t.name = "File";
+    t.state_args = {std::string_view(state)};
+    return t;
+}
+
+static void seed_file_states(V& v)
+{
+    static curlee::parser::StateDecl file_decl;
+    file_decl.span = Span{};
+    file_decl.name = "File";
+    file_decl.states = {"Open", "Closed"};
+    v.state_decls_["File"] = &file_decl;
+}
+
+// Happy (white-box, forged decl): returning into a state with a leading
+// plain parameter still moves the stateful parameters and `result`
+// (covers the plain-first-param arms of both loops).
+static void bind_return_transition_plain_first_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    seed_file_states(v);
+    curlee::parser::Function fn;
+    fn.name = "f";
+    curlee::parser::Function::Param x;
+    x.name = "x";
+    x.type.name = "Int";
+    curlee::parser::Function::Param g;
+    g.name = "g";
+    g.type = file_type("Open");
+    fn.params.push_back(std::move(x));
+    fn.params.push_back(std::move(g));
+    fn.return_type = file_type("Closed");
+    v.bind_return_transition(fn);
+    check(v.state_vars_.count("g") != 0, "stateful param moved");
+    check(v.state_vars_.count("result") != 0, "result bound");
+    check(v.state_vars_.count("x") == 0, "plain param untouched");
+}
+
+// Sad (white-box, forged decl): a call with fewer arguments than
+// parameters stops at the missing positions instead of transitioning
+// them (covers the plain-param and short-args arms of the transition
+// loops; the trailing stateful parameter is safely skipped).
+static void apply_state_transition_mixed_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    seed_file_states(v);
+    curlee::parser::Function fn;
+    fn.name = "close2";
+    curlee::parser::Function::Param x;
+    x.name = "x";
+    x.type.name = "Int";
+    curlee::parser::Function::Param f;
+    f.name = "f";
+    f.type = file_type("Open");
+    fn.params.push_back(std::move(x));
+    fn.params.push_back(std::move(f));
+    fn.return_type = file_type("Closed");
+    parser::CallExpr call;
+    call.callee = name_p("close2");
+    call.args.push_back(mk(parser::NameExpr{"f"}));
+    FunctionSig sig;
+    sig.decl = &fn;
+    v.apply_state_transition(call, sig);
+    check_no_diags(v, "short call transitions quietly");
+    check(v.state_vars_.count("f") == 0, "uncovered arg is skipped");
+}
+
+// Sad (white-box, forged value): a `write()` whose value is an integer
+// proceeds to the element-kind check (covers the Int-value arm).
+static void phys_write_int_value_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    parser::PhysWriteExpr node;
+    {
+        parser::PhysExpr base;
+        base.element_kind = "U32";
+        base.lexeme = "0x1000";
+        node.base = ptr(std::move(base));
+    }
+    node.value = int_p("5");
+    Expr e = mk(parser::BoolExpr{true});
+    const auto r = v.lower_phys_write_expr(e, node);
+    if (!std::holds_alternative<ExprValue>(r))
+    {
+        fail("expected an integer write value to lower");
+    }
+    check(std::get<ExprValue>(r).kind == TypeKind::Unit, "write is Unit");
+    check_no_diags(v, "integer write value");
+}
+
+// Sad (white-box, forged callee): a call whose callee is not a name skips
+// every builtin-name check and fails as an unsupported call (covers the
+// null-callee-name arms of the box_ok/box_free checks).
+static void phys_call_nonname_callee_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    parser::CallExpr call;
+    call.callee = int_p("1");
+    const auto r = v.lower_expr(mk(std::move(call)));
+    if (!std::holds_alternative<curlee::diag::Diagnostic>(r))
+    {
+        fail("expected a diagnostic for a non-name callee");
+    }
+    check(std::get<curlee::diag::Diagnostic>(r).message.find(
+              "calls are not supported in verification expressions") !=
+              std::string::npos,
+          "non-name callee names the problem");
+}
+
+// Sad: a constant phys write outside the declared range reports the frame
+// violation and names the covering-range fix (covers the known-range arm).
+static void frame_known_range_direct_cov5a()
+{
+    const auto r = checker_test_support::verify_program(
+        "fn writer(pm: cap phys.mem) -> Unit [ modifies phys[0x1000..0x1100]; ] {\n"
+        "  unsafe {\n"
+        "    phys_write_u8(0x2000, 1);\n"
+        "  }\n"
+        "  return;\n"
+        "}\n"
+        "fn main() -> Int { return 0; }\n",
+        "phys direct frame violation");
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(r))
+    {
+        fail("expected a diagnostic for phys direct frame violation");
+    }
+    const auto& diags =
+        std::get<std::vector<curlee::diag::Diagnostic>>(r);
+    if (!checker_test_support::has_message_substr(diags, "does not cover"))
+    {
+        fail("expected the phys frame message for direct violation");
+    }
+    if (!checker_test_support::any_note_has_substr(diags, "list a covering 'phys"))
+    {
+        fail("expected the covering-range note for direct violation");
+    }
+}
+
+// Sad (white-box): an indirect frame violation (a callee writing outside
+// the caller's range) names the callee (covers the callee arm).
+static void frame_known_range_indirect_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    curlee::verification::FrameViolation violation;
+    violation.function = "outer";
+    violation.span = Span{};
+    violation.callee = "writer";
+    violation.is_phys = true;
+    violation.range_start = 0x2000;
+    violation.range_end = 0x2100;
+    violation.range_unknown = false;
+    const auto d = V::phys_frame_violation_diagnostic(violation);
+    check(d.message.find("'outer' calls 'writer'") != std::string::npos,
+          "indirect violation names caller and callee");
+    check(d.message.find("physical addresses [8192..8448)") != std::string::npos,
+          "indirect violation names the range");
+    check(d.message.find("does not cover it") != std::string::npos,
+          "indirect violation names the gap");
+    bool has_cover_note = false;
+    for (const auto& n : d.notes)
+    {
+        if (n.message.find("list a covering 'phys") != std::string::npos)
+        {
+            has_cover_note = true;
+        }
+    }
+    check(has_cover_note, "indirect violation carries the fix note");
+}
+
+static curlee::parser::Function box_return_fn(bool with_return_type,
+                                             bool with_type_arg)
+{
+    curlee::parser::Function fn;
+    fn.name = "make";
+    if (with_return_type)
+    {
+        curlee::parser::TypeName ret;
+        ret.span = Span{};
+        ret.name = "Box";
+        ret.is_box = true;
+        if (with_type_arg)
+        {
+            static const std::string int_elem = "Int";
+            ret.type_arg = int_elem;
+        }
+        fn.return_type = std::move(ret);
+    }
+    fn.ensures.push_back(
+        parser::Pred{.span = Span{}, .node = parser::PredBool{.value = true}});
+    return fn;
+}
+
+static parser::ReturnStmt box_return_name(const char* name)
+{
+    parser::ReturnStmt s;
+    s.value = mk(parser::NameExpr{name});
+    return s;
+}
+
+// Sad (white-box, forged signature): returning a name from a function
+// with no return type binds a fresh owner for `result` (covers the
+// missing-return-type arm and the element-kind fallback).
+static void box_result_no_return_type_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    curlee::parser::Function fn = box_return_fn(false, false);
+    parser::ReturnStmt s = box_return_name("x");
+    const std::size_t facts_before = v.facts_.size();
+    v.check_box_return(s, Span{}, &fn);
+    check_no_diags(v, "typeless box return");
+    check(v.facts_.size() > facts_before, "fresh owner constrained");
+}
+
+// Sad (white-box, forged signature): returning a name from a bare `Box`
+// return binds a fresh Int-element owner (covers the missing-element arm).
+static void box_result_bare_box_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    curlee::parser::Function fn = box_return_fn(true, false);
+    parser::ReturnStmt s = box_return_name("x");
+    const std::size_t facts_before = v.facts_.size();
+    v.check_box_return(s, Span{}, &fn);
+    check_no_diags(v, "bare box return");
+    check(v.facts_.size() > facts_before, "fresh owner constrained");
+}
+
+// Sad (white-box, seeded state): returning a tracked Box name with no
+// array term binds a fresh owner instead of aliasing (covers the
+// term-miss arm).
+static void box_result_missing_term_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.array_meta_.insert_or_assign(
+        "x", ver::ArrayMeta{.elem_kind = TypeKind::Int,
+                            .len = 2,
+                            .binding_id = 9,
+                            .is_box = true,
+                            .box_ok = std::nullopt});
+    curlee::parser::Function fn = box_return_fn(true, true);
+    parser::ReturnStmt s = box_return_name("x");
+    const std::size_t facts_before = v.facts_.size();
+    v.check_box_return(s, Span{}, &fn);
+    check_no_diags(v, "termless box return");
+    check(v.facts_.size() > facts_before, "fresh owner constrained");
+}
+
+// Happy: returning a stateful local (tracked only in the member table,
+// not the lowering context) skips the result-state alias (covers the
+// untracked-name arm) and still verifies.
+static void return_untracked_state_cov5a()
+{
+    expect_verified_ok(
+        "state File { Open, Closed }\n"
+        "extern fn open_raw() -> File<Open>;\n"
+        "fn f() -> File<Open> {\n"
+        "  let h: File<Open> = open_raw();\n"
+        "  return h;\n"
+        "}\n"
+        "fn main() -> Int { return 0; }\n",
+        "untracked state return verifies");
+}
+
+// Sad (white-box): a non-Int repeat literal records no per-slot facts
+// (covers the non-Int-kind arm of the repeat path; Bool arrays are
+// rejected by the type checker, so the function is driven directly).
+static void bool_repeat_fact_skip_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    z3::expr arr = v.fresh_array_symbol("arr_cov5a");
+    const std::size_t before = v.facts_.size();
+    v.add_array_let_repeat_facts(arr, mk(parser::BoolExpr{true}), 2);
+    check(v.facts_.size() == before, "bool repeat records nothing");
+    check_no_diags(v, "bool repeat skipped");
+}
+
+// Sad (white-box): non-Int list elements record no per-slot facts
+// (covers the non-Int-kind arm of the list path).
+static void bool_list_fact_skip_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    z3::expr arr = v.fresh_array_symbol("arr_cov5b");
+    parser::ArrayLiteralExpr list;
+    list.is_list = true;
+    list.list_elements.push_back(mk(parser::BoolExpr{true}));
+    list.list_elements.push_back(mk(parser::BoolExpr{false}));
+    const std::size_t before = v.facts_.size();
+    v.add_array_let_list_facts(arr, list, 2);
+    check(v.facts_.size() == before, "bool list records nothing");
+    check_no_diags(v, "bool list skipped");
+}
+
+// Happy: a String call result binds through the string table (covers the
+// String arm), including when the result is discarded (covers the
+// null-out-result arm).
+static void string_call_result_let_cov5a()
+{
+    expect_verified_ok(
+        "fn ident(s: String) -> String [ ensures result == s; ] { return s; }\n"
+        "fn main() -> Int {\n"
+        "  ident(\"hi\");\n"
+        "  let t: String = ident(\"hi\");\n"
+        "  return 0;\n"
+        "}\n",
+        "string call results verify");
+}
+
+// Sad (white-box, forged type): an Int value bound to a U8 name records
+// the equality without an address-ownership step (covers the
+// Int-value/non-Int-core arm).
+static void u8_let_int_value_cov5a()
+{
+    parser::LetStmt s;
+    s.name = "y";
+    s.type.name = "U8";
+    s.value = mk(parser::IntExpr{"5"});
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.check_stmt_node(s, Span{}, TypeKind::Int);
+    check_no_diags(v, "u8 let with int value");
+    check(v.lower_ctx_.int_vars.count("y") != 0, "u8 let recorded");
+}
+
+// Happy: a float `let` has no scalar table to rebind and verifies
+// (covers the string-lookup-miss arm of the rebind chain).
+static void float_let_no_rebind_cov5a()
+{
+    expect_verified_ok("fn f() -> F32 { let t: F32 = 1.5; return t; }\n"
+                       "fn main() -> Int { return 0; }\n",
+                       "float let verifies");
+}
+
+// Happy (white-box, seeded state): assigning a fresh list to a tracked
+// non-Box array falls through to the scalar paths without disturbing
+// the array entry (covers the non-box arm).
+static void array_reassign_fallthrough_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.array_meta_.insert_or_assign(
+        "a", ver::ArrayMeta{.elem_kind = TypeKind::Int,
+                            .len = 2,
+                            .binding_id = 3,
+                            .box_ok = std::nullopt});
+    v.lower_ctx_.array_vars.insert_or_assign(
+        "a", v.solver_.context().int_const("arr_a"));
+    parser::AssignStmt s;
+    s.name = "a";
+    parser::ArrayLiteralExpr list;
+    list.is_list = true;
+    list.list_elements.push_back(mk(parser::IntExpr{"3"}));
+    list.list_elements.push_back(mk(parser::IntExpr{"4"}));
+    s.value = mk(std::move(list));
+    v.check_stmt_node(s, Span{}, TypeKind::Int);
+    check_no_diags(v, "non-box array reassign");
+    check(v.array_meta_.count("a") != 0, "reassigned array tracked");
+}
+
+// Sad (white-box, forged table): a call whose callee has no usable
+// declaration state reports nothing (covers the null-decl and
+// typeless-decl arms of the result-state lookup).
+static void call_result_state_forged_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    {
+        FunctionSig sig;
+        sig.decl = nullptr;
+        v.functions_.insert_or_assign("g", sig);
+    }
+    static curlee::parser::Function typeless;
+    typeless.name = "h";
+    {
+        FunctionSig sig;
+        sig.decl = &typeless;
+        v.functions_.insert_or_assign("h", sig);
+    }
+    for (const char* name : {"g", "h"})
+    {
+        parser::CallExpr call;
+        call.callee = name_p(name);
+        check(v.call_result_state(call).empty(), "forged callee has no state");
+    }
+    check_no_diags(v, "forged result-state lookup");
+}
+
+// Sad (white-box, seeded state): assigning from a call with no stateful
+// result drops the target's tracking (covers the empty-result arm).
+static void retrack_call_plain_cov5a()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.lower_ctx_.state_vars.insert_or_assign(
+        "f", v.solver_.context().int_const("st_f"));
+    parser::AssignStmt s;
+    s.name = "f";
+    parser::CallExpr call;
+    call.callee = name_p("plain");
+    call.args.push_back(mk(parser::IntExpr{"1"}));
+    s.value = mk(std::move(call));
+    v.retrack_state_assignment(s);
+    check(v.lower_ctx_.state_vars.count("f") == 0,
+          "plain call result drops tracking");
+}
+
+static void check_equiv_diag(const char* source, const char* needle,
+                            const char* what, bool use_product)
+{
+    auto program =
+        checker_test_support::parse_program_or_fail(source, what);
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    if (use_product)
+    {
+        v.contract_table_ = build_milestone_contract_table(program);
+        v.check_equiv(program.equivs.front());
+    }
+    else
+    {
+        v.check_equiv_decl(program.equivs.front(), program);
+    }
+    check(!v.diags_.empty(), "equiv screen reports");
+    check_diag_has(v, needle, what);
+}
+
+static void forge_return_value(curlee::parser::Program& program,
+                               const char* fn_name, Expr value)
+{
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != fn_name)
+        {
+            continue;
+        }
+        for (auto& s : fn.body.stmts)
+        {
+            if (auto* ret = std::get_if<parser::ReturnStmt>(&s.node))
+            {
+                ret->value = std::move(value);
+            }
+        }
+    }
+}
+
+// Sad (white-box, forged value): an `addr_of` in an equiv body is
+// outside the fragment (covers the AddrOf arm).
+static void equiv_addr_of_body_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv addr_of body");
+    parser::AddrOfExpr addr;
+    addr.target = name_p("q");
+    forge_return_value(program, "a", mk(std::move(addr)));
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "uses address-of", "addr_of body text");
+}
+
+// Sad (white-box, forged value): a `phys.read()` in an equiv body is
+// outside the fragment (covers the PhysRead arm).
+static void equiv_phys_read_body_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv phys read body");
+    parser::PhysReadExpr read;
+    read.base = name_p("p");
+    forge_return_value(program, "a", mk(std::move(read)));
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "uses address-of", "phys read body text");
+}
+
+// Sad (white-box, forged value): a runtime phys read in an equiv body is
+// outside the fragment (covers the RuntimePhysRead arm).
+static void equiv_runtime_phys_read_body_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv runtime phys read body");
+    parser::RuntimePhysReadExpr read;
+    read.op = "phys_read_u8";
+    read.addr = int_p("16");
+    forge_return_value(program, "a", mk(std::move(read)));
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "uses address-of", "runtime phys read body text");
+}
+
+// Sad: a loop in an equiv body names the loop follow-up (covers the
+// While arm of the body screen).
+static void equiv_while_body_cov5a()
+{
+    check_equiv_diag(
+        "fn a(x: Int) -> Int { while (x < 10) { x = x + 1; } return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "uses a loop", "equiv while body", false);
+}
+
+// Sad: a branch in an equiv body names the control-flow exclusion
+// (covers the If/Match arm of the body screen).
+static void equiv_if_body_cov5a()
+{
+    check_equiv_diag(
+        "fn a(x: Int) -> Int { if (x == 1) { return x; } return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "uses control flow", "equiv if body", false);
+}
+
+// Sad: a call inside an index-assign index is still a call (covers the
+// found-in-index arm of the body screen).
+static void equiv_index_call_body_cov5a()
+{
+    check_equiv_diag(
+        "fn a(x: Int) -> Int { a[f(x)] = 1; return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "uses a function call", "equiv index call body", false);
+}
+
+// Happy: a state ensures clause that holds after a transition discharges
+// without reaching the solver (covers the discharge-true arm).
+static void stateful_ensures_discharge_cov5a()
+{
+    expect_verified_ok(
+        "state File { Open, Closed }\n"
+        "extern fn open_raw() -> File<Open>;\n"
+        "extern fn close(f: File<Open>) -> File<Closed>;\n"
+        "extern fn is_closed(f: File<Closed>) -> Bool\n"
+        "  [ ensures state(f) == Closed; ensures result == true; ];\n"
+        "fn main() -> Int {\n"
+        "  let f: File<Open> = open_raw();\n"
+        "  f = close(f);\n"
+        "  let b: Bool = is_closed(f);\n"
+        "  if (b) { return 1; }\n"
+        "  return 0;\n"
+        "}\n",
+        "post-transition ensures discharge verifies");
+}
+
+// Sad: an equivalence over an extern function reports the assumed body
+// (covers the extern arm).
+static void extern_equiv_cov5a()
+{
+    check_equiv_diag(
+        "extern fn e(x: Int) -> Int;\n"
+        "fn a(x: Int) -> Int { return x; }\n"
+        "equiv e == a forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "assumed, not verified", "extern equiv", false);
+}
+
+// Sad: an equivalence over different arities reports the mismatch
+// (covers the arity arm).
+static void equiv_arity_mismatch_cov5a()
+{
+    check_equiv_diag(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int, y: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "must have identical parameter and return types",
+        "equiv arity mismatch", false);
+}
+
+// Sad: an equivalence over different result types reports the mismatch
+// (covers the result arm).
+static void equiv_result_mismatch_cov5a()
+{
+    check_equiv_diag(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Bool { return x == 1; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "must have identical parameter and return types",
+        "equiv result mismatch", false);
+}
+
+// Sad (white-box, forged table): an equivalence whose right side lost
+// its signature reports the missing check (covers the rhs-miss arm).
+static void equiv_missing_rhs_sig_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv missing rhs sig");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.functions_.erase("b");
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "without a checked signature", "missing rhs sig text");
+}
+
+// Sad (white-box, forged table): a product check whose right contract
+// lost its declaration reports the unknown function (covers the
+// rhs-null-contract arm).
+static void product_rhs_null_contract_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "product rhs null contract");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.contract_table_ = build_milestone_contract_table(program);
+    v.contract_table_.find("b")->second.decl = nullptr;
+    v.check_equiv(program.equivs.front());
+    check_diag_has(v, "unknown function 'b'", "null contract text");
+}
+
+// Sad (white-box, forged table): a product check whose right side lost
+// its signature reports the unsupported shape (covers the rhs-miss arm).
+static void product_rhs_missing_sig_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "product rhs missing sig");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.contract_table_ = build_milestone_contract_table(program);
+    v.functions_.erase("b");
+    v.check_equiv(program.equivs.front());
+    check_diag_has(v, "must have supported signatures", "missing sig text");
+}
+
+// Sad (white-box, forged table): a product check over a signature with
+// no declaration stops quietly (covers the null-decl arm).
+static void product_null_decl_quiet_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "product null decl");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.contract_table_ = build_milestone_contract_table(program);
+    v.functions_.find("a")->second.decl = nullptr;
+    const std::size_t before = v.diags_.size();
+    v.check_equiv(program.equivs.front());
+    check(v.diags_.size() == before, "null decl stops quietly");
+}
+
+// Sad (white-box, forged body): a side with a bare `return;` has no
+// return value to relate (covers the missing-return arms).
+static void equiv_bare_return_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv bare return");
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != "b")
+        {
+            continue;
+        }
+        for (auto& s : fn.body.stmts)
+        {
+            if (auto* ret = std::get_if<parser::ReturnStmt>(&s.node))
+            {
+                ret->value.reset();
+            }
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "could not determine a return value",
+                   "bare return text");
+}
+
+// Sad (white-box, forged body): an Int `let` bound to an ill-typed
+// predicate leaves the relational fragment (covers the unlowerable arm).
+static void ghost_let_unlowerable_cov5a()
+{
+    check_equiv_diag(
+        "fn a(x: Int) -> Int { let y: Bool = x + true; return y; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "equivalence requires straight-line", "unlowerable equiv let", true);
+}
+
+static std::string heavy_guard_source()
+{
+    // Hundreds of linear disequalities: trivially consistent, but far
+    // more preprocessing than an rlimit of 1 allows, so the product and
+    // validator queries both report Unknown deterministically.
+    std::string guard = "x >= 0";
+    for (int k = 1; k <= 400; ++k)
+    {
+        guard += " && x != " + std::to_string(k);
+    }
+    return "fn legacy_sum(x: Int) -> Int { return x + 1; }\n"
+           "fn buggy_sum(x: Int) -> Int { return x + 2; }\n"
+           "equiv buggy_sum == legacy_sum forall x where " +
+           guard +
+           ";\n"
+           "fn main() -> Int { return 0; }\n";
+}
+
+// Sad: a nonlinear product query the solver cannot close reports Unknown
+// instead of hanging (covers the product Unknown arm).
+static void equiv_unknown_product_cov5a()
+{
+    const std::string source = heavy_guard_source();
+    auto program = checker_test_support::parse_program_or_fail(
+        source, "equiv unknown product");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    force_unknown(v);
+    v.collect_signatures(program);
+    v.contract_table_ = build_milestone_contract_table(program);
+    v.check_equiv(program.equivs.front());
+    check_diag_has(v, "could not be proven (solver returned unknown)",
+                   "product unknown text");
+}
+
+// Sad: a nonlinear validator query the solver cannot close reports
+// Unknown instead of hanging (covers the validator Unknown arm).
+static void equiv_unknown_validator_cov5a()
+{
+    const std::string source = heavy_guard_source();
+    auto program = checker_test_support::parse_program_or_fail(
+        source, "equiv unknown validator");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    force_unknown(v);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "could not be proved (solver returned unknown",
+                   "validator unknown text");
+}
+
+// Sad (white-box): a by-value Box argument that is not a binding name
+// cannot move the owner, so the callee view stays unbound (covers the
+// non-name Box argument arm; the type checker only admits live names,
+// so the binder is driven directly). A name argument binds by contrast.
+static void box_param_temp_move_cov5a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn take(b: Box<[Int]>) -> Int { box_free(b); return 0; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "box param binder seed");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    const auto sig_it = v.functions_.find("take");
+    check(sig_it != v.functions_.end(), "box callee registered");
+    const FunctionSig& sig = sig_it->second;
+    auto run_bind = [&](Expr arg) {
+        parser::CallExpr call;
+        call.callee = name_p("take");
+        call.args.push_back(std::move(arg));
+        LoweringContext ctx(v.solver_.context());
+        std::unordered_map<std::string_view, ver::ArrayMeta> metas;
+        v.bind_contract_arrays(call, sig, ctx, metas);
+        return metas.count("b") != 0;
+    };
+    {
+        V w(type_info);
+        w.array_meta_.insert_or_assign(
+            "caller_box", ver::ArrayMeta{.elem_kind = TypeKind::Int,
+                                         .len = 2,
+                                         .binding_id = 3,
+                                         .is_box = true,
+                                         .box_ok = std::nullopt});
+        w.lower_ctx_.array_vars.insert_or_assign(
+            "caller_box", w.solver_.context().int_const("arr_cb"));
+        parser::CallExpr call;
+        call.callee = name_p("take");
+        call.args.push_back(mk(parser::NameExpr{"caller_box"}));
+        LoweringContext ctx(w.solver_.context());
+        std::unordered_map<std::string_view, ver::ArrayMeta> metas;
+        w.bind_contract_arrays(call, sig, ctx, metas);
+        check(metas.count("b") != 0, "name box arg binds the callee view");
+    }
+    parser::BoxNewExpr fresh;
+    fresh.element_name = "Int";
+    fresh.length = int_p("2");
+    fresh.initial = int_p("5");
+    check(!run_bind(mk(std::move(fresh))), "temp box arg stays unbound");
+}
+
 } // namespace cc3b
 
 int main()
@@ -1575,6 +2903,63 @@ int main()
     cc3b::int_join_fresh();
     cc3b::equiv_two_mut_arrays_refuted();
     cc3b::equiv_refuted_pair();
+    cc3b::phys_write_unknown_cov5a();
+    cc3b::phys_cost_model_silent_cov5a();
+    cc3b::ghost_bad_param_cov5a();
+    cc3b::ghost_string_param_cov5a();
+    cc3b::ghost_bad_param_signature_cov5a();
+    cc3b::box_null_length_cov5a();
+    cc3b::box_null_initial_cov5a();
+
+    cc3b::box_nonliteral_init_cov5a();
+    cc3b::box_bool_init_cov5a();
+    cc3b::box_move_untracked_cov5a();
+    cc3b::box_move_plain_array_cov5a();
+    cc3b::box_move_missing_term_cov5a();
+    cc3b::box_move_self_cov5a();
+    cc3b::assign_unsupported_kind_cov5a();
+    cc3b::match_state_swapped_sides_cov5a();
+    cc3b::discharge_predicate_fails_cov5a();
+    cc3b::discharge_predicate_fails_negated_cov5a();
+    cc3b::discharge_call_null_decl_cov5a();
+    cc3b::discharge_call_short_args_cov5a();
+    cc3b::bind_return_transition_plain_first_cov5a();
+    cc3b::apply_state_transition_mixed_cov5a();
+    cc3b::phys_write_int_value_cov5a();
+    cc3b::phys_call_nonname_callee_cov5a();
+    cc3b::frame_known_range_direct_cov5a();
+    cc3b::frame_known_range_indirect_cov5a();
+    cc3b::box_result_no_return_type_cov5a();
+    cc3b::box_result_bare_box_cov5a();
+    cc3b::box_result_missing_term_cov5a();
+    cc3b::return_untracked_state_cov5a();
+    cc3b::bool_repeat_fact_skip_cov5a();
+    cc3b::bool_list_fact_skip_cov5a();
+    cc3b::string_call_result_let_cov5a();
+    cc3b::u8_let_int_value_cov5a();
+    cc3b::float_let_no_rebind_cov5a();
+    cc3b::array_reassign_fallthrough_cov5a();
+    cc3b::call_result_state_forged_cov5a();
+    cc3b::retrack_call_plain_cov5a();
+    cc3b::equiv_addr_of_body_cov5a();
+    cc3b::equiv_phys_read_body_cov5a();
+    cc3b::equiv_runtime_phys_read_body_cov5a();
+    cc3b::equiv_while_body_cov5a();
+    cc3b::equiv_if_body_cov5a();
+    cc3b::equiv_index_call_body_cov5a();
+    cc3b::stateful_ensures_discharge_cov5a();
+    cc3b::extern_equiv_cov5a();
+    cc3b::equiv_arity_mismatch_cov5a();
+    cc3b::equiv_result_mismatch_cov5a();
+    cc3b::equiv_missing_rhs_sig_cov5a();
+    cc3b::product_rhs_null_contract_cov5a();
+    cc3b::product_rhs_missing_sig_cov5a();
+    cc3b::product_null_decl_quiet_cov5a();
+    cc3b::equiv_bare_return_cov5a();
+    cc3b::ghost_let_unlowerable_cov5a();
+    cc3b::equiv_unknown_product_cov5a();
+    cc3b::equiv_unknown_validator_cov5a();
+    cc3b::box_param_temp_move_cov5a();
     std::cout << "checker_cov3b_tests passed\n";
     return 0;
 }
