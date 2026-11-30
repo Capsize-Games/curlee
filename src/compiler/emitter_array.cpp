@@ -54,9 +54,9 @@ namespace curlee::compiler
         const auto field_idx = // GCOVR_EXCL_LINE: decl head
     emit_string_constant(field_name,span,"struct field"); // GCOVR_EXCL_BR_LINE
         // GCOVR_EXCL_START: field-name store overflow is untestable.
-        if (!diags_.empty()) // GCOVR_EXCL_LINE
+        if (!diags_.empty())
         {
-            return std::nullopt; // GCOVR_EXCL_LINE: dominated, see guard above
+            return std::nullopt;
         }
         // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE
         chunk_.emit(OpCode::SetField, span);
@@ -97,16 +97,16 @@ namespace curlee::compiler
             return;
         }
         // GCOVR_EXCL_START: slot reload cannot fail (pure map lookup).
-      if(!emit_named_slot(stmt.name,OpCode::LoadLocal,span)) // GCOVR_EXCL_LINE
+      if(!emit_named_slot(stmt.name,OpCode::LoadLocal,span))
         {
-            return; // GCOVR_EXCL_LINE: dominated, see guard above
+            return;
         }
         // GCOVR_EXCL_STOP
         emit_expr(stmt.index); // GCOVR_EXCL_BR_LINE: unwind-only; runs 19x.
         // GCOVR_EXCL_START: re-emission cannot fail (deterministic).
-        if (!diags_.empty()) // GCOVR_EXCL_LINE
+        if (!diags_.empty())
         {
-            return; // GCOVR_EXCL_LINE: dominated, 674 exits when dirty
+            return;
         }
         // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE
         chunk_.emit_local(OpCode::LoadLocal, *scratch_slot, span);
@@ -277,9 +277,9 @@ namespace curlee::compiler
         // Unreachable in-process: store fails only when
         // pool overflows 2^16; no test can fill it.
         // GCOVR_EXCL_START
-        if (!diags_.empty()) // GCOVR_EXCL_LINE
+        if (!diags_.empty())
         {
-            return; // GCOVR_EXCL_LINE: untestable, see guard above
+            return;
         }
         // GCOVR_EXCL_STOP
         chunk_.emit(OpCode::ArrayNew, span); // GCOVR_EXCL_BR_LINE: unwind-only

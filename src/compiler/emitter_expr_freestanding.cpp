@@ -45,7 +45,7 @@ namespace curlee::compiler
     {
         diags_.push_back(error_at(span,
             "physical memory writes are freestanding-only and not "
-            "supported in the VM")); // GCOVR_EXCL_LINE
+            "supported in the VM")); // GCOVR_EXCL_LINE: stmt fragment; cont execs
     }
 
     void Emitter::emit_expr_node(const curlee::parser::AddrOfExpr&,

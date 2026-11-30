@@ -1092,7 +1092,8 @@ class Resolver
     // than a variable bound inside the predicate being resolved.
     [[nodiscard]] bool names_module_state(std::string_view name) const
     {
-        return !scopes_.empty() && scopes_.front().defs.contains(name) && // GCOVR_EXCL_BR_LINE: empty arm defensive (root scope always pushed)
+        // The empty-scopes arm is defensive: the root scope is always pushed.
+        return !scopes_.empty() && scopes_.front().defs.contains(name) && // GCOVR_EXCL_BR_LINE
                !(scopes_.size() > 1 && lookup_above_root(name));
     }
 

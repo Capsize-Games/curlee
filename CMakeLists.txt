@@ -4073,3 +4073,12 @@ target_link_libraries(curlee_coverage_r12_branches_tests
   PRIVATE curlee_compiler_objects Z3::Z3)
 add_test(NAME curlee_coverage_r12_branches_tests
   COMMAND curlee_coverage_r12_branches_tests)
+
+add_executable(curlee_coverage_gap_tests
+  tests/coverage_gap_tests.cpp
+)
+target_include_directories(curlee_coverage_gap_tests PRIVATE include)
+target_link_libraries(curlee_coverage_gap_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+add_test(NAME curlee_coverage_gap_tests
+  COMMAND curlee_coverage_gap_tests)

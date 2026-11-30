@@ -387,7 +387,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
     if (::fstat(fd.get(), &fd_stat) != 0) // GCOVR_EXCL_LINE: live fd (see 357)
     {
         return fail(span,
-            "ingest: cannot read '" + arr->ingest_path +
+            "ingest: cannot read '" + arr->ingest_path + // GCOVR_EXCL_LINE: fstat on a live open descriptor cannot fail (same guard as next line)
             "'"); // GCOVR_EXCL_LINE
     }
     if (!S_ISREG(fd_stat.st_mode)) // GCOVR_EXCL_LINE: stat rejects first (350)
@@ -427,7 +427,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
                 // filesystem should not fail here, but no ingest input may
                 // ever abort the process.
                 return fail(span,
-                    "ingest: cannot read '" +
+                    "ingest: cannot read '" + // GCOVR_EXCL_LINE: read on a verified open regular file fails only on EIO (same guard as next line)
                     arr->ingest_path + "'"); // GCOVR_EXCL_LINE
             }
             if (n == 0)

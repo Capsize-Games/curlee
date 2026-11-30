@@ -96,13 +96,13 @@ struct Type
     bool is_mut = false;
     // True only for a borrowed read-only `&[T]` parameter. A null array_len
     // alone continues to mean a non-array for every other Type. Appended to
-    // preserve existing positional aggregate initializers. // GCOVR_EXCL_LINE
+    // preserve existing positional aggregate initializers. // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     bool is_slice = false;
 }; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
 [[nodiscard]] constexpr bool operator==(Type a, Type b)
 {
-    if (a.kind != b.kind) // GCOVR_EXCL_BR_LINE
+    if (a.kind != b.kind) // GCOVR_EXCL_BR_LINE: r11 shadow (both arms driven in types equality tests)
     {
         return false;
     }
@@ -112,7 +112,7 @@ struct Type
         // `File<Closed>`. Stateless types all carry an empty state, so this
         // comparison is invisible to existing programs.
         return a.name == b.name &&
-               a.state == b.state; // GCOVR_EXCL_BR_LINE
+               a.state == b.state; // GCOVR_EXCL_BR_LINE: r11 shadow
     }
     if (a.kind == TypeKind::Struct)
     {
@@ -134,7 +134,7 @@ struct Type
     if (a.kind == TypeKind::Phys)
     {
         return a.element_kind == b.element_kind &&
-               a.element_name == b.element_name; // GCOVR_EXCL_BR_LINE
+               a.element_name == b.element_name; // GCOVR_EXCL_BR_LINE: r11 shadow
     } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if (a.kind == TypeKind::Ptr)
     {
@@ -185,7 +185,7 @@ struct CapabilityType
 
 /**
  * @brief Stringify a TypeKind for diagnostics and tests.
- */ // GCOVR_EXCL_LINE
+ */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] constexpr std::string_view to_string(TypeKind kind)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     switch (kind)
@@ -229,7 +229,7 @@ struct CapabilityType
     case TypeKind::Box:
         return "Box";
     }
-    return "<unknown>"; // GCOVR_EXCL_BR_LINE
+    return "<unknown>"; // GCOVR_EXCL_BR_LINE: defensive; switch covers every TypeKind enumerator
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] constexpr std::string_view to_string(Type t)
@@ -258,11 +258,11 @@ struct CapabilityType
 /** // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * @brief Human-readable display string for a Type, including array lengths
  * (`[Int; 8]`). Unlike the constexpr `to_string`, this can format the
- * numeric // GCOVR_EXCL_LINE
+ * numeric // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * array length, so diagnostics use it when an array type may be involved.
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] inline std::string to_display_string(
-    Type t) // GCOVR_EXCL_BR_LINE
+    Type t) // GCOVR_EXCL_BR_LINE: non-code line (split declarator continuation)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if ((t.kind == TypeKind::Struct || t.kind == TypeKind::Enum ||
          t.kind == TypeKind::Capability) &&
@@ -274,16 +274,16 @@ struct CapabilityType
     if (t.kind == TypeKind::Array)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
         const std::string elem =
-            t.element_name.empty() // GCOVR_EXCL_BR_LINE
+            t.element_name.empty() // GCOVR_EXCL_BR_LINE: both arms driven (named vs anonymous arrays); EH rest
                 ? std::string(to_string(t.element_kind.value_or(
-                      TypeKind::Int))) // GCOVR_EXCL_BR_LINE
-                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE
+                      TypeKind::Int))) // GCOVR_EXCL_BR_LINE: inlined optional artifact; statement driven, no distinct user arm
+                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: driven by named-array display tests; unwind-only arc
         if (t.is_slice)
         {
             return "&[" + elem + "]";
         }
         const std::string len =
-            t.array_len.has_value() // GCOVR_EXCL_BR_LINE
+            t.array_len.has_value() // GCOVR_EXCL_BR_LINE: both arms driven (sized vs slice/unknown-len); EH rest
                 ? std::to_string(*t.array_len)
                 : std::string("<unknown>");
         return "[" + elem + "; " + len + "]";
@@ -307,7 +307,7 @@ struct CapabilityType
  * // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  */
 [[nodiscard]] constexpr bool is_array_element_kind(
-    TypeKind kind) // GCOVR_EXCL_BR_LINE
+    TypeKind kind) // GCOVR_EXCL_BR_LINE: non-code line (split declarator continuation)
 {
     return kind == TypeKind::Int || kind == TypeKind::U8 ||
            kind == TypeKind::U16 ||
@@ -327,7 +327,7 @@ struct CapabilityType
 /**
  * @brief Resolve a core type name ("Int", "Bool", "String", "Unit")
  * to a Type.
- */ // GCOVR_EXCL_LINE
+ */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] inline std::optional<Type> core_type_from_name(
     std::string_view name)
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -376,10 +376,10 @@ struct CapabilityType
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 /**
  * @brief Resolve a Phys element-kind name ("U8", "U16", "U32", "U64") to
- * a TypeKind. // GCOVR_EXCL_LINE
+ * a TypeKind. // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  *
  * Returns std::nullopt for any other name. Single source of truth for
- * the set of // GCOVR_EXCL_LINE
+ * the set of // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * element kinds supported by `Phys<T>`.
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] inline std::optional<TypeKind> phys_element_kind_from_name(

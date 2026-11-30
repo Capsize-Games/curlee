@@ -263,35 +263,35 @@ static bool is_reserved_builtin_name(std::string_view name)
         // GCOVR_EXCL_START: over-4GiB guard is totality-only for tests.
         const bool over_4gib = chunk_.code.size() >
                                std::numeric_limits<std::uint32_t>::max();
-        if (over_4gib) // GCOVR_EXCL_LINE
+        if (over_4gib)
         {
             const std::string too_big_msg =
                 "runnable bytecode exceeds the 32-bit address space";
-            diags_.push_back(error_at({}, too_big_msg)); // GCOVR_EXCL_LINE
-            return; // GCOVR_EXCL_LINE: magnitude, see guard above.
+            diags_.push_back(error_at({}, too_big_msg));
+            return;
         } // GCOVR_EXCL_STOP
         for (const auto& [name, patches] : pending_calls_)
         {
             auto it = function_addrs_.find(name);
             // GCOVR_EXCL_START
-            if (it == function_addrs_.end()) // GCOVR_EXCL_LINE
+            if (it == function_addrs_.end())
             {
                 const std::string unknown_msg =
                     "unknown function '" + std::string(name) + "'";
-                diags_.push_back(error_at({}, unknown_msg)); // GCOVR_EXCL_LINE
-                continue; // GCOVR_EXCL_LINE: dominated, see guard above.
+                diags_.push_back(error_at({}, unknown_msg));
+                continue;
             }
             // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
             const auto addr = it->second;
             // GCOVR_EXCL_START
-        if(addr > std::numeric_limits<std::uint32_t>::max()) // GCOVR_EXCL_LINE
+        if(addr > std::numeric_limits<std::uint32_t>::max())
             {
                 const std::string too_large_msg =
                     "function too large for 32-bit address '" +
                     std::string(name) + "'";
                 diags_.push_back(
-                    error_at({}, too_large_msg)); // GCOVR_EXCL_LINE
-                continue; // GCOVR_EXCL_LINE: magnitude, see guard above.
+                    error_at({}, too_large_msg));
+                continue;
             }
             // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
             for (const auto pos : patches)

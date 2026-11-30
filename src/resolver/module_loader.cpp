@@ -234,7 +234,7 @@ resolve_module_path(const std::vector<std::string_view>& import_path,
         const curlee::diag::Related hint{
             .message =
                 "remove/rename one of the modules "
-                "so the import is unambiguous", // GCOVR_EXCL_LINE
+                "so the import is unambiguous", // GCOVR_EXCL_LINE: stmt fragment; cont execs
             .span = std::nullopt,
         };
         d.notes.push_back(hint);

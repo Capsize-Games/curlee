@@ -161,7 +161,7 @@ namespace curlee::codegen
             {
                 count_ok = false; // GCOVR_EXCL_LINE: cannot throw twice
             }
-            if (!count_ok || count == 0 || count > 4096) // GCOVR_EXCL_BR_LINE
+            if (!count_ok || count == 0 || count > 4096) // GCOVR_EXCL_BR_LINE: unwind/short-circuit
             {
                 push_error(span, "array '" + std::string(stmt.name) +
                                      "': invalid length '" + len + "'");

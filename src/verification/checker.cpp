@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "checker_diag.h"
 #include "checker_literals.h"
 #include "checker_call_helpers.h"
 #include "checker_numeric.h"
@@ -51,6 +52,9 @@ using checker_detail::mul_decimal_small;
 using checker_detail::parse_array_length_lexeme;
 using checker_detail::range_fact_kind_for_tag;
 using checker_detail::unsigned_max_value_decimal;
+using checker_detail::error_at;
+using checker_detail::note_at;
+using checker_detail::ScopeExit;
 using checker_detail::collect_pred_names;
 using checker_detail::model_vars_for_pred;
 using checker_detail::pred_to_string; using checker_detail::token_to_string;
@@ -101,17 +105,8 @@ struct ExprValue
 
 using ExprLowerResult = std::variant<ExprValue, Diagnostic>;
 
-Diagnostic error_at(Span span, std::string message)
-{
-    return curlee::diag::make_error(span, std::move(message));
-}
-
-Diagnostic note_at(Span span, std::string message)
-{
-    Diagnostic d; d.severity = Severity::Note;
-    d.message = std::move(message); d.span = span;
-    return d;
-}
+// Diagnostic constructors (error_at/note_at) and the ScopeExit guard
+// live in checker_diag.h (issue #327).
 
 // Lexeme conversions (digit_value, has_hex_prefix, int_literal_to_decimal)
 // live in checker_literals.h (issue #327).
@@ -119,23 +114,6 @@ Diagnostic note_at(Span span, std::string message)
 // historical `FunctionSig` name below aliases `ContractInterface` so the
 // call-site reasoning code is unchanged (`ArrayRefInfo` is used directly
 // from the header under its existing name).
-
-// Runs a callable when it goes out of scope, on every path out of the
-// enclosing function.
-class ScopeExit
-{
-  public:
-    explicit ScopeExit(std::function<void()> on_exit)
-        : on_exit_(std::move(on_exit))
-    {
-    }
-    ScopeExit(const ScopeExit&) = delete;
-    ScopeExit& operator=(const ScopeExit&) = delete; // GCOVR_EXCL_LINE: non-code line
-    ~ScopeExit() { on_exit_(); }
-
-  private:
-    std::function<void()> on_exit_;
-};
 
 using FunctionSig = ContractInterface;
 

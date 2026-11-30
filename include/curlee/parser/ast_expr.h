@@ -244,10 +244,10 @@ struct PortIOExpr
 
 /**
  * @brief True if `name` is an x86 port I/O builtin (`port_inb`/`port_outb`/
- * `port_inw`/`port_outw`/`port_inl`/`port_outl`). // GCOVR_EXCL_LINE
+ * `port_inw`/`port_outw`/`port_inl`/`port_outl`). // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  *
  * Single source of truth for the port I/O builtin surface,
- * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE
+ * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * codegen and VM emitter.
  */
 [[nodiscard]] inline bool is_port_io_builtin_name(std::string_view name)
@@ -278,10 +278,10 @@ struct RuntimePhysReadExpr
 /**
  * @brief True if `name` is a runtime-address physical memory read builtin
  * (`phys_read_u8`/`phys_read_u16`/`phys_read_u32`/`phys_read_u64`).
- * // GCOVR_EXCL_LINE
+ * // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  *
  * Single source of truth for the runtime phys read builtin surface,
- * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE
+ * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * codegen and VM emitter.
  */
 [[nodiscard]] inline bool is_runtime_phys_read_builtin_name(
@@ -319,10 +319,10 @@ struct RuntimePhysWriteExpr
 /**
  * @brief True if `name` is a runtime-address physical memory write builtin
  * (`phys_write_u8`/`phys_write_u16`/`phys_write_u32`/`phys_write_u64`).
- * // GCOVR_EXCL_LINE
+ * // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  *
  * Single source of truth for the runtime phys write builtin surface,
- * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE
+ * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * codegen and VM emitter.
  */
 [[nodiscard]] inline bool is_runtime_phys_write_builtin_name(
@@ -379,10 +379,10 @@ struct RefArgExpr
 
 /**
  * @brief True if `name` is the address-of builtin (`addr_of`).
- * // GCOVR_EXCL_LINE
+ * // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  *
  * Single source of truth for the address-of builtin surface,
- * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE
+ * shared by parser, resolver, the type checker, verifier, // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * codegen and VM emitter.
  */
 [[nodiscard]] inline bool is_addr_of_builtin_name(std::string_view name)

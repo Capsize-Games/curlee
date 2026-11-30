@@ -481,7 +481,7 @@ namespace curlee::codegen
             // unwind-only; main+internal both taken.
             const std::string name =
                 f.name == "main" ? "curlee_main"
-                                 : mangle_name(f.name); // GCOVR_EXCL_BR_LINE
+                                 : mangle_name(f.name); // GCOVR_EXCL_BR_LINE: u/s; main and internal arms both taken
             // Internal functions get static linkage; declarations must match
             // the definition's linkage (static declaration after a non-static
             // declaration is an error in C).

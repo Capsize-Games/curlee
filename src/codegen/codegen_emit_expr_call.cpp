@@ -304,7 +304,7 @@ namespace curlee::codegen
         // resolver already rejects python_ffi at resolve time).
         if (const auto* recv = std::get_if<MemberExpr>(&expr.callee->node);
             // runs 419x.
-            recv != nullptr && recv->base != nullptr) // GCOVR_EXCL_BR_LINE
+            recv != nullptr && recv->base != nullptr) // GCOVR_EXCL_BR_LINE: unwind/short-circuit
         {
             const auto* base_name = std::get_if<NameExpr>(&recv->base->node);
             // dead; 15x
@@ -330,7 +330,7 @@ namespace curlee::codegen
         }
         std::vector<std::string_view> parts;
         // unwind-only
-        if (!collect_member_chain(*expr.callee, parts) || // GCOVR_EXCL_BR_LINE
+        if (!collect_member_chain(*expr.callee, parts) || // GCOVR_EXCL_BR_LINE: unwind/short-circuit
             parts.size() < 2) // GCOVR_EXCL_BR_LINE: unwind/short-circuit
         {
             push_error(
@@ -567,7 +567,7 @@ namespace curlee::codegen
         }
         // Unreachable: the sole caller screens the same program.functions
         // list via function_names_ before calling (see above).
-        return nullptr; // GCOVR_EXCL_LINE
+        return nullptr; // GCOVR_EXCL_LINE: unreachable; sole caller pre-screens via function_names_
     }
 
     bool CEmitter::variant_has_payload(const ScopedNameExpr& variant)

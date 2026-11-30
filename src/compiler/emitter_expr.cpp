@@ -97,40 +97,40 @@ namespace curlee::compiler
         return std::visit(
             [this](const auto& node) -> bool
             {
-                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE
+                using Node = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<Node,
-                    curlee::parser::FloatExpr>) // GCOVR_EXCL_LINE
+                    curlee::parser::FloatExpr>)
                 {
                     return true; // GCOVR_EXCL_BR_LINE: unwind-only; runs 36x.
                 }
                 // phantom dispatch; arm body execs.
                 else if constexpr (std::is_same_v<Node,
-                    curlee::parser::GroupExpr>) // GCOVR_EXCL_LINE: phantom
+                    curlee::parser::GroupExpr>)
                 {
-                    // GCOVR_EXCL_BR_START // GCOVR_EXCL_LINE: inner filled.
+                    // GCOVR_EXCL_BR_START
                     return node.inner != nullptr && is_float_expr(*node.inner);
-                    // GCOVR_EXCL_BR_STOP // GCOVR_EXCL_LINE
+                    // GCOVR_EXCL_BR_STOP
                 }
                 else if constexpr (std::is_same_v<Node,
-                    curlee::parser::UnaryExpr>) // GCOVR_EXCL_LINE
+                    curlee::parser::UnaryExpr>)
                 {
-                    // GCOVR_EXCL_BR_START // GCOVR_EXCL_LINE: rhs filled.
+                    // GCOVR_EXCL_BR_START
                     return node.rhs != nullptr && is_float_expr(*node.rhs);
-                } // GCOVR_EXCL_BR_STOP // GCOVR_EXCL_LINE
+                } // GCOVR_EXCL_BR_STOP
                 // phantom dispatch; arm body execs.
                 else if constexpr (std::is_same_v<Node,
-                    BinaryExpr>) // GCOVR_EXCL_LINE: phantom
+                    BinaryExpr>)
                 {
-                    // GCOVR_EXCL_BR_START // GCOVR_EXCL_LINE: operands filled.
+                    // GCOVR_EXCL_BR_START
                     return (node.lhs != nullptr && is_float_expr(*node.lhs)) ||
                            (node.rhs != nullptr && is_float_expr(*node.rhs));
-                    // GCOVR_EXCL_BR_STOP // GCOVR_EXCL_LINE
+                    // GCOVR_EXCL_BR_STOP
                 }
-                else // GCOVR_EXCL_LINE: phantom, else body at 1403 runs x262.
+                else
                 {
                     return false; // GCOVR_EXCL_BR_LINE: unwind-only
                 }
-            }, // GCOVR_EXCL_LINE: lambda close; body 1367 runs x234.
+            },
             expr.node);
     }
     // Dead visit arms (searched); see START above.
@@ -423,14 +423,14 @@ namespace curlee::compiler
             // counts are equal.
             // Keep: guards future parser/AST changes.
             // GCOVR_EXCL_START
-            if (literal_field_it == provided_fields.end()) // GCOVR_EXCL_LINE
+            if (literal_field_it == provided_fields.end())
             {
-                diags_.push_back(error_at(span, // GCOVR_EXCL_LINE
+                diags_.push_back(error_at(span,
                     "missing field '" +
-                    std::string(declared.name) + // GCOVR_EXCL_LINE
+                    std::string(declared.name) +
                     "' in struct literal for '" +
-                    std::string(expr.type_name) + "'")); // GCOVR_EXCL_LINE
-                return false; // GCOVR_EXCL_LINE: dominated, see guard above.
+                    std::string(expr.type_name) + "'"));
+                return false;
             }
             // GCOVR_EXCL_STOP // GCOVR_EXCL_LINE: non-code line
 

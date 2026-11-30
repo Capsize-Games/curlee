@@ -20,23 +20,23 @@ namespace curlee::parser
 template <class F> void for_each_subexpr(const Expr& e, F& visit);
 
 template <class N, class F>
-void subexprs_of(const N&, F&) {} // GCOVR_EXCL_LINE
+void subexprs_of(const N&, F&) {} // GCOVR_EXCL_LINE: empty-body leaf fallback; no executable region
 
 template <class F>
-    void subexprs_of(const UnaryExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const UnaryExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     for_each_subexpr(*n.rhs, visit);
 }
 
 template <class F>
-    void subexprs_of(const BinaryExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const BinaryExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     for_each_subexpr(*n.lhs, visit);
     for_each_subexpr(*n.rhs, visit);
 }
 
 template <class F>
-    void subexprs_of(const CallExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const CallExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     for_each_subexpr(*n.callee, visit);
     for (const auto& arg : n.args)
@@ -46,7 +46,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const MemberExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const MemberExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     // A null base is invalid AST (the type checker reports "invalid member
     // access"); skipping it here keeps robustness probes diagnostic-only
@@ -58,13 +58,13 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const GroupExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const GroupExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     for_each_subexpr(*n.inner, visit);
 }
 
 template <class F>
-    void subexprs_of(const PhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const PhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     // A null base is invalid AST (the type checker reports "missing Phys
     // base in read()"); skipping it here keeps robustness probes
@@ -76,7 +76,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const PhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const PhysWriteExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     // Null sides are invalid AST; skipping them keeps robustness probes
     // diagnostic-only instead of crashing the walk.
@@ -91,7 +91,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const PortIOExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     for_each_subexpr(*n.port, visit);
     if (n.value != nullptr)
@@ -101,7 +101,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     // A null address is invalid AST; skipping it keeps robustness probes
     // diagnostic-only instead of crashing the walk.
@@ -113,7 +113,7 @@ template <class F>
 
 template <class F>
     void subexprs_of(const RuntimePhysWriteExpr& n,
-                    F& visit) // GCOVR_EXCL_LINE
+                    F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     // Null sides are invalid AST; skipping them keeps robustness probes
     // diagnostic-only instead of crashing the walk.
@@ -128,7 +128,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const AddrOfExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const AddrOfExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     if (n.target != nullptr) // GCOVR_EXCL_BR_LINE: set (parse_addr_of_call)
     {
@@ -170,7 +170,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     for (const auto& field : n.fields)
     {
@@ -182,7 +182,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const IndexExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const IndexExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     // Null sides are invalid AST (the type checker reports "invalid
     // array index expression"); skipping them here keeps robustness
@@ -210,7 +210,7 @@ template <class F> void subexprs_of(const BoxNewExpr& n, F& visit)
 }
 
 template <class F>
-    void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE
+    void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
 {
     if (n.value != nullptr)
     {
@@ -228,7 +228,7 @@ template <class F> void for_each_subexpr(const Expr& e, F& visit)
     visit(e);
     std::visit(
         [&](const auto& node) { subexprs_of(node, visit); },
-        e.node); // GCOVR_EXCL_LINE
+        e.node); // GCOVR_EXCL_LINE: stmt fragment; cont execs
 }
 
 } // namespace curlee::parser

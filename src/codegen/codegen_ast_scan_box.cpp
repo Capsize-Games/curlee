@@ -14,7 +14,7 @@ bool collect_member_chain(const Expr& expr,
     }
     if (const auto* member = std::get_if<MemberExpr>(&expr.node);
         // base-null forged-only; runs 22x.
-        member != nullptr && member->base != nullptr) // GCOVR_EXCL_BR_LINE
+        member != nullptr && member->base != nullptr) // GCOVR_EXCL_BR_LINE: unwind/short-circuit
     {
         if (!collect_member_chain(*member->base, parts))
         {

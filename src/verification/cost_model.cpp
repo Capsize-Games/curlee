@@ -202,7 +202,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                     }
                     cost = cost + std::get<z3::expr>(value_cost);
                 }
-                return cost; // GCOVR_EXCL_BR_LINE: unwind-only; runs 228x.
+                return cost;
             }
             else if constexpr (std::is_same_v<Node, ExprStmt>)
             {
@@ -210,7 +210,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
             }
             else if constexpr (std::is_same_v<Node, BlockStmt>)
             {
-                return node.block != nullptr // GCOVR_EXCL_BR_LINE
+                return node.block != nullptr
                            ? cost_block(*node.block, ctx, fuel_table, loop_entry_ctxs)
                     // GCOVR_EXCL_BR_STOP // GCOVR_EXCL_STOP
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)

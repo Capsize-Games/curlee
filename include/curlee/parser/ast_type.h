@@ -48,7 +48,7 @@ struct TypeName
     // A length-symbolic slice parameter (`&[T]`), distinct from a
     // fixed-size array (with array_len) and from a non-array type.
     // Appended to preserve the meaning of existing positional aggregate
-    // initializers. // GCOVR_EXCL_LINE
+    // initializers. // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     bool is_slice = false;
 
     // `Box<[T]>` single-owner heap array (issue #351): `name` is "Box" and

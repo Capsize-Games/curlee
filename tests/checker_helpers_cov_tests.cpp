@@ -2,12 +2,16 @@
 // Unit coverage for checker_call_helpers.h and checker_literals.h:
 // every arm of each helper, both outcomes each.
 #include <cstdlib>
+#include <curlee/diag/diagnostic.h>
 #include <curlee/parser/ast.h>
+#include <curlee/source/span.h>
 #include "../src/verification/checker_call_helpers.h"
+#include "../src/verification/checker_diag.h"
 #include "../src/verification/checker_literals.h"
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -296,6 +300,116 @@ static void check_decimal_helpers()
     }
 }
 
+// Diag constructors: error severity, note severity, span passthrough.
+static void check_diag_error_at()
+{
+    // Happy: span and message survive.
+    curlee::source::Span span{3, 5};
+    auto d = detail::error_at(span, "boom");
+    if (d.severity != curlee::diag::Severity::Error)
+    {
+        fail("expected error_at to be Error severity");
+    }
+    if (d.message != "boom")
+    {
+        fail("expected error_at to keep the message");
+    }
+    if (!d.span.has_value() || d.span->start != 3 || d.span->end != 5)
+    {
+        fail("expected error_at to keep the span");
+    }
+    // Sad (empty message): still an Error, never dropped.
+    auto empty = detail::error_at(span, "");
+    if (empty.severity != curlee::diag::Severity::Error ||
+        !empty.message.empty())
+    {
+        fail("expected an empty error message to stay an empty Error");
+    }
+    // Bad (default span + control characters): constructs without crash.
+    curlee::source::Span nowhere{};
+    auto bad = detail::error_at(nowhere, "a\nb\tc");
+    if (bad.severity != curlee::diag::Severity::Error ||
+        !bad.span.has_value())
+    {
+        fail("expected a hostile span/message to stay an Error");
+    }
+}
+
+static void check_diag_note_at()
+{
+    // Happy: note severity with span and message.
+    curlee::source::Span span{7, 9};
+    auto d = detail::note_at(span, "assumed");
+    if (d.severity != curlee::diag::Severity::Note)
+    {
+        fail("expected note_at to be Note severity");
+    }
+    if (d.message != "assumed")
+    {
+        fail("expected note_at to keep the message");
+    }
+    if (!d.span.has_value() || d.span->start != 7 || d.span->end != 9)
+    {
+        fail("expected note_at to keep the span");
+    }
+    // Sad (empty message): still a Note, never dropped.
+    auto empty = detail::note_at(span, "");
+    if (empty.severity != curlee::diag::Severity::Note ||
+        !empty.message.empty())
+    {
+        fail("expected an empty note message to stay an empty Note");
+    }
+    // Bad (default span): constructs without crash.
+    curlee::source::Span nowhere{};
+    auto bad = detail::note_at(nowhere, "x");
+    if (bad.severity != curlee::diag::Severity::Note ||
+        !bad.span.has_value())
+    {
+        fail("expected a default span note to stay a Note");
+    }
+}
+
+static void check_scope_exit()
+{
+    // Happy: runs exactly once on normal scope exit.
+    int calls = 0;
+    {
+        detail::ScopeExit guard([&] { ++calls; });
+        if (calls != 0)
+        {
+            fail("expected ScopeExit not to run before scope end");
+        }
+    }
+    if (calls != 1)
+    {
+        fail("expected ScopeExit to run once on scope exit");
+    }
+    // Sad (exception unwind): still runs on the way out.
+    int unwound = 0;
+    try
+    {
+        detail::ScopeExit guard([&] { ++unwound; });
+        throw std::runtime_error("boom");
+    }
+    catch (const std::runtime_error&)
+    {
+    }
+    if (unwound != 1)
+    {
+        fail("expected ScopeExit to run during exception unwind");
+    }
+    // Bad (nested guards): inner runs before outer (LIFO destruction).
+    std::vector<int> order;
+    {
+        detail::ScopeExit outer([&] { order.push_back(1); });
+        detail::ScopeExit inner([&] { order.push_back(2); });
+    }
+    if (order.size() != 2 || order[0] != 2 || order[1] != 1)
+    {
+        fail("expected nested ScopeExit guards to run innermost first");
+    }
+}
+
 int main()
 {
     check_direct_call_name();
@@ -304,6 +418,9 @@ int main()
     check_phys_literal();
     check_decimal_and_length();
     check_decimal_helpers();
+    check_diag_error_at();
+    check_diag_note_at();
+    check_scope_exit();
     std::cout << "checker_helpers_cov_tests: all passed\n";
     return 0;
 }
