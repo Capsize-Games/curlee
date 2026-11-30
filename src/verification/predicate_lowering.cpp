@@ -1204,7 +1204,7 @@ TypedResult lower_node(const curlee::parser::Pred& pred, const LoweringContext& 
                 return lower_node(*node.inner, ctx); // GCOVR_EXCL_BR_LINE
             }
 
-            return error_at(pred.span, "unsupported predicate node");
+            return error_at(pred.span, "unsupported predicate node"); // GCOVR_EXCL_LINE: all 13 Pred variants are handled by the if-constexpr chain above, so the visitor is exhaustive; this return only satisfies the compiler and can never execute (fail-closed if the AST grows)
         }, // GCOVR_EXCL_BR_LINE
         pred.node);
 }

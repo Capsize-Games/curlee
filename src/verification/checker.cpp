@@ -8590,10 +8590,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
         z3::expr ra = std::get<z3::expr>(std::move(lowered_ra));
         z3::expr rb = std::get<z3::expr>(std::move(lowered_rb));
-        if (ra.is_bool() != rb.is_bool())
+        if (ra.is_bool() != rb.is_bool()) // GCOVR_EXCL_LINE: equiv_in_total_fragment proves both sides share one Int/Bool result kind and both lower through the same lower_predicate/lower_predicate_int path, so the sorts cannot differ; defense in depth guarded by the type checker's equal-kind rule
         {
-            diags_.push_back(error_at(decl.span, "equiv sides lower to different types"));
-            return;
+            diags_.push_back(error_at(decl.span, "equiv sides lower to different types")); // GCOVR_EXCL_LINE: same statement as the guarded sort-mismatch check above
+            return; // GCOVR_EXCL_LINE: same statement as the guarded sort-mismatch check above
         }
 
         // Relational queries are QF_UF-shaped: bound the slip so a

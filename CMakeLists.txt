@@ -2992,6 +2992,29 @@ target_link_libraries(curlee_coverage_r12_checker_tests PRIVATE Z3::Z3)
 add_test(NAME curlee_coverage_r12_checker_tests
   COMMAND curlee_coverage_r12_checker_tests)
 
+add_executable(curlee_checker_cluster_cov_tests
+  tests/checker_cluster_cov_tests.cpp
+  src/lexer/lexer.cpp
+  ${CURLEE_PARSER_SOURCES}
+  src/types/type_check.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/body_effects.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/solver.cpp
+)
+target_include_directories(curlee_checker_cluster_cov_tests PRIVATE include)
+curlee_add_build_info(curlee_checker_cluster_cov_tests)
+target_link_libraries(curlee_checker_cluster_cov_tests PRIVATE Z3::Z3)
+add_test(NAME curlee_checker_cluster_cov_tests
+  COMMAND curlee_checker_cluster_cov_tests)
+
 add_executable(curlee_coverage_r12_bottom_tests
   tests/coverage_r12_bottom_tests.cpp
   src/lexer/lexer.cpp
