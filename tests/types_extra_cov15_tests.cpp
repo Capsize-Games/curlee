@@ -4,7 +4,9 @@
 // branch/loop joins, state bindings, operand shapes, equiv tails),
 // plus #351 Box ownership gaps (stored owners, box_new validation,
 // root positions, copies, builtin args, match/if joins, ghost Box)
-// and vec/len builtin argument gaps.
+// and vec/len builtin argument gaps. Round 3 follow-up: unannotated
+// ghost snapshots of Box owners (live copy / use-after-move) and
+// dead code after return inside nested blocks.
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
@@ -46,6 +48,21 @@ static void expect_diag(const std::string& src, const char* what)
 {
     if (!std::holds_alternative<Diags>(run_tc(src)))
         fail(std::string("expected diagnostic for ") + what);
+}
+static void expect_diag_msg(const std::string& src, const std::string& substr, const char* what)
+{
+    const auto res = run_tc(src);
+    if (!std::holds_alternative<Diags>(res))
+        fail(std::string("expected diagnostic for ") + what);
+    for (const auto& d : std::get<Diags>(res))
+    {
+        if (d.message.find(substr) != std::string::npos)
+            return;
+    }
+    std::cerr << "FAIL: no diagnostic containing '" << substr << "' for " << what << "\n";
+    for (const auto& d : std::get<Diags>(res))
+        std::cerr << "  diag: " << d.message << "\n";
+    std::exit(1);
 }
 
 static void check_iface_bad_sig()
@@ -524,6 +541,82 @@ static void check_ghost_box_snapshot()
                 "Box<[T]> is not supported as a ghost snapshot");
 }
 
+// An unannotated ghost snapshot of a live Box owner copies it through a
+// non-move walk (the Box-let/box-assign/return positions all move), so the
+// ownership walk reports the copy instead of silently aliasing it.
+static void check_box_ghost_copy_live()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                    "  ghost let g = b;\n"
+                    "  box_free(b);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "an owner cannot be copied",
+                    "ghost snapshot copies live Box owner");
+}
+
+// Same shape after the owner is gone: the non-move walk sees a dead state
+// and reports use-after-move instead of the copy error.
+static void check_box_ghost_copy_moved()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                    "  box_free(b);\n"
+                    "  ghost let g = b;\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "after it has been moved or freed",
+                    "ghost snapshot of moved Box owner");
+}
+
+// A parenthesised owner still unwraps to the same non-move NameExpr walk.
+static void check_box_ghost_copy_grouped()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                    "  ghost let g = (b);\n"
+                    "  box_free(b);\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "an owner cannot be copied",
+                    "grouped ghost snapshot copies live Box owner");
+}
+
+// Dead statements after a diverging one inside a nested block: the main
+// pass accepts them and the ownership walk stops at the first divergence.
+static void check_box_nested_dead_after_return()
+{
+    expect_ok("fn f() -> Int {\n"
+              "  { return 1; let x: Int = 2; }\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "dead code after return in nested block");
+}
+
+// Control: an unannotated ghost snapshot of a plain scalar stays clean.
+static void check_box_ghost_scalar_ok()
+{
+    expect_ok("fn main() -> Int {\n"
+              "  ghost let g = 1;\n"
+              "  return g;\n"
+              "}\n",
+              "unannotated ghost snapshot of scalar");
+}
+
+// Malformed input that still parses: a snapshot of an unknown name fails
+// in the main pass before the ownership walk runs.
+static void check_box_ghost_unknown_name()
+{
+    expect_diag_msg("fn main() -> Int {\n"
+                    "  ghost let g = nope;\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "unknown name",
+                    "ghost snapshot of unknown name");
+}
+
 int main()
 {
     check_iface_bad_sig();
@@ -556,6 +649,12 @@ int main()
     check_box_else_diverge();
     check_box_dead_after_return();
     check_ghost_box_snapshot();
+    check_box_ghost_copy_live();
+    check_box_ghost_copy_moved();
+    check_box_ghost_copy_grouped();
+    check_box_nested_dead_after_return();
+    check_box_ghost_scalar_ok();
+    check_box_ghost_unknown_name();
     std::cout << "types_extra_cov15_tests: all passed\n";
     return 0;
 }
