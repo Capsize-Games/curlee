@@ -129,17 +129,23 @@ if command -v gcovr >/dev/null 2>&1; then
   # stable sources, which causes noisy gcovr warnings/errors.
   find "$build_dir/CMakeFiles" -path '*/CompilerIdCXX/*' \( -name '*.gcno' -o -name '*.gcda' \) -delete 2>/dev/null || true
 
-  # Clean up stale test targets that were removed/renamed, but can leave behind
-  # CMakeFiles/*_extra_tests.dir artifacts. These can reference non-existent
-  # sources and cause GCOV to emit noisy errors.
+  # Clean up stale per-target object dirs left behind by removed or renamed
+  # targets (e.g. the pre-object-library layout, which orphaned whole
+  # target dirs). Their leftover .gcno files would otherwise merge into the
+  # report with zero counts and fake misses. A target dir is live when its
+  # executable sits at the build root, or when the target still exists in
+  # the ninja graph (this keeps OBJECT libraries, which link no binary of
+  # their own). Only truly stale dirs are removed.
+  ninja_targets="$(mktemp)"
+  ninja -C "$build_dir" -t targets all 2>/dev/null | cut -d: -f1 | sort -u > "$ninja_targets" || true
   while IFS= read -r -d '' d; do
     target="$(basename "$d" .dir)"
-    # Only remove truly stale targets. Real ones will have a corresponding
-    # executable in the build directory and should contribute coverage.
-    if [[ ! -f "$build_dir/$target" && ! -f "$build_dir/$target.exe" ]]; then
+    if [[ ! -f "$build_dir/$target" && ! -f "$build_dir/$target.exe" ]] && ! grep -qxF "$target" "$ninja_targets"; then
+      echo "coverage: removing stale target dir $d" >&2
       rm -rf "$d" 2>/dev/null || true
     fi
-  done < <(find "$build_dir/CMakeFiles" -maxdepth 2 -type d -name '*_extra_tests.dir' -print0 2>/dev/null || true)
+  done < <(find "$build_dir/CMakeFiles" -maxdepth 2 -type d -name '*.dir' -print0 2>/dev/null || true)
+  rm -f "$ninja_targets"
 
   args=(
     --root "$repo_root"
