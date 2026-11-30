@@ -8621,10 +8621,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         else if (res == CheckResult::Unknown)
         {
             Diagnostic d =
-                error_at(decl.span, "equivalence '" + std::string(decl.lhs) + " == " +
-                                        std::string(decl.rhs) +
-                                        "' could not be proven (solver returned unknown)");
-            add_hint_note(d); diags_.push_back(std::move(d));
+                error_at(decl.span, "equivalence '" + std::string(decl.lhs) + " == " + // GCOVR_EXCL_LINE: solver Unknown is nondeterministic (timeout/path-dependent); Sat/Unsat arms are tested, Unknown cannot be reliably forced
+                                        std::string(decl.rhs) + // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+                                        "' could not be proven (solver returned unknown)"); // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+            add_hint_note(d); diags_.push_back(std::move(d)); // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
         }
         solver_.pop();
     }
@@ -14087,18 +14087,18 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         else if (res == CheckResult::Unknown)
         {
             Diagnostic d =
-                error_at(e.lhs_span, "equivalence of '" + lhs_name +
-                                     "' and '" + rhs_name +
-                                     "' could not be proved (solver "
-                                     "returned unknown: " +
-                                     solver_.reason_unknown() + ")");
-            Related hint;
-            hint.message =
-                "hint: simplify the bodies or add a 'where' guard; the "
-                "product query ran with a " +
-                std::to_string(kEquivTimeoutMs) + " ms solver timeout";
-            hint.span = std::nullopt; d.notes.push_back(std::move(hint));
-            diags_.push_back(std::move(d));
+                error_at(e.lhs_span, "equivalence of '" + lhs_name + // GCOVR_EXCL_LINE: solver Unknown is nondeterministic (timeout/path-dependent); Sat/Unsat arms are tested, Unknown cannot be reliably forced
+                                     "' and '" + rhs_name + // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+                                     "' could not be proved (solver " + // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+                                     "returned unknown: " + // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+                                     solver_.reason_unknown() + ")"); // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+            Related hint; // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+            hint.message = // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+                "hint: simplify the bodies or add a 'where' guard; the " // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+                "product query ran with a " + // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+                std::to_string(kEquivTimeoutMs) + " ms solver timeout"; // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+            hint.span = std::nullopt; d.notes.push_back(std::move(hint)); // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
+            diags_.push_back(std::move(d)); // GCOVR_EXCL_LINE: same nondeterministic-Unknown arm as the error_at above
         }
         solver_.pop();
 

@@ -1047,6 +1047,445 @@ static void equiv_array_element_kinds()
         "equiv u8 array guard");
 }
 
+// Sad: a constant phys write outside the declared range reports the frame
+// violation and names the covering-range fix (covers 7103/7105).
+static void phys_frame_direct_violation()
+{
+    const auto r = checker_test_support::verify_program(
+        "fn writer(pm: cap phys.mem) -> Unit [ modifies phys[0x1000..0x1100]; ] {\n"
+        "  unsafe {\n"
+        "    phys_write_u8(0x2000, 1);\n"
+        "  }\n"
+        "  return;\n"
+        "}\n"
+        "fn main() -> Int { return 0; }\n",
+        "phys direct frame violation");
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(r))
+    {
+        fail("expected a diagnostic for phys direct frame violation");
+    }
+    const auto& diags =
+        std::get<std::vector<curlee::diag::Diagnostic>>(r);
+    if (!checker_test_support::has_message_substr(diags, "does not cover"))
+    {
+        fail("expected the phys frame message for direct violation");
+    }
+    if (!checker_test_support::any_note_has_substr(diags, "list a covering 'phys"))
+    {
+        fail("expected the covering-range note for direct violation");
+    }
+}
+
+// Happy: an Int assigned differently on two branches joins to a fresh symbol
+// (covers 11272, the int-join fresh lambda).
+static void int_join_fresh()
+{
+    expect_verified_ok(
+        "fn f(b: Bool) -> Int {\n"
+        "  let x: Int = 0;\n"
+        "  if (b) { x = 1; } else { x = 2; }\n"
+        "  return x;\n"
+        "}\n"
+        "fn main() -> Int { return f(true); }\n",
+        "int join across branches verifies");
+}
+
+// Sad: two `&mut` arrays that differ report both names, covering the
+// `", "` separator in the goal note (covers 14055).
+static void equiv_two_mut_arrays_refuted()
+{
+    const auto r = checker_test_support::verify_program(
+        "fn awrite1(x: &mut [Int; 2], y: &mut [Int; 2]) -> Unit {\n"
+        "  x[0] = 1;\n"
+        "  y[0] = 1;\n"
+        "  return;\n"
+        "}\n"
+        "fn awrite2(x: &mut [Int; 2], y: &mut [Int; 2]) -> Unit {\n"
+        "  x[0] = 2;\n"
+        "  y[0] = 2;\n"
+        "  return;\n"
+        "}\n"
+        "equiv awrite1 == awrite2 forall x, y;\n"
+        "fn main() -> Int { return 0; }\n",
+        "two mut arrays refuted");
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(r))
+    {
+        fail("expected a diagnostic for two-mut-array refuted equiv");
+    }
+    if (!checker_test_support::has_message_substr(
+            std::get<std::vector<curlee::diag::Diagnostic>>(r),
+            "differ on some input"))
+    {
+        fail("expected the validator counterexample for two mut arrays");
+    }
+    if (!checker_test_support::any_note_has_substr(
+            std::get<std::vector<curlee::diag::Diagnostic>>(r), "', '"))
+    {
+        fail("expected the goal note to list two arrays with a separator");
+    }
+}
+
+// Sad (white-box): a state-transition call whose argument has no tracked
+// state stops quietly (covers 8285, the missing-state-var continue).
+static void state_transition_missing_state_var()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "state File { Open, Closed }\n"
+        "fn close(f: File<Open>) -> File<Closed> { return f; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "state transition missing var");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_state_decls(program);
+    v.collect_signatures(program);
+    auto it = v.functions_.find("close");
+    check(it != v.functions_.end(), "close signature present");
+    parser::CallExpr call;
+    call.callee = name_p("close");
+    call.args.push_back(mk(parser::NameExpr{"missing_arg"}));
+    const std::size_t before = v.diags_.size();
+    v.apply_state_transitions(call, it->second);
+    check(v.diags_.size() == before, "missing state var stays quiet");
+    check(v.lower_ctx_.state_vars.count("missing_arg") == 0,
+          "missing arg gains no tracking");
+}
+
+// Sad (white-box): a state-transition call whose return code is absent stops
+// quietly (covers 8290, the missing-code continue).
+static void state_transition_missing_code()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "state File { Open, Closed }\n"
+        "fn close(f: File<Open>) -> File<Closed> { return f; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "state transition missing code");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_state_decls(program);
+    v.collect_signatures(program);
+    auto it = v.functions_.find("close");
+    check(it != v.functions_.end(), "close signature present");
+    // Seed the argument tracking, then drop the return-state code so the
+    // code lookup misses.
+    v.lower_ctx_.state_vars.insert_or_assign(
+        "tracked", v.solver_.context().int_const("st_tracked"));
+    v.state_code_exprs_.clear();
+    parser::CallExpr call;
+    call.callee = name_p("close");
+    call.args.push_back(mk(parser::NameExpr{"tracked"}));
+    const std::size_t before = v.diags_.size();
+    v.apply_state_transitions(call, it->second);
+    check(v.diags_.size() == before, "missing code stays quiet");
+}
+
+// Sad (white-box, forged arity): an `equiv` lhs whose total return lowers
+// to a ghost call with the wrong arity fails closed (covers 8580/8581).
+static void equiv_lhs_ghost_arity_fail()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "ghost fn g(x: Int) -> Int { return x; }\n"
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "equiv lhs ghost arity");
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != "a")
+        {
+            continue;
+        }
+        for (auto& s : fn.body.stmts)
+        {
+            if (auto* ret = std::get_if<parser::ReturnStmt>(&s.node))
+            {
+                parser::CallExpr call;
+                call.callee = name_p("g");
+                call.args.push_back(mk(parser::NameExpr{"x"}));
+                call.args.push_back(mk(parser::NameExpr{"x"}));
+                ret->value = mk(std::move(call));
+            }
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.contract_table_ = build_milestone_contract_table(program);
+    const std::size_t before = v.diags_.size();
+    v.check_equiv(program.equivs.front());
+    bool found = false;
+    for (std::size_t i = before; i < v.diags_.size(); ++i)
+    {
+        if (v.diags_[i].message.find("expects 1 argument(s), got 2") !=
+            std::string::npos)
+        {
+            found = true;
+        }
+    }
+    check(found, "lhs ghost arity reports the mismatch");
+}
+
+// Sad (white-box, forged arity): an `equiv` rhs whose total return lowers
+// to a ghost call with the wrong arity fails closed (covers 8588/8589).
+static void equiv_rhs_ghost_arity_fail()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "ghost fn g(x: Int) -> Int { return x; }\n"
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "equiv rhs ghost arity");
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != "b")
+        {
+            continue;
+        }
+        for (auto& s : fn.body.stmts)
+        {
+            if (auto* ret = std::get_if<parser::ReturnStmt>(&s.node))
+            {
+                parser::CallExpr call;
+                call.callee = name_p("g");
+                call.args.push_back(mk(parser::NameExpr{"x"}));
+                call.args.push_back(mk(parser::NameExpr{"x"}));
+                call.args.push_back(mk(parser::NameExpr{"x"}));
+                ret->value = mk(std::move(call));
+            }
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.contract_table_ = build_milestone_contract_table(program);
+    const std::size_t before = v.diags_.size();
+    v.check_equiv(program.equivs.front());
+    bool found = false;
+    for (std::size_t i = before; i < v.diags_.size(); ++i)
+    {
+        if (v.diags_[i].message.find("expects 1 argument(s), got 3") !=
+            std::string::npos)
+        {
+            found = true;
+        }
+    }
+    check(found, "rhs ghost arity reports the mismatch");
+}
+
+// Happy (white-box): a loop-carried unmodelled float takes the nullopt arm
+// of the cond-exit float snapshot (covers 12336).
+static void fresh_cond_exit_float_unmodelled()
+{
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.lower_ctx_.float_vars.insert("uf");
+    const std::unordered_set<std::string_view> assigned{"uf"};
+    const std::unordered_set<std::string_view> shadowed;
+    const auto exit = v.fresh_cond_exit_state(assigned, shadowed);
+    check(exit.float_vars.count("uf") != 0, "unmodelled float exits");
+    check(!exit.float_vars.at("uf").has_value(),
+          "unmodelled float exits as nullopt");
+}
+
+// Happy (white-box, forged type): a `Box` parameter without an element type
+// takes the nullopt element arm and skips binding (covers 12725). End to end
+// the parser always sets `type_arg` for `Box<[...]>`, so only a forged AST
+// reaches this arm.
+static void box_param_bare_element()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn fb(b: Box<[Int]>) -> Int { return 0; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "box bare param");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    parser::Function* target = nullptr;
+    for (auto& fn : program.functions)
+    {
+        if (fn.name == "fb")
+        {
+            target = &fn;
+        }
+    }
+    check(target != nullptr, "box function present");
+    check(!target->params.empty(), "box param present");
+    // Forge the parser-unreachable shape: `is_box` without `type_arg`.
+    target->params.front().type.type_arg = std::nullopt;
+    const std::size_t before = v.diags_.size();
+    v.check_function(*target);
+    check(v.diags_.size() == before, "bare box param stays quiet");
+    check(v.array_meta_.count("b") == 0,
+          "bare box param binds no array");
+}
+
+// Sad (white-box, forged type): an interface entry with a by-value array
+// parameter fails parameter collection (covers 12998).
+static void interface_entry_bad_param()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn foo(x: Int) -> Int { return x; }\n"
+        "fn main() -> Int { return foo(1); }\n",
+        "interface bad param impl");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    // Forged entry: same name, but a by-value array parameter the verifier
+    // rejects (end to end the type checker shadows this shape).
+    parser::Function entry;
+    entry.name = "foo";
+    parser::Function::Param bad;
+    bad.name = "x";
+    bad.type.name = "Int";
+    bad.type.array_len = std::string{"2"};
+    bad.type.is_ref = false;
+    entry.params.push_back(std::move(bad));
+    parser::TypeName ret;
+    ret.name = "Int";
+    entry.return_type = std::move(ret);
+    parser::InterfaceDecl iface;
+    iface.path = {"m"};
+    const std::size_t before = v.diags_.size();
+    v.check_interface_entry(iface, entry);
+    check(v.diags_.size() > before, "bad entry param reports");
+    check(checker_test_support::has_message_substr(
+              std::vector<curlee::diag::Diagnostic>(
+                  v.diags_.begin() + static_cast<std::ptrdiff_t>(before),
+                  v.diags_.end()),
+              "array types are only supported"),
+          "bad entry param names the array rule");
+}
+
+// Helper: a refinement that reads an array the interface scalar context
+// cannot model (`a` is never bound there), so lowering fails closed.
+static parser::Pred bad_array_refinement()
+{
+    parser::Pred idx_lit;
+    idx_lit.span = Span{};
+    idx_lit.node = parser::PredInt{"0"};
+    parser::PredIndex idx;
+    idx.array = "a";
+    idx.index = std::make_unique<parser::Pred>(std::move(idx_lit));
+    parser::Pred lhs;
+    lhs.span = Span{};
+    lhs.node = std::move(idx);
+    parser::Pred rhs;
+    rhs.span = Span{};
+    rhs.node = parser::PredInt{"0"};
+    parser::PredBinary bin;
+    bin.op = TokenKind::GreaterEqual;
+    bin.lhs = std::make_unique<parser::Pred>(std::move(lhs));
+    bin.rhs = std::make_unique<parser::Pred>(std::move(rhs));
+    parser::Pred out;
+    out.span = Span{};
+    out.node = std::move(bin);
+    return out;
+}
+
+// Sad (white-box, forged refinement): an interface entry whose parameter
+// refinement reads an array fails lowering (covers 13118/13119).
+static void interface_entry_refinement_fail()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn foo(x: Int) -> Int { return x; }\n"
+        "fn main() -> Int { return foo(1); }\n",
+        "interface entry refinement impl");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    parser::Function entry;
+    entry.name = "foo";
+    parser::Function::Param p;
+    p.name = "x";
+    p.type.name = "Int";
+    p.refinement = bad_array_refinement();
+    entry.params.push_back(std::move(p));
+    parser::TypeName ret;
+    ret.name = "Int";
+    entry.return_type = std::move(ret);
+    parser::InterfaceDecl iface;
+    iface.path = {"m"};
+    const std::size_t before = v.diags_.size();
+    v.check_interface_entry(iface, entry);
+    check(v.diags_.size() > before, "bad entry refinement reports");
+    check(checker_test_support::has_message_substr(
+              std::vector<curlee::diag::Diagnostic>(
+                  v.diags_.begin() + static_cast<std::ptrdiff_t>(before),
+                  v.diags_.end()),
+              "is not an array"),
+          "bad entry refinement names the array rule");
+}
+
+// Sad (white-box, forged refinement): an implementation whose parameter
+// refinement reads an array fails lowering (covers 13144/13145).
+static void interface_impl_refinement_fail()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn foo(x: Int where a[0] >= 0) -> Int { return x; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "interface impl refinement impl");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    // Entry is clean; the implementation carries the bad refinement.
+    parser::Function entry;
+    entry.name = "foo";
+    parser::Function::Param p;
+    p.name = "x";
+    p.type.name = "Int";
+    entry.params.push_back(std::move(p));
+    parser::TypeName ret;
+    ret.name = "Int";
+    entry.return_type = std::move(ret);
+    parser::InterfaceDecl iface;
+    iface.path = {"m"};
+    const std::size_t before = v.diags_.size();
+    v.check_interface_entry(iface, entry);
+    check(v.diags_.size() > before, "bad impl refinement reports");
+    check(checker_test_support::has_message_substr(
+              std::vector<curlee::diag::Diagnostic>(
+                  v.diags_.begin() + static_cast<std::ptrdiff_t>(before),
+                  v.diags_.end()),
+              "is not an array"),
+          "bad impl refinement names the array rule");
+}
+
+// Sad (white-box, forged type): an interface entry with a by-value array
+// return fails result support (covers 13010).
+static void interface_entry_bad_return()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn foo(x: Int) -> Int { return x; }\n"
+        "fn main() -> Int { return foo(1); }\n",
+        "interface bad return impl");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    parser::Function entry;
+    entry.name = "foo";
+    parser::Function::Param good;
+    good.name = "x";
+    good.type.name = "Int";
+    entry.params.push_back(std::move(good));
+    parser::TypeName bad_ret;
+    bad_ret.name = "Int";
+    bad_ret.array_len = std::string{"2"};
+    bad_ret.is_ref = false;
+    entry.return_type = std::move(bad_ret);
+    parser::InterfaceDecl iface;
+    iface.path = {"m"};
+    const std::size_t before = v.diags_.size();
+    v.check_interface_entry(iface, entry);
+    check(v.diags_.size() > before, "bad entry return reports");
+    check(checker_test_support::has_message_substr(
+              std::vector<curlee::diag::Diagnostic>(
+                  v.diags_.begin() + static_cast<std::ptrdiff_t>(before),
+                  v.diags_.end()),
+              "array types are only supported"),
+          "bad entry return names the array rule");
+}
+
 // Sad: a pair that provably differs reports the mismatch with a model.
 static void equiv_refuted_pair()
 {
@@ -1122,6 +1561,19 @@ int main()
     cc3b::box_array_by_value();
     cc3b::equiv_guard_over_array();
     cc3b::equiv_array_element_kinds();
+    cc3b::phys_frame_direct_violation();
+    cc3b::state_transition_missing_state_var();
+    cc3b::state_transition_missing_code();
+    cc3b::equiv_lhs_ghost_arity_fail();
+    cc3b::equiv_rhs_ghost_arity_fail();
+    cc3b::fresh_cond_exit_float_unmodelled();
+    cc3b::box_param_bare_element();
+    cc3b::interface_entry_bad_param();
+    cc3b::interface_entry_bad_return();
+    cc3b::interface_entry_refinement_fail();
+    cc3b::interface_impl_refinement_fail();
+    cc3b::int_join_fresh();
+    cc3b::equiv_two_mut_arrays_refuted();
     cc3b::equiv_refuted_pair();
     std::cout << "checker_cov3b_tests passed\n";
     return 0;
