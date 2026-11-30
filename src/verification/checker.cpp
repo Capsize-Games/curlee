@@ -4,6 +4,7 @@
 #include "checker_call_helpers.h"
 #include "checker_numeric.h"
 #include "checker_pred_text.h"
+#include "checker_report_notes.h"
 #include "checker_string_helpers.h"
 
 #include <algorithm>
@@ -67,7 +68,13 @@ using checker_detail::declare_string_binding;
 using checker_detail::lookup_string_binding;
 using checker_detail::save_old_string_bindings;
 using checker_detail::signature_involves_string;
-using checker_detail::is_string_kind; using curlee::diag::Diagnostic;
+using checker_detail::is_string_kind;
+using checker_detail::format_model_note;
+using checker_detail::read_out_of_bounds_guard_hint;
+using checker_detail::read_out_of_bounds_message;
+using checker_detail::strict_overflow_message;
+using checker_detail::unknown_array_error;
+using curlee::diag::Diagnostic;
 using curlee::diag::Related; using curlee::diag::Severity;
 using curlee::parser::AddrOfExpr; using curlee::parser::ArrayLiteralExpr;
 using curlee::parser::PtrOfExpr; using curlee::parser::PtrReadExpr;
@@ -3934,42 +3941,21 @@ class Verifier
     }
 
     // GCOVR_EXCL_STOP
+    // Note body lives in checker_report_notes.h (issue #327); this wrapper
+    // keeps the existing Verifier call sites (including internal tests).
     void add_opaque_read_note(Diagnostic& d, bool is_port, bool is_global)
     {
-        Related note;
-        if (is_global)
-        {
-            note.message = "module-level mutable state is opaque to the verifier; " // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
-                           "cannot prove this contract";
-        }
-        else
-        {
-            note.message = is_port ? "port I/O read is opaque; cannot prove this contract" // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
-                                   : "MMIO read is opaque; cannot prove this contract";
-        }
-        note.span = std::nullopt; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
-        d.notes.push_back(std::move(note)); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        checker_detail::add_opaque_read_note(d, is_port, is_global);
     }
 
-    // Pick the opaque-contract message for a clause kind ("refinement",
-    // "ensures", "contract", "call contract") and the
-    // Module-level mutable state (issue #287) gets its own
-    // diagnostic says WHY the contract is unprovable, not
-    // noun preserves the wording the opaque-read
-    // #287: "argument" for call-contract checks (the value
-    // boundary as an argument), "result" for
-    // "value" elsewhere.
+    // Message body lives in checker_report_notes.h (issue #327); this
+    // wrapper keeps the existing Verifier call sites (including the
+    // V::opaque_contract_message internal-test uses).
     static std::string opaque_contract_message(std::string_view clause, bool is_port,
-                                               bool is_global, const char* noun = "value") // GCOVR_EXCL_LINE: non-code line
+                                               bool is_global, const char* noun = "value")
     {
-        if (is_global) // GCOVR_EXCL_BR_LINE: r14 shadowed arm; reachable arms driven in coverage_r14_top, other arm guarded by parser/typechecker/solver invariant
-        {
-            return "cannot prove " + std::string(clause) + // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                   " on module-level mutable state (opaque to the verifier)";
-        }
-        return is_port // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
-                   ? "cannot prove " + std::string(clause) + " on opaque port I/O read " + noun // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-                   : "cannot prove " + std::string(clause) + " on opaque MMIO read " + noun; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+        return checker_detail::opaque_contract_message(clause, is_port,
+                                                       is_global, noun);
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     }
@@ -4114,8 +4100,7 @@ class Verifier
         if (res != CheckResult::Unsat) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             diags_.push_back(error_at(
-                span, "possible integer overflow in "
-                      "'strict_overflow' function")); // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
+                span, strict_overflow_message())); // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
         }
         solver_.pop(); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     }
@@ -4177,36 +4162,20 @@ class Verifier
         return lower_ctx_.ctx.int_val("9223372036854775807"); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
     }
 
+    // Message and guard-hint halves live in checker_report_notes.h
+    // (issue #327); the bounds-proof query and the model-note decision
+    // stay here with the solver.
     void report_read_out_of_bounds(const ArrayRead& read,
           const ArrayMeta& meta, CheckResult res)
     {
-        std::string message = // GCOVR_EXCL_LINE: non-code line
-            "array index out of bounds for '" + std::string(read.array) +
-            "' in a contract (" + // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            (meta.symbolic_len.has_value() ? "slice length is not sufficient" :
-             "array length " + std::to_string(meta.len)) + ")"; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        // The solver is only queried on decidable fragments
-        // (quantifier-free linear integer/real arithmetic with arrays),
-        // but resource exhaustion still surfaces as
-        // with the suffix rather than silently passing.
-        if (res == CheckResult::Unknown) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-        {
-            message += " (solver returned unknown)";
-        }
-        Diagnostic d = error_at(read.span, message); // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+        Diagnostic d = error_at(read.span, // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+                                read_out_of_bounds_message(read, meta, res));
         if (res == CheckResult::Sat && read.bound_vars.empty() && // GCOVR_EXCL_BR_LINE: r14 shadowed arm; reachable arms driven in coverage_r14_top, other arm guarded by parser/typechecker/solver invariant
             read.index.is_const()) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         {
             add_model_note(d, {read.index}); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
-        d.notes.push_back(
-            Related{.message = meta.symbolic_len.has_value() // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                ? "guard the read with `0 <= i && i < len(" + // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                      std::string(read.array) + ")`" // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                : "guard the read, e.g. `0 <= i && i < " + // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                      std::to_string(meta.len) + " && " + // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-                      std::string(read.array) + "[i] ...`", // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                    .span = std::nullopt}); // GCOVR_EXCL_LINE: non-code line
+        d.notes.push_back(read_out_of_bounds_guard_hint(read, meta));
         diags_.push_back(std::move(d)); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     }
 
@@ -4770,13 +4739,9 @@ class Verifier
         TypeKind field_kind;
     };
 
-    Diagnostic unknown_array_error(Span span, std::string_view array_name)
-    {
-        return error_at(span,
-                        "unknown array '" + std::string(array_name) + "'"); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    // unknown_array_error now lives in checker_report_notes.h (issue #327);
+    // find_struct_array_field below reaches it via the using-declaration.
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-    }
-
     // GCOVR_EXCL_STOP
     std::variant<StructArrayFieldRef, Diagnostic> find_struct_array_field(
         Span span, std::string_view array_name, std::string_view field_name) // GCOVR_EXCL_LINE: non-code line
@@ -6183,19 +6148,17 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
 
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    void add_goal_note(Diagnostic& d, const curlee::parser::Pred& pred) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    // Note bodies live in checker_report_notes.h (issue #327); these
+    // wrappers keep the existing Verifier call sites (including the
+    // internal-test uses). Only add_model_note still touches the solver.
+    void add_goal_note(Diagnostic& d, const curlee::parser::Pred& pred)
     {
-        Related note; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        note.message = "goal: " + pred_to_string(pred); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        note.span = std::nullopt; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-        d.notes.push_back(std::move(note));
+        checker_detail::add_goal_note(d, pred);
     }
 
-    void add_hint_note(Diagnostic& d) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    void add_hint_note(Diagnostic& d)
     {
-        Related note; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        note.message = "hint: add or strengthen preconditions/refinements to satisfy this contract";
-        note.span = std::nullopt; d.notes.push_back(std::move(note));
+        checker_detail::add_hint_note(d);
     }
 
     void add_model_note(Diagnostic& d, const std::vector<z3::expr>& vars)
@@ -6205,8 +6168,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         {
             return;
         }
-        Related note; note.message = "model:\n" + Solver::format_model(*model);
-        note.span = std::nullopt; d.notes.push_back(std::move(note));
+        d.notes.push_back(format_model_note(*model));
     }
 
     // Per-access array index bounds obligation (issue

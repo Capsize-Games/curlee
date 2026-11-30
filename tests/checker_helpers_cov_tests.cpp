@@ -8,6 +8,7 @@
 #include "../src/verification/checker_call_helpers.h"
 #include "../src/verification/checker_diag.h"
 #include "../src/verification/checker_literals.h"
+#include "../src/verification/checker_report_notes.h"
 #include <iostream>
 #include <memory>
 #include <optional>
@@ -410,6 +411,255 @@ static void check_scope_exit()
     }
 }
 
+// Happy path: goal/hint notes carry the expected text and no span.
+static void check_report_goal_hint_notes()
+{
+    curlee::diag::Diagnostic d;
+    detail::add_goal_note(d, bool_pred());
+    if (d.notes.size() != 1 || d.notes[0].message != "goal: true")
+    {
+        fail("expected a goal note rendering the predicate");
+    }
+    if (d.notes[0].span.has_value())
+    {
+        fail("expected no span on a goal note");
+    }
+    detail::add_hint_note(d);
+    if (d.notes.size() != 2 ||
+        d.notes[1].message.find("preconditions") ==
+            std::string::npos)
+    {
+        fail("expected a hint note about preconditions");
+    }
+    if (d.notes[1].span.has_value())
+    {
+        fail("expected no span on a hint note");
+    }
+    // Bad input that must still render: an unusual predicate shape.
+    // (Pred is move-only: build the arg vector by moving.)
+    std::vector<curlee::parser::Pred> call_args;
+    call_args.push_back(bool_pred());
+    curlee::parser::Pred nested;
+    nested.node = curlee::parser::PredCall{.callee = "f",
+                                           .args = std::move(call_args)};
+    curlee::diag::Diagnostic d2;
+    detail::add_goal_note(d2, nested);
+    if (d2.notes.size() != 1 ||
+        d2.notes[0].message != "goal: f(true)")
+    {
+        fail("expected a goal note to render a call predicate");
+    }
+}
+
+// Happy/sad: opaque-read notes name the right access kind, and the
+// global arm wins when provenances overlap.
+static void check_opaque_read_notes()
+{
+    curlee::diag::Diagnostic mmio;
+    detail::add_opaque_read_note(mmio, false, false);
+    if (mmio.notes.size() != 1 ||
+        mmio.notes[0].message.find("MMIO") == std::string::npos)
+    {
+        fail("expected an MMIO note for a plain read");
+    }
+    curlee::diag::Diagnostic port;
+    detail::add_opaque_read_note(port, true, false);
+    if (port.notes.size() != 1 ||
+        port.notes[0].message.find("port I/O") == std::string::npos)
+    {
+        fail("expected a port note for a port read");
+    }
+    curlee::diag::Diagnostic global;
+    detail::add_opaque_read_note(global, false, true);
+    if (global.notes.size() != 1 ||
+        global.notes[0].message.find("module-level") ==
+            std::string::npos)
+    {
+        fail("expected a module-state note for a global read");
+    }
+    curlee::diag::Diagnostic both;
+    detail::add_opaque_read_note(both, true, true);
+    if (both.notes.size() != 1 ||
+        both.notes[0].message.find("module-level") ==
+            std::string::npos)
+    {
+        fail("expected the global arm to win on overlap");
+    }
+}
+
+// Happy/sad/bad: opaque contract messages per provenance and noun;
+// empty clause text still builds instead of crashing.
+static void check_opaque_contract_message()
+{
+    if (detail::opaque_contract_message("ensures", false, false)
+            .find("MMIO") == std::string::npos)
+    {
+        fail("expected the MMIO wording");
+    }
+    if (detail::opaque_contract_message("ensures", true, false)
+            .find("port I/O") == std::string::npos)
+    {
+        fail("expected the port wording");
+    }
+    if (detail::opaque_contract_message("ensures", false, true)
+            .find("module-level") == std::string::npos)
+    {
+        fail("expected the module-state wording");
+    }
+    if (detail::opaque_contract_message("call contract", true, false,
+                                        "argument")
+            .find("argument") == std::string::npos)
+    {
+        fail("expected the call-contract noun override");
+    }
+    if (detail::opaque_contract_message("ensures", false, false,
+                                        "result")
+            .find("result") == std::string::npos)
+    {
+        fail("expected the result noun override");
+    }
+    if (detail::opaque_contract_message("", false, false).empty())
+    {
+        fail("expected a message even for an empty clause");
+    }
+}
+
+// Happy/sad: unknown-array errors name the array and stay errors.
+static void check_unknown_array_error()
+{
+    const curlee::source::Span s{.start = 1, .end = 2};
+    const auto d = detail::unknown_array_error(s, "buf");
+    if (d.severity != curlee::diag::Severity::Error)
+    {
+        fail("expected an error for an unknown array");
+    }
+    if (d.message.find("buf") == std::string::npos)
+    {
+        fail("expected the array name in the message");
+    }
+    if (!d.span.has_value() || d.span->start != 1)
+    {
+        fail("expected the span to survive");
+    }
+    const auto empty = detail::unknown_array_error(s, "");
+    if (empty.severity != curlee::diag::Severity::Error ||
+        empty.message.empty())
+    {
+        fail("expected an error even for an empty name");
+    }
+}
+
+// Happy: the strict-overflow message text is exact.
+static void check_strict_overflow_message()
+{
+    if (detail::strict_overflow_message() !=
+        "possible integer overflow in 'strict_overflow' function")
+    {
+        fail("expected the exact strict-overflow message");
+    }
+}
+
+// Happy/sad: fixed lengths name the bound without a suffix, symbolic
+// lengths name the slice, and Unknown appends the suffix.
+static void check_read_out_of_bounds_message()
+{
+    z3::context ctx;
+    const z3::expr idx = ctx.int_const("i");
+    const z3::expr elt = ctx.int_const("e");
+    {
+        const curlee::verification::ArrayRead read{
+            "buf", {}, idx, elt, ctx.bool_val(true), {}};
+        curlee::verification::ArrayMeta meta;
+        meta.len = 4;
+        const std::string msg = detail::read_out_of_bounds_message(
+            read, meta, curlee::verification::CheckResult::Sat);
+        if (msg.find("array length 4") == std::string::npos)
+        {
+            fail("expected the fixed length in the message");
+        }
+        if (msg.find("unknown") != std::string::npos)
+        {
+            fail("expected no unknown suffix on Sat");
+        }
+    }
+    {
+        const curlee::verification::ArrayRead read{
+            "buf", {}, idx, elt, ctx.bool_val(true), {}};
+        curlee::verification::ArrayMeta meta;
+        meta.symbolic_len = ctx.int_const("n");
+        const std::string msg = detail::read_out_of_bounds_message(
+            read, meta, curlee::verification::CheckResult::Unknown);
+        if (msg.find("slice length is not sufficient") ==
+            std::string::npos)
+        {
+            fail("expected the slice wording for symbolic length");
+        }
+        if (msg.find("solver returned unknown") == std::string::npos)
+        {
+            fail("expected the unknown suffix");
+        }
+    }
+}
+
+// Happy/sad: the guard hint uses len() for slices and the concrete
+// bound otherwise, with no span either way.
+static void check_read_out_of_bounds_guard_hint()
+{
+    z3::context ctx;
+    const z3::expr idx = ctx.int_const("i");
+    const z3::expr elt = ctx.int_const("e");
+    {
+        const curlee::verification::ArrayRead read{
+            "buf", {}, idx, elt, ctx.bool_val(true), {}};
+        curlee::verification::ArrayMeta meta;
+        meta.len = 4;
+        const auto hint =
+            detail::read_out_of_bounds_guard_hint(read, meta);
+        if (hint.message.find("0 <= i && i < 4") ==
+                std::string::npos ||
+            hint.message.find("[i]") == std::string::npos)
+        {
+            fail("expected a concrete guard hint");
+        }
+        if (hint.span.has_value())
+        {
+            fail("expected no span on a guard hint");
+        }
+    }
+    {
+        const curlee::verification::ArrayRead read{
+            "buf", {}, idx, elt, ctx.bool_val(true), {}};
+        curlee::verification::ArrayMeta meta;
+        meta.symbolic_len = ctx.int_const("n");
+        const auto hint =
+            detail::read_out_of_bounds_guard_hint(read, meta);
+        if (hint.message.find("len(buf)") == std::string::npos)
+        {
+            fail("expected a len() guard hint for slices");
+        }
+    }
+}
+
+// Happy/sad: models render sorted under a "model:" header.
+static void check_format_model_note()
+{
+    const curlee::verification::Model model{{{"b", "2"}, {"a", "1"}}};
+    const auto note = detail::format_model_note(model);
+    if (note.message != "model:\na = 1\nb = 2")
+    {
+        fail("expected a sorted model rendering");
+    }
+    if (note.span.has_value())
+    {
+        fail("expected no span on a model note");
+    }
+    const curlee::verification::Model one{{{"x", "0"}}};
+    if (detail::format_model_note(one).message != "model:\nx = 0")
+    {
+        fail("expected a single-entry model rendering");
+    }
+}
+
 int main()
 {
     check_direct_call_name();
@@ -421,6 +671,14 @@ int main()
     check_diag_error_at();
     check_diag_note_at();
     check_scope_exit();
+    check_report_goal_hint_notes();
+    check_opaque_read_notes();
+    check_opaque_contract_message();
+    check_unknown_array_error();
+    check_strict_overflow_message();
+    check_read_out_of_bounds_message();
+    check_read_out_of_bounds_guard_hint();
+    check_format_model_note();
     std::cout << "checker_helpers_cov_tests: all passed\n";
     return 0;
 }
