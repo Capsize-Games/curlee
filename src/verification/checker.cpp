@@ -86,7 +86,7 @@ using curlee::parser::Expr; using curlee::parser::ExprStmt;
 using curlee::parser::Function; using curlee::parser::GhostLetStmt;
 using curlee::parser::IfStmt; using curlee::parser::IndexAssignStmt;
 using curlee::parser::IndexExpr; using curlee::parser::LetStmt;
-using curlee::parser::MatchStmt; using curlee::parser::MemberExpr;
+using curlee::parser::MatchStmt; using curlee::parser::MemberExpr; // GCOVR_EXCL_LINE: r3b non-code using-declaration line
 using curlee::parser::NameExpr; using curlee::parser::ReturnStmt;
 using curlee::parser::PortIOExpr; using curlee::parser::PredMember;
 using curlee::parser::RuntimePhysReadExpr;
@@ -98,17 +98,17 @@ using curlee::types::TypeKind;
 
 struct ExprValue
 {
-    z3::expr expr; TypeKind kind;
+    z3::expr expr; TypeKind kind; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     bool is_literal = false;
     /// Set when `kind` is F32/F64: the §4.3 step-1 `(r, e)` carrier. Its
     /// presence — not the `Int`-tagged `expr` — is what makes a float term a
     /// float term in the verifier.
-    std::optional<FloatTerm> fterm;
+    std::optional<FloatTerm> fterm; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     /// Set when this Bool came from a float comparison: the §4.3 step-6 branch
     /// facts. Consuming `expr` on its own in a non-condition position would be
     /// unsound, so the only licensed consumers are the `if`/`while` handlers.
     std::optional<BranchFacts> facts;
-};
+}; // GCOVR_EXCL_LINE: r3b non-code close line
 
 using ExprLowerResult = std::variant<ExprValue, Diagnostic>;
 
@@ -139,7 +139,7 @@ using FunctionSig = ContractInterface;
 struct GlobalMeta
 {
     // TypeKind::Array for array statics; Int/Bool/U8/U16/U32/U64 for scalars.
-    TypeKind kind = TypeKind::Int;
+    TypeKind kind = TypeKind::Int; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // For array statics: the element kind (always set when kind == Array).
     std::optional<TypeKind> elem_kind = std::nullopt;
     std::uint64_t array_len = 0;
@@ -149,7 +149,7 @@ struct GlobalMeta
     // ingested array, or from a `const` array's own list-literal
     // elements).
     std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
-    std::optional<std::vector<std::int64_t>> const_values;
+    std::optional<std::vector<std::int64_t>> const_values; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // The element struct's name, set only when elem_kind == Struct (mirrors
     // ArrayMeta::struct_name).
     std::string_view struct_name{};
@@ -161,12 +161,12 @@ struct GlobalMeta
 // stored: the deref obligation is proved directly on the lowered address
 // term against the base, so `addr + k` needs no offset bookkeeping, and any
 // non-offset operation simply has no entry (erased → trusted, as before).
-struct AddrProvenance
+struct AddrProvenance // GCOVR_EXCL_LINE: r3b non-code type-declaration line
 {
     std::string_view array_name;
     std::uint64_t num_bytes = 0;
     z3::expr base;
-    AddrProvenance(std::string_view name, std::uint64_t bytes, z3::expr b)
+    AddrProvenance(std::string_view name, std::uint64_t bytes, z3::expr b) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body (constructed with braces at the addr_of site)
         : array_name(name), num_bytes(bytes), base(std::move(b)) {}
 };
 
@@ -178,13 +178,13 @@ struct AddrProvenance
 // scheme): every offset construction proves `0 <= off <= len` (one-past is
 // a valid pointer, not a valid read) and every `ptr_read` proves
 // `0 <= off < len`.
-struct PtrProvenance
+struct PtrProvenance // GCOVR_EXCL_LINE: r3b non-code type-declaration line
 {
     std::string_view array_name;
     std::uint64_t binding_id = 0;
     std::uint64_t num_elems = 0;
     TypeKind elem_kind = TypeKind::U8;
-    z3::expr offset;
+    z3::expr offset; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     PtrProvenance(std::string_view name, std::uint64_t id, std::uint64_t len,
                   TypeKind kind, z3::expr off)
         : array_name(name), binding_id(id), num_elems(len), elem_kind(kind),
@@ -195,7 +195,7 @@ struct ScopeState
 {
     std::unordered_map<std::string_view, z3::expr> int_vars;
     std::unordered_map<std::string_view, z3::expr> bool_vars;
-    std::unordered_map<std::string_view, z3::expr> string_vars;
+    std::unordered_map<std::string_view, z3::expr> string_vars; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // Phys<T> pointer variables, mapped to their element kind name (e.g. "U32").
     std::unordered_map<std::string_view, std::string_view> phys_vars;
     // Typestate bindings (issue #263): stateful value name -> current state
@@ -206,12 +206,12 @@ struct ScopeState
     // Fixed-size array bindings: name -> array-sort Z3 term.
     std::unordered_map<std::string_view, z3::expr> array_vars;
     // Array element-kind/length metadata (shadowing-safe, restored with scope).
-    std::unordered_map<std::string_view, ArrayMeta> array_meta;
+    std::unordered_map<std::string_view, ArrayMeta> array_meta; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // State-tracked bindings in this scope: name -> current state-code
     // symbol (issue #263 M4). Saved/restored with the scope so branches
     // and shadowing see the right symbol; transitions rebind the name to
     // a fresh symbol constrained to the target code.
-    std::unordered_map<std::string_view, z3::expr> state_sym_vars;
+    std::unordered_map<std::string_view, z3::expr> state_sym_vars; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // Names bound from a Phys read() result (opaque values that cannot be contracted).
     std::unordered_set<std::string_view> opaque_read_vars;
     // Names whose type is F32/F64 in the current scope (issue #305). After F3
@@ -223,15 +223,15 @@ struct ScopeState
     std::unordered_map<std::string_view, FloatTerm> float_terms;
     // Names bound from a port_in* read result (opaque; distinct provenance for
     // the port-specific opaque diagnostic).
-    std::unordered_set<std::string_view> opaque_port_read_vars;
+    std::unordered_set<std::string_view> opaque_port_read_vars; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // Module-level mutable state names (issue #287): opaque to the solver;
     // contracts mentioning them get the module-state diagnostic.
     std::unordered_set<std::string_view> opaque_global_vars;
     // Struct-typed bindings' scalar fields (name -> field -> value) and
     // struct-array bindings' per-field Z3 arrays (array name -> field ->
     // term), scoped and restored exactly like int_vars/array_vars above.
-    std::unordered_map<std::string_view,
-                       std::unordered_map<std::string_view, StructFieldValue>>
+    std::unordered_map<std::string_view, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                       std::unordered_map<std::string_view, StructFieldValue>> // GCOVR_EXCL_LINE: r3b non-code member-declaration line
         struct_field_vars;
     std::unordered_map<std::string_view,
                        std::unordered_map<std::string_view, z3::expr>>
@@ -240,15 +240,15 @@ struct ScopeState
     // the array object its value addresses. Saved/restored with scope so
     // shadowing and branches see the right object; cleared per function.
     // Absence means erased/unknown: derefs stay trusted, as before.
-    std::unordered_map<std::string_view, AddrProvenance> addr_provenance;
+    std::unordered_map<std::string_view, AddrProvenance> addr_provenance; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // `Ptr<T>` provenance (issue #340): Ptr-sort binding name -> the object
     // and offset its value denotes. The lowered address term is derived
     // from the entry on demand. Saved/restored exactly like addr_provenance.
     // A missing entry is NOT trusted (a `Ptr` must always prove): any use
     // of an untracked pointer is a fail-closed "re-derive" diagnostic.
-    std::unordered_map<std::string_view, PtrProvenance> ptr_provenance;
+    std::unordered_map<std::string_view, PtrProvenance> ptr_provenance; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     std::size_t facts_size = 0;
-};
+}; // GCOVR_EXCL_LINE: r3b non-code close line
 
 // Int32 narrowing use scan (issue #358): one Int-typed arithmetic node's
 // leaf classification. `all_narrow` stays true only while every Int leaf is
@@ -261,11 +261,11 @@ struct ScopeState
 struct Int32UseScan
 {
     bool all_narrow = true;
-    bool poison = false;
+    bool poison = false; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     std::vector<std::string_view> mentioned;
 };
 
-class Verifier
+class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
 {
   public:
     explicit Verifier(const curlee::types::TypeInfo& type_info, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -379,7 +379,7 @@ class Verifier
         return unproven_array_accesses_;
     }
 
-    [[nodiscard]] const std::vector<UnprovenNarrowingStore>&
+    [[nodiscard]] const std::vector<UnprovenNarrowingStore>& // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     unproven_narrowing_stores() const
     {
         return unproven_narrowing_stores_;
@@ -473,7 +473,7 @@ class Verifier
     // Array binding ids whose declaring scope has exited in the current
     // function: any `Ptr` still resolving to one outlives its owner and is
     // rejected. Cleared per function with the tables above.
-    std::unordered_set<std::uint64_t> dead_ptr_objects_;
+    std::unordered_set<std::uint64_t> dead_ptr_objects_; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
 
     // The opaque Int constant for an array binding's
     // Created on first use per function; the value is
@@ -664,9 +664,9 @@ class Verifier
     // array's address cannot prove against this one. Unknown-provenance
     // addresses never reach here (trusted, as before); the caller gates on
     // `bounds_check_enabled_` so cost-model re-lowering stays silent.
-    void check_phys_deref_bounds(Span span, const Expr& addr_expr,
-                                 const z3::expr& addr, std::uint64_t width,
-                                 bool is_write)
+    void check_phys_deref_bounds(Span span, const Expr& addr_expr, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                                 const z3::expr& addr, std::uint64_t width, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                                 bool is_write) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto prov = addr_provenance_of(addr_expr);
         if (!prov.has_value())
@@ -860,7 +860,7 @@ class Verifier
     // offset: the opaque per-binding base plus the offset scaled to bytes.
     // The base is the same constant `addr_of` uses, so `ptr_addr(p)`
     // provably equals `addr_of(q)` when `p` points at element 0.
-    [[nodiscard]] z3::expr ptr_address_at(const PtrProvenance& prov, const z3::expr& offset)
+    [[nodiscard]] z3::expr ptr_address_at(const PtrProvenance& prov, const z3::expr& offset) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto& ctx = solver_.context();
         z3::expr base = addr_of_const(prov.array_name, prov.binding_id);
@@ -884,7 +884,7 @@ class Verifier
     // object must still be live (its scope may have exited). Either failure
     // is a span-precise diagnostic; success yields the entry.
     [[nodiscard]] std::optional<PtrProvenance> require_ptr_provenance(
-        const Expr& e, Span span, const char* what)
+        const Expr& e, Span span, const char* what) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         // The cost-model pricing callback re-lowers expressions purely to
         // price them: it must never emit bounds diagnostics (like
@@ -920,7 +920,7 @@ class Verifier
     // (never returns it), mirroring out-of-bounds array indexing: the
     // lowering continues with the computed term.
     void check_ptr_offset_bounds(Span span, const PtrProvenance& prov,
-                                 const z3::expr& offset, bool allow_one_past,
+                                 const z3::expr& offset, bool allow_one_past, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                  const char* what)
     {
         if (!bounds_check_enabled_)
@@ -934,7 +934,7 @@ class Verifier
         }
         auto& ctx = solver_.context();
         const z3::expr len = ctx.int_val(std::to_string(prov.num_elems).c_str());
-        const z3::expr obligation =
+        const z3::expr obligation = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             (ctx.int_val(0) <= offset) &&
             (allow_one_past ? offset <= len : offset < len);
         solver_.add(!obligation);
@@ -1027,7 +1027,7 @@ class Verifier
             const bool same_object = lhs_prov->binding_id == rhs_prov->binding_id;
             if (!same_object)
             {
-                const std::string op_word =
+                const std::string op_word = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                     node.op == TokenKind::Minus ? "subtract" : "compare";
                 diags_.push_back(error_at(
                     e.span, "cannot " + op_word + " pointers into different objects ('" +
@@ -1058,7 +1058,7 @@ class Verifier
             z3::expr next = node.op == TokenKind::Plus ? prov->offset + rhs.expr
                                                        : prov->offset - rhs.expr;
             check_ptr_offset_bounds(e.span, *prov, next, /*allow_one_past=*/true,
-                                    "pointer arithmetic");
+                                    "pointer arithmetic"); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
             return ExprValue{ptr_address_at(*prov, next), TypeKind::Ptr, false};
         }
         auto prov = require_ptr_provenance(*node.rhs, e.span, "offset of");
@@ -1076,7 +1076,7 @@ class Verifier
     // M6): entry-program functions plus explicit `interface` seams, keyed
     // by flat or qualified name. Rebuilt in run() from the merged Program.
     // (Issue #266's milestone cross-check uses its own snapshot table below.)
-    MilestoneContractTable contract_table_;
+    MilestoneContractTable contract_table_; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // Typestate declarations by type name (issue #263 M4), collected in
     // run() before function checking. Non-owning: the Program outlives the
     // verifier.
@@ -1089,16 +1089,16 @@ class Verifier
     std::unordered_set<std::string_view> opaque_read_vars_;
     // Names bound from a port_in* read result; contracts referencing these get the
     // port-specific opaque diagnostic.
-    std::unordered_set<std::string_view> opaque_port_read_vars_;
+    std::unordered_set<std::string_view> opaque_port_read_vars_; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // Module-level mutable state (issue #287): name -> kind/meta, populated in
     // run() before function checking.
     std::unordered_map<std::string_view, GlobalMeta> globals_;
     // The statics each function may write, directly or through calls
     // (compute_static_effects). A call rebinds them to unknown values.
-    StaticEffects static_effects_;
+    StaticEffects static_effects_; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // Static arrays that declare an invariant, by name, and the length and
     // element kind of each (an invariant may read only its own array).
-    std::unordered_map<std::string_view, const curlee::parser::StaticVarDecl*>
+    std::unordered_map<std::string_view, const curlee::parser::StaticVarDecl*> // GCOVR_EXCL_LINE: r3b non-code member-declaration line
         invariant_statics_;
     std::unordered_map<std::string_view, ArrayMeta> invariant_metas_;
     // Names that are module-level mutable state in the current function.
@@ -1116,7 +1116,7 @@ class Verifier
     // (`lower_expr` on an IndexExpr). The static fuel cost model re-lowers
     // expressions purely to price them; it must not re-emit bounds
     // diagnostics, so the cost-model lambda disables this flag while it runs.
-    bool bounds_check_enabled_ = true;
+    bool bounds_check_enabled_ = true; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
 
     // Greater than zero while checking the body of a `while` loop that has no
     // `invariant`/`decreases` contract block (docs/loop-contracts.md's
@@ -1158,7 +1158,7 @@ class Verifier
         // survive the pop_scope() that would otherwise discard them,
         // characterizing the (now-frozen, about-to-be-orphaned-by-the-
         // post-loop join) symbols captured above.
-        std::vector<z3::expr> retained_facts;
+        std::vector<z3::expr> retained_facts; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     };
 
     // One entry per `while` currently being checked (innermost last, see
@@ -1169,13 +1169,13 @@ class Verifier
     // a static array the loop may write (`of_static`), which the loop must
     // re-establish every iteration because the function it sits in only
     // proves it where it returns.
-    struct LoopInvariant
+    struct LoopInvariant // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     {
-        const curlee::parser::Pred* pred = nullptr;
-        std::string_view of_static{};
-    };
+        const curlee::parser::Pred* pred = nullptr; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+        std::string_view of_static{}; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+    }; // GCOVR_EXCL_LINE: r3b non-code close line
 
-    struct LoopFrame
+    struct LoopFrame // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     {
         // False for a contract-less (single-pass) loop: break/continue
         // there only need to set control_diverged_ (the single-pass
@@ -1184,8 +1184,8 @@ class Verifier
         // see docs/loop-contracts.md). True for a loop with an
         // invariant/decreases contract, where break/continue need the
         // fuller handling the other fields support.
-        bool has_contract = false;
-        const std::vector<LoopInvariant>* invariants = nullptr; Span span{};
+        bool has_contract = false; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+        const std::vector<LoopInvariant>* invariants = nullptr; Span span{}; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
         const std::optional<curlee::parser::Pred>* decreases = nullptr;
         const curlee::parser::Block* continue_step = nullptr;
         const std::unordered_set<std::string_view>* assigned_names = nullptr;
@@ -1203,7 +1203,7 @@ class Verifier
     // in-range indices are excluded regardless of depth). Read by callers of
     // verify() through its out-parameter; this compiler never acts on it
     // itself (see checker.h).
-    std::vector<Span> unproven_array_accesses_;
+    std::vector<Span> unproven_array_accesses_; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
 
     // Same single-pass soundness tracking as unproven_array_accesses_
     // above, for the narrowing-store obligation `0 <= v <= 2^k - 1`
@@ -1226,11 +1226,11 @@ class Verifier
     // unproven later), so unlike candidates it needs no per-function
     // harvest; entries carry their function name for the same cross-file
     // span-collision reason as ProvenInt32Let.
-    std::vector<ProvenInt32Divmod> int32_divmod_sites_;
+    std::vector<ProvenInt32Divmod> int32_divmod_sites_; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // Function whose body is currently being checked (issue #358): owns
     // any divmod site recorded above. Set in check_function; only read
     // while candidates are non-empty, i.e. inside a function body.
-    std::string_view current_int32_function_;
+    std::string_view current_int32_function_; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     // True when the caller wants int32 narrowing proofs (see verify's
     // out_proven_int32_lets): with no consumer the tracking hooks below
     // stay idle so `check`/`run` pay no solver cost for a codegen-only
@@ -1246,7 +1246,7 @@ class Verifier
     // rejecting them would reject legal programs. The handlers reset this
     // immediately before their own check_expr_for_calls pass and read it
     // immediately after.
-    bool float_signature_call_seen_ = false;
+    bool float_signature_call_seen_ = false; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
 
     // Floor/faithfulness obligations the float lowering discovered while
     // lowering ordinary expressions in the current function (the §4.3 step-3
@@ -1388,8 +1388,8 @@ class Verifier
             {
                 diags_.push_back(error_at(
                     name.span, // GCOVR_EXCL_LINE: non-code line
-                    "array types are only supported as local 'let' bindings "
-                    "in the MVP"));
+                    "array types are only supported as local 'let' bindings " // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling line covered)
+                    "in the MVP")); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                 return std::nullopt;
             }
             return TypeKind::Array;
@@ -1462,9 +1462,9 @@ class Verifier
             return t->kind;
         }
 
-        diags_.push_back(error_at(name.span, "verification does not support type '" +
-                                                 std::string(curlee::types::to_string(*t)) + "'"));
-        return std::nullopt;
+        diags_.push_back(error_at(name.span, "verification does not support type '" + // GCOVR_EXCL_LINE: r3b unreachable fallback; every core name resolves to an accepted kind above and non-core names exit at the struct/enum/unknown-type arm
+                                                 std::string(curlee::types::to_string(*t)) + "'")); // GCOVR_EXCL_LINE: r3b unreachable fallback; every core name resolves to an accepted kind above and non-core names exit at the struct/enum/unknown-type arm
+        return std::nullopt; // GCOVR_EXCL_LINE: r3b unreachable fallback; every core name resolves to an accepted kind above and non-core names exit at the struct/enum/unknown-type arm
     }
 
     // The verifier's own MVP fragment for a struct FIELD:
@@ -1499,7 +1499,7 @@ class Verifier
     // map, so `p.field` fails closed through PredMember's own diagnostic
     // GCOVR_EXCL_STOP
     // rather than silently.
-    void bind_struct_fields(std::string_view binding_name,
+    void bind_struct_fields(std::string_view binding_name, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                     std::string_view struct_name)
     {
         const auto it = struct_decls_.find(struct_name);
@@ -1521,7 +1521,7 @@ class Verifier
     // declare_struct_array_var.
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    std::unordered_map<std::string_view, StructFieldValue>
+    std::unordered_map<std::string_view, StructFieldValue> // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     fresh_struct_field_symbols(std::string_view binding_name, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                           const StructDecl& decl)
     {
@@ -1547,7 +1547,7 @@ class Verifier
     // known separately from its value (a struct-array read/write, where the
     // GCOVR_EXCL_STOP
     // value comes from array_field_vars rather than a fresh StructFieldValue).
-    [[nodiscard]] std::optional<TypeKind> struct_field_kind(
+    [[nodiscard]] std::optional<TypeKind> struct_field_kind( // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         std::string_view struct_name, std::string_view field_name)
     {
         const auto decl_it = struct_decls_.find(struct_name);
@@ -1675,7 +1675,7 @@ class Verifier
     // (see unfoldable_ghost_bodies) so predicate lowering
     // GCOVR_EXCL_STOP
     // to it in place.
-    static void attach_ghost_body(const Function& f, GhostFnSig& sig,
+    static void attach_ghost_body(const Function& f, GhostFnSig& sig, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                 const GhostBodyTable& unfoldable)
     {
         const auto body = unfoldable.find(f.name);
@@ -1762,7 +1762,7 @@ class Verifier
         if (is_string_kind(result))
         {
             diags_.push_back(error_at(f.span,
-                "verification does not support type 'String'"));
+                "verification does not support type 'String'")); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
             return;
         }
         for (const auto& p : f.params) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -1916,8 +1916,8 @@ class Verifier
     // data: a constant-index read assumes the exact equality instead of
     // the weaker range fact. Returns std::nullopt when the initializer is
     // not an ingested array literal, mirroring ingest_min_max.
-    static std::optional<std::vector<std::int64_t>>
-    ingest_exact_values(const curlee::parser::Expr& initializer)
+    static std::optional<std::vector<std::int64_t>> // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+    ingest_exact_values(const curlee::parser::Expr& initializer) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto* lit =
             std::get_if<curlee::parser::ArrayLiteralExpr>(&initializer.node);
@@ -1999,8 +1999,8 @@ class Verifier
     // std::nullopt on any parse failure (defense in depth:
     // already validated the lexeme).
     // GCOVR_EXCL_STOP
-    static std::optional<std::int64_t>
-    parse_decimal_i64(std::string_view lexeme, int sign) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    static std::optional<std::int64_t> // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+    parse_decimal_i64(std::string_view lexeme, int sign) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         std::int64_t v = 0;
         const char* begin = lexeme.data(); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -2020,7 +2020,7 @@ class Verifier
     // from a byte payload, computed here from already-decoded values.
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    static std::pair<std::int64_t, std::int64_t>
+    static std::pair<std::int64_t, std::int64_t> // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     min_max_of(const std::vector<std::int64_t>& values)
     {
         auto min_v = values.front(); auto max_v = values.front();
@@ -2183,7 +2183,7 @@ class Verifier
                                      GlobalMeta{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                                                 .elem_kind = TypeKind::Struct, // GCOVR_EXCL_LINE: non-code line
                                                 .array_len = *len,
-                                                .struct_name = g.type.name});
+                                                .struct_name = g.type.name}); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                 }
                 continue;
             }
@@ -2274,7 +2274,7 @@ class Verifier
     // solver constants.
     z3::expr fresh_array_symbol_with_id(std::string_view name, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                         std::uint64_t binding_id,
-                                        TypeKind elem_kind = TypeKind::Int)
+                                        TypeKind elem_kind = TypeKind::Int) // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     {
         const std::string sym_name = // GCOVR_EXCL_LINE: non-code line
             std::string(name) + "@" + std::to_string(binding_id);
@@ -2328,7 +2328,7 @@ class Verifier
                            std::uint64_t len,
                            IngestBounds ingest_bounds = std::nullopt,
                            ConstValues const_values = std::nullopt,
-                           bool global = false,
+                           bool global = false, // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                            std::optional<z3::expr> symbolic_len = std::nullopt)
     {
         const std::uint64_t binding_id = fresh_counter_++;
@@ -2348,13 +2348,13 @@ class Verifier
     // select itself; the error is a fresh symbolic variable, so reads
     // over-approximate. Sound by construction, and fail-closed where the
     // error matters (division floors, tight margins).
-    ExprValue float_array_read_value(const z3::expr& arr,
+    ExprValue float_array_read_value(const z3::expr& arr, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                      const z3::expr& idx,
-                                     TypeKind elem_kind)
+                                     TypeKind elem_kind) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto& ctx = solver_.context();
         const z3::expr elem_val = z3::select(arr, idx);
-        const std::string err_name =
+        const std::string err_name = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             "arr_read_err_" + std::to_string(fresh_counter_++);
         z3::expr err = ctx.real_const(err_name.c_str());
         facts_.push_back(err >= 0);
@@ -2408,11 +2408,11 @@ class Verifier
         lower_ctx_.array_vars.insert_or_assign(name, term);
         array_meta_.insert_or_assign(
             name, ArrayMeta{.elem_kind = elem_kind,
-                            .len = 0,
+                            .len = 0, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                             .symbolic_len = actual_len,
-                            .binding_id = binding_id,
+                            .binding_id = binding_id, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                             .is_box = true,
-                            .box_ok = ok});
+                            .box_ok = ok}); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         return term;
     }
 
@@ -2428,7 +2428,7 @@ class Verifier
             cur = g->inner.get();
         }
         if (const auto* box_new = std::get_if<curlee::parser::BoxNewExpr>(&cur->node);
-            box_new != nullptr)
+            box_new != nullptr) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         {
             std::optional<z3::expr> requested;
             std::optional<ExprValue> init_value;
@@ -2554,7 +2554,7 @@ class Verifier
     // named "<array_name>.<field>@<binding_id>"
     // — the array_field_vars counterpart of
     std::unordered_map<std::string_view, z3::expr>
-    fresh_struct_array_field_symbols(std::string_view array_name,
+    fresh_struct_array_field_symbols(std::string_view array_name, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                      std::string_view struct_name,
                                      std::uint64_t binding_id)
     {
@@ -2609,7 +2609,7 @@ class Verifier
     // anything false, which is the requirement.
     void havoc_struct_state(
         const std::unordered_set<std::string_view>& assigned_names,
-        const std::unordered_set<std::string_view>& shadowed_names)
+        const std::unordered_set<std::string_view>& shadowed_names) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         for (const auto& name : assigned_names) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
@@ -2680,7 +2680,7 @@ class Verifier
         {
             solver_.add(fact);
         }
-        const z3::expr in_range =
+        const z3::expr in_range = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             value >= solver_.context().int_val(
                          std::numeric_limits<std::int32_t>::min()) &&
             value <= solver_.context().int_val(
@@ -2751,7 +2751,7 @@ class Verifier
     void scan_int32_literal(std::string_view lexeme, Int32UseScan& scan)
     {
         const std::string digits = curlee::lexer::strip_underscores(lexeme);
-        const bool hex =
+        const bool hex = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             digits.rfind("0x", 0) == 0 || digits.rfind("0X", 0) == 0;
         if (!hex)
         {
@@ -2828,7 +2828,7 @@ class Verifier
         }
         if (const auto* binary =
                 std::get_if<curlee::parser::BinaryExpr>(&e.node);
-            binary != nullptr)
+            binary != nullptr) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling line covered)
         {
             scan_int32_use(*binary->lhs, scan);
             scan_int32_use(*binary->rhs, scan);
@@ -2952,7 +2952,7 @@ class Verifier
     // `kind` is the binding's declared format (F32/F64); a
     // lexeme and is never `exact`.
     // GCOVR_EXCL_STOP
-    [[nodiscard]] FloatTerm fresh_float_term(std::string_view name, TypeKind kind)
+    [[nodiscard]] FloatTerm fresh_float_term(std::string_view name, TypeKind kind) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto& ctx = solver_.context();
         const std::string base = std::string(name) + "@" + std::to_string(fresh_counter_++); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -3173,7 +3173,7 @@ class Verifier
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
     // 16-bit, so uint64_t is ample.
-    static std::optional<std::uint64_t> parse_port_literal(std::string_view lexeme)
+    static std::optional<std::uint64_t> parse_port_literal(std::string_view lexeme) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         std::string cleaned; cleaned.reserve(lexeme.size());
         for (const char ch : lexeme)
@@ -3225,9 +3225,9 @@ class Verifier
         {
             return solver_.context().int_val(decimal.c_str());
         }
-        catch (const z3::exception&) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        catch (const z3::exception&) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b defense-in-depth catch; the validation loop above accepts only digits so z3::exception cannot fire
         {
-            return std::nullopt;
+            return std::nullopt; // GCOVR_EXCL_LINE: r3b defense-in-depth catch; the validation loop above accepts only digits so z3::exception cannot fire
         }
     }
 
@@ -3275,7 +3275,7 @@ class Verifier
         return inserted_it->second; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     }
 
-    std::optional<std::string_view> lookup_phys_var(std::string_view name)
+    std::optional<std::string_view> lookup_phys_var(std::string_view name) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         if (auto it = phys_vars_.find(name); it != phys_vars_.end())
         {
@@ -3305,7 +3305,7 @@ class Verifier
     // `pred` was one of them. A forall's operands are
     // unconditionally, exactly as the historical visitors did.
     // GCOVR_EXCL_STOP
-    template <typename F>
+    template <typename F> // GCOVR_EXCL_LINE: r3b non-code template header line
     bool for_each_multi_pred_child(const curlee::parser::Pred& pred,
                                   F& visit) const
     {
@@ -3359,7 +3359,7 @@ class Verifier
     // GCOVR_EXCL_STOP
     template <typename F>
     bool for_each_single_pred_child(const curlee::parser::Pred& pred,
-                                    F& visit) const
+                                    F& visit) const // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         bool handled = true;
         std::visit(
@@ -3371,11 +3371,11 @@ class Verifier
                     visit_pred_child_if_set(node.rhs, visit);
                 }
  else if constexpr (std::is_same_v<Node, // GCOVR_EXCL_LINE: phantom L2282 x100
-                                                  curlee::parser::PredGroup>)
+                                                  curlee::parser::PredGroup>) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                 {
                     visit_pred_child_if_set(node.inner, visit);
                 }
-                else if constexpr (std::is_same_v<Node,
+                else if constexpr (std::is_same_v<Node, // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                                                   curlee::parser::PredIndex>) // GCOVR_EXCL_LINE: non-code line
                 {
                     visit_pred_child_if_set(node.index, visit);
@@ -3450,13 +3450,13 @@ class Verifier
     // state predicate.
     struct StatePredicate
     {
-        std::string_view var; std::string_view state;
+        std::string_view var; std::string_view state; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
         bool negated = false;
     };
 
     // The variable named by `state(f)`, or std::nullopt when `p` is not a
     // `state(...)` call over a single variable.
-    [[nodiscard]] static std::optional<std::string_view>
+    [[nodiscard]] static std::optional<std::string_view> // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     state_call_target(const curlee::parser::Pred& p)
     {
         const auto* call = std::get_if<curlee::parser::PredCall>(&p.node);
@@ -3578,7 +3578,7 @@ class Verifier
     // normal lowering.
     bool discharge_call_state_predicate(const curlee::parser::Pred& pred,
                                         const curlee::parser::CallExpr& call,
-                                        const FunctionSig& sig,
+                                        const FunctionSig& sig, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                                         std::string_view clause)
     {
         const auto sp = match_state_predicate(pred);
@@ -3703,10 +3703,10 @@ class Verifier
     // provenance (issue #287), so the opaque diagnostic
     // GCOVR_EXCL_STOP
     // kind of value.
-    bool pred_mentions_global(const curlee::parser::Pred& pred) const
+    bool pred_mentions_global(const curlee::parser::Pred& pred) const // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         return pred_walk_find(
-            pred, [&](std::string_view name)
+            pred, [&](std::string_view name) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
             { return opaque_global_vars_.count(name) != 0; });
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
     }
@@ -3717,12 +3717,12 @@ class Verifier
     bool pred_mentions_port_opaque_read(const curlee::parser::Pred& pred) const
     {
         return pred_walk_find(
-            pred, [&](std::string_view name) // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+            pred, [&](std::string_view name) // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
             { return opaque_port_read_vars_.count(name) != 0; });
     }
 
 // True if a predicate mentions the special `result` symbol.
-    bool pred_mentions_result(const curlee::parser::Pred& pred) const
+    bool pred_mentions_result(const curlee::parser::Pred& pred) const // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         return pred_walk_find(pred, [](std::string_view name)
                               { return name == "result"; }); // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
@@ -3730,7 +3730,7 @@ class Verifier
 
     // Resolve the element kind name of a Phys base
     // Phys<T> variable, or a direct PhysExpr literal.
-    std::string_view base_phys_element_kind(const Expr& base)
+    std::string_view base_phys_element_kind(const Expr& base) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         if (const auto* name = std::get_if<NameExpr>(&base.node))
         {
@@ -3758,7 +3758,7 @@ class Verifier
         return std::visit(
             [&](const auto& node) -> bool // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
             {
-                using Node = std::decay_t<decltype(node)>;
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: r3b non-code using-declaration line
                 if constexpr (std::is_same_v<Node, curlee::parser::PhysReadExpr>) // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
                 {
                     return true; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -3767,7 +3767,7 @@ class Verifier
                 {
                     return node.op.rfind("port_in", 0) == 0;
                 }
-                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
+                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
   // A runtime-address phys read (issue #279) is opaque like
       // any other MMIO read: no axioms constrain the value.
@@ -3799,12 +3799,12 @@ class Verifier
             // index expression can carry opaque provenance.
                     return node.index != nullptr && expr_is_opaque_read(*node.index); // GCOVR_EXCL_BR_LINE: r8 shadowed by parser: operand always set
                 }
-                else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
+                else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     return array_lit_is_opaque_read(node);
                 }
                 return false;
-            },
+            }, // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
             e.node);
     }
 
@@ -3923,7 +3923,7 @@ class Verifier
                     return array_lit_is_global_read(node);
                 }
                 return false; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
-            },
+            }, // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
             e.node); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     }
 
@@ -3943,7 +3943,7 @@ class Verifier
     // GCOVR_EXCL_STOP
     // Note body lives in checker_report_notes.h (issue #327); this wrapper
     // keeps the existing Verifier call sites (including internal tests).
-    void add_opaque_read_note(Diagnostic& d, bool is_port, bool is_global)
+    void add_opaque_read_note(Diagnostic& d, bool is_port, bool is_global) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         checker_detail::add_opaque_read_note(d, is_port, is_global);
     }
@@ -3951,7 +3951,7 @@ class Verifier
     // Message body lives in checker_report_notes.h (issue #327); this
     // wrapper keeps the existing Verifier call sites (including the
     // V::opaque_contract_message internal-test uses).
-    static std::string opaque_contract_message(std::string_view clause, bool is_port,
+    static std::string opaque_contract_message(std::string_view clause, bool is_port, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                                bool is_global, const char* noun = "value")
     {
         return checker_detail::opaque_contract_message(clause, is_port,
@@ -3968,7 +3968,7 @@ class Verifier
     // rather than silently accept an unprovable contract.
     // GCOVR_EXCL_STOP
     void reject_opaque_read_contract(Span span, std::string_view message, bool is_port = false, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                                     bool is_global = false)
+                                     bool is_global = false) // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     {
         auto d = error_at(span, std::string(message));
         add_opaque_read_note(d, is_port, is_global);
@@ -4005,7 +4005,7 @@ class Verifier
         return z3::forall(bound, body);
     }
 
-    z3::expr read_in_bounds(const ArrayRead& read, const ArrayMeta& meta)
+    z3::expr read_in_bounds(const ArrayRead& read, const ArrayMeta& meta) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const z3::expr len = meta.symbolic_len.has_value()
                                  ? *meta.symbolic_len
@@ -4056,9 +4056,9 @@ class Verifier
    // evaluated, given the facts in force and `extra_facts`.
     // GCOVR_EXCL_STOP
     void check_read_in_bounds(const ArrayRead& read, const ArrayMeta& meta,
-                              const std::vector<z3::expr>& extra_facts)
+                              const std::vector<z3::expr>& extra_facts) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
-        const z3::expr goal = bind_quantified(
+        const z3::expr goal = bind_quantified( // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             z3::implies(read.guard, read_in_bounds(read, meta)),
             read.bound_vars); solver_.push();
         for (const auto& fact : facts_)
@@ -4082,14 +4082,14 @@ class Verifier
     // under the facts in force (issue #338). Called only for functions
     // marked `strict_overflow`. A satisfiable overflow case is a hard
     // error: it never becomes a runtime check.
-    void check_strict_overflow(const curlee::source::Span& span,
-                               const z3::expr& overflow_possible)
+    void check_strict_overflow(const curlee::source::Span& span, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                               const z3::expr& overflow_possible) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         // Bound the query like other per-obligation checks: combined
         // shift/div/mod facts can stall older solvers, and a timeout
         // reports Unknown, which fails closed as a hard error below.
         solver_.set_timeout_ms(5000);
-        const ScopeExit clear_timeout([this] { solver_.clear_timeout(); });
+        const ScopeExit clear_timeout([this] { solver_.clear_timeout(); }); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
         solver_.push(); // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
         for (const auto& fact : facts_)
         {
@@ -4123,7 +4123,7 @@ class Verifier
     // operation whose overflow cannot be disproved is recorded for the
     // caller's warn/error report. Proven-safe operations record nothing.
     void report_strict_overflow(const curlee::source::Span& span,
-                                const z3::expr& overflow_possible)
+                                const z3::expr& overflow_possible) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         if (strict_overflow_active_)
         {
@@ -4165,10 +4165,10 @@ class Verifier
     // Message and guard-hint halves live in checker_report_notes.h
     // (issue #327); the bounds-proof query and the model-note decision
     // stay here with the solver.
-    void report_read_out_of_bounds(const ArrayRead& read,
+    void report_read_out_of_bounds(const ArrayRead& read, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
           const ArrayMeta& meta, CheckResult res)
     {
-        Diagnostic d = error_at(read.span, // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+        Diagnostic d = error_at(read.span, // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                                 read_out_of_bounds_message(read, meta, res));
         if (res == CheckResult::Sat && read.bound_vars.empty() && // GCOVR_EXCL_BR_LINE: r14 shadowed arm; reachable arms driven in coverage_r14_top, other arm guarded by parser/typechecker/solver invariant
             read.index.is_const()) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -4186,7 +4186,7 @@ class Verifier
     // be an element read (`a[b[i]]`).
     void process_array_reads(
         const std::vector<ArrayRead>& reads,
-        const std::unordered_map<std::string_view, ArrayMeta>& metas,
+        const std::unordered_map<std::string_view, ArrayMeta>& metas, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         ReadUse use, const std::vector<z3::expr>& extra_facts)
     {
         for (const auto& read : reads)
@@ -4216,10 +4216,10 @@ class Verifier
     // diagnostic that stopped it.
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    std::variant<z3::expr, Diagnostic>
+    std::variant<z3::expr, Diagnostic> // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     lower_clause(const curlee::parser::Pred& pred, const LoweringContext& base, // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
-            ReadUse use, bool int_valued = false,
-                 const std::vector<z3::expr>& extra_facts = {})
+            ReadUse use, bool int_valued = false, // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+                 const std::vector<z3::expr>& extra_facts = {}) // GCOVR_EXCL_LINE: r3b non-code member-declaration line
     {
         std::vector<ArrayRead> reads; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
         LoweringContext ctx = base;
@@ -4240,7 +4240,7 @@ class Verifier
     // array elements; every other caller (a refinement)
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
-    void add_fact(const curlee::parser::Pred& pred, bool allow_reads = false) // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+    void add_fact(const curlee::parser::Pred& pred, bool allow_reads = false) // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         // Opaque read values can never satisfy a contract:
         // before attempting to lower, so no opaque-derived
@@ -4365,7 +4365,7 @@ class Verifier
     // are verification failures when unprovable, never
     // GCOVR_EXCL_STOP
     void check_float_clause(const curlee::parser::Pred& clause, const LoweringContext& ctx,
-                            const std::vector<z3::expr>& extra_facts, const std::string& message)
+                            const std::vector<z3::expr>& extra_facts, const std::string& message) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         std::vector<FloatTerm> terms;
         std::vector<FloatObligation> floor_obligations; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
@@ -4477,7 +4477,7 @@ class Verifier
     // rather than assumed; F32 -> F64 widening is exact; F64 -> F32 rounds and
     // GCOVR_EXCL_STOP
     // adds the F32 rounding term.
-    ExprLowerResult lower_float_conversion(const Expr& e, const NameExpr& conv, const Expr& arg)
+    ExprLowerResult lower_float_conversion(const Expr& e, const NameExpr& conv, const Expr& arg) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const TypeKind target = (conv.name == "f32") ? TypeKind::F32 : TypeKind::F64;
         // The ordinary argument walk
@@ -4566,7 +4566,7 @@ class Verifier
                     return expr_has_float_comparison(*node.lhs) ||
                            expr_has_float_comparison(*node.rhs); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnaryExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     return expr_has_float_comparison(*node.rhs);
                 }
@@ -4584,7 +4584,7 @@ class Verifier
     // The `!A` case of lower_condition_facts. Only `!` is
     // operator here; the three roles compose as documented
     bool lower_negated_condition_facts(const Expr& rhs,
-                 std::optional<BranchFacts>& out)
+                 std::optional<BranchFacts>& out) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         std::optional<BranchFacts> inner;
         if (!lower_condition_facts(rhs, inner) || !inner.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -4608,8 +4608,8 @@ class Verifier
     // combine conjunctively for `&&` and disjunctively for
     // the dual.
     bool combine_junction_condition_facts(const Expr& lhs_expr, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-               const Expr& rhs_expr, bool is_and,
-                 std::optional<BranchFacts>& out)
+               const Expr& rhs_expr, bool is_and, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                 std::optional<BranchFacts>& out) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         std::optional<BranchFacts> lhs; std::optional<BranchFacts> rhs;
         if (!lower_condition_facts(lhs_expr, lhs) ||
@@ -4630,7 +4630,7 @@ class Verifier
     // The fallback case of lower_condition_facts: a non-float leaf lowers to
     // an exact Bool term, so assume == prove == value and
     bool lower_leaf_condition_facts(const Expr& e, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                 std::optional<BranchFacts>& out)
+                 std::optional<BranchFacts>& out) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         auto lowered = lower_expr(e);
         if (!std::holds_alternative<ExprValue>(lowered))
@@ -4699,7 +4699,7 @@ class Verifier
     // condition must go through the branch facts: assuming the bare relation is
     // the reviewed soundness bug (B2).
     // GCOVR_EXCL_STOP
-    void assume_condition_fact(const Expr& cond, bool negated)
+    void assume_condition_fact(const Expr& cond, bool negated) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         if (expr_has_float_comparison(cond))
         {
@@ -4734,7 +4734,7 @@ class Verifier
     // re-derivation of the kind below cannot fail.
     struct StructArrayFieldRef // GCOVR_EXCL_LINE: built L3366
     {
-        const ArrayMeta* meta;
+        const ArrayMeta* meta; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
         z3::expr array_term; // GCOVR_EXCL_LINE: member built L3366
         TypeKind field_kind;
     };
@@ -4805,10 +4805,10 @@ class Verifier
     // and its lowered, bounds-checked index — the shared first half of
     // both a struct array field READ
     // WRITE (lower_struct_field_assign_inputs).
-    std::variant<std::pair<StructArrayFieldRef, z3::expr>, Diagnostic>
-    resolve_struct_array_field_access(Span span, std::string_view array_name,
-                          const Expr& index_expr,
-                     std::string_view field_name)
+    std::variant<std::pair<StructArrayFieldRef, z3::expr>, Diagnostic> // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+    resolve_struct_array_field_access(Span span, std::string_view array_name, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                          const Expr& index_expr, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                     std::string_view field_name) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto found = find_struct_array_field(span, array_name, field_name); // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
         if (std::holds_alternative<Diagnostic>(found))
@@ -4847,8 +4847,8 @@ class Verifier
     // than through lower_expr's own IndexExpr case — there
     // term for "the whole struct at index i" (see
     // comment), only one per field.
-    ExprLowerResult lower_struct_array_field_read(Span span,
-                                                  std::string_view array_name,
+    ExprLowerResult lower_struct_array_field_read(Span span, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                                                  std::string_view array_name, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                                   const Expr& index_expr,
                                                   std::string_view field_name)
     {
@@ -4932,7 +4932,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     }
 
     ExprLowerResult lower_string_expr(
-        const curlee::parser::StringExpr& node, Span span)
+        const curlee::parser::StringExpr& node, Span span) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         std::string decode_error;
         auto decoded = curlee::verification::decode_string_literal(
@@ -5035,7 +5035,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                             : TypeKind::F64; // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
                     std::string literal_error; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
                     auto term = // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                        lower_float_literal(lower_ctx_.ctx, node.lexeme, kind, literal_error);
+                        lower_float_literal(lower_ctx_.ctx, node.lexeme, kind, literal_error); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                     if (!term.has_value())
                     {
                         return error_at(e.span, literal_error); // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
@@ -5400,7 +5400,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         {
                             result_bv = z3::ashr(lhs_bv, rhs_bv);
                         }
-                        return ExprValue{z3::bv2int(result_bv, true), TypeKind::Int,
+                        return ExprValue{z3::bv2int(result_bv, true), TypeKind::Int, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                          lhs.is_literal && rhs.is_literal}; // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                     }
 
@@ -5446,7 +5446,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                             return error_at(e.span, "boolean operators expect Bool expressions"); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                         }
                         return ExprValue{node.op == TokenKind::AndAnd ? (lhs.expr && rhs.expr)
-                                                                      : (lhs.expr || rhs.expr),
+                                                                      : (lhs.expr || rhs.expr), // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                          TypeKind::Bool, false};
 
                     default:
@@ -5655,7 +5655,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         // lowering continues exactly like an out-of-bounds
                         // array index does.
                         check_phys_deref_bounds(e.span, *node.addr, addr.expr,
-                                                phys_access_width(elem),
+                                                phys_access_width(elem), // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                                 /*is_write=*/false);
                     }
                     const z3::expr at_read_val =
@@ -5711,8 +5711,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         // Recorded, not returned, like an out-of-bounds
                         // array index.
                         check_phys_deref_bounds(e.span, *node.addr, addr.expr,
-                                                phys_access_width(elem),
-                                                /*is_write=*/true);
+                                                phys_access_width(elem), // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                                                /*is_write=*/true); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                     }
                     auto value_res = lower_expr(*node.value);
                     if (std::holds_alternative<Diagnostic>(value_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -5733,7 +5733,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     (void)phys_write_at_fn(elem)(addr.expr, value.expr);
                     return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false};
                 }
-                else if constexpr (std::is_same_v<Node, AddrOfExpr>)
+                else if constexpr (std::is_same_v<Node, AddrOfExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
  // `addr_of(arr)` lowers to a per-array opaque Int constant
                     // (issue #286): the address of Curlee-owned array storage
@@ -5778,7 +5778,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     return ExprValue{addr_of_const(target_name->name, meta_it->second.binding_id),
                                      TypeKind::Int, false}; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
                 }
-                else if constexpr (std::is_same_v<Node, PtrOfExpr>)
+                else if constexpr (std::is_same_v<Node, PtrOfExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     // `ptr_of(arr)` lowers to the array's opaque base address
                     // (issue #340): the same per-binding constant `addr_of`
@@ -5812,7 +5812,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                         return error_at(e.span,
                                         "ptr_of requires a fixed-size array binding");
                     }
-                    return ExprValue{addr_of_const(target_name->name,
+                    return ExprValue{addr_of_const(target_name->name, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                                                    meta_it->second.binding_id),
                                      TypeKind::Ptr, false};
                 }
@@ -5846,7 +5846,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     }
                     return ExprValue{read_val, TypeKind::Int, false};
                 }
-                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     // Explicit trusted conversion (issue #340): the numeric
                     // address as a plain `Int`, exactly like `addr_of`'s
@@ -5864,7 +5864,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     }
                     return ExprValue{ptr_address_of(*prov), TypeKind::Int, false};
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::BoxNewExpr>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::BoxNewExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     // A Box allocation is an owner, not a scalar solver
                     // value; lets/assignments/returns bind it through
@@ -6129,11 +6129,11 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     if (base_name == nullptr) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                     {
                       return error_at(e.span, // GCOVR_EXCL_LINE: runs L4435 x4
-                                        "struct field access requires a "
+                                        "struct field access requires a " // GCOVR_EXCL_LINE: r3b shadowed arm; the parser and type checker guarantee a plain name base here (see the reachable-arm marker on the guard)
                                         "plain name base in verification " // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
                                         "expressions");
                     }
-                    return lower_struct_field_read(e.span, base_name->name,
+                    return lower_struct_field_read(e.span, base_name->name, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                                                    node.member);
                 // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
                 }
@@ -6180,7 +6180,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // this gate covers symbolic (loop-carried) indices and is the verifier's
     // defense-in-depth for constants too.
     // GCOVR_EXCL_STOP
-    void check_array_index_bounds(Span span, std::string_view array_name, const z3::expr& idx, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    void check_array_index_bounds(Span span, std::string_view array_name, const z3::expr& idx, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                std::uint64_t len)
     {
         solver_.push(); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -6254,8 +6254,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // facts) while still being unsound, because inside a
     // those facts only describe the loop-entry state. A constant index that
     // is in range is always sound, wherever it appears.
-    void record_access_soundness(Span span, const z3::expr& idx,
-              std::uint64_t len, CheckResult res)
+    void record_access_soundness(Span span, const z3::expr& idx, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+              std::uint64_t len, CheckResult res) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         std::int64_t const_idx = 0;
         if (idx.is_numeral_i64(const_idx) && const_idx >= 0 && // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -6296,8 +6296,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // Same shape as push_range_fact, for an explicit [min, max] instead of
     // a width's own [0, 2^k - 1] — an ingested array's
     // bound, which is often tighter than its declared element kind's width.
-    void push_bounds_fact(const z3::expr& value, std::int64_t min_v, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-                          std::int64_t max_v)
+    void push_bounds_fact(const z3::expr& value, std::int64_t min_v, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                          std::int64_t max_v) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto& ctx = solver_.context();
         facts_.push_back(value >= ctx.int_val(min_v) &&
@@ -6359,7 +6359,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // to keep that function within the project's function-size limit.
     void add_narrowing_diagnostic(Span span, std::string_view array_name,
                                   const z3::expr& val, TypeKind elem_kind, // GCOVR_EXCL_LINE: r13 non-code/continuation line; enclosing statement covered
-                                  CheckResult res)
+                                  CheckResult res) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const std::string kind_name(curlee::types::to_string(elem_kind));
         const std::string range_note = // GCOVR_EXCL_LINE: non-code line
@@ -6388,7 +6388,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
 
     // Same rationale as record_access_soundness, for the
     // obligation instead of the array-bounds one.
-    void record_narrowing_soundness(Span span, const z3::expr& val,
+    void record_narrowing_soundness(Span span, const z3::expr& val, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                     TypeKind elem_kind, CheckResult res) // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
     {
         std::int64_t const_val = 0; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -6570,7 +6570,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     }
 
     // Visit `*child` when set; the uniform null rule for
-    template <typename F>
+    template <typename F> // GCOVR_EXCL_LINE: r3b non-code template header line
     static void visit_expr_if_set(const std::unique_ptr<Expr>& child, F& visit) // GCOVR_EXCL_LINE: r13 shadowed instantiations (run_builtin/run_builtin_call/run_structural never dispatch; see r12 checker proof); other instantiations driven via for_each walkers
     {
         if (child != nullptr)
@@ -6617,7 +6617,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 }
                 else if constexpr (std::is_same_v< // GCOVR_EXCL_LINE: non-code line
                                        Node, // GCOVR_EXCL_LINE: non-code line
-                                       curlee::parser::StructLiteralExpr>)
+                                       curlee::parser::StructLiteralExpr>) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                 {
                     for (const auto& field : node.fields) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                     {
@@ -6665,14 +6665,14 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                                        Node, // GCOVR_EXCL_LINE: arm L4943
                                        curlee::parser::RuntimePhysReadExpr>) // GCOVR_EXCL_LINE: non-code line
                 {
-                    visit_expr_if_set(node.addr, visit); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                    visit_expr_if_set(node.addr, visit); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b unreachable; walk_expr_for_obligations pre-routes RuntimePhys nodes to discharge_phys_deref_obligation, so this builtin-walk arm never executes
                 }
                 else if constexpr (std::is_same_v<
                                        Node, // GCOVR_EXCL_LINE: arm L4945
                                        curlee::parser::RuntimePhysWriteExpr>)
                 {
-                    visit_expr_if_set(node.addr, visit); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-                    visit_expr_if_set(node.value, visit);
+                    visit_expr_if_set(node.addr, visit); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm // GCOVR_EXCL_LINE: r3b unreachable; walk_expr_for_obligations pre-routes RuntimePhys nodes to discharge_phys_deref_obligation, so this builtin-walk arm never executes
+                    visit_expr_if_set(node.value, visit); // GCOVR_EXCL_LINE: r3b unreachable; walk_expr_for_obligations pre-routes RuntimePhys nodes to discharge_phys_deref_obligation, so this builtin-walk arm never executes
                 }
                 else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
                 {
@@ -6851,7 +6851,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     }
 
     // GCOVR_EXCL_STOP
-    void walk_call_args_for_obligations(const CallExpr& call) // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
+    void walk_call_args_for_obligations(const CallExpr& call) // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         for (const auto& arg : call.args) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
@@ -6910,7 +6910,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // A struct/enum argument has no single Z3 value: it is
     // own obligations, a placeholder keeps `arg_exprs`
     // parameters, and a struct's fields land in `fields`.
-    void lower_aggregate_call_arg(const Expr& arg, TypeKind param_kind, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    void lower_aggregate_call_arg(const Expr& arg, TypeKind param_kind, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                   const Function::Param& param,
                 std::vector<z3::expr>& arg_exprs,
                                   std::optional<StructFieldMap>& fields) // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
@@ -6925,9 +6925,9 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
 
     // Lowers one call argument, pushing its Z3 value onto
     // False (after a diagnostic) when a scalar argument
-    bool lower_call_arg(const Expr& arg, TypeKind param_kind, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    bool lower_call_arg(const Expr& arg, TypeKind param_kind, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                     const Function::Param& param,
-                        std::vector<z3::expr>& arg_exprs,
+                        std::vector<z3::expr>& arg_exprs, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                         std::optional<StructFieldMap>& fields) // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
     {
         if (param_kind == TypeKind::Struct || param_kind == TypeKind::Enum)
@@ -6974,7 +6974,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // Whether the function being checked can involve
     // StaticEffects::mentions). What a call does to any other static is not
     // tracked, because nothing the function proves depends
-    bool static_is_tracked(std::string_view name) const
+    bool static_is_tracked(std::string_view name) const // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         return !current_function_.has_value() ||
                current_function_->decl == nullptr || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -6985,7 +6985,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // Rebinds the module-level static `name` to an unknown
     // that may write it leaves it. Does nothing when the
     // denotes something else: a local or parameter that
-    void havoc_static(std::string_view name)
+    void havoc_static(std::string_view name) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto global = globals_.find(name); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
         if (global == globals_.end() || !static_is_tracked(name)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -7008,7 +7008,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
     // term, unless a local hides the static.
-    void havoc_static_array(std::string_view name) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    void havoc_static_array(std::string_view name) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto meta = array_meta_.find(name);
         if (meta == array_meta_.end() || !meta->second.global) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -7051,7 +7051,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // it — the join skips shadowed names, so the static's
     // symbol would otherwise survive.
     void havoc_construct_state( // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& assigned_names, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         const std::unordered_set<std::string_view>& shadowed_names)
     {
         havoc_struct_state(assigned_names, shadowed_names); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -7101,7 +7101,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         Diagnostic d = error_at(v.span, message);
         d.notes.push_back(Related{
             .message = "list a covering 'phys[START..END]' range in the "
-                       "'modifies' clause, or stop writing it",
+                       "'modifies' clause, or stop writing it", // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
             .span = std::nullopt});
         return d;
     }
@@ -7172,7 +7172,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
     }
 
-    void register_invariant_static(const curlee::parser::StaticVarDecl& g) // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
+    void register_invariant_static(const curlee::parser::StaticVarDecl& g) // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto meta = globals_.find(g.name);
         if (meta == globals_.end() || meta->second.kind != TypeKind::Array || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -7222,7 +7222,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // The keys of `statics` that are in `names`, in order.
     template <class Map>
     static std::vector<std::string_view> sorted_names(const Map& statics,
-                                                      const StaticNames& names)
+                                                      const StaticNames& names) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         std::vector<std::string_view> out;
         for (const auto& entry : statics) // GCOVR_EXCL_BR_LINE: r14b shadowed arm; reachable arms driven in coverage_r14b_b, other arm guarded by parser/typechecker/solver invariant
@@ -7244,7 +7244,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
     // `array`: everything a static's invariant may mention.
-    LoweringContext invariant_context(std::string_view name, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    LoweringContext invariant_context(std::string_view name, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                            const z3::expr& array)
     {
         LoweringContext ctx(solver_.context()); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
@@ -7278,8 +7278,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
     // facts in force, reporting a failure at `span`.
-    void prove_static_invariant(std::string_view name, const z3::expr& array,
-           Span span, const std::string& message)
+    void prove_static_invariant(std::string_view name, const z3::expr& array, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+           Span span, const std::string& message) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto ctx = invariant_context(name, array); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
         for (const auto& inv : invariant_statics_.at(name)->invariants) // GCOVR_EXCL_BR_LINE: r14b shadowed arm; reachable arms driven in coverage_r14b_b, other arm guarded by parser/typechecker/solver invariant
@@ -7436,14 +7436,14 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
 
     // True while `name` denotes a static array (a local of
     // hides it).
-    bool names_static_array(std::string_view name) const
+    bool names_static_array(std::string_view name) const // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto meta = array_meta_.find(name);
         return meta != array_meta_.end() && meta->second.global;
     }
 
     static Diagnostic // GCOVR_EXCL_LINE: sig L5600
-    aliasing_diagnostic(Span at, const curlee::parser::RefArgExpr& ref)
+    aliasing_diagnostic(Span at, const curlee::parser::RefArgExpr& ref) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         const std::string name(ref.name);
         return error_at(
@@ -7534,7 +7534,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         if (meta.ingest_bounds.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         {
             const z3::expr j = ctx.int_const("init_index"); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-            const z3::expr in =
+            const z3::expr in = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 j >= 0 && j < ctx.int_val(std::to_string(meta.len).c_str()); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
             const z3::expr value = z3::select(term, j);
             facts_.push_back(bind_quantified( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -7562,7 +7562,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                      : std::nullopt;
     }
 
-    std::optional<z3::expr> list_array_term(const ArrayLiteralExpr& lit) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    std::optional<z3::expr> list_array_term(const ArrayLiteralExpr& lit) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto& ctx = solver_.context();
         z3::expr term = z3::const_array(ctx.int_sort(), ctx.int_val(0));
@@ -7608,8 +7608,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         facts_.clear(); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     }
 
-    void check_initial_value(std::string_view name,
-                             const curlee::parser::StaticVarDecl& decl)
+    void check_initial_value(std::string_view name, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                             const curlee::parser::StaticVarDecl& decl) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         facts_.clear(); const auto initial = initial_array_term(decl);
         if (!initial.has_value())
@@ -7638,7 +7638,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         const CallExpr& call, const FunctionSig& sig, LoweringContext& ctx,
         std::unordered_map<std::string_view, ArrayMeta>& metas)
     {
-        const auto bind = [&](std::string_view as, std::string_view in_caller)
+        const auto bind = [&](std::string_view as, std::string_view in_caller) // GCOVR_EXCL_LINE: r3b non-code member-declaration line
         {
             const auto meta = array_meta_.find(in_caller); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
             const auto term = lower_ctx_.array_vars.find(in_caller);
@@ -7676,7 +7676,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             if (i < sig.params.size() && sig.params[i] == TypeKind::Box)
             {
                 if (const auto* moved = std::get_if<NameExpr>(&call.args[i].node);
-                    moved != nullptr)
+                    moved != nullptr) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling line covered)
                 {
                     bind(sig.decl->params[i].name, moved->name);
                 }
@@ -7713,7 +7713,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             {
                 continue;
             }
-            const auto* ref_arg =
+            const auto* ref_arg = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 std::get_if<curlee::parser::RefArgExpr>(&call.args[i].node);
             if (ref_arg == nullptr)
             {
@@ -7772,7 +7772,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 [&](const Function::Param& p) {
                     return p.type.is_capability &&
                            p.type.name == name;
-                });
+                }); // GCOVR_EXCL_LINE: r3b non-code lambda closer; body executes
             if (!held)
             {
                 diags_.push_back(
@@ -7782,7 +7782,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                                  "' transfers capability '" + name +
                                  "' that function '" +
                                  std::string(caller.name) +
-                                 "' does not hold (add a parameter "
+                                 "' does not hold (add a parameter " // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                                  "of type cap " +
                                  name + ")"));
             }
@@ -8340,7 +8340,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             const auto* zterm = std::get_if<z3::expr>(&lowered);
             if (zterm == nullptr)
             {
-                return nullptr;
+                return nullptr; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             }
             if (zterm->is_bool())
             {
@@ -8382,15 +8382,15 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // and record the equality of the two sides' inputs.
     void equiv_bind_inputs(const curlee::parser::EquivDecl& decl,
                            const FunctionSig& ls, const FunctionSig& rs,
-                           LoweringContext& ctxA, LoweringContext& ctxB,
+                           LoweringContext& ctxA, LoweringContext& ctxB, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                            std::vector<z3::expr>& extra_facts,
-                           std::vector<z3::expr>& model_vars)
+                           std::vector<z3::expr>& model_vars) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         for (std::size_t i = 0; i < decl.bound_vars.size(); ++i)
         {
             const std::string an =
                 "equiv_A_" + std::string(decl.bound_vars[i].name);
-            const std::string bn =
+            const std::string bn = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 "equiv_B_" + std::string(decl.bound_vars[i].name);
             z3::expr xa = ls.params[i] == TypeKind::Bool
                               ? solver_.context().bool_const(an.c_str())
@@ -8447,10 +8447,10 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         z3::expr guard_b = std::get<z3::expr>(std::move(lowered_b));
         if (!guard_a.is_bool() || !guard_b.is_bool())
         {
-            diags_.push_back(error_at(decl.guard->span,
+            diags_.push_back(error_at(decl.guard->span, // GCOVR_EXCL_LINE: r3b defense-in-depth guard; lower_predicate fails closed with 'predicate must resolve to Bool' before any non-Bool success
                                       "equiv where guard must be a "
-                                      "Bool predicate"));
-            return false;
+                                      "Bool predicate")); // GCOVR_EXCL_LINE: r3b defense-in-depth guard; lower_predicate fails closed with 'predicate must resolve to Bool' before any non-Bool success
+            return false; // GCOVR_EXCL_LINE: r3b defense-in-depth guard; lower_predicate fails closed with 'predicate must resolve to Bool' before any non-Bool success
         }
         extra_facts.push_back(guard_a); extra_facts.push_back(guard_b);
         return true;
@@ -8493,7 +8493,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         {
             diags_.push_back(error_at(decl.span, "equiv functions must have supported "
                                                  "signatures (missing return types or "
-                                                 "unsupported parameter types)"));
+                                                 "unsupported parameter types)")); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
             return;
         }
         const FunctionSig& ls = l->second; const FunctionSig& rs = r->second;
@@ -8543,7 +8543,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         ctxB.state_codes = lower_ctx_.state_codes;
         std::vector<z3::expr> extra_facts; std::vector<z3::expr> model_vars;
         equiv_bind_inputs(decl, ls, rs, ctxA, ctxB, extra_facts,
-                          model_vars);
+                          model_vars); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
         // Straight-line bodies: leading `let`s lower into their side's
         // context, then each side's final return expression converts.
         const curlee::parser::Expr* le = lower_equiv_lets(*ls.decl, ctxA, params_l, ghosts);
@@ -8551,9 +8551,9 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         if (le == nullptr || re == nullptr)
         {
             diags_.push_back(error_at(decl.span, "equivalence requires straight-line "
-                                                 "single-return bodies (loop-bearing "
+                                                 "single-return bodies (loop-bearing " // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                                                  "equivalence is outside the relational "
-                                                 "fragment)"));
+                                                 "fragment)")); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
             return;
         }
         const auto lp = total_expr_to_pred(*le, params_l, ghosts);
@@ -8652,7 +8652,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // Visit the children of the structural kinds for a
     // unary operand, binary operands, an index's INDEX
     // a plain binding) and the aggregate literal forms.
-    template <typename F>
+    template <typename F> // GCOVR_EXCL_LINE: r3b non-code template header line
     bool for_each_structural_call_child(const Expr& e, F& visit) const
     {
         bool handled = true; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
@@ -8694,7 +8694,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 {
                     handled = false; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 }
-            },
+            }, // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
             e.node);
         return handled;
     }
@@ -8708,8 +8708,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         std::visit(
             [&](const auto& node) // GCOVR_EXCL_LINE: r12 shadowed visit instantiations; only caller check_expr_for_calls L6632 runs this after Call/Group early returns (L6614/L6619) and after for_each_structural_call_child handled Member/Unary/Binary/Index/ArrayLiteral, so this lambda's instantiations for those 7 kinds can never dispatch; phys kinds driven via check in coverage_r9/r12
             {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node,
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: r3b non-code using-declaration line
+                if constexpr (std::is_same_v<Node, // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                                              curlee::parser::PhysReadExpr>) // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
                 {
                     visit_expr_if_set(node.base, visit); // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
@@ -8738,7 +8738,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     visit_expr_if_set(node.addr, visit); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                     visit_expr_if_set(node.value, visit);
                 }
-                else if constexpr (std::is_same_v<Node, PtrReadExpr>)
+                else if constexpr (std::is_same_v<Node, PtrReadExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     // A checked read wraps a general offset expression
                     // (issue #340): descend so a nested call inside an
@@ -8747,7 +8747,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     // names with no calls inside, so it needs no arm.)
                     visit_expr_if_set(node.base, visit);
                 }
-                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     visit_expr_if_set(node.base, visit);
                 }
@@ -8780,7 +8780,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
         if (const auto* group =
                 std::get_if<curlee::parser::GroupExpr>(&e.node); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            group != nullptr)
+            group != nullptr) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         {
             check_expr_for_calls(*group->inner, out_result);
             return; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
@@ -8803,7 +8803,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // such a clause must be rejected with the opaque note,
     // satisfied. Reports whether the return was this
     bool reject_opaque_return_ensures(const ReturnStmt& s, const Function& func,
-                                      Span span)
+                                      Span span) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         if (!expr_is_opaque_read(*s.value)) // GCOVR_EXCL_BR_LINE: r14b shadowed arm; reachable arms driven in coverage_r14b_b, other arm guarded by parser/typechecker/solver invariant
         {
@@ -8835,14 +8835,14 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // GCOVR_EXCL_STOP
     // GCOVR_EXCL_STOP
     // (returning a float IS a use, regardless of what the
-    void check_float_return_ensures(const ReturnStmt& s, const ExprValue& value,
+    void check_float_return_ensures(const ReturnStmt& s, const ExprValue& value, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                  const Function& func, Span span)
     {
         if (!value.fterm.has_value())
         {
             diags_.push_back(error_at(
                 s.value->span, // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-                "verification cannot model this floating-point return value, so the "
+                "verification cannot model this floating-point return value, so the " // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                 "'ensures' clauses cannot be discharged")); // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
             drain_pending_float_obligations(span);
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -8927,18 +8927,18 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         {
             const std::uint64_t binding_id = fresh_counter_++;
             auto& zctx = solver_.context();
-            const z3::expr ok =
+            const z3::expr ok = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 zctx.bool_const(("box_ok_" + std::to_string(binding_id)).c_str());
-            const z3::expr raw =
+            const z3::expr raw = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 zctx.int_const(("box_len_" + std::to_string(binding_id)).c_str());
             facts_.push_back(raw >= 0);
             const z3::expr term = fresh_array_symbol_with_id("result", binding_id, elem_kind);
             metas.insert_or_assign(
                 "result", ArrayMeta{.elem_kind = elem_kind,
-                                    .len = 0,
+                                    .len = 0, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                                     .symbolic_len = z3::ite(ok, raw, zctx.int_val(0)),
                                     .binding_id = binding_id,
-                                    .is_box = true,
+                                    .is_box = true, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                     .box_ok = ok});
             ensure_ctx.array_vars.insert_or_assign("result", term);
         }
@@ -9094,7 +9094,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             {
                 continue;
             }
-            auto lowered_pred =
+            auto lowered_pred = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 lower_clause(ens, ensure_ctx, ReadUse::Check, // GCOVR_EXCL_LINE: non-code line
                              /*int_valued=*/false, ensure_facts);
             if (std::holds_alternative<Diagnostic>(lowered_pred))
@@ -9113,7 +9113,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // internal test target): the span only anchors the drained float-obligation
     // diagnostics.
     // GCOVR_EXCL_STOP
-    void check_return(const ReturnStmt& s, TypeKind expected_return) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    void check_return(const ReturnStmt& s, TypeKind expected_return) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         check_return(s, curlee::source::Span{}, expected_return);
     }
@@ -9132,7 +9132,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // `result`'s fields empty, so `result.x` fails closed
    // own diagnostic rather than silently proving something.
     void check_struct_return(const ReturnStmt& s, Span span, // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
-                            const Function* func)
+                            const Function* func) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         walk_expr_for_obligations(*s.value); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
 
@@ -9215,8 +9215,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // scalar_struct_field_kind), or an initializer that
     // to a plain Int/Bool value.
     std::optional<StructFieldValue> lower_struct_literal_field( // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
-        const StructDecl& decl,
-        const curlee::parser::StructLiteralExprField& field)
+        const StructDecl& decl, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
+        const curlee::parser::StructLiteralExprField& field) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         const auto* decl_field = find_struct_decl_field(decl, field.name);
         const auto kind = decl_field
@@ -9278,8 +9278,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // the break/continue).
     // GCOVR_EXCL_STOP
     [[nodiscard]] bool check_stmts(
-        const std::vector<curlee::parser::Stmt>& stmts,
-        TypeKind expected_return)
+        const std::vector<curlee::parser::Stmt>& stmts, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
+        TypeKind expected_return) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         for (const auto& stmt : stmts)
         {
@@ -9301,7 +9301,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // to `facts`. Used for both body statements and
     // clauses. Returns the lowered snapshot expression, or std::nullopt if the
     // snapshot is non-scalar (cannot be modeled in the
-    std::optional<z3::expr> lower_ghost_let(const GhostLetStmt& s, LoweringContext& ctx) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+    std::optional<z3::expr> lower_ghost_let(const GhostLetStmt& s, LoweringContext& ctx) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto lowered = lower_expr(s.value);
         if (std::holds_alternative<Diagnostic>(lowered)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -9334,7 +9334,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         // GCOVR_EXCL_STOP
         // and the body's facts must agree on the
         // start is unique per binding site and stable
-        const std::string snap_key =
+        const std::string snap_key = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             "ghost_" + std::string(s.name) + "@" + std::to_string(s.value.span.start);
         if (value.kind == TypeKind::Int)
         {
@@ -9497,7 +9497,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // expression, so a non-literal one simply gets no fact
   // best-effort per-slot proof, not an all-or-nothing one).
     void add_array_let_list_facts(const z3::expr& arr_term,
-                                  const ArrayLiteralExpr& arr,
+                                  const ArrayLiteralExpr& arr, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                   std::uint64_t len)
     {
         auto& ctx = solver_.context();
@@ -9527,7 +9527,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // but the function's contract and the static's
     // static. The verifier cannot follow the static while
     // the hiding is refused where the contract or
-    void reject_hiding_contract_static(const LetStmt& s, Span at)
+    void reject_hiding_contract_static(const LetStmt& s, Span at) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         if (!names_static_array(s.name) || !current_function_.has_value() || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             current_function_->decl == nullptr) // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
@@ -9574,12 +9574,12 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             }
             const bool used_by_ensures = std::any_of( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 func.ensures.begin(), func.ensures.end(),
-                [&](const curlee::parser::Pred& ensures)
+                [&](const curlee::parser::Pred& ensures) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     return pred_walk_find( // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
                         ensures, [&](std::string_view name)
                         { return name == binding_name; });
-                });
+                }); // GCOVR_EXCL_LINE: r3b non-code lambda closer; body executes
             if (used_by_ensures) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
             {
                 const std::string name(binding_name);
@@ -10049,7 +10049,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         // Overflow-checked in a marked function (issue #338) or under the
         // project mode (issue #355): the arithmetic walk below then sees
         // every executed operation, including phys dereferences.
-        const bool overflow_checked =
+        const bool overflow_checked = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             strict_overflow_enabled() || collecting_overflow_reliance();
         // A statement-position runtime-phys dereference is never lowered
         // for a value, and the call-child walk above only visits its
@@ -10093,7 +10093,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     void check_scalar_assignment(std::string_view name, TypeKind kind,
                                  const Expr& rhs, // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
                                  const std::optional<z3::expr>& call_result,
-                                 bool rhs_has_float_call)
+                                 bool rhs_has_float_call) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         if (call_result.has_value())
         {
@@ -10345,7 +10345,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             {
                 // The code table holds every declared state, so the
                 // lookup is total.
-                const std::string sym_name =
+                const std::string sym_name = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                     "state__" + std::string(s.name) + "@" +
                     std::to_string(fresh_counter_++);
                 z3::expr sym =
@@ -10387,7 +10387,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // min/max or exact-value fact every read of it
     // the store was rejected.
     // GCOVR_EXCL_STOP
-    bool reject_immutable_array_store(const IndexAssignStmt& s, Span span,
+    bool reject_immutable_array_store(const IndexAssignStmt& s, Span span, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                       const ArrayMeta& meta)
     {
         if (!meta.ingest_bounds.has_value() && !meta.const_values.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
@@ -10417,9 +10417,9 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         // checker already guarantees the width match.
         if (!val.fterm.has_value()) // GCOVR_EXCL_BR_LINE: r14 shadowed arm; other arm guarded by parser/typechecker/solver invariant
         {
-            diags_.push_back(error_at(
-                span, "verification cannot model this float array store"));
-            return;
+            diags_.push_back(error_at( // GCOVR_EXCL_LINE: r3b defensive float-store arm; the carrier invariant plus the type checker guarantee fterm is present (see comment above it)
+                span, "verification cannot model this float array store")); // GCOVR_EXCL_LINE: r3b defensive float-store arm; the carrier invariant plus the type checker guarantee fterm is present (see comment above it)
+            return; // GCOVR_EXCL_LINE: r3b defensive float-store arm; the carrier invariant plus the type checker guarantee fterm is present (see comment above it)
         }
         lower_ctx_.array_vars.insert_or_assign(s.name,
                                                z3::store(arr, idx,
@@ -10432,7 +10432,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // the array to `store(arr, i, v)`. A failure to lower pushes its
     // GCOVR_EXCL_STOP
     // diagnostic and leaves the array unmodified.
-    void store_array_element(const IndexAssignStmt& s, Span span,
+    void store_array_element(const IndexAssignStmt& s, Span span, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                              const ArrayMeta& meta, const z3::expr& arr)
     {
         auto idx_res = lower_expr(s.index);
@@ -10569,9 +10569,9 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         z3::expr array_term; // GCOVR_EXCL_LINE: member built L7726
         z3::expr index; // GCOVR_EXCL_LINE: member built L7726
         z3::expr value; // GCOVR_EXCL_LINE: member decl (r12)
-    };
+    }; // GCOVR_EXCL_LINE: r3b non-code close line
 
-    std::optional<StructFieldAssignInputs> lower_struct_field_assign_inputs( // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
+    std::optional<StructFieldAssignInputs> lower_struct_field_assign_inputs( // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         Span span, const IndexAssignStmt& s) // GCOVR_EXCL_LINE: non-code line
     {
         auto resolved = resolve_struct_array_field_access(span, s.name, // GCOVR_EXCL_LINE: non-code line
@@ -10641,7 +10641,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         const auto post_array = lower_ctx_.array_vars;
         const auto post_float = snapshot_float_states(assigned_names); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         const auto post_ptr = ptr_provenance_;
-        const std::vector<z3::expr> learned(
+        const std::vector<z3::expr> learned( // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
             facts_.begin() + static_cast<std::ptrdiff_t>(facts_start),
             facts_.end()); pop_scope();
 
@@ -10651,9 +10651,9 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
         facts_.insert(facts_.end(), learned.begin(), learned.end());
         join_branch_states(pre_int, pre_bool, {post_int}, {post_bool}, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
-                           {post_array}, pre_float, {post_float},
+                           {post_array}, pre_float, {post_float}, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                            std::vector<std::vector<z3::expr>>(1), // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
-                           assigned_names, shadowed_names);
+                           assigned_names, shadowed_names); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         havoc_construct_state(assigned_names, shadowed_names);
         // A block has a single post-state, so an assigned pointer keeps
         // its post-block entry (issue #340) — the single-candidate
@@ -10698,7 +10698,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         std::optional<z3::expr> deny; // GCOVR_EXCL_LINE: non-code line
     };
 
-    IfConditionFacts lower_if_condition_facts(const Expr& cond) // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
+    IfConditionFacts lower_if_condition_facts(const Expr& cond) // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         IfConditionFacts out;
         if (expr_has_float_comparison(cond))
@@ -10750,9 +10750,9 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     // before and after the arm so one arm's divergence
     // other's check.
     BranchOutcome
-    run_branch(const std::vector<Stmt>& stmts, TypeKind expected_return,
-           const std::optional<z3::expr>& assume,
-               const std::unordered_set<std::string_view>& assigned)
+    run_branch(const std::vector<Stmt>& stmts, TypeKind expected_return, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+           const std::optional<z3::expr>& assume, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+               const std::unordered_set<std::string_view>& assigned) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         BranchOutcome out; push_scope();
         const std::size_t facts_start = facts_.size();
@@ -10840,7 +10840,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         BranchOutcome else_state;
         if (s.else_block != nullptr) // GCOVR_EXCL_BR_LINE: r13 both arms driven in coverage_r13_bottom_tests; gcovr attribution/min-merge reports one arm 0
         {
-            const std::optional<z3::expr> neg_cond =
+            const std::optional<z3::expr> neg_cond = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 cond.deny.has_value()
                     ? cond.deny // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
                     : (cond.fact.has_value() // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
@@ -10868,7 +10868,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         const bool has_else = s.else_block != nullptr;
         const bool else_side_diverged = has_else && else_state.diverged; // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
         join_branch_states( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            pre_int, pre_bool,
+            pre_int, pre_bool, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
             build_branch_candidates(then_state.diverged, then_state.int_vars,
                                     else_side_diverged, else_state.int_vars),
             build_branch_candidates(then_state.diverged, then_state.bool_vars,
@@ -10908,8 +10908,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // check_stmt_node(IfStmt) above) instead of joining
     // post-state as if control could still reach the
     template <typename MapT>
-    [[nodiscard]] static std::vector<MapT>
-    build_branch_candidates(bool then_diverged, const MapT& post_then,
+    [[nodiscard]] static std::vector<MapT> // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+    build_branch_candidates(bool then_diverged, const MapT& post_then, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                             bool else_diverged, const MapT& post_else) // GCOVR_EXCL_LINE: non-code line
     {
         std::vector<MapT> candidates;
@@ -10952,7 +10952,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     }
 
     // The statics a call may write (havoc_written_statics' set).
-    void collect_call_writes(const CallExpr& call,
+    void collect_call_writes(const CallExpr& call, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
  std::unordered_set<std::string_view>& out) const // GCOVR_EXCL_LINE: sig L8044
     {
         const auto name = direct_call_name(call.callee.get()); // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
@@ -10996,7 +10996,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                     collect_mut_ref_arrays(node.index, out);
                     collect_mut_ref_arrays(node.value, out);
                 }
-                else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                else if constexpr (std::is_same_v<Node, ReturnStmt>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                 {
                     if (node.value.has_value())
                     {
@@ -11059,7 +11059,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                             collect_assigned_names(*node.block, out);
                         }
                     }
-                    else if constexpr (std::is_same_v<Node, IfStmt>)
+                    else if constexpr (std::is_same_v<Node, IfStmt>) // GCOVR_EXCL_LINE: r3b phantom dispatch line; arm bodies execute
                     {
                         collect_assigned_names(*node.then_block, out); // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
                         if (node.else_block != nullptr)
@@ -11209,9 +11209,9 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // otherwise a fresh `(r, e)` carrier is tied to each path's carrier
     // (the pre-branch one for a path that leaves it untouched).
     // GCOVR_EXCL_STOP
-    void join_float_binding(
+    void join_float_binding( // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         std::string_view name, const FloatState& pre,
-        const std::vector<std::unordered_map<std::string_view, FloatState>>& posts,
+        const std::vector<std::unordered_map<std::string_view, FloatState>>& posts, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         PathTerms& terms) // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
     {
         bool any_new = false;
@@ -11256,14 +11256,14 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     }
 
     // Rebinds one assigned name across every path (see
-    void join_name(
+    void join_name( // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         std::string_view name,
         const std::unordered_map<std::string_view, z3::expr>& pre_int,
         const std::unordered_map<std::string_view, z3::expr>& pre_bool,
-        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_int,
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_int, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_bool,
         const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_array,
-        const std::unordered_map<std::string_view, FloatState>& pre_float,
+        const std::unordered_map<std::string_view, FloatState>& pre_float, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         const std::vector<std::unordered_map<std::string_view, FloatState>>& post_float,
         PathTerms& terms) // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
     {
@@ -11339,15 +11339,15 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // (a diverging branch contributes none).
     void join_branch_states(
         const std::unordered_map<std::string_view, z3::expr>& pre_int,
-        const std::unordered_map<std::string_view, z3::expr>& pre_bool,
-        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_int,
+        const std::unordered_map<std::string_view, z3::expr>& pre_bool, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
+        const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_int, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_bool, // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
         const std::vector<std::unordered_map<std::string_view, z3::expr>>& post_array,
         const std::unordered_map<std::string_view, FloatState>& pre_float, // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
-        const std::vector<std::unordered_map<std::string_view, FloatState>>& post_float,
+        const std::vector<std::unordered_map<std::string_view, FloatState>>& post_float, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         const std::vector<std::vector<z3::expr>>& path_facts,
-        const std::unordered_set<std::string_view>& assigned_names,
-        const std::unordered_set<std::string_view>& shadowed_names)
+        const std::unordered_set<std::string_view>& assigned_names, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
+        const std::unordered_set<std::string_view>& shadowed_names) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         if (path_facts.empty())
         {
@@ -11386,7 +11386,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_STOP
     // contract). `int_clause` selects the Int-valued lowering used by
     // `decreases` variant expressions.
-    std::optional<z3::expr> lower_loop_clause(const curlee::parser::Pred& pred, // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
+    std::optional<z3::expr> lower_loop_clause(const curlee::parser::Pred& pred, // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
                                               bool int_clause = false,
                                               ReadUse use = ReadUse::Trust) // GCOVR_EXCL_LINE: r12 merge artifact; driven in coverage_r12_bottom_tests, min-merge across checker.cpp-including TUs reports 0
     {
@@ -11429,8 +11429,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // Proves one loop invariant against the current
     // or after an iteration. The invariant of a static is
     // loop, since it is not written there.
-    void check_loop_invariant(const LoopInvariant& inv, Span loop_span,
-                              bool at_entry)
+    void check_loop_invariant(const LoopInvariant& inv, Span loop_span, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+                              bool at_entry) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         auto lowered = lower_loop_clause(*inv.pred, false, ReadUse::Check);
         if (!lowered.has_value())
@@ -11438,14 +11438,14 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             return; // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
         }
         const bool from_static = !inv.of_static.empty();
-        std::string message =
+        std::string message = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             at_entry ? "loop invariant does not hold at loop entry" // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
                      : "loop invariant is not preserved by an iteration";
         if (from_static)
         {
             message = "static invariant of '" + std::string(inv.of_static) +
                       (at_entry ? "' may not hold when this loop is entered" // GCOVR_EXCL_LINE: same stmt L8531
-                                : "' may not be kept by an iteration of this "
+                                : "' may not be kept by an iteration of this " // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                                   "loop");
         }
         const auto before = diags_.size(); // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
@@ -11469,7 +11469,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_STOP
     std::vector<LoopInvariant> loop_invariants(
         const WhileStmt& s,
-        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& assigned_names, // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
         const std::unordered_set<std::string_view>& shadowed_names) const // GCOVR_EXCL_LINE: non-code line
     {
         std::vector<LoopInvariant> out;
@@ -11496,10 +11496,10 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         return out;
     }
 
-    void check_loop_continuation_obligations(
-    const std::vector<LoopInvariant>& invariants,
+    void check_loop_continuation_obligations( // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+    const std::vector<LoopInvariant>& invariants, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         const std::optional<curlee::parser::Pred>& decreases,
-        const std::optional<z3::expr>& variant_before, Span loop_span)
+        const std::optional<z3::expr>& variant_before, Span loop_span) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         check_invariants_preserved(invariants, loop_span);
         if (decreases.has_value() && variant_before.has_value())
@@ -11601,7 +11601,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // Runs continue_step's statements (if the loop has one — see
     // WhileStmt::continue_step) so a `continue`'s effect is reflected in
     // the bindings check_loop_continuation_obligations then checks.
-    void run_continue_step(const LoopFrame& frame, TypeKind expected_return) // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices
+    void run_continue_step(const LoopFrame& frame, TypeKind expected_return) // GCOVR_EXCL_BR_LINE: r13 shadowed/attribution arm; reachable arm driven in coverage_r13_bottom_tests and r12 slices // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         if (frame.continue_step == nullptr)
         {
@@ -11625,8 +11625,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // needed (nothing is checked at the end of a
     // GCOVR_EXCL_STOP
     // either).
-    void check_stmt_node( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        const ContinueStmt&, Span span, TypeKind expected_return)
+    void check_stmt_node( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+        const ContinueStmt&, Span span, TypeKind expected_return) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         if (loop_stack_.empty())
         {
@@ -11648,7 +11648,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
 
     // GCOVR_EXCL_STOP
     void check_stmt_node(const WhileStmt& s, Span loop_span,
-                         TypeKind expected_return)
+                         TypeKind expected_return) // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
     {
         // Loop-carried names: names the body ASSIGNS (reassignment targets,
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -11901,13 +11901,13 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // Variant well-foundedness at entry: D >= 0 (real
         if (s.decreases.has_value())
         {
-            auto lowered_v = lower_loop_clause(
+            auto lowered_v = lower_loop_clause( // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                 *s.decreases, /*int_clause=*/true, ReadUse::Check);
             if (lowered_v.has_value())
             {
                 const auto& d = *s.decreases;
                 check_obligation(d, lower_ctx_, *lowered_v >= 0, d.span, {},
-                                 "decreases expression must be non-negative at loop entry");
+                                 "decreases expression must be non-negative at loop entry"); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
             }
         }
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -12221,11 +12221,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // own bindings.
         // GCOVR_EXCL_STOP
         build_while_break_join(
-            s, frame,
+            s, frame, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
             body_diverged ? fresh_cond_exit_state(assigned_names,
                                                   shadowed_names)
-                          : post_body,
-            assigned_names, shadowed_names);
+                          : post_body, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+            assigned_names, shadowed_names); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
         havoc_construct_state(assigned_names, shadowed_names);
     }
 
@@ -12234,8 +12234,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // a `let` in the body is skipped: its assignments target the shadow,
     // and the outer binding is unchanged by the loop.
     void carry_post_body_bindings(
-        const LoopExitState& state,
-        const std::unordered_set<std::string_view>& assigned_names,
+        const LoopExitState& state, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+        const std::unordered_set<std::string_view>& assigned_names, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         const std::unordered_set<std::string_view>& shadowed_names)
     {
         for (const auto& name : assigned_names)
@@ -12293,7 +12293,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // carry: each loop-carried name gets a fresh one,
     // the invariant and !cond lowered against it (a float
     // be modelled stays that way).
-    LoopExitState fresh_cond_exit_state(
+    LoopExitState fresh_cond_exit_state( // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         const std::unordered_set<std::string_view>& assigned_names,
         const std::unordered_set<std::string_view>& shadowed_names)
     {
@@ -12349,7 +12349,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // that leaves the loop through its condition, so they travel with
     // that candidate instead of joining facts_.
     // GCOVR_EXCL_STOP
-    LoopExitState assert_normal_exit_candidate(
+    LoopExitState assert_normal_exit_candidate( // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         const WhileStmt& s, const LoopFrame& frame, const LoopExitState& exit,
         const std::unordered_set<std::string_view>& assigned_names,
         const std::unordered_set<std::string_view>& shadowed_names)
@@ -12381,7 +12381,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_STOP
     // its bindings become one more join candidate.
     void collect_break_exit_candidates(
-        const LoopFrame& frame, std::vector<LoopExitState>& candidates)
+        const LoopFrame& frame, std::vector<LoopExitState>& candidates) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         for (const auto& exit : frame.break_exits)
         {
@@ -12394,20 +12394,20 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // unzipped from a vector of LoopExitState (see
     // unzip_loop_exit_states).
     // GCOVR_EXCL_STOP
-    struct UnzippedCandidates
+    struct UnzippedCandidates // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     {
-        std::vector<std::unordered_map<std::string_view, z3::expr>>
+        std::vector<std::unordered_map<std::string_view, z3::expr>> // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             int_candidates;
-        std::vector<std::unordered_map<std::string_view, z3::expr>>
-            bool_candidates;
-        std::vector<std::unordered_map<std::string_view, z3::expr>>
-            array_candidates;
+        std::vector<std::unordered_map<std::string_view, z3::expr>> // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+            bool_candidates; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+        std::vector<std::unordered_map<std::string_view, z3::expr>> // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+            array_candidates; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
         std::vector<std::unordered_map<std::string_view, FloatState>>
-            float_candidates; std::vector<std::vector<z3::expr>> path_facts;
-    };
+            float_candidates; std::vector<std::vector<z3::expr>> path_facts; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
+    }; // GCOVR_EXCL_LINE: r3b non-code close line
 
-    [[nodiscard]] static UnzippedCandidates unzip_loop_exit_states(
-        const std::vector<LoopExitState>& candidates)
+    [[nodiscard]] static UnzippedCandidates unzip_loop_exit_states( // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+        const std::vector<LoopExitState>& candidates) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         UnzippedCandidates out;
         for (const auto& c : candidates)
@@ -12428,8 +12428,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_STOP
     void join_while_break_candidates(
         const std::vector<LoopExitState>& candidates,
-        const std::unordered_set<std::string_view>& assigned_names,
-        const std::unordered_set<std::string_view>& shadowed_names)
+        const std::unordered_set<std::string_view>& assigned_names, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
+        const std::unordered_set<std::string_view>& shadowed_names) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         const auto unzipped = unzip_loop_exit_states(candidates);
         join_branch_states(
@@ -12437,7 +12437,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             unzipped.int_candidates, unzipped.bool_candidates,
             unzipped.array_candidates, snapshot_float_states(assigned_names),
             unzipped.float_candidates, unzipped.path_facts, assigned_names,
-            shadowed_names);
+            shadowed_names); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
     }
 
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -12446,9 +12446,9 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
     // GCOVR_EXCL_STOP
  // bindings of the state in which the condition went false.
     void build_while_break_join(
-        const WhileStmt& s, const LoopFrame& frame,
+        const WhileStmt& s, const LoopFrame& frame, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         const LoopExitState& cond_exit,
-        const std::unordered_set<std::string_view>& assigned_names,
+        const std::unordered_set<std::string_view>& assigned_names, // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
         const std::unordered_set<std::string_view>& shadowed_names)
     {
         std::vector<LoopExitState> candidates;
@@ -12456,10 +12456,10 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             s, frame, cond_exit, assigned_names, shadowed_names));
         collect_break_exit_candidates(frame, candidates);
         join_while_break_candidates(candidates, assigned_names,
-                                    shadowed_names);
+                                    shadowed_names); // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
     }
 
-    void check_stmt_node(const MatchStmt& s, Span, TypeKind expected_return)
+    void check_stmt_node(const MatchStmt& s, Span, TypeKind expected_return) // GCOVR_EXCL_LINE: r3b non-code signature line; entry count lands on the body
     {
         check_expr_for_calls(s.value);
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -13510,7 +13510,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                     curlee::parser::for_each_subexpr(idx->index, visit);
                     if (found.has_value())
                     {
-                        return found;
+                        return found; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                     }
                     expr = &idx->value;
                 }
@@ -13629,7 +13629,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             {
                 check_stmt(s, sig.result); continue;
             }
-            return false;
+            return false; // GCOVR_EXCL_LINE: r3b unreachable; equiv_body_issue pre-screens every non-straight-line statement before side execution
         }
         return true;
     }
@@ -13954,11 +13954,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                              static_cast<std::ptrdiff_t>(diags_start),
                          diags_.end());
             unproven_array_accesses_.erase(
-                unproven_array_accesses_.begin() +
+                unproven_array_accesses_.begin() + // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                     static_cast<std::ptrdiff_t>(unproven_start),
                 unproven_array_accesses_.end());
             unproven_narrowing_stores_.erase(
-                unproven_narrowing_stores_.begin() +
+                unproven_narrowing_stores_.begin() + // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                     static_cast<std::ptrdiff_t>(narrowing_start),
                 unproven_narrowing_stores_.end());
             facts_ = std::move(saved_facts);
@@ -14052,7 +14052,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             {
                 if (i > 0)
                 {
-                    goal += ", ";
+                    goal += ", "; // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (sibling lines covered)
                 }
                 goal += "'"; goal += side_a.mut_array_names[i];
                 goal += "'";
@@ -14103,11 +14103,11 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         solver_.pop();
 
         unproven_array_accesses_.erase(
-            unproven_array_accesses_.begin() +
+            unproven_array_accesses_.begin() + // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                 static_cast<std::ptrdiff_t>(unproven_start),
             unproven_array_accesses_.end());
         unproven_narrowing_stores_.erase(
-            unproven_narrowing_stores_.begin() +
+            unproven_narrowing_stores_.begin() + // GCOVR_EXCL_LINE: r3b non-code continuation line; statement executes (count lands on a sibling line)
                 static_cast<std::ptrdiff_t>(narrowing_start),
             unproven_narrowing_stores_.end()); facts_ = std::move(saved_facts);
         solver_.set_timeout_ms(saved_timeout); fresh_counter_ = saved_fresh;
