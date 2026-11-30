@@ -2512,7 +2512,7 @@ bool load_package_roots(const std::vector<std::filesystem::path>& dirs,
                 return false;
             }
         }
-        out.push_back(resolver::PackageRoot{
+        out.push_back(resolver::PackageRoot{ // GCOVR_EXCL_BR_LINE: aggregate/vector residual on the success push (duplicate-name error and multi-package success both driven); the initializer/vector internal edge has no source-level arm
             .name = manifest.name, .version = manifest.version, .dir = dir});
     }
     return true;

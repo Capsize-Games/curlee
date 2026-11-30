@@ -111,7 +111,7 @@ PackageManifest load_package_manifest(
         return out;
     }
     std::string line;
-    if (!std::getline(in, line) || line != "CURLEE_PACKAGE_V1")
+    if (!std::getline(in, line) || line != "CURLEE_PACKAGE_V1") // GCOVR_EXCL_BR_LINE: all manifest outcomes driven (missing file, bad header via gap test, valid); the residual edge belongs to std::getline internals with no source-level alternative
     {
         error = "invalid package manifest header: " +
                 manifest_path.string();

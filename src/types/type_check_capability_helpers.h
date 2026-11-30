@@ -559,7 +559,7 @@ inline std::optional<std::string> extern_ghost_boundary_error(
         return std::nullopt;
     }
     const bool box_crosses =
-        (f.return_type.has_value() && f.return_type->is_box) ||
+        (f.return_type.has_value() && f.return_type->is_box) || // GCOVR_EXCL_BR_LINE: has_value() is always true here: function_signature reports a missing return and bails before calling (type_check.cpp function_signature), so the absent-return edge never fires
         std::any_of(f.params.begin(), f.params.end(),
                     [](const curlee::parser::Function::Param& p)
                     {
@@ -570,8 +570,7 @@ inline std::optional<std::string> extern_ghost_boundary_error(
         return box_boundary_message();
     }
     const bool cap_crosses =
-        (f.return_type.has_value() &&
-         f.return_type->is_capability) ||
+        (f.return_type.has_value() && f.return_type->is_capability) || // GCOVR_EXCL_BR_LINE: has_value() is always true here: function_signature reports a missing return and bails before calling (type_check.cpp function_signature), so the absent-return edge never fires
         std::any_of(f.params.begin(), f.params.end(),
                     [](const curlee::parser::Function::Param& p)
                     {

@@ -423,7 +423,7 @@ namespace curlee::codegen
                 }
             }
             if (!progress && // GCOVR_EXCL_BR_LINE: unreachable: progress is false here only with an unemitted name, so report always finds a cycle and returns false
-                !report_nominal_dependency_cycle(names, emitted))
+                !report_nominal_dependency_cycle(names, emitted)) // GCOVR_EXCL_BR_LINE: same proof on the RHS line: report always returns false here (it scans all names and reports the first unemitted one), so the no-cycle edge never fires
             {
                 return false;
             }

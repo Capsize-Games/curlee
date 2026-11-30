@@ -31,7 +31,7 @@ inline std::optional<std::string> decimal_of(std::string_view lexeme)
 {
     std::string digits = without_underscores(lexeme);
     const bool hex = digits.size() > 2 && digits[0] == '0' &&
-                     (digits[1] == 'x' ||
+                     (digits[1] == 'x' || // GCOVR_EXCL_BR_LINE: duplicate attribution of the hex-marker ||: the true edge is taken here (uppercase and lowercase both driven) and the false edge is recorded on the &&-chain line above (0-prefix non-hex driven, e.g. "0123"); the residual zero record on this line has no distinct source edge
                           digits[1] == 'X'); // GCOVR_EXCL_BR_LINE: r10
     if (hex)
     {

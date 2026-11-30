@@ -49,7 +49,7 @@ namespace curlee::interop::npy_detail
     {
         const unsigned char b = static_cast<unsigned char>(raw[i]);
         if (b >= 0x20 && b < 0x7F && // GCOVR_EXCL_BR_LINE: pre-filtered
-            b != '\\' && b != '\'')
+            b != '\\' && b != '\'') // GCOVR_EXCL_BR_LINE: unreachable: read_quoted terminates values at the closing quote, so a quote byte can never reach the sanitizer; backslash, printable, and control arms all driven
         {
             out.push_back(static_cast<char>(b));
             continue;

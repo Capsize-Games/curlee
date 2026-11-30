@@ -285,7 +285,7 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
         const std::string len = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
             t.array_len.has_value() // GCOVR_EXCL_BR_LINE: both arms driven (sized vs slice/unknown-len); EH rest
                 ? std::to_string(*t.array_len)
-                : std::string("<unknown>");
+                : std::string("<unknown>"); // GCOVR_EXCL_BR_LINE: gcov attribution duplicate of the ternary arm (sized 78x, slice/unknown-len 9x both driven); the residual block has no source-level alternative
         return "[" + elem + "; " + len + "]";
     }
     if (t.kind == TypeKind::Box)
@@ -294,7 +294,7 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
             t.element_name.empty()
                 ? std::string(to_string(t.element_kind.value_or( // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
                       TypeKind::Int))) // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
-                : std::string(t.element_name);
+                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: gcov attribution duplicate of the ternary arm (element-name and kind-fallback both driven 4x); the residual block has no source-level alternative
         return "Box<[" + elem + "]>";
     }
     return std::string(to_string(t));

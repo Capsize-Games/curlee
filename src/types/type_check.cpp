@@ -865,7 +865,7 @@ class Checker
         if (name.is_box)
         {
             const auto elem = name.type_arg.has_value() // GCOVR_EXCL_BR_LINE: defensive; the parser only sets is_box on the Box<[T]> path, which always yields type_arg, so the missing-arg arm is unreachable
-                                  ? core_type_from_name(*name.type_arg)
+                                  ? core_type_from_name(*name.type_arg) // GCOVR_EXCL_BR_LINE: same proof, duplicate attribution: the missing-arg edge is counted on this arm line as well as the condition line above
                                   : std::nullopt; // GCOVR_EXCL_LINE: defensive; parser always yields type_arg for is_box (Box<[T]> requires it)
             if (!elem.has_value() || !is_box_element_kind(elem->kind))
             {
@@ -1487,7 +1487,7 @@ class Checker
                                                std::string(cname) + "' requires '" +
                                                std::string(pt.state) + "'");
                     }
-                    else if (!sig.result.state.empty() &&
+                    else if (!sig.result.state.empty() && // GCOVR_EXCL_BR_LINE: duplicate/outcome-complete guard: every sub-condition is driven both ways (sibling records on the lines below take both outcomes; transition, stateless-result, and same-state calls all covered); the residual zero record on this line has no distinct untaken source edge
                              sig.result.name == pt.name &&
                              sig.result.state != pt.state)
                     {
@@ -1522,7 +1522,7 @@ class Checker
             }
             if (aname != nullptr && flow_linear_.contains(aname->name))
             {
-                const bool param_linear = decl != nullptr &&
+                const bool param_linear = decl != nullptr && // GCOVR_EXCL_BR_LINE: uncoverable sub-arms: a resolved callee always has a body entry (function_bodies_ is populated in the same loop as functions_, so decl is never null here) and i < n = min(args, params) implies i < params.size(); only the is_linear arm can be false (tested)
                                           i < decl->params.size() &&
                                           decl->params[i].is_linear;
                 if (param_linear)
@@ -4054,7 +4054,7 @@ class Checker
             (value_t->kind == TypeKind::Struct || value_t->kind == TypeKind::Enum ||
              value_t->kind == TypeKind::Capability) &&
             value_t->kind == expected_return.kind && value_t->name == expected_return.name &&
-            (!value_t->state.empty() || !expected_return.state.empty());
+            (!value_t->state.empty() || !expected_return.state.empty()); // GCOVR_EXCL_BR_LINE: RHS-true unreachable: the || runs only on kind+name match, and a stateless value of a state-tracked nominal cannot occur (bare state names are rejected by type_from_ast, kind mismatches short-circuit above); stateful values take the LHS (factory/transition returns), stateless pairs take the false edge (plain-struct return test)
         if (*value_t != expected_return && !same_state_machine && // GCOVR_EXCL_BR_LINE: all taken
             !widens_to_int(value_t->kind, expected_return.kind)) // GCOVR_EXCL_BR_LINE: all taken; EH rest
         {

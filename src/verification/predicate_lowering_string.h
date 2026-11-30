@@ -94,7 +94,7 @@ inline std::optional<std::string> string_operator_error(
     bool left_string, bool right_string, curlee::lexer::TokenKind op)
 {
     using curlee::lexer::TokenKind;
-    if (!left_string && !right_string)
+    if (!left_string && !right_string) // GCOVR_EXCL_BR_LINE: all four source outcomes driven (non-string passthrough, ==/!=, string +, other operators); the residual record duplicates the taken !left_string edge (sibling record: 10793 taken-true, 33 taken-false)
     {
         return std::nullopt;
     }

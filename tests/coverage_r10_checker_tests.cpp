@@ -5,6 +5,7 @@
 // Direct predicate_lowering / cost_model / static-effects API drives
 // plus verify() programs. Artifact arms are excluded in the sources.
 #include "../src/verification/checker_literals.h"
+#include "../src/verification/predicate_lowering_string.h"
 #include "../src/verification/static_effects_detail.h"
 #include "../src/verification/total_expr_totality.h"
 #include "verification_checker_test_support.h"
@@ -50,6 +51,10 @@ static Pred p_name(const char* n)
 static Pred p_float(const char* t)
 {
     return pred(curlee::parser::PredFloat{t});
+}
+static Pred p_string(const char* t)
+{
+    return pred(curlee::parser::PredString{std::string_view(t)});
 }
 static Pred p_call(const char* c, std::vector<Pred> args)
 {
@@ -306,6 +311,10 @@ static void check_float_mention_arms()
         std::make_unique<Pred>(p_name("x")), "fld"});
     check(!ver::predicate_mentions_float(member, ctx),
           "mention member never float");
+    // A string literal is never the float carrier: the PredString
+    // instantiation falls through to false.
+    check(!ver::predicate_mentions_float(p_string("\"s\""), ctx),
+          "mention string never float");
     ver::FloatTerm one{solver.context().real_val(1),
                        solver.context().real_val(0)};
     one.exact = true;
@@ -338,6 +347,30 @@ static void check_predicate_entry_arms()
           "lower_predicate int diag");
     check(is_diag(ver::lower_predicate(p_name("zz"), ctx)),
           "lower_predicate unknown diag");
+    // len(result) with no string result in scope misses the result fast
+    // path and fails closed below: the result-introducing arm only fires
+    // for string-typed results.
+    check(is_diag(ver::lower_predicate(p_call1("len", p_name("result")), ctx)),
+          "lower_predicate len result without string");
+    // Quote-less lexemes cannot come from the lexer (read_quoted consumes
+    // both quotes); the decoder still fails closed on forged input, whether
+    // the opening or the closing quote is missing.
+    {
+        std::string error;
+        check(!curlee::verification::string_detail::decode_string_literal(
+                  "abc", error)
+                   .has_value() &&
+                  error == "malformed string literal",
+              "decode quote-less literal fails closed");
+    }
+    {
+        std::string error;
+        check(!curlee::verification::string_detail::decode_string_literal(
+                  "\"abc", error)
+                   .has_value() &&
+                  error == "malformed string literal",
+              "decode unterminated literal fails closed");
+    }
     std::vector<ver::FloatTerm> log;
     ctx.float_term_log = &log;
     auto obligation = ver::lower_predicate_obligation(p_bool(true), ctx);
@@ -517,6 +550,24 @@ static void check_cost_arms()
          "fn main(pm: cap phys.mem) -> Int [ fuel 100; ] { unsafe {\n"
          "  let v: U8 = phys_read_u8(helper()); return 0; } }\n",
          "cost phys read addr call");
+    // Box allocation reaches cost_expr's BoxNewExpr arm through the leaf
+    // fallthrough: a returned box prices the binding, and a let-bound box
+    // traverses the arm before the uncalibrated box_free call fails closed.
+    ok("fn main() -> Box<[Int]> [ fuel 100; ] {\n"
+       "  return box_new::<Int>(2, 5); }\n",
+       "cost box_new return leaf");
+    diag("fn main() -> Int [ fuel 100; ] {\n"
+         "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+         "  box_free(b);\n"
+         "  return 0; }\n",
+         "cost box_new let then uncalibrated box_free");
+    // A string-literal decreases variant walks pred_mentions_name's
+    // PredString arm (never a shadowed name) before the Int lowering fails
+    // closed; the let in the body is what forces the mentions walk to run.
+    diag("fn main() -> Int [ fuel 100; ] { let i: Int = 0;\n"
+         "  while (i < 3) [ decreases \"s\"; ] { let q: Int = 9; i = i + 1; }\n"
+         "  return i; }\n",
+         "cost string decreases not int");
     ok(cost_model_test::match_program(100), "cost match");
 }
 

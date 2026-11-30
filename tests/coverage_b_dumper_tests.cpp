@@ -234,6 +234,16 @@ static void check_program_separators()
         expect_contains(out, "enum Opt", "enums part");
         expect_contains(out, "state File", "states part");
     }
+    // Structs plus states (no enums) take the structs separator through
+    // the states arm rather than the enums arm.
+    {
+        const std::string out = dump_or_fail(
+            "struct P { x: Int; }\n"
+            "state File { Open, Closed }\n",
+            "structs and states");
+        expect_contains(out, "struct P", "structs part");
+        expect_contains(out, "state File", "states part");
+    }
     // Statics plus functions without any type declarations take the
     // statics arm of the code separator.
     {

@@ -1057,6 +1057,35 @@ static void check_cov18_stateful_non_transition_call()
               "stateful call without transition");
 }
 
+static void check_cov19_same_state_touch_call()
+{
+    // A state-preserving call (same state in and out) evaluates the
+    // transition guard with matching names and equal states: no move is
+    // recorded, and checking succeeds.
+    expect_ok("state File { Open, Closed }\n"
+              "extern fn open() -> File<Open>;\n"
+              "extern fn touch(f: File<Open>) -> File<Open>;\n"
+              "fn main() -> Int {\n"
+              "  let f: File<Open> = open();\n"
+              "  let g: File<Open> = touch(f);\n"
+              "  return 0;\n"
+              "}\n",
+              "same-state call records no transition");
+}
+
+static void check_cov19_stateful_factory_return()
+{
+    // Returning a state-tracked value where the same state is expected:
+    // the return check sees a state on both sides and stays silent.
+    expect_ok("state File { Open, Closed }\n"
+              "extern fn open() -> File<Open>;\n"
+              "fn get() -> File<Open> { return open(); }\n"
+              "fn main() -> Int {\n"
+              "  return 0;\n"
+              "}\n",
+              "stateful return with matching state");
+}
+
 static void check_cov18_linear_declared_nonlinear_param()
 {
     // A linear value passed to the non-linear parameter of a declared
@@ -1153,6 +1182,37 @@ static void check_cov18_ptr_error_arms()
                     "}\n",
                     "pointer '-' requires",
                     "int minus pointer");
+    // Pointer '+' with a Bool right-hand side: the rhs is neither Int
+    // (offset) nor a pointer (same-fragment difference), so the
+    // right-hand-side Int arm stays silent.
+    expect_diag_msg("fn f(pm: cap phys.mem) -> Int {\n"
+                    "  unsafe {\n"
+                    "    let q: [U8; 4] = [0; 4];\n"
+                    "    let p: Ptr<U8> = ptr_of(q);\n"
+                    "    let v: U8 = ptr_read(p + true);\n"
+                    "    return 0;\n"
+                    "  }\n"
+                    "}\n"
+                    "fn main(pm: cap phys.mem) -> Int {\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "pointer '+' requires Ptr<T> and Int",
+                    "pointer plus bool");
+    // Pointer '-' with a Bool right-hand side: not an Int offset and not
+    // a second pointer, so the same-fragment arm stays silent.
+    expect_diag_msg("fn f(pm: cap phys.mem) -> Int {\n"
+                    "  unsafe {\n"
+                    "    let q: [U8; 4] = [0; 4];\n"
+                    "    let p: Ptr<U8> = ptr_of(q);\n"
+                    "    let d: Int = p - true;\n"
+                    "    return d;\n"
+                    "  }\n"
+                    "}\n"
+                    "fn main(pm: cap phys.mem) -> Int {\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "pointer '-' requires",
+                    "pointer minus bool");
 }
 
 int main()
@@ -1220,6 +1280,8 @@ int main()
     check_cov17_ptr_arithmetic();
     check_cov18_ghost_box_element();
     check_cov18_stateful_non_transition_call();
+    check_cov19_same_state_touch_call();
+    check_cov19_stateful_factory_return();
     check_cov18_linear_declared_nonlinear_param();
     check_cov18_linear_both_branch_move();
     check_cov18_box_param_element_write();

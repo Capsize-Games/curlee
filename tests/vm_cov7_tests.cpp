@@ -144,6 +144,13 @@ void check_box_new_errors()
         expect_err(c, "box length and initial value must be Int",
                    "boxnew non-int initial");
     }
+    // Non-Int length with an Int initial: the length arm reports first.
+    {
+        Chunk c = box_new_chunk("Int", Value::string_v("x"),
+                                Value::int_v(0));
+        expect_err(c, "box length and initial value must be Int",
+                   "boxnew non-int length");
+    }
     // Narrowing failure for sub-word elements.
     {
         Chunk c = box_new_chunk("U8", Value::int_v(1), Value::int_v(256));
@@ -209,6 +216,28 @@ void check_box_ok_free()
         c.emit(OpCode::BoxFree);
         c.emit(OpCode::Return);
         expect_err(c, "box value must be a Box", "boxfree non-box");
+    }
+    // Array-typed values with null storage fail the ownership guard:
+    // the kind matches but there is no allocation behind it.
+    {
+        Chunk c;
+        Value bad;
+        bad.kind = ValueKind::Array;
+        bad.array_value = nullptr;
+        c.emit_constant(bad);
+        c.emit(OpCode::BoxOk);
+        c.emit(OpCode::Return);
+        expect_err(c, "box value must be a Box", "boxok null array");
+    }
+    {
+        Chunk c;
+        Value bad;
+        bad.kind = ValueKind::Array;
+        bad.array_value = nullptr;
+        c.emit_constant(bad);
+        c.emit(OpCode::BoxFree);
+        c.emit(OpCode::Return);
+        expect_err(c, "box value must be a Box", "boxfree null array");
     }
 }
 

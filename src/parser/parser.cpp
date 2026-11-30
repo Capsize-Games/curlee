@@ -1043,7 +1043,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 return *err;
             }
             const Token gt = previous();
-            return TypeName{.span = curlee::source::Span{.start = t.span.start, .end = gt.span.end},
+            return TypeName{.span = curlee::source::Span{.start = t.span.start, .end = gt.span.end}, // GCOVR_EXCL_BR_LINE: gcov attribution duplicate of the multi-fragment TypeName initializer (consume-error and success outcomes both driven); the residual block has no source-level alternative
                             .is_capability = false, // GCOVR_EXCL_LINE: stmt fragment
                             .name = t.lexeme, // GCOVR_EXCL_LINE: stmt fragment
                             .type_arg = arg.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs

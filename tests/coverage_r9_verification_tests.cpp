@@ -75,6 +75,8 @@ static void check_literals()
     check(curlee::verification::detail::decimal_of("") == std::nullopt, "dec empty");
     check(curlee::verification::detail::decimal_of("0x") == std::nullopt, "dec bare hex");
     check(curlee::verification::detail::decimal_of("0X1f") == "31", "dec hex cap");
+    // A leading zero without a hex marker parses as plain decimal.
+    check(curlee::verification::detail::decimal_of("0123") == "123", "dec leading zero");
     check(curlee::verification::detail::decimal_of("1_000") == "1000", "dec usc");
     check(curlee::verification::detail::decimal_of("zz") == std::nullopt, "dec junk");
 }

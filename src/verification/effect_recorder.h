@@ -221,7 +221,7 @@ class EffectRecorder
     void note_call(const Expr& sub)
     {
         const auto* call = std::get_if<curlee::parser::CallExpr>(&sub.node);
-        if (call == nullptr ||
+        if (call == nullptr || // GCOVR_EXCL_BR_LINE: defensive null-callee arm (same edge counted under both lines): the parser always sets a call callee and subexprs_of dereferences it unconditionally, so a null callee cannot survive a walk; non-call and call outcomes both driven
              call->callee == nullptr) // GCOVR_EXCL_BR_LINE: r10 inlined
         {
             return;
