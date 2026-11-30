@@ -2530,6 +2530,27 @@ static void equiv_runtime_phys_read_body_cov5a()
     check_diag_has(v, "uses address-of", "runtime phys read body text");
 }
 
+// Sad (white-box, forged value): a runtime phys write in an equiv body is
+// outside the fragment (covers the RuntimePhysWrite arm).
+static void equiv_runtime_phys_write_body_cov6c()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv runtime phys write body");
+    parser::RuntimePhysWriteExpr write;
+    write.op = "phys_write_u8";
+    write.addr = int_p("16");
+    write.value = int_p("1");
+    forge_return_value(program, "a", mk(std::move(write)));
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "uses address-of", "runtime phys write body text");
+}
+
 // Sad: a loop in an equiv body names the loop follow-up (covers the
 // While arm of the body screen).
 static void equiv_while_body_cov5a()
@@ -2944,6 +2965,7 @@ int main()
     cc3b::equiv_addr_of_body_cov5a();
     cc3b::equiv_phys_read_body_cov5a();
     cc3b::equiv_runtime_phys_read_body_cov5a();
+    cc3b::equiv_runtime_phys_write_body_cov6c();
     cc3b::equiv_while_body_cov5a();
     cc3b::equiv_if_body_cov5a();
     cc3b::equiv_index_call_body_cov5a();

@@ -2526,6 +2526,15 @@ target_link_libraries(curlee_coverage_r10_parser_lexer_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_coverage_r10_parser_lexer_tests)
 add_test(NAME curlee_coverage_r10_parser_lexer_tests COMMAND curlee_coverage_r10_parser_lexer_tests)
 
+add_executable(curlee_ast_walk_cov_tests
+  tests/ast_walk_cov_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_ast_walk_cov_tests PRIVATE include)
+target_link_libraries(curlee_ast_walk_cov_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_ast_walk_cov_tests)
+add_test(NAME curlee_ast_walk_cov_tests COMMAND curlee_ast_walk_cov_tests)
+
 add_executable(curlee_parser_cov3_tests
   tests/parser_cov3_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
