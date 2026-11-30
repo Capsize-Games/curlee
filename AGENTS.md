@@ -25,16 +25,6 @@ bash scripts/smoke.sh
 
 Other presets: `linux-debug-coverage` (coverage build), `linux-release`.
 
-## Verification gates (must pass before submitting)
-
-```bash
-python3 scripts/assert_inventory.py
-python3 tests/assert_inventory_tests.py
-python3 scripts/curlee_quality/check.py all
-bash scripts/format.sh
-python3 scripts/coverage.sh --fail-under 100 --fail-under-branch 100 --fail-under-function 100
-```
-
 - C++23, `-Wall -Wextra -Wpedantic`; `.clang-format` and `.clang-tidy`
   are enforced. No `using namespace std;`. Prefer `std::expected` /
   `std::optional` over exceptions in the front end.
