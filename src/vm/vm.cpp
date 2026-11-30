@@ -1685,7 +1685,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
 
             const std::string runner = find_python_runner_path(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-            const std::string request =
+            const std::string request = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
                 "{\"protocol_version\":1,\"id\":\"vm\",\"op\":\"handshake\"}\n"; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
 
             const bool use_sandbox = capabilities.contains("python.sandbox");

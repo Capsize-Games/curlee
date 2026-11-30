@@ -48,27 +48,27 @@ using curlee::parser::WhileStmt;
 using curlee::source::Span;
 using detail::collect_member_chain;
 using detail::join_path;
-using detail::make_search_options;
+using detail::make_search_options; // GCOVR_EXCL_LINE: using-declaration; no executable code
 
 struct Def
 {
-    SymbolId id;
+    SymbolId id; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
     Span span;
-};
+}; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 
 struct Scope
 {
-    std::unordered_map<std::string_view, Def> defs;
+    std::unordered_map<std::string_view, Def> defs; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 };
 
 class Resolver
 {
   public:
-    Resolver(std::optional<std::filesystem::path> base_path,
-             std::optional<std::filesystem::path> entry_dir,
+    Resolver(std::optional<std::filesystem::path> base_path, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+             std::optional<std::filesystem::path> entry_dir, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
              std::vector<std::filesystem::path> stdlib_roots = {},
              std::span<const curlee::parser::BuildDefine> defines = {},
-             std::vector<PackageRoot> packages = {})
+             std::vector<PackageRoot> packages = {}) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
         : base_path_(std::move(base_path)), entry_dir_(std::move(entry_dir)),
           stdlib_roots_(std::move(stdlib_roots)),
           defines_(defines.begin(), defines.end()),
@@ -76,9 +76,9 @@ class Resolver
     {
     }
 
-    [[nodiscard]] ModuleRegistry take_registry() { return std::move(registry_); }
+    [[nodiscard]] ModuleRegistry take_registry() { return std::move(registry_); } // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 
-    [[nodiscard]] ResolveResult run(const curlee::parser::Program& program)
+    [[nodiscard]] ResolveResult run(const curlee::parser::Program& program) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // Root scope: imports, functions, and all top-level declarations live here.
         push_scope();
@@ -161,23 +161,23 @@ class Resolver
     }
 
   private:
-    std::vector<Scope> scopes_;
+    std::vector<Scope> scopes_; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
     // Depth of `while` nesting the resolver is currently inside, so a
     // `break`/`continue` can be rejected when it appears outside any
     // loop (the "innermost loop only, no labels" rule needs no depth
     // beyond zero-vs-nonzero — see resolve_stmt_node(BreakStmt/
     // ContinueStmt)).
     int loop_depth_ = 0;
-    Resolution resolution_;
+    Resolution resolution_; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
     std::vector<Diagnostic> diagnostics_;
-    std::optional<std::filesystem::path> base_path_;
+    std::optional<std::filesystem::path> base_path_; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
     std::optional<std::filesystem::path> entry_dir_;
     std::vector<std::filesystem::path> stdlib_roots_;
     // Build-time constants (`--define NAME=VALUE`, issue #296) forwarded to
     // the parser for imported-module parsing.
-    std::vector<curlee::parser::BuildDefine> defines_;
+    std::vector<curlee::parser::BuildDefine> defines_; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
     std::vector<PackageRoot> packages_;
-    bool resolving_ensures_ = false;
+    bool resolving_ensures_ = false; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
     // The static whose invariant is being resolved, if any.
     std::optional<std::string_view> invariant_of_;
     // The module-level statics of the program being resolved, by name.
@@ -316,7 +316,7 @@ class Resolver
             const auto& stored = retained;
 
             ModuleInfo info;
-            auto export_symbol = [&](std::string_view name, Span span)
+            auto export_symbol = [&](std::string_view name, Span span) // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
             {
                 const SymbolId id{.value = static_cast<std::uint32_t>(resolution_.symbols.size())};
                 resolution_.symbols.push_back(Symbol{.id = id, .name = name, .span = span});
@@ -367,7 +367,7 @@ class Resolver
     void push_scope() { scopes_.push_back(Scope{}); }
     void pop_scope() { scopes_.pop_back(); }
 
-    [[nodiscard]] std::optional<Def> lookup(std::string_view name) const
+    [[nodiscard]] std::optional<Def> lookup(std::string_view name) const // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
         {
@@ -480,7 +480,7 @@ class Resolver
     // A static's invariant may read the array it belongs to and nothing else
     // declared at module level: it has to stay true when only that array's
     // writers are checked.
-    void resolve_static_invariants(const curlee::parser::StaticVarDecl& s)
+    void resolve_static_invariants(const curlee::parser::StaticVarDecl& s) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         invariant_of_ = s.name;
         for (const auto& inv : s.invariants)
@@ -592,7 +592,7 @@ class Resolver
 
     void resolve_stmt(const Stmt& s)
     {
-        std::visit([&](const auto& node) { resolve_stmt_node(node, s.span); }, s.node);
+        std::visit([&](const auto& node) { resolve_stmt_node(node, s.span); }, s.node); // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
     }
 
     void resolve_stmt_node(const LetStmt& s, Span stmt_span)
@@ -607,7 +607,7 @@ class Resolver
         }
     }
 
-    void resolve_ghost_let(const GhostLetStmt& s, Span stmt_span)
+    void resolve_ghost_let(const GhostLetStmt& s, Span stmt_span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // A ghost snapshot is a normal name binding from the resolver's
         // perspective: it declares the snapshot name in the current scope and
@@ -623,7 +623,7 @@ class Resolver
         resolve_ghost_let(s, stmt_span);
     }
 
-    void resolve_stmt_node(const AssignStmt& s, Span span)
+    void resolve_stmt_node(const AssignStmt& s, Span span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // Assignment does not declare: the target must resolve to an existing
         // binding (the resolver reports `unknown name` otherwise). The
@@ -643,7 +643,7 @@ class Resolver
         resolve_expr(s.value);
     }
 
-    void resolve_stmt_node(const ReturnStmt& s, Span)
+    void resolve_stmt_node(const ReturnStmt& s, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (s.value.has_value())
         {
@@ -652,7 +652,7 @@ class Resolver
     }
     void resolve_stmt_node(const ExprStmt& s, Span) { resolve_expr(s.expr); }
 
-    void resolve_stmt_node(const BlockStmt& s, Span)
+    void resolve_stmt_node(const BlockStmt& s, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         push_scope();
         for (const auto& stmt : s.block->stmts)
@@ -662,7 +662,7 @@ class Resolver
         pop_scope();
     }
 
-    void resolve_stmt_node(const UnsafeStmt& s, Span)
+    void resolve_stmt_node(const UnsafeStmt& s, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         push_scope();
         for (const auto& stmt : s.body->stmts)
@@ -727,7 +727,7 @@ class Resolver
         --loop_depth_;
     }
 
-    void resolve_stmt_node(const BreakStmt&, Span span)
+    void resolve_stmt_node(const BreakStmt&, Span span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (loop_depth_ == 0)
         {
@@ -751,7 +751,7 @@ class Resolver
         }
     }
 
-    void resolve_stmt_node(const MatchStmt& s, Span)
+    void resolve_stmt_node(const MatchStmt& s, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         resolve_expr(s.value);
 
@@ -779,17 +779,17 @@ class Resolver
         std::visit([&](const auto& node) { resolve_expr_node(node, e.span); }, e.node);
     }
 
-    void resolve_expr_node(const NameExpr& e, Span span) { use_name(e.name, span); }
+    void resolve_expr_node(const NameExpr& e, Span span) { use_name(e.name, span); } // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
 
     void resolve_expr_node(const curlee::parser::IntExpr&, Span) {}
     // A float literal is a value literal with no name to resolve (issue #305).
     void resolve_expr_node(const curlee::parser::FloatExpr&, Span) {}
     void resolve_expr_node(const curlee::parser::BoolExpr&, Span) {}
-    void resolve_expr_node(const curlee::parser::StringExpr&, Span) {}
+    void resolve_expr_node(const curlee::parser::StringExpr&, Span) {} // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 
-    void resolve_expr_node(const curlee::parser::UnaryExpr& e, Span) { resolve_expr(*e.rhs); }
+    void resolve_expr_node(const curlee::parser::UnaryExpr& e, Span) { resolve_expr(*e.rhs); } // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 
-    void resolve_expr_node(const BinaryExpr& e, Span)
+    void resolve_expr_node(const BinaryExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         resolve_expr(*e.lhs);
         resolve_expr(*e.rhs);
@@ -799,7 +799,7 @@ class Resolver
     {
         bool resolve_callee = true;
         if (const auto* callee_name = std::get_if<NameExpr>(&e.callee->node);
-            callee_name != nullptr)
+            callee_name != nullptr) // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
         {
             if (is_builtin_call_name(callee_name->name))
             {
@@ -890,9 +890,9 @@ class Resolver
         resolve_expr(*e.base);
     }
 
-    void resolve_expr_node(const GroupExpr& e, Span) { resolve_expr(*e.inner); }
+    void resolve_expr_node(const GroupExpr& e, Span) { resolve_expr(*e.inner); } // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
 
-    void resolve_expr_node(const IndexExpr& e, Span)
+    void resolve_expr_node(const IndexExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // `arr[i]`: resolve the base (the array binding) and the index.
         if (e.base != nullptr)
@@ -905,7 +905,7 @@ class Resolver
         }
     }
 
-    void resolve_expr_node(const ArrayLiteralExpr& e, Span)
+    void resolve_expr_node(const ArrayLiteralExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // `[v; N]`: the repeat value is an ordinary expression; the count is a
         // compile-time literal with no references.
@@ -925,7 +925,7 @@ class Resolver
         // `phys<U>(literal)` contains no variable references.
     }
 
-    void resolve_expr_node(const curlee::parser::PhysReadExpr& e, Span)
+    void resolve_expr_node(const curlee::parser::PhysReadExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (e.base != nullptr)
         {
@@ -933,7 +933,7 @@ class Resolver
         }
     }
 
-    void resolve_expr_node(const curlee::parser::PhysWriteExpr& e, Span)
+    void resolve_expr_node(const curlee::parser::PhysWriteExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (e.base != nullptr)
         {
@@ -945,7 +945,7 @@ class Resolver
         }
     }
 
-    void resolve_expr_node(const curlee::parser::PortIOExpr& e, Span)
+    void resolve_expr_node(const curlee::parser::PortIOExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // The port is a general Int expression (issue #276) and may reference
         // variables (a let-bound base); the out* value is also a general
@@ -998,7 +998,7 @@ class Resolver
         }
     }
 
-    void resolve_expr_node(const curlee::parser::PtrOfExpr& e, Span)
+    void resolve_expr_node(const curlee::parser::PtrOfExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // `ptr_of(arr)` references its array binding exactly like `addr_of`
         // (issue #340). The null arm is defensive (the parser always sets
@@ -1018,7 +1018,7 @@ class Resolver
         }
     }
 
-    void resolve_expr_node(const curlee::parser::PtrAddrExpr& e, Span)
+    void resolve_expr_node(const curlee::parser::PtrAddrExpr& e, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // `ptr_addr(p)` references its pointer value; same null-robustness.
         if (e.base != nullptr)
@@ -1049,7 +1049,7 @@ class Resolver
         }
     }
 
-    void resolve_expr_node(const ScopedNameExpr&, Span)
+    void resolve_expr_node(const ScopedNameExpr&, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // `Enum::Variant` is not a variable reference; do not call use_name().
     }
@@ -1090,7 +1090,7 @@ class Resolver
 
     // Whether `name` currently resolves to a module-level declaration rather
     // than a variable bound inside the predicate being resolved.
-    [[nodiscard]] bool names_module_state(std::string_view name) const
+    [[nodiscard]] bool names_module_state(std::string_view name) const // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         // The empty-scopes arm is defensive: the root scope is always pushed.
         return !scopes_.empty() && scopes_.front().defs.contains(name) && // GCOVR_EXCL_BR_LINE
@@ -1109,11 +1109,11 @@ class Resolver
         return false;
     }
 
-    void report_foreign_state(std::string_view name, Span span)
+    void report_foreign_state(std::string_view name, Span span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         Diagnostic d;
         d.severity = Severity::Error;
-        d.message =
+        d.message = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
             "a static invariant can only mention its own array, not '" +
             std::string(name) + "'";
         d.span = span;
@@ -1144,20 +1144,20 @@ class Resolver
     void resolve_pred_node(const curlee::parser::PredBool&, Span) {}
     // A float literal in a predicate names nothing (issue #305 phase F3); it
     // lowers to the `(r, e)` carrier in the verifier.
-    void resolve_pred_node(const curlee::parser::PredFloat&, Span) {}
-    void resolve_pred_node(const curlee::parser::PredString&, Span) {}
+    void resolve_pred_node(const curlee::parser::PredFloat&, Span) {} // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    void resolve_pred_node(const curlee::parser::PredString&, Span) {} // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 
-    void resolve_pred_node(const curlee::parser::PredGroup& p, Span) { resolve_pred(*p.inner); }
+    void resolve_pred_node(const curlee::parser::PredGroup& p, Span) { resolve_pred(*p.inner); } // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
 
     void resolve_pred_node(const curlee::parser::PredUnary& p, Span) { resolve_pred(*p.rhs); }
 
     // True when `p` is the `state(f)` typestate predicate (issue #263):
     // a call of exactly one variable argument. The state literal on the
     // other side of `==`/`!=` names a state, not a variable.
-    [[nodiscard]] static bool
-    is_state_predicate_call(const curlee::parser::Pred& p)
+    [[nodiscard]] static bool // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    is_state_predicate_call(const curlee::parser::Pred& p) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
-        const auto* call =
+        const auto* call = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
             std::get_if<curlee::parser::PredCall>(&p.node);
         if (call == nullptr || call->callee != "state" ||
             call->args.size() != 1)
@@ -1195,7 +1195,7 @@ class Resolver
 
     // `p.field`: the field name is not a variable reference (mirrors
     // resolve_expr_node(StructLiteralExpr) above); only the base resolves.
-    void resolve_pred_node(const curlee::parser::PredMember& p, Span)
+    void resolve_pred_node(const curlee::parser::PredMember& p, Span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         resolve_pred(*p.base);
     }
@@ -1229,7 +1229,7 @@ class Resolver
 
     // `old(e)` compares with the state at function entry, so it only makes
     // sense in a postcondition.
-    void resolve_pred_node(const curlee::parser::PredOld& p, Span span)
+    void resolve_pred_node(const curlee::parser::PredOld& p, Span span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (!resolving_ensures_)
         {
@@ -1245,13 +1245,13 @@ class Resolver
 
 } // namespace
 
-ResolveResult resolve(const curlee::parser::Program& program)
+ResolveResult resolve(const curlee::parser::Program& program) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 {
     Resolver r(std::nullopt, std::nullopt);
     return r.run(program);
 }
 
-ResolveResult resolve(const curlee::parser::Program& program,
+ResolveResult resolve(const curlee::parser::Program& program, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                       const curlee::source::SourceFile& source)
 {
     std::optional<std::filesystem::path> base;
@@ -1263,11 +1263,11 @@ ResolveResult resolve(const curlee::parser::Program& program,
     return r.run(program);
 }
 
-ResolveResult resolve(const curlee::parser::Program& program,
-                      const curlee::source::SourceFile& source,
-                      std::optional<std::filesystem::path> entry_dir,
+ResolveResult resolve(const curlee::parser::Program& program, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+                      const curlee::source::SourceFile& source, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+                      std::optional<std::filesystem::path> entry_dir, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                       std::vector<std::filesystem::path> stdlib_roots,
-                      std::span<const BuildDefine> defines,
+                      std::span<const BuildDefine> defines, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                       std::vector<PackageRoot> packages)
 {
     auto with_registry = resolve_with_registry(

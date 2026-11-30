@@ -4115,3 +4115,103 @@ target_link_libraries(curlee_coverage_gap_tests
   PRIVATE curlee_compiler_objects Z3::Z3)
 add_test(NAME curlee_coverage_gap_tests
   COMMAND curlee_coverage_gap_tests)
+
+# Coverage round D (small files): focused gap tests for token.h,
+# type.h, lexer.cpp, npy_reader.cpp, chunk_codec.cpp, bundle.cpp,
+# module_loader.cpp, ingest.cpp, resolver.cpp, parser_dumper_stmt.cpp
+# and vm.cpp. Header-only sweeps build standalone; the rest link the
+# shared compiler objects like the other recent coverage targets.
+add_executable(curlee_token_cov_tests
+  tests/token_cov_tests.cpp
+)
+target_include_directories(curlee_token_cov_tests PRIVATE include)
+curlee_add_build_info(curlee_token_cov_tests)
+add_test(NAME curlee_token_cov_tests COMMAND curlee_token_cov_tests)
+
+add_executable(curlee_types_extra_cov16_tests
+  tests/types_extra_cov16_tests.cpp
+)
+target_include_directories(curlee_types_extra_cov16_tests PRIVATE include)
+curlee_add_build_info(curlee_types_extra_cov16_tests)
+add_test(NAME curlee_types_extra_cov16_tests COMMAND curlee_types_extra_cov16_tests)
+
+add_executable(curlee_lexer_cov3_tests
+  tests/lexer_cov3_tests.cpp
+)
+target_include_directories(curlee_lexer_cov3_tests PRIVATE include)
+target_link_libraries(curlee_lexer_cov3_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_lexer_cov3_tests)
+add_test(NAME curlee_lexer_cov3_tests COMMAND curlee_lexer_cov3_tests)
+
+add_executable(curlee_npy_reader_cov3_tests
+  tests/npy_reader_cov3_tests.cpp
+)
+target_include_directories(curlee_npy_reader_cov3_tests PRIVATE include)
+target_link_libraries(curlee_npy_reader_cov3_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_npy_reader_cov3_tests)
+add_test(NAME curlee_npy_reader_cov3_tests COMMAND curlee_npy_reader_cov3_tests)
+
+add_executable(curlee_chunk_codec_cov2_tests
+  tests/chunk_codec_cov2_tests.cpp
+)
+target_include_directories(curlee_chunk_codec_cov2_tests PRIVATE include)
+target_link_libraries(curlee_chunk_codec_cov2_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_chunk_codec_cov2_tests)
+add_test(NAME curlee_chunk_codec_cov2_tests COMMAND curlee_chunk_codec_cov2_tests)
+
+add_executable(curlee_bundle_cov3_tests
+  tests/bundle_cov3_tests.cpp
+)
+target_include_directories(curlee_bundle_cov3_tests PRIVATE include)
+target_link_libraries(curlee_bundle_cov3_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_bundle_cov3_tests)
+add_test(NAME curlee_bundle_cov3_tests COMMAND curlee_bundle_cov3_tests)
+
+add_executable(curlee_module_loader_cov3_tests
+  tests/module_loader_cov3_tests.cpp
+)
+target_include_directories(curlee_module_loader_cov3_tests PRIVATE include)
+target_link_libraries(curlee_module_loader_cov3_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_module_loader_cov3_tests)
+add_test(NAME curlee_module_loader_cov3_tests COMMAND curlee_module_loader_cov3_tests)
+
+add_executable(curlee_ingest_cov3_tests
+  tests/ingest_cov3_tests.cpp
+)
+target_include_directories(curlee_ingest_cov3_tests PRIVATE include)
+target_link_libraries(curlee_ingest_cov3_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_ingest_cov3_tests)
+add_test(NAME curlee_ingest_cov3_tests COMMAND curlee_ingest_cov3_tests)
+
+add_executable(curlee_resolver_cov2_tests
+  tests/resolver_cov2_tests.cpp
+)
+target_include_directories(curlee_resolver_cov2_tests PRIVATE include)
+target_link_libraries(curlee_resolver_cov2_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_resolver_cov2_tests)
+add_test(NAME curlee_resolver_cov2_tests COMMAND curlee_resolver_cov2_tests)
+
+add_executable(curlee_dumper_stmt_cov2_tests
+  tests/dumper_stmt_cov2_tests.cpp
+)
+target_include_directories(curlee_dumper_stmt_cov2_tests PRIVATE include)
+target_link_libraries(curlee_dumper_stmt_cov2_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_dumper_stmt_cov2_tests)
+add_test(NAME curlee_dumper_stmt_cov2_tests COMMAND curlee_dumper_stmt_cov2_tests)
+
+add_executable(curlee_vm_cov7_tests
+  tests/vm_cov7_tests.cpp
+)
+target_include_directories(curlee_vm_cov7_tests PRIVATE include)
+target_link_libraries(curlee_vm_cov7_tests
+  PRIVATE curlee_compiler_objects Z3::Z3)
+curlee_add_build_info(curlee_vm_cov7_tests)
+add_test(NAME curlee_vm_cov7_tests COMMAND curlee_vm_cov7_tests)

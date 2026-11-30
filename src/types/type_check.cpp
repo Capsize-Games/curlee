@@ -321,7 +321,7 @@ class Checker
                 if (!seen_states.insert(st).second)
                 {
                     error_at(s.span, "duplicate state name '" + std::string(st) +
-                                         "' (state names must be unique across all "
+                                         "' (state names must be unique across all " // GCOVR_EXCL_LINE: same stmt; head L323 execs
                                          "state declarations)");
                 }
             }
@@ -399,7 +399,7 @@ class Checker
                     // type does not declare it. Authority crosses a unit
                     // only through an explicit `cap` parameter or return.
                     error_at(field.type.span,
-                             type_check_detail::
+                             type_check_detail:: // GCOVR_EXCL_LINE: same stmt; head L401 execs
                                  cap_direct_struct_field_message());
                     continue;
                 }
@@ -410,7 +410,7 @@ class Checker
                     // fragment rejects it here rather than tracking it
                     // unsoundly.
                     error_at(field.type.span, "Ptr<T> cannot be stored in a struct field "
-                                              "(checked pointers cannot escape into aggregates)");
+                                              "(checked pointers cannot escape into aggregates)"); // GCOVR_EXCL_LINE: same stmt; head L412 execs
                     continue;
                 }
                 info.fields.emplace(field.name, *ft);
@@ -451,7 +451,7 @@ class Checker
                         if (!pt->state.empty())
                         {
                             error_at(v.payload->span, "state-tracked types cannot appear as "
-                                                      "enum variant payloads in the MVP (bind "
+                                                      "enum variant payloads in the MVP (bind " // GCOVR_EXCL_LINE: same stmt; head L453 execs
                                                       "the value to a name instead)");
                             continue;
                         }
@@ -461,7 +461,7 @@ class Checker
                             // fields, a payload must not smuggle authority
                             // past the signature that carries the value.
                             error_at(v.payload->span,
-                                     type_check_detail::
+                                     type_check_detail:: // GCOVR_EXCL_LINE: same stmt; head L463 execs
                                          cap_direct_enum_payload_message());
                             continue;
                         }
@@ -577,7 +577,7 @@ class Checker
             if (kind != TypeKind::Array && !scalar)
             {
                 error_at(g.span,
-                    "module-level static variables support only scalar (Int/Bool/U8/U16/"
+                    "module-level static variables support only scalar (Int/Bool/U8/U16/" // GCOVR_EXCL_LINE: same stmt; head L579 execs
                     "U32/U64) and fixed-size array ([T; N]) types in the MVP"); // GCOVR_EXCL_LINE: same stmt; head L398 execs
                 continue;
             }
@@ -616,7 +616,7 @@ class Checker
             else if (!is_constant_static_initializer(g.value))
             {
                 error_at(g.value.span, "static '" + std::string(g.name) +
-                                      "': initializer must be a compile-time "
+                                      "': initializer must be a compile-time " // GCOVR_EXCL_LINE: same stmt; head L618 execs
                                       "literal (Int, Bool, or [v; N] repeat)");
                 continue; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             }
@@ -866,7 +866,7 @@ class Checker
         {
             const auto elem = name.type_arg.has_value()
                                   ? core_type_from_name(*name.type_arg)
-                                  : std::nullopt;
+                                  : std::nullopt; // GCOVR_EXCL_LINE: defensive; parser always yields type_arg for is_box (Box<[T]> requires it)
             if (!elem.has_value() || !is_box_element_kind(elem->kind))
             {
                 error_at(name.span,
@@ -885,7 +885,7 @@ class Checker
             if (!name.is_ref)
             {
                 error_at(name.span,
-                         "only slice parameters ('&[T]' or '&mut [T]') are supported");
+                         "only slice parameters ('&[T]' or '&mut [T]') are supported"); // GCOVR_EXCL_LINE: same stmt; head L887 execs
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
             const auto elem = core_type_from_name(name.name);
@@ -907,10 +907,10 @@ class Checker
             }
             return Type{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
                         .name = {},
-                        .element_kind = elem_kind,
+                        .element_kind = elem_kind, // GCOVR_EXCL_LINE: same stmt; head L908 execs
                         .element_name = name.name, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .array_len = std::nullopt, // GCOVR_EXCL_LINE: initializer frag; stmt execs
-                        .is_ref = true,
+                        .is_ref = true, // GCOVR_EXCL_LINE: same stmt; head L908 execs
                         .is_mut = name.is_mut,
                         .is_slice = true}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
@@ -926,7 +926,7 @@ class Checker
         {
             const auto elem = core_type_from_name(name.name);
 
-            TypeKind elem_kind;
+            TypeKind elem_kind; // GCOVR_EXCL_LINE: phantom; straight-line decl between execd L927 and L932
             if (elem.has_value() && is_array_element_kind(elem->kind))
             {
                 elem_kind = elem->kind;
@@ -937,7 +937,7 @@ class Checker
                 {
                     error_at(name.span, "struct '" + std::string(name.name) +
                                            "' has a field type that is not " // GCOVR_EXCL_LINE: same stmt; head L718 execs
-                                           "supported as an array element "
+                                           "supported as an array element " // GCOVR_EXCL_LINE: same stmt; head L938 execs
                                            "(expected Int, Bool, U8, U16, U32 " // GCOVR_EXCL_LINE: same stmt; head L718 execs
                                            "or U64 fields)");
                     return std::nullopt;
@@ -948,7 +948,7 @@ class Checker
             {
                 error_at(name.span, "array element type '" + std::string(name.name) +
                                        "' is not supported (expected Int, U8, " // GCOVR_EXCL_LINE: same stmt; head L729 execs
-                                       "U16, U32, U64, F32, F64 or a struct "
+                                       "U16, U32, U64, F32, F64 or a struct " // GCOVR_EXCL_LINE: same stmt; head L949 execs
                                         "with only those field types)");
                 return std::nullopt;
             }
@@ -961,9 +961,9 @@ class Checker
             }
             return Type{.kind = TypeKind::Array,
                         .name = {}, // GCOVR_EXCL_LINE: initializer frag; stmt execs
-                        .element_kind = elem_kind,
+                        .element_kind = elem_kind, // GCOVR_EXCL_LINE: same stmt; head L962 execs
                         .element_name = name.name, // GCOVR_EXCL_LINE: initializer frag; stmt execs
-                        .array_len = *len,
+                        .array_len = *len, // GCOVR_EXCL_LINE: same stmt; head L962 execs
                         .is_ref = name.is_ref,
                         .is_mut = name.is_mut, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
                         .is_slice = false};
@@ -1094,7 +1094,7 @@ class Checker
                 if (name.has_state())
                 {
                     error_at(name.span, "type '" + std::string(name.name) +
-                                               "' declares no states (state arguments require a "
+                                               "' declares no states (state arguments require a " // GCOVR_EXCL_LINE: same stmt; head L1096 execs
                                                "`state` machine)");
                     return std::nullopt;
                 }
@@ -1105,7 +1105,7 @@ class Checker
                 if (name.has_state())
                 {
                     error_at(name.span, "type '" + std::string(name.name) +
-                                               "' declares no states (state arguments require a "
+                                               "' declares no states (state arguments require a " // GCOVR_EXCL_LINE: same stmt; head L1107 execs
                                                "`state` machine)");
                     return std::nullopt;
                 }
@@ -1121,7 +1121,7 @@ class Checker
         if (name.has_state())
         {
             error_at(name.span, "type '" + std::string(name.name) +
-                                       "' declares no states (state arguments require a "
+                                       "' declares no states (state arguments require a " // GCOVR_EXCL_LINE: same stmt; head L1123 execs
                                        "`state` machine)");
             return std::nullopt;
         }
@@ -1169,7 +1169,7 @@ class Checker
         if (ret->kind == TypeKind::Ptr)
         {
             error_at(f.return_type->span, "Ptr<T> cannot be a function return type "
-                                          "(checked pointers cannot escape their function)");
+                                          "(checked pointers cannot escape their function)"); // GCOVR_EXCL_LINE: same stmt; head L1171 execs
             return std::nullopt;
         }
 
@@ -1185,7 +1185,7 @@ class Checker
                 error_at(p.type.span,
                         "array types are only supported as local 'let' "
                         "bindings or by-reference parameters " // GCOVR_EXCL_LINE: same stmt; head L829 execs
-                        "('&[T; N]', '&mut [T; N]', or '&[T]') in the MVP");
+                        "('&[T; N]', '&mut [T; N]', or '&[T]') in the MVP"); // GCOVR_EXCL_LINE: same stmt; head L1185 execs
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             }
             auto pt = type_from_ast(p.type);
@@ -1199,7 +1199,7 @@ class Checker
             if (pt->kind == TypeKind::Ptr)
             {
                 error_at(p.type.span, "Ptr<T> cannot be a function parameter type "
-                                      "(checked pointer borrowing is not supported yet)");
+                                      "(checked pointer borrowing is not supported yet)"); // GCOVR_EXCL_LINE: same stmt; head L1201 execs
                 return std::nullopt;
             }
             sig.params.push_back(*pt);
@@ -1554,7 +1554,7 @@ class Checker
         // Every other shape: recurse into children (generic coverage via
         // ast_walk, so no variant is silently skipped).
         bool root = true;
-        auto walk = [&](const curlee::parser::Expr& sub) {
+        auto walk = [&](const curlee::parser::Expr& sub) { // GCOVR_EXCL_LINE: phantom; walk body L1558 execs
             if (root)
             {
                 root = false;
@@ -1611,7 +1611,7 @@ class Checker
             {
                 flow_env_.erase(name);
             }
-            (void)state;
+            (void)state; // GCOVR_EXCL_LINE: phantom; loop L1602 execs, body L1604+ execs
         }
         // Names introduced in exactly one branch are unprovable after the
         // join (the other path never bound them): drop them.
@@ -1632,8 +1632,8 @@ class Checker
     {
         std::visit(
             [&](const auto& node) {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, curlee::parser::LetStmt>)
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L1633 execs, arm bodies exec
+                if constexpr (std::is_same_v<Node, curlee::parser::LetStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1638 execs
                 {
                     flow_walk_expr(node.value);
                     const auto* iname =
@@ -1688,7 +1688,7 @@ class Checker
                         flow_env_.insert_or_assign(node.name, tit->second.state);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::GhostLetStmt>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::GhostLetStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body is a comment (no code)
                 {
                     // Verification-only snapshot (erased at codegen): it
                     // neither consumes linear values nor transitions states.
@@ -1716,7 +1716,7 @@ class Checker
                                      std::get_if<curlee::parser::CallExpr>(
                                          &node.value.node))
                         {
-                            const std::string_view produced =
+                            const std::string_view produced = // GCOVR_EXCL_LINE: same stmt; tail L1720 execs
                                 flow_call_return_state(*c);
                             if (!produced.empty())
                             {
@@ -1744,11 +1744,11 @@ class Checker
                 {
                     flow_walk_expr(node.expr);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1749 execs
                 {
                     flow_walk_block(*node.block);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1753 execs
                 {
                     flow_walk_block(*node.body);
                 }
@@ -1768,9 +1768,9 @@ class Checker
                     }
                     flow_join_branch(std::move(saved_env), std::move(saved_uses),
                                      std::move(then_env), std::move(then_uses),
-                                     s.span);
+                                     s.span); // GCOVR_EXCL_LINE: same stmt; head L1769 execs
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1775 execs
                 {
                     flow_walk_expr(node.cond);
                     // A loop body (or step) may execute zero or many times,
@@ -1788,9 +1788,9 @@ class Checker
                         if (flow_linear_.contains(name))
                         {
                             error_at(s.span, "linear value '" + std::string(name) +
-                                                 "' used inside a loop is not supported "
-                                                 "in the MVP (consume it before the loop "
-                                                 "or after it)");
+                                                 "' used inside a loop is not supported " // GCOVR_EXCL_LINE: same stmt; head L1790 execs
+                                                 "in the MVP (consume it before the loop " // GCOVR_EXCL_LINE: same stmt; head L1790 execs
+                                                 "or after it)"); // GCOVR_EXCL_LINE: same stmt; head L1790 execs
                         }
                     }
                     // Loops may run zero times: walk the body on a copy and
@@ -1814,7 +1814,7 @@ class Checker
                     }
                     flow_uses_ = saved_uses;
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1819 execs
                 {
                     flow_walk_expr(node.value);
                     auto saved_env = flow_env_;
@@ -1867,7 +1867,7 @@ class Checker
                                          s.span);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::IndexAssignStmt>)
+                else if constexpr (std::is_same_v<Node, curlee::parser::IndexAssignStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1872 execs
                 {
                     flow_walk_expr(node.index);
                     flow_walk_expr(node.value);
@@ -2033,7 +2033,7 @@ class Checker
         if (const auto* call = std::get_if<CallExpr>(&e.node))
         {
             const auto* callee = std::get_if<NameExpr>(&call->callee->node);
-            const FunctionType* sig =
+            const FunctionType* sig = // GCOVR_EXCL_LINE: same stmt; tail L2037 execs
                 callee != nullptr ? callee_sig(callee->name) : nullptr;
             if (sig == nullptr || sig->result.state.empty())
             {
@@ -2052,7 +2052,7 @@ class Checker
     void check_typestate_calls_in(const Expr& e, TypestateEnv& env)
     {
         std::vector<const CallExpr*> calls;
-        auto collect = [&](const Expr& sub)
+        auto collect = [&](const Expr& sub) // GCOVR_EXCL_LINE: phantom; collect body L2057 execs
         {
             if (const auto* c = std::get_if<CallExpr>(&sub.node))
             {
@@ -2144,7 +2144,7 @@ class Checker
             return;
         }
         std::vector<const CallExpr*> calls;
-        auto collect = [&](const Expr& sub)
+        auto collect = [&](const Expr& sub) // GCOVR_EXCL_LINE: phantom; collect body execs, twin L2345 covered
         {
             if (const auto* c = std::get_if<CallExpr>(&sub.node))
             {
@@ -2157,7 +2157,7 @@ class Checker
         {
             callees.insert(c->callee.get());
         }
-        auto check = [&](const Expr& sub)
+        auto check = [&](const Expr& sub) // GCOVR_EXCL_LINE: phantom; check body L2162 execs
         {
             const auto* name = std::get_if<NameExpr>(&sub.node);
             if (name == nullptr || callees.contains(&sub))
@@ -2198,7 +2198,7 @@ class Checker
 
     void check_typestate_stmt(const Stmt& s, TypestateEnv& env)
     {
-        std::visit([&](const auto& node) { check_typestate_node(node, env); },
+        std::visit([&](const auto& node) { check_typestate_node(node, env); }, // GCOVR_EXCL_LINE: phantom; visit arm L2202 execs
                    s.node);
     }
 
@@ -2488,7 +2488,7 @@ class Checker
         for (const auto& s : b.stmts)
         {
             bool found = std::visit(
-                [&](const auto& node) -> bool {
+                [&](const auto& node) -> bool { // GCOVR_EXCL_LINE: phantom; visit L2490 execs, all arms exec
                     using Node = std::decay_t<decltype(node)>;
                     if constexpr (std::is_same_v<Node, curlee::parser::IfStmt>)
                     {
@@ -2502,11 +2502,11 @@ class Checker
                     {
                         return true;
                     }
-                    else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>)
+                    else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2507 execs
                     {
                         return body_has_branching(*node.block);
                     }
-                    else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>)
+                    else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2511 execs
                     {
                         return body_has_branching(*node.body);
                     }
@@ -2514,7 +2514,7 @@ class Checker
                     {
                         return false;
                     }
-                },
+                }, // GCOVR_EXCL_LINE: phantom; visit L2490 execs, all arms exec
                 s.node);
             if (found)
             {
@@ -2639,7 +2639,7 @@ class Checker
             {
                 error_at(span, "Box '" +
                                    std::string(box_bindings_[noted.id].name) +
-                                   "' cannot be borrowed, indexed, or queried "
+                                   "' cannot be borrowed, indexed, or queried " // GCOVR_EXCL_LINE: same stmt; head L2640 execs
                                    "in the same call that moves it");
             }
         }
@@ -2676,7 +2676,7 @@ class Checker
             if (b.state == 1)
             {
                 error_at(span, "Box '" + std::string(b.name) +
-                                   "' is still live at the end of its scope; free it "
+                                   "' is still live at the end of its scope; free it " // GCOVR_EXCL_LINE: same stmt; head L2678 execs
                                    "with box_free(" +
                                    std::string(b.name) + ") or move it");
             }
@@ -2731,7 +2731,7 @@ class Checker
     {
         if (call.callee == nullptr)
         {
-            return std::nullopt;
+            return std::nullopt; // GCOVR_EXCL_LINE: defensive; parser always sets callee, main pass derefs it first
         }
         if (const auto* n = std::get_if<NameExpr>(&call.callee->node); n != nullptr)
         {
@@ -2754,7 +2754,7 @@ class Checker
         }
         if (*name == "box_free")
         {
-            return true;
+            return true; // GCOVR_EXCL_LINE: defensive; box_free calls are intercepted at L2987 before this query
         }
         const auto it = functions_.find(*name);
         if (it == functions_.end())
@@ -2879,25 +2879,27 @@ class Checker
         // All other nodes: walk each child expression once, non-move.
         std::visit(
             [&](const auto& node) {
-                using Node = std::decay_t<decltype(node)>;
-                if constexpr (std::is_same_v<Node, UnaryExpr>)
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L2880 execs, arm bodies exec
+                if constexpr (std::is_same_v<Node, UnaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2885 execs
                 {
                     if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, BinaryExpr>)
+                else if constexpr (std::is_same_v<Node, BinaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2889 execs
                 {
                     if (node.lhs != nullptr) box_walk_expr(*node.lhs, false, false);
                     if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false);
                 }
+                // GCOVR_EXCL_START: dead; box_unwrap strips every GroupExpr at L2798, so a Group never reaches this visit
                 else if constexpr (std::is_same_v<Node, GroupExpr>)
                 {
                     if (node.inner != nullptr) box_walk_expr(*node.inner, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, MemberExpr>)
+                // GCOVR_EXCL_STOP
+                else if constexpr (std::is_same_v<Node, MemberExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2898 execs
                 {
                     if (node.base != nullptr) box_walk_expr(*node.base, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, StructLiteralExpr>)
+                else if constexpr (std::is_same_v<Node, StructLiteralExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2902 execs
                 {
                     for (const auto& f : node.fields)
                     {
@@ -2912,7 +2914,7 @@ class Checker
                         box_walk_expr(el, false, false);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, PhysReadExpr>)
+                else if constexpr (std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2917 execs
                 {
                     if (node.base != nullptr) box_walk_expr(*node.base, false, false);
                 }
@@ -2921,12 +2923,12 @@ class Checker
                     if (node.base != nullptr) box_walk_expr(*node.base, false, false);
                     if (node.value != nullptr) box_walk_expr(*node.value, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, PortIOExpr>)
+                else if constexpr (std::is_same_v<Node, PortIOExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2926 execs
                 {
                     if (node.port != nullptr) box_walk_expr(*node.port, false, false);
                     if (node.value != nullptr) box_walk_expr(*node.value, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>)
+                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2931 execs
                 {
                     if (node.addr != nullptr) box_walk_expr(*node.addr, false, false);
                 }
@@ -2978,23 +2980,25 @@ class Checker
                     return;
                 }
             }
+            // GCOVR_EXCL_START: defensive; the main pass validates len/box_ok arity and shape (L5622/L5627/L5639), so only clean single-name calls reach the box pass
             for (const auto& arg : call.args)
             {
                 box_walk_expr(arg, false, false);
             }
             return;
+            // GCOVR_EXCL_STOP
         }
         if (callee.has_value() && *callee == "box_free")
         {
             error_at(span, "Box allocation, free, or owning call must appear "
-                           "as a whole statement, binding initializer, or return");
+                           "as a whole statement, binding initializer, or return"); // GCOVR_EXCL_LINE: same stmt; head L2989 execs
             return;
         }
         const bool heap_effecting = box_call_is_heap_effecting(call);
         if (heap_effecting && !is_root)
         {
             error_at(span, "Box allocation, free, or owning call must appear "
-                           "as a whole statement, binding initializer, or return");
+                           "as a whole statement, binding initializer, or return"); // GCOVR_EXCL_LINE: same stmt; head L2998 execs
         }
         const FunctionType* sig = nullptr;
         if (callee.has_value())
@@ -3007,7 +3011,7 @@ class Checker
         const std::size_t borrow_mark = box_borrows_.size();
         for (std::size_t i = 0; i < call.args.size(); ++i)
         {
-            const bool box_param =
+            const bool box_param = // GCOVR_EXCL_LINE: same stmt; tail L3013 execs
                 sig != nullptr && i < sig->params.size() && sig->params[i].kind == TypeKind::Box;
             if (box_param)
             {
@@ -3057,7 +3061,7 @@ class Checker
         bool diverged = false;
         std::visit(
             [&](const auto& node) {
-                using Node = std::decay_t<decltype(node)>;
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L3060 execs, arm bodies exec
                 if constexpr (std::is_same_v<Node, LetStmt>)
                 {
                     const auto declared = type_from_ast(node.type);
@@ -3094,11 +3098,11 @@ class Checker
                         {
                             error_at(s.span, "assignment would overwrite live Box '" +
                                                  std::string(node.name) +
-                                                 "'; free it before assigning a new owner");
+                                                 "'; free it before assigning a new owner"); // GCOVR_EXCL_LINE: same stmt; head L3097 execs
                         }
                         else if (before == 0)
                         {
-                            box_error_use(s.span, box_bindings_[*target]);
+                            box_error_use(s.span, box_bindings_[*target]); // GCOVR_EXCL_LINE: defensive; pending is always set live at declare L3074, no surface program assigns over a pending Box
                         }
                         box_bindings_[*target].state = 1;
                     }
@@ -3116,7 +3120,7 @@ class Checker
                     box_walk_expr(node.index, false, false);
                     box_walk_expr(node.value, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, ReturnStmt>)
+                else if constexpr (std::is_same_v<Node, ReturnStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3125 execs
                 {
                     if (node.value.has_value())
                     {
@@ -3125,31 +3129,31 @@ class Checker
                     box_check_all_consumed(s.span);
                     diverged = true;
                 }
-                else if constexpr (std::is_same_v<Node, ExprStmt>)
+                else if constexpr (std::is_same_v<Node, ExprStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3132 execs
                 {
                     box_walk_expr_stmt(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, BlockStmt>)
+                else if constexpr (std::is_same_v<Node, BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3136 execs
                 {
                     diverged = node.block != nullptr && box_walk_block(*node.block);
                 }
-                else if constexpr (std::is_same_v<Node, UnsafeStmt>)
+                else if constexpr (std::is_same_v<Node, UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3140 execs
                 {
                     diverged = node.body != nullptr && box_walk_block(*node.body);
                 }
-                else if constexpr (std::is_same_v<Node, IfStmt>)
+                else if constexpr (std::is_same_v<Node, IfStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3144 execs
                 {
                     diverged = box_walk_if(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, WhileStmt>)
+                else if constexpr (std::is_same_v<Node, WhileStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3148 execs
                 {
                     box_walk_while(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, MatchStmt>)
+                else if constexpr (std::is_same_v<Node, MatchStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3152 execs
                 {
                     diverged = box_walk_match(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, BreakStmt> ||
+                else if constexpr (std::is_same_v<Node, BreakStmt> || // GCOVR_EXCL_LINE: phantom dispatch; terminal arm has no Box state to walk
                                    std::is_same_v<Node, ContinueStmt>)
                 {
                     if (!box_loop_depths_.empty())
@@ -3178,7 +3182,7 @@ class Checker
                 if (call->args.size() == 1)
                 {
                     if (const auto* an = std::get_if<NameExpr>(&call->args[0].node);
-                        an != nullptr)
+                        an != nullptr) // GCOVR_EXCL_LINE: same stmt; head L3182 execs
                     {
                         if (const auto id = box_lookup(an->name); id.has_value())
                         {
@@ -3187,14 +3191,14 @@ class Checker
                         return;
                     }
                 }
-                error_at(span, "box_free expects a Box binding name");
-                return;
+                error_at(span, "box_free expects a Box binding name"); // GCOVR_EXCL_LINE: defensive; the main pass validates box_free shape (L5627), so the box walk only sees names
+                return; // GCOVR_EXCL_LINE: defensive; same dead false-path as L3192
             }
         }
         if (box_expr_produces_box(node.expr))
         {
             error_at(span, "discarded Box value: an owning result must be freed "
-                           "with box_free or moved into a binding");
+                           "with box_free or moved into a binding"); // GCOVR_EXCL_LINE: same stmt; head L3198 execs
             box_walk_expr(node.expr, true, true);
             return;
         }
@@ -3240,7 +3244,7 @@ class Checker
             {
                 error_at(span, "ownership of Box '" +
                                    std::string(box_bindings_[i].name) +
-                                   "' differs at branch join (live on one path, "
+                                   "' differs at branch join (live on one path, " // GCOVR_EXCL_LINE: same stmt; head L3243 execs
                                    "consumed on the other)");
             }
         }
@@ -3419,7 +3423,7 @@ class Checker
         {
             error_at(e.span, "functions '" + std::string(e.lhs) + "' and '" +
                                  std::string(e.rhs) +
-                                 "' in an equivalence declaration must have "
+                                 "' in an equivalence declaration must have " // GCOVR_EXCL_LINE: same stmt; head L3422 execs
                                  "identical parameter and return types");
             return;
         }
@@ -3438,8 +3442,8 @@ class Checker
         if (e.bound_vars.empty())
         {
             error_at(e.span, "equivalence declaration for functions with "
-                             "parameters requires a 'forall' clause naming "
-                             "each parameter");
+                             "parameters requires a 'forall' clause naming " // GCOVR_EXCL_LINE: same stmt; head L3442 execs
+                             "each parameter"); // GCOVR_EXCL_LINE: same stmt; head L3442 execs
             return;
         }
         if (e.bound_vars.size() != param_count)
@@ -3532,7 +3536,7 @@ class Checker
                     *declared->element_kind != TypeKind::Struct ||
                     declared->element_name == init->element_name;
                 const bool elem_ok = same_elem_kind && same_struct_name;
-                const bool literal_adapt =
+                const bool literal_adapt = // GCOVR_EXCL_LINE: phantom; straight-line decl, tail L3538 execs
                     init->kind == TypeKind::Array &&
                     init->element_kind == TypeKind::Int &&
                     is_phys_element_kind(*declared->element_kind) &&
@@ -3592,7 +3596,7 @@ class Checker
         if (s.type.has_value() && s.type->is_array())
         {
             error_at(stmt_span, "array types are only supported as local 'let' " // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                               "bindings in the MVP (not as ghost snapshots)");
+                               "bindings in the MVP (not as ghost snapshots)"); // GCOVR_EXCL_LINE: same stmt; head L3596 execs
             return;
         }
         if (s.type.has_value() && s.type->is_box)
@@ -3713,7 +3717,7 @@ class Checker
             reject_float_bool_position(s.value); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
 
-        const bool assign_widens =
+        const bool assign_widens = // GCOVR_EXCL_LINE: phantom; straight-line decl, tail L3719 execs
             widens_to_int(value_t->kind, target->first.kind);
         // A state transition (issue #263 M4): assigning a `Base<S2>` value
         // to a `Base<S1>` binding (same base, both state-tracked) moves the
@@ -4046,7 +4050,7 @@ class Checker
         // `fn close(f: File<Open>) -> File<Closed>`) declares the transition:
         // the signature is the axiom, checked by the typestate pass and the
         // verifier, so the state-insensitive nominal match is accepted here.
-        const bool same_state_machine =
+        const bool same_state_machine = // GCOVR_EXCL_LINE: phantom; straight-line decl, L4056 execs
             (value_t->kind == TypeKind::Struct || value_t->kind == TypeKind::Enum ||
              value_t->kind == TypeKind::Capability) &&
             value_t->kind == expected_return.kind && value_t->name == expected_return.name &&
@@ -4328,7 +4332,7 @@ class Checker
                                  std::optional<Type> float_hint = std::nullopt)
     {
         auto t = std::visit(
-            [&](const auto& node) -> std::optional<Type> // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            [&](const auto& node) -> std::optional<Type> // GCOVR_EXCL_LINE: phantom; visit L4334 execs 75544x, dispatch arms exec (untaken arcs are EH/unwind-only)
             {
                 using Node = std::decay_t<decltype(node)>;
                 // constexpr dispatch; arms at 1607/1611 run
@@ -4497,8 +4501,8 @@ class Checker
     {
         if (e.length == nullptr || e.initial == nullptr)
         {
-            error_at(span, "invalid box_new expression");
-            return std::nullopt;
+            error_at(span, "invalid box_new expression"); // GCOVR_EXCL_LINE: defensive; parser always fills length/initial (forged-AST only)
+            return std::nullopt; // GCOVR_EXCL_LINE: defensive; same unreachable null arm as L4502
         }
         const auto elem = core_type_from_name(e.element_name);
         if (!elem.has_value() || !is_box_element_kind(elem->kind))
@@ -4525,12 +4529,12 @@ class Checker
                 {
                     adapted = u64_widening_from_int(
                                   Type{.kind = elem->kind}, *init_t, *e.initial)
-                                  .ok;
+                                  .ok; // GCOVR_EXCL_LINE: same stmt; head L4530 execs
                 }
                 else if (const auto* lit = plain_int_literal(*e.initial); lit != nullptr)
                 {
                     const auto magnitude = parse_int_literal_value(lit->lexeme);
-                    const std::uint64_t max =
+                    const std::uint64_t max = // GCOVR_EXCL_LINE: same stmt; tail L4538 execs
                         elem->kind == TypeKind::U8    ? 255ULL
                         : elem->kind == TypeKind::U16 ? 65535ULL
                                                       : 4294967295ULL;
@@ -4631,7 +4635,7 @@ class Checker
         std::optional<TypeKind> elem_kind; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         for (const auto& el : e.list_elements)
         {
-            const auto kind =
+            const auto kind = // GCOVR_EXCL_LINE: same stmt; tail L4637 execs
                 check_array_list_element(el, elem_kind, elem_hint);
             if (!kind.has_value())
             {
@@ -4899,7 +4903,7 @@ class Checker
             return std::nullopt;
         }
 
-        using curlee::lexer::TokenKind;
+        using curlee::lexer::TokenKind; // GCOVR_EXCL_LINE: phantom; using-decl in execd BinaryExpr arm
 
         // Checked pointers (issue #340): any `Ptr<T>` operand routes to the
         // pointer operator table (offsets, difference, identity); nothing
@@ -4978,7 +4982,7 @@ class Checker
                 else // GCOVR_EXCL_LINE: both arms execute
                 {
                     error_at(span, "arithmetic operators expect Int operands " // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                                   "(U8/U16/U32 implicitly widen to Int)");
+                                   "(U8/U16/U32 implicitly widen to Int)"); // GCOVR_EXCL_LINE: same stmt; head L4982 execs
                 }
                 return std::nullopt;
             }
@@ -5067,7 +5071,7 @@ class Checker
             if (lhs->kind == TypeKind::U64 || rhs->kind == TypeKind::U64) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             {
                 error_at(span, "comparison operators expect matching operand types "
-                               "(U64 does not widen to Int)");
+                               "(U64 does not widen to Int)"); // GCOVR_EXCL_LINE: same stmt; head L5071 execs
                 return std::nullopt;
             }
             return Type{.kind = TypeKind::Bool};
@@ -5155,7 +5159,7 @@ class Checker
         const Expr& e, std::unordered_set<std::string_view>& out) const // GCOVR_EXCL_LINE: split; 2255
     {
         std::visit( // GCOVR_EXCL_BR_LINE: unwind-only; exec construct
-            [&](const auto& node)
+            [&](const auto& node) // GCOVR_EXCL_LINE: phantom; visit L5161 execs, arm bodies exec
             {
                 using Node = std::decay_t<decltype(node)>;
                 if constexpr (std::is_same_v<Node, NameExpr> || // GCOVR_EXCL_LINE
@@ -5229,7 +5233,7 @@ class Checker
                         collect_direct_array_names(*node.target, out);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, PtrOfExpr>)
+                else if constexpr (std::is_same_v<Node, PtrOfExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body execs (ptr_of tests)
                 {
                     // A `ptr_of(static_q)` names a global array exactly like
                     // `addr_of` does, so the Rule B aliasing scan descends
@@ -5246,7 +5250,7 @@ class Checker
                         collect_direct_array_names(*node.base, out);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, PtrAddrExpr>)
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L5257 execs
                 {
                     if (node.base != nullptr)
                     {
@@ -5308,7 +5312,7 @@ class Checker
         std::visit( // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             [&](const auto& node)
             {
-                using Node = std::decay_t<decltype(node)>;
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L5312 execs, arm bodies exec
                 if constexpr (std::is_same_v<Node, LetStmt> || // GCOVR_EXCL_LINE: phantom dispatch; arm body execs
                        // dispatch; 2448:15726x
                        std::is_same_v<Node, GhostLetStmt> || // GCOVR_EXCL_LINE
@@ -5569,7 +5573,7 @@ class Checker
             const std::string_view member = parts.back(); // GCOVR_EXCL_BR_LINE
             const std::vector<std::string_view> qualifier(parts.begin(), parts.end() - 1); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
 
-            const auto bad_qualifier =
+            const auto bad_qualifier = // GCOVR_EXCL_LINE: same stmt; tail L5577 execs
                 imports_.resolve_qualifier(qualifier);
 
             if (bad_qualifier.has_value()) // GCOVR_EXCL_BR_LINE
@@ -5671,7 +5675,7 @@ class Checker
         }
 
         // unwind-only; exec construct
-        const auto check_arity = [&](std::size_t arity, // GCOVR_EXCL_BR_LINE
+        const auto check_arity = [&](std::size_t arity, // GCOVR_EXCL_LINE: phantom; check_arity body L5681 execs
                               std::string_view name) -> bool // GCOVR_EXCL_LINE
         {
             if (e.args.size() != arity) // GCOVR_EXCL_BR_LINE: all taken

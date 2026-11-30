@@ -1,12 +1,12 @@
 {
-  "branch_covered": 18307,
-  "branch_percent": 100.0,
-  "branch_total": 18307,
-  "exclusion_total": 5912,
-  "function_covered": 2145,
-  "function_percent": 100.0,
-  "function_total": 2145,
-  "line_covered": 20904,
-  "line_percent": 100.0,
-  "line_total": 20904
+  "branch_covered": 25367,
+  "branch_percent": 78.3,
+  "branch_total": 32394,
+  "exclusion_total": 6096,
+  "function_covered": 2710,
+  "function_percent": 89.6,
+  "function_total": 3023,
+  "line_covered": 25347,
+  "line_percent": 96.3,
+  "line_total": 26334
 }

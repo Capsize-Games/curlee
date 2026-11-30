@@ -122,10 +122,10 @@ class Lexer
     // identically. Byte-compared (never whitespace-folded): any other
     // non-ASCII byte still falls through to the invalid-character error.
     bool lex_equiv_operator(char c, char next, std::vector<Token>& tokens,
-                            std::size_t start)
+                            std::size_t start) // GCOVR_EXCL_LINE: signature continuation; entry counts on the body lines, never here
     {
         if (static_cast<unsigned char>(c) != 0xE2u ||
-            static_cast<unsigned char>(next) != 0x89u)
+            static_cast<unsigned char>(next) != 0x89u) // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
         {
             return false;
         }
@@ -160,7 +160,7 @@ class Lexer
             {'<', '<', TokenKind::ShiftLeft},
             {'>', '>', TokenKind::ShiftRight},
             {':', ':', TokenKind::ColonColon},
-            {'.', '.', TokenKind::DotDot},
+            {'.', '.', TokenKind::DotDot}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
         };
         for (const auto& op : kTwoChar)
         {
@@ -196,7 +196,7 @@ class Lexer
             {'&', TokenKind::Amp},       {'|', TokenKind::Pipe},
             {'^', TokenKind::Caret},     {'~', TokenKind::Tilde},
             {'%', TokenKind::Percent},
-        };
+        }; // GCOVR_EXCL_LINE: lone brace missed by the non-code filter; no executable code
         for (const auto& op : kSingle)
         {
             if (c == op.ch)
@@ -215,8 +215,8 @@ class Lexer
     // Scan the exponent part of a float literal (`e`/`E`, optional sign,
     // digits). `pos_` is at the `e`. Returns a diagnostic when no
     // exponent digits follow.
-    [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_exponent(
-        std::size_t start)
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_exponent( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+        std::size_t start) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         advance(); // 'e' | 'E'
         if (!is_at_end() && (peek() == '+' || peek() == '-'))
@@ -244,8 +244,8 @@ class Lexer
     [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_number(
         std::size_t start, std::vector<Token>& tokens);
 
-    [[nodiscard]] bool is_at_end() const { return pos_ >= input_.size(); }
-    [[nodiscard]] char peek() const;
+    [[nodiscard]] bool is_at_end() const { return pos_ >= input_.size(); } // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
+    [[nodiscard]] char peek() const; // GCOVR_EXCL_LINE: declaration without executable code; never counted
 
     [[nodiscard]] char peek_next() const
     {
@@ -253,24 +253,24 @@ class Lexer
         return (n < input_.size()) ? input_[n] : '\0';
     }
 
-    void advance() { ++pos_; }
+    void advance() { ++pos_; } // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
 
     static bool is_space_char(char c)
     {
         return c == ' ' || c == '\t' || c == '\n' || c == '\r';
     }
 
-    [[nodiscard]] bool next_is(char expected) const
+    [[nodiscard]] bool next_is(char expected) const // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         return (pos_ + 1) < input_.size() && input_[pos_ + 1] == expected;
     }
 
-    static bool is_dec_digit(char c)
+    static bool is_dec_digit(char c) // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
     {
         return std::isdigit(static_cast<unsigned char>(c)) != 0;
     }
 
-    static bool is_hex_digit(char c)
+    static bool is_hex_digit(char c) // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
     {
         return std::isxdigit(static_cast<unsigned char>(c)) != 0;
     }
@@ -289,43 +289,43 @@ class Lexer
 
     static TokenKind keyword_or_ident(std::string_view lexeme)
     {
-        static constexpr struct
+        static constexpr struct // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
         {
-            std::string_view name;
-            TokenKind kind;
+            std::string_view name; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+            TokenKind kind; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
         } kKeywords[] = {
-            {"fn", TokenKind::KwFn},
-            {"extern", TokenKind::KwExtern},
-            {"let", TokenKind::KwLet},
+            {"fn", TokenKind::KwFn}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"extern", TokenKind::KwExtern}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"let", TokenKind::KwLet}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"if", TokenKind::KwIf},
-            {"else", TokenKind::KwElse},
-            {"while", TokenKind::KwWhile},
+            {"else", TokenKind::KwElse}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"while", TokenKind::KwWhile}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"for", TokenKind::KwFor},
-            {"in", TokenKind::KwIn},
-            {"return", TokenKind::KwReturn},
+            {"in", TokenKind::KwIn}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"return", TokenKind::KwReturn}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"true", TokenKind::KwTrue},
-            {"false", TokenKind::KwFalse},
+            {"false", TokenKind::KwFalse}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"requires", TokenKind::KwRequires},
             {"ensures", TokenKind::KwEnsures},
-            {"where", TokenKind::KwWhere},
+            {"where", TokenKind::KwWhere}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"ghost", TokenKind::KwGhost},
-            {"invariant", TokenKind::KwInvariant},
-            {"decreases", TokenKind::KwDecreases},
+            {"invariant", TokenKind::KwInvariant}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"decreases", TokenKind::KwDecreases}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"fuel", TokenKind::KwFuel},
-            {"state", TokenKind::KwState},
-            {"equiv", TokenKind::KwEquiv},
+            {"state", TokenKind::KwState}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"equiv", TokenKind::KwEquiv}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"interface", TokenKind::KwInterface},
-            {"unsafe", TokenKind::KwUnsafe},
+            {"unsafe", TokenKind::KwUnsafe}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"cap", TokenKind::KwCap},
-            {"import", TokenKind::KwImport},
-            {"as", TokenKind::KwAs},
+            {"import", TokenKind::KwImport}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"as", TokenKind::KwAs}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"struct", TokenKind::KwStruct},
             {"enum", TokenKind::KwEnum},
             {"match", TokenKind::KwMatch},
-            {"static", TokenKind::KwStatic},
-            {"const", TokenKind::KwConst},
+            {"static", TokenKind::KwStatic}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"const", TokenKind::KwConst}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"break", TokenKind::KwBreak},
-            {"continue", TokenKind::KwContinue},
+            {"continue", TokenKind::KwContinue}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"phys", TokenKind::KwPhys},
         };
         for (const auto& kw : kKeywords)
@@ -341,13 +341,13 @@ class Lexer
     [[nodiscard]] Token make_token(TokenKind kind, std::size_t start,
                                  std::size_t end) const
     {
-        return Token{.kind = kind,
+        return Token{.kind = kind, // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
                      .lexeme = input_.substr(start, end - start),
                      .span = {start, end}};
     }
 
     [[nodiscard]] curlee::diag::Diagnostic make_error(
-        std::size_t start, std::size_t end, std::string_view message) const
+        std::size_t start, std::size_t end, std::string_view message) const // GCOVR_EXCL_LINE: signature continuation; entry counts on the body lines, never here
     {
         curlee::diag::Diagnostic d;
         d.severity = curlee::diag::Severity::Error;

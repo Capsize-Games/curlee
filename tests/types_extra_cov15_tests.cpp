@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Coverage round 15 for src/types/type_check.cpp: #263 M4 typestate
 // and @linear flow gaps (loop-body name collection, call shapes,
-// branch/loop joins, state bindings, operand shapes, equiv tails).
+// branch/loop joins, state bindings, operand shapes, equiv tails),
+// plus #351 Box ownership gaps (stored owners, box_new validation,
+// root positions, copies, builtin args, match/if joins, ghost Box)
+// and vec/len builtin argument gaps.
 #include <cstdlib>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/parser.h>
@@ -311,6 +314,216 @@ static void check_equiv_nullary_forall()
                 "nullary equiv takes no bound vars");
 }
 
+// Box ownership gaps (issue #351): stored-owner rejections for enum
+// payloads and module-level bindings.
+static void check_box_stored_owners()
+{
+    expect_diag("enum E { A(Box<[Int]>); }\n"
+                "fn main() -> Int { return 0; }\n",
+                "Box<[T]> cannot be stored in an enum payload");
+    expect_diag("static b: Box<[Int]> = box_new::<Int>(1, 0);\n"
+                "fn main() -> Int { return 0; }\n",
+                "Box<[T]> cannot be stored in a global or static");
+}
+
+// box_new validation: element kind, length shape, initializer match.
+static void check_box_new_validation()
+{
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Bool>(1, true);\n"
+                "  return 0;\n"
+                "}\n",
+                "is not supported (expected Int, U8, U16, U32, or U64)");
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(true, 0);\n"
+                "  return 0;\n"
+                "}\n",
+                "box_new length must be an Int expression");
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(4, true);\n"
+                "  return 0;\n"
+                "}\n",
+                "box_new initial value type mismatch");
+}
+
+// Owning calls must appear as a whole statement, binding initializer,
+// or return: nested box_free, a nested owning user call, and a
+// non-name by-value Box argument.
+static void check_box_root_positions()
+{
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  let u: Unit = box_free(b);\n"
+                "  return 0;\n"
+                "}\n",
+                "must appear as a whole statement");
+    expect_diag("fn f(x: Box<[Int]>) -> Int { box_free(x); return 0; }\n"
+                "fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  let y: Int = f(b) + 1;\n"
+                "  return y;\n"
+                "}\n",
+                "must appear as a whole statement");
+    expect_diag("fn f(x: Box<[Int]>) -> Int { box_free(x); return 0; }\n"
+                "fn main() -> Int {\n"
+                "  let y: Int = f(box_new::<Int>(2, 5));\n"
+                "  return y;\n"
+                "}\n",
+                "by-value Box arguments must be live binding names");
+}
+
+// Copying a live owner, and touching a consumed one outside a move,
+// are box-pass errors (the main pass treats Box as a value type).
+static void check_box_copy_and_use()
+{
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  let x: Bool = (b == b);\n"
+                "  box_free(b);\n"
+                "  return 0;\n"
+                "}\n",
+                "an owner cannot be copied");
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  box_free(b);\n"
+                "  let x: Bool = (b == b);\n"
+                "  return 0;\n"
+                "}\n",
+                "after it has been moved or freed");
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  b;\n"
+                "  box_free(b);\n"
+                "  return 0;\n"
+                "}\n",
+                "discarded Box value");
+}
+
+// len on an unknown name (the main pass resolves the binding first).
+static void check_len_unknown()
+{
+    expect_diag("fn main() -> Int { return len(nosuch); }\n",
+                "unknown name 'nosuch'");
+}
+
+// box_ok/box_free argument validation in the main pass.
+static void check_box_builtin_args()
+{
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  let v: Bool = box_ok(b, b);\n"
+                "  return 0;\n"
+                "}\n",
+                "box_ok expects exactly one argument");
+    expect_diag("fn main() -> Int {\n"
+                "  let v: Bool = box_ok(5);\n"
+                "  return 0;\n"
+                "}\n",
+                "box_ok expects a Box binding name");
+    expect_diag("fn main() -> Int {\n"
+                "  let x: Int = 1;\n"
+                "  let v: Bool = box_ok(x);\n"
+                "  return 0;\n"
+                "}\n",
+                "box_ok expects a Box<[T]> binding");
+}
+
+// Vec builtins with a non-vector first argument (the per-builtin
+// nullopt returns after a failed check_vec_argument).
+static void check_vec_bad_first_arg()
+{
+    expect_diag("fn main() -> Int { return __vec_len_int(5); }\n",
+                "vec argument must be Vec<Int>");
+    expect_diag("fn main() -> Unit { __vec_set_int(5, 0, 1); return; }\n",
+                "vec argument must be Vec<Int>");
+    expect_diag("fn main() -> Bool { return __vec_get_bool(5, 0); }\n",
+                "vec argument must be Vec<Bool>");
+    expect_diag("fn main() -> Unit { __vec_set_bool(5, 0, true); return; }\n",
+                "vec argument must be Vec<Bool>");
+}
+
+// Mutable borrows of a Box owner are deferred (&mut [T] only).
+static void check_box_mut_borrow()
+{
+    expect_diag("fn take(a: &mut [U8; 4]) -> Int { return 0; }\n"
+                "fn main() -> Int {\n"
+                "  let b: Box<[U8]> = box_new::<U8>(4, 0);\n"
+                "  return take(&mut b);\n"
+                "}\n",
+                "'&mut' borrows of a Box<[T]> are not supported");
+}
+
+// Match arms that leave a Box in different states disagree at the join.
+static void check_box_match_join_differ()
+{
+    expect_diag("enum E { A; B; }\n"
+                "fn f(e: E) -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  match (e) {\n"
+                "    E::A => { box_free(b); }\n"
+                "    E::B => { let y: Int = 3; }\n"
+                "  }\n"
+                "  return 0;\n"
+                "}\n"
+                "fn main() -> Int { return 0; }\n",
+                "differs at branch join");
+}
+
+// A diverging match arm stops the arm walk (statements after the
+// return are skipped); the surviving path still checks clean.
+static void check_box_match_arm_break()
+{
+    expect_ok("enum E { A; B; }\n"
+              "fn f(e: E) -> Int {\n"
+              "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+              "  match (e) {\n"
+              "    E::A => { box_free(b); return 1; let z: Int = 2; }\n"
+              "    E::B => { let y: Int = 3; }\n"
+              "  }\n"
+              "  box_free(b);\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "match arm break");
+}
+
+// An if/else whose else diverges restores the then-state and continues.
+static void check_box_else_diverge()
+{
+    expect_ok("fn f(c: Bool) -> Int {\n"
+              "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+              "  box_free(b);\n"
+              "  if (c) { let x: Int = 1; } else { return 0; }\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "else diverge restores");
+}
+
+// Statements after a diverging statement are skipped by the block walk.
+static void check_box_dead_after_return()
+{
+    expect_ok("fn f() -> Int {\n"
+              "  return 1;\n"
+              "  let x: Int = 2;\n"
+              "  return x;\n"
+              "}\n"
+              "fn main() -> Int { return 0; }\n",
+              "dead after return");
+}
+
+// Ghost snapshots cannot hold a Box owner.
+static void check_ghost_box_snapshot()
+{
+    expect_diag("fn main() -> Int {\n"
+                "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                "  ghost let g: Box<[Int]> = b;\n"
+                "  box_free(b);\n"
+                "  return 0;\n"
+                "}\n",
+                "Box<[T]> is not supported as a ghost snapshot");
+}
+
 int main()
 {
     check_iface_bad_sig();
@@ -330,6 +543,19 @@ int main()
     check_operand_literal();
     check_moved_skip();
     check_equiv_nullary_forall();
+    check_box_stored_owners();
+    check_box_new_validation();
+    check_box_root_positions();
+    check_box_copy_and_use();
+    check_len_unknown();
+    check_box_builtin_args();
+    check_vec_bad_first_arg();
+    check_box_mut_borrow();
+    check_box_match_join_differ();
+    check_box_match_arm_break();
+    check_box_else_diverge();
+    check_box_dead_after_return();
+    check_ghost_box_snapshot();
     std::cout << "types_extra_cov15_tests: all passed\n";
     return 0;
 }

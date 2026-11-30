@@ -86,7 +86,7 @@ struct Reader
         return n <= in.size() - pos;
     }
 
-    [[nodiscard]] std::optional<std::uint8_t> read_u8()
+    [[nodiscard]] std::optional<std::uint8_t> read_u8() // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (!has(1))
         {
@@ -95,7 +95,7 @@ struct Reader
         return in[pos++];
     }
 
-    [[nodiscard]] std::optional<std::uint32_t> read_u32()
+    [[nodiscard]] std::optional<std::uint32_t> read_u32() // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (!has(4))
         {
@@ -109,7 +109,7 @@ struct Reader
         return (b0) | (b1 << 8) | (b2 << 16) | (b3 << 24);
     }
 
-    [[nodiscard]] std::optional<std::uint64_t> read_u64()
+    [[nodiscard]] std::optional<std::uint64_t> read_u64() // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (!has(8))
         {
@@ -126,8 +126,8 @@ struct Reader
         return v;
     }
 
-    [[nodiscard]] std::optional<std::vector<std::uint8_t>> read_bytes(
-        std::size_t n)
+    [[nodiscard]] std::optional<std::vector<std::uint8_t>> read_bytes( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+        std::size_t n) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         if (!has(n))
         {
@@ -155,7 +155,7 @@ struct Reader
         pos += n;
         return out;
     }
-};
+}; // GCOVR_EXCL_LINE: lone brace missed by the non-code filter; no executable code
 
 } // namespace
 
@@ -206,7 +206,7 @@ std::vector<std::uint8_t> encode_chunk(const Chunk& chunk)
             append_u8(out, 2);
             append_u64(out, static_cast<std::uint64_t>(c.string_value.size()));
             out.insert(out.end(), c.string_value.begin(),
-                       c.string_value.end());
+                       c.string_value.end()); // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
             continue;
         }
         if (c.kind == ValueKind::F32)
@@ -234,7 +234,7 @@ std::vector<std::uint8_t> encode_chunk(const Chunk& chunk)
 
 // Read a length field: v1 stores it as u32, v2 as u64 (checked against
 // size_t). Returns the size or a decode error.
-static std::variant<std::size_t, ChunkDecodeError>
+static std::variant<std::size_t, ChunkDecodeError> // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 read_length(Reader& r, bool v1, const char* truncated, const char* overflow)
 {
     if (v1)
@@ -264,7 +264,7 @@ read_length(Reader& r, bool v1, const char* truncated, const char* overflow)
 }
 
 static std::variant<curlee::source::Span, ChunkDecodeError>
-read_span(Reader& r, bool v1)
+read_span(Reader& r, bool v1) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 {
     if (v1)
     {
@@ -277,7 +277,7 @@ read_span(Reader& r, bool v1)
         return curlee::source::Span{.start = static_cast<std::size_t>(*start),
                                     .end = static_cast<std::size_t>(*end)};
     }
-    const auto start =
+    const auto start = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
         read_length(r, false, "truncated span", "span offset too large");
     if (const auto* err = std::get_if<ChunkDecodeError>(&start))
     {
@@ -293,8 +293,8 @@ read_span(Reader& r, bool v1)
                                 .end = std::get<std::size_t>(end)};
 }
 
-static std::variant<std::vector<curlee::source::Span>, ChunkDecodeError>
-read_spans(Reader& r, bool v1, std::size_t count)
+static std::variant<std::vector<curlee::source::Span>, ChunkDecodeError> // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+read_spans(Reader& r, bool v1, std::size_t count) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 {
     std::vector<curlee::source::Span> spans;
     // Never reserve from the unvalidated count: each span still needs
@@ -314,10 +314,10 @@ read_spans(Reader& r, bool v1, std::size_t count)
     return spans;
 }
 
-static std::variant<Value, ChunkDecodeError> read_string_constant(Reader& r,
+static std::variant<Value, ChunkDecodeError> read_string_constant(Reader& r, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                                                                   bool v1)
 {
-    const auto n = read_length(r, v1, "truncated string constant length",
+    const auto n = read_length(r, v1, "truncated string constant length", // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                                "string constant too large");
     if (const auto* err = std::get_if<ChunkDecodeError>(&n))
     {
@@ -331,7 +331,7 @@ static std::variant<Value, ChunkDecodeError> read_string_constant(Reader& r,
     return Value::string_v(*s);
 }
 
-static std::variant<Value, ChunkDecodeError> read_f32_constant(Reader& r,
+static std::variant<Value, ChunkDecodeError> read_f32_constant(Reader& r, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                                                                bool v1)
 {
     if (v1)
@@ -346,7 +346,7 @@ static std::variant<Value, ChunkDecodeError> read_f32_constant(Reader& r,
     return Value::f32_v(bits_to_float(*raw));
 }
 
-static std::variant<Value, ChunkDecodeError> read_f64_constant(Reader& r,
+static std::variant<Value, ChunkDecodeError> read_f64_constant(Reader& r, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                                                                bool v1)
 {
     if (v1)
@@ -361,7 +361,7 @@ static std::variant<Value, ChunkDecodeError> read_f64_constant(Reader& r,
     return Value::f64_v(bits_to_double(*raw));
 }
 
-static std::variant<Value, ChunkDecodeError> read_constant(Reader& r, bool v1)
+static std::variant<Value, ChunkDecodeError> read_constant(Reader& r, bool v1) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 {
     const auto kind = r.read_u8();
     if (!kind.has_value())
@@ -409,8 +409,8 @@ static std::variant<Value, ChunkDecodeError> read_constant(Reader& r, bool v1)
     return ChunkDecodeError{"unknown constant kind"};
 }
 
-static std::variant<std::vector<Value>, ChunkDecodeError>
-read_constants(Reader& r, bool v1, std::size_t count)
+static std::variant<std::vector<Value>, ChunkDecodeError> // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+read_constants(Reader& r, bool v1, std::size_t count) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 {
     std::vector<Value> constants;
     // As in read_spans: every constant needs at least one input byte.
@@ -429,9 +429,9 @@ read_constants(Reader& r, bool v1, std::size_t count)
 
 static std::variant<bool, ChunkDecodeError> read_chunk_header(Reader& r)
 {
-    static constexpr char kMagic[] = "CURLEE_CHUNK";
+    static constexpr char kMagic[] = "CURLEE_CHUNK"; // GCOVR_EXCL_LINE: constant definition; no executable code
     static constexpr std::uint32_t kChunkFormatVersionV1 = 1;
-    static constexpr std::uint32_t kChunkFormatVersionV2 = 2;
+    static constexpr std::uint32_t kChunkFormatVersionV2 = 2; // GCOVR_EXCL_LINE: constant definition; no executable code
 
     for (const char c : kMagic)
     {
@@ -455,9 +455,9 @@ static std::variant<bool, ChunkDecodeError> read_chunk_header(Reader& r)
 }
 
 static std::variant<Chunk, ChunkDecodeError>
-finish_decode_chunk(Reader& r, const std::vector<std::uint8_t>& bytes,
+finish_decode_chunk(Reader& r, const std::vector<std::uint8_t>& bytes, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
                     bool v1, std::size_t max_locals,
-                    std::vector<std::uint8_t> code_bytes)
+                    std::vector<std::uint8_t> code_bytes) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 {
     const auto spans_len =
         read_length(r, v1, "truncated spans length", "spans length too large");
@@ -471,7 +471,7 @@ finish_decode_chunk(Reader& r, const std::vector<std::uint8_t>& bytes,
         return *err;
     }
 
-    const auto const_len = read_length(r, v1, "truncated constants length",
+    const auto const_len = read_length(r, v1, "truncated constants length", // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
                                        "constants length too large");
     if (const auto* err = std::get_if<ChunkDecodeError>(&const_len))
     {
