@@ -597,8 +597,83 @@ static void check_codegen_state_machines()
                             "state machine local binding");
 }
 
+static void check_codegen_box_group_peeling()
+{
+    // A parenthesized box argument peels GroupExpr layers before the
+    // binding-name check.
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                            "  let v: Bool = box_ok((b));\n"
+                            "  box_free(((b)));\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "curlee_box_is_ok(b)", "box_ok parenthesized");
+    expect_codegen_contains("fn main() -> Int {\n"
+                            "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+                            "  let v: Bool = box_ok((b));\n"
+                            "  box_free(((b)));\n"
+                            "  return 0;\n"
+                            "}\n",
+                            "curlee_box_free_owner(b)",
+                            "box_free parenthesized");
+    // A group with a forged null payload is not a Name: the builtin
+    // reports a binding-name diagnostic instead of crashing.
+    // NOTE: the source text must outlive the program: the AST borrows
+    // lexeme views from it, so a temporary would dangle (the failures
+    // below would read garbage function names).
+    const std::string forged_src =
+        "fn main() -> Int {\n"
+        "  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"
+        "  let v: Bool = box_ok((b));\n"
+        "  return 0;\n"
+        "}\n";
+    auto program = parse_for_codegen(forged_src, "box_ok forged null group");
+    bool nulled = false;
+    for (auto& fn : program.functions)
+    {
+        for (auto& stmt : fn.body.stmts)
+        {
+            auto* let =
+                std::get_if<curlee::parser::LetStmt>(&stmt.node);
+            if (let == nullptr || let->name != "v")
+                continue;
+            auto* call =
+                std::get_if<curlee::parser::CallExpr>(&let->value.node);
+            if (call == nullptr || call->args.empty())
+                continue;
+            auto* group = std::get_if<curlee::parser::GroupExpr>(
+                &call->args[0].node);
+            if (group == nullptr)
+                continue;
+            group->inner = nullptr;
+            nulled = true;
+        }
+    }
+    if (!nulled)
+        fail("could not find the box_ok group argument to null");
+    const auto result =
+        curlee::codegen::codegen_freestanding_c(std::move(program));
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+            result))
+        fail("expected codegen to fail for null group payload");
+    bool found = false;
+    std::string messages;
+    for (const auto& d :
+         std::get<std::vector<curlee::diag::Diagnostic>>(result))
+    {
+        messages += d.message + "\n";
+        if (d.message.find("expects a Box binding name") !=
+            std::string::npos)
+            found = true;
+    }
+    if (!found)
+        fail("expected a Box binding name diagnostic for null group, got:\n" +
+             messages);
+}
+
 void run_codegen_case_group_4()
 {
     check_codegen_call_errors();
     check_codegen_state_machines();
+    check_codegen_box_group_peeling();
 }

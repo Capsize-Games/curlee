@@ -42,6 +42,17 @@ void phys_bound_uppercase_hex()
              "phys bound with uppercase hex marker");
 }
 
+// `phys[012..020]`: a leading zero without an `x`/`X` marker stays
+// decimal, taking the neither-hex-marker arm.
+void phys_bound_leading_zero_decimal()
+{
+    parse_ok("fn f() -> Unit [ modifies phys[012..020]; ] {\n"
+             "}\n"
+             "fn main() -> Unit {\n"
+             "}\n",
+             "phys bound with leading-zero decimal");
+}
+
 // `equiv f == g foobar;`: `foobar` has the same length as `forall` but
 // different content, so the name comparison evaluates the
 // equal-length/mismatch arm before reporting `expected 'forall'`.
@@ -57,6 +68,7 @@ int main()
 {
     phys_bound_underscores();
     phys_bound_uppercase_hex();
+    phys_bound_leading_zero_decimal();
     equiv_six_char_name_demands_forall();
     std::cout << "parser_cov13_tests: all passed\n";
     return 0;

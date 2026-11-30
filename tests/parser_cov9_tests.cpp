@@ -77,6 +77,9 @@ static void type_generic_and_bad()
     expect_err("fn f() -> Int { let v: Phys<U32 = phys<U32>(4096); return 0; }",
                "expected '>' after type argument",
                "parse_type L895 missing generic close");
+    expect_err("fn f(x: Foo<Bar) -> Int { return 0; }",
+               "expected '>' after type argument",
+               "parse_type state-args missing type close");
     expect_err("fn f() -> Int { let v: 123 = 1; return 0; }", "expected type",
                "parse_type L883 non-name type");
 }

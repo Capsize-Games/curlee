@@ -237,6 +237,54 @@ static void test_symlink_escape(const Fixture& fx)
     }
 }
 
+static void test_many_packages_single_check()
+{
+    // Four package roots in one command: the later pushes reuse vector
+    // capacity instead of reallocating, and the long heap-allocated
+    // names exercise the string-copy arms.
+    const fs::path dir =
+        fs::temp_directory_path() / "curlee_cli_package_many_tests";
+    fs::remove_all(dir);
+    std::vector<std::string> package_args;
+    std::string imports;
+    std::string total;
+    for (int i = 0; i < 4; ++i)
+    {
+        const std::string name = "extraordinarypackage" + std::to_string(i) +
+                                 "withalongname";
+        const std::string mod = "m" + std::to_string(i);
+        const std::string fun = "f" + std::to_string(i);
+        const fs::path pkg = dir / "pkgs" / name;
+        write_all(pkg / "curlee.package",
+                  "CURLEE_PACKAGE_V1\nformat_version=1\n"
+                  "name=" +
+                      name + "\nversion=1.0.0\n");
+        write_all(pkg / (mod + ".curlee"),
+                  "fn " + fun + "() -> Int {\n  return " +
+                      std::to_string(i) + ";\n}\n");
+        package_args.push_back("--package");
+        package_args.push_back(pkg.string());
+        imports += "import pkg." + name + "." + mod + ";\n";
+        total += (i == 0 ? "" : " + ") + ("pkg." + name + "." + mod + "." +
+                                          fun + "()");
+    }
+    const fs::path entry = dir / "app" / "main.curlee";
+    write_all(entry, imports + "\nfn main() -> Int {\n  return " + total +
+                         ";\n}\n");
+    std::vector<std::string> argv = {"curlee", "check"};
+    argv.insert(argv.end(), package_args.begin(), package_args.end());
+    argv.push_back(entry.string());
+    std::string out;
+    std::string err;
+    const int rc = run_cli(argv, out, err);
+    fs::remove_all(dir);
+    if (rc != 0)
+    {
+        fail("expected check with four packages to succeed; stderr: " +
+             err);
+    }
+}
+
 static void test_bad_manifests(const Fixture& fx)
 {
     const fs::path evil = fx.dir / "pkgs" / "evil";
@@ -274,6 +322,7 @@ int main()
     const Fixture fx = make_fixture();
     test_verify_check_run(fx);
     test_deps_lock(fx);
+    test_many_packages_single_check();
     test_tamper_and_missing(fx);
     test_symlink_escape(fx);
     test_bad_manifests(fx);

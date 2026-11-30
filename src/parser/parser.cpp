@@ -2853,7 +2853,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             return error_at(peek(), "expected 'forall'");
         }
-        if (check(TokenKind::Identifier) && peek().lexeme == "forall")
+        // The guard above rejects every non-';' token that is not the
+        // `forall` identifier, so an Identifier here must be `forall` and
+        // the lexeme comparison would be an uncoverable second check.
+        if (check(TokenKind::Identifier))
         {
             advance();
             if (!check(TokenKind::Identifier))

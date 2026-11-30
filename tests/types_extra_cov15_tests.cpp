@@ -1028,6 +1028,133 @@ static void check_cov17_ptr_arithmetic()
               "difference of two pointers");
 }
 
+static void check_cov18_ghost_box_element()
+{
+    // Box<[Ghost]>: the element name is unknown, so core_type_from_name
+    // yields nullopt and the disengaged-optional arm reports it.
+    expect_diag_msg("fn f(x: Box<[Ghost]>) -> Int {\n"
+                    "  return 0;\n"
+                    "}\n"
+                    "fn main() -> Int {\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "Box element type 'Ghost' is not supported",
+                    "box with unknown element name");
+}
+
+static void check_cov18_stateful_non_transition_call()
+{
+    // A state-tracked argument passed to a call that declares no state
+    // transition: the transition arm stays silent.
+    expect_ok("state File { Open, Closed }\n"
+              "extern fn open() -> File<Open>;\n"
+              "extern fn peek(f: File<Open>) -> Int;\n"
+              "fn main() -> Int {\n"
+              "  let f: File<Open> = open();\n"
+              "  let n: Int = peek(f);\n"
+              "  return n;\n"
+              "}\n",
+              "stateful call without transition");
+}
+
+static void check_cov18_linear_declared_nonlinear_param()
+{
+    // A linear value passed to the non-linear parameter of a declared
+    // function: the parameter is recorded non-linear, unlike builtins
+    // (which have no body) and linear parameters.
+    expect_diag_msg("fn takes_int(t: Int) -> Unit {\n"
+                    "  return;\n"
+                    "}\n"
+                    "fn f(tok: @linear Int) -> Unit {\n"
+                    "  takes_int(tok);\n"
+                    "  return;\n"
+                    "}\n"
+                    "fn main() -> Unit { return; }\n",
+                    "passed to non-linear parameter",
+                    "linear value passed to declared non-linear parameter");
+}
+
+static void check_cov18_linear_both_branch_move()
+{
+    // Both branches move the same linear binding into the same new name:
+    // the join finds the name in the else snapshot too.
+    expect_ok("extern fn sink(t: @linear Int) -> Unit;\n"
+              "fn f(tok: @linear Int, c: Bool) -> Unit {\n"
+              "  if (c) {\n"
+              "    let y: Int = tok;\n"
+              "    sink(y);\n"
+              "  } else {\n"
+              "    let y: Int = tok;\n"
+              "    sink(y);\n"
+              "  }\n"
+              "  return;\n"
+              "}\n"
+              "fn main() -> Unit { return; }\n",
+              "branch join with the same linear name on both paths");
+}
+
+static void check_cov18_box_param_element_write()
+{
+    // A by-value Box parameter is writable through its elements even
+    // though the binding itself is not assignable.
+    expect_ok("fn f(b: Box<[Int]>) -> Int {\n"
+              "  b[0] = 7;\n"
+              "  box_free(b);\n"
+              "  return 0;\n"
+              "}\n"
+              "fn main() -> Int {\n"
+              "  return 0;\n"
+              "}\n",
+              "index write through a box parameter");
+}
+
+static void check_cov18_plain_struct_return()
+{
+    // A stateless struct returned where the same stateless struct is
+    // expected: the state-machine fast path stays silent.
+    expect_ok("struct P { x: Int; }\n"
+              "fn f(p: P) -> P {\n"
+              "  return p;\n"
+              "}\n"
+              "fn main() -> Int {\n"
+              "  return 0;\n"
+              "}\n",
+              "stateless struct return needs no state check");
+}
+
+static void check_cov18_ptr_error_arms()
+{
+    // Pointer '+' with two pointers: the right-hand side is a pointer
+    // but the left-hand side is not an Int.
+    expect_diag_msg("fn f(pm: cap phys.mem) -> Int {\n"
+                    "  unsafe {\n"
+                    "    let q: [U8; 4] = [0; 4];\n"
+                    "    let p: Ptr<U8> = ptr_of(q);\n"
+                    "    let v: U8 = ptr_read(p + p);\n"
+                    "    return 0;\n"
+                    "  }\n"
+                    "}\n"
+                    "fn main(pm: cap phys.mem) -> Int {\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "pointer '+' requires Ptr<T> and Int",
+                    "pointer plus of two pointers");
+    // Pointer '-' with a non-pointer left-hand side.
+    expect_diag_msg("fn f(pm: cap phys.mem) -> Int {\n"
+                    "  unsafe {\n"
+                    "    let q: [U8; 4] = [0; 4];\n"
+                    "    let p: Ptr<U8> = ptr_of(q);\n"
+                    "    let d: Int = 1 - p;\n"
+                    "    return d;\n"
+                    "  }\n"
+                    "}\n"
+                    "fn main(pm: cap phys.mem) -> Int {\n"
+                    "  return 0;\n"
+                    "}\n",
+                    "pointer '-' requires",
+                    "int minus pointer");
+}
+
 int main()
 {
     check_iface_bad_sig();
@@ -1091,6 +1218,13 @@ int main()
     check_cov17_box_new_bad_shapes();
     check_cov17_box_new_widening();
     check_cov17_ptr_arithmetic();
+    check_cov18_ghost_box_element();
+    check_cov18_stateful_non_transition_call();
+    check_cov18_linear_declared_nonlinear_param();
+    check_cov18_linear_both_branch_move();
+    check_cov18_box_param_element_write();
+    check_cov18_plain_struct_return();
+    check_cov18_ptr_error_arms();
     std::cout << "types_extra_cov15_tests: all passed\n";
     return 0;
 }

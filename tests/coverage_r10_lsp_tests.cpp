@@ -45,8 +45,20 @@ static curlee::parser::Pred pred_call(int args)
     return pred(std::move(call));
 }
 
+static curlee::parser::Pred pred_str(const char* lexeme)
+{
+    return pred(curlee::parser::PredString{lexeme});
+}
+
 static void check_pred_strings()
 {
+    // String predicates render verbatim with substitutions and fall back
+    // to the placeholder without them.
+    check(pred_to_string(pred_str("\"hi\"")) == "<pred>",
+          "pred string fallback");
+    const std::unordered_map<std::string, std::string> no_subst;
+    check(pred_to_string_with_subst(pred_str("\"hi\""), no_subst) == "\"hi\"",
+          "subst string verbatim");
     check(pred_to_string(pred_call(0)) == "ghost_f()", "pred call 0");
     check(pred_to_string(pred_call(1)) == "ghost_f(x)", "pred call 1");
     check(pred_to_string(pred_call(3)) == "ghost_f(x, x, x)",

@@ -439,6 +439,13 @@ void check_scan_box_expr_arms()
         expect_box(mk_expr(std::move(b)), true, "binary box lhs");
     }
     {
+        // A null right-hand side is clean (mirrors the null-lhs arm).
+        curlee::parser::BinaryExpr b;
+        b.op = TokenKind::Plus;
+        b.lhs = ptr_expr(name_expr("x"));
+        expect_box(mk_expr(std::move(b)), false, "binary null rhs");
+    }
+    {
         curlee::parser::GroupExpr g;
         expect_box(mk_expr(std::move(g)), false, "group null inner");
     }
@@ -537,6 +544,13 @@ void check_scan_box_expr_arms()
         expect_box(mk_expr(std::move(w)), true, "phys write box value");
     }
     {
+        // A box base is box even when the value is clean.
+        curlee::parser::PhysWriteExpr w;
+        w.base = ptr_expr(boxed_new());
+        w.value = ptr_expr(int_lit());
+        expect_box(mk_expr(std::move(w)), true, "phys write box base");
+    }
+    {
         curlee::parser::PortIOExpr p;
         p.op = "port_outb";
         p.value = ptr_expr(boxed_new());
@@ -578,6 +592,14 @@ void check_scan_box_expr_arms()
         w.addr = ptr_expr(int_lit());
         w.value = ptr_expr(boxed_new());
         expect_box(mk_expr(std::move(w)), true, "runtime write box value");
+    }
+    {
+        // A box address is box even when the value is clean.
+        curlee::parser::RuntimePhysWriteExpr w;
+        w.op = "phys_write_u8";
+        w.addr = ptr_expr(boxed_new());
+        w.value = ptr_expr(int_lit());
+        expect_box(mk_expr(std::move(w)), true, "runtime write box addr");
     }
     {
         curlee::parser::AddrOfExpr a;
@@ -658,6 +680,15 @@ void check_scan_box_stmt_arms()
         expect_block(single(mk_stmt(std::move(g))), true,
                      "ghost let box type");
     }
+    {
+        // A non-box annotation with a box value still uses the value.
+        curlee::parser::GhostLetStmt g;
+        g.name = "x";
+        g.type = plain_type("Int");
+        g.value = boxed_new();
+        expect_block(single(mk_stmt(std::move(g))), true,
+                     "ghost let box value");
+    }
     // Returns: absent values are clean, box values are box.
     {
         curlee::parser::ReturnStmt r;
@@ -716,6 +747,13 @@ void check_scan_box_stmt_arms()
         expect_block(single(mk_stmt(std::move(i))), false,
                      "if clean no else");
     }
+    {
+        // A forged null then-block is clean (the parser always fills it).
+        curlee::parser::IfStmt i;
+        i.cond = int_lit();
+        expect_block(single(mk_stmt(std::move(i))), false,
+                     "if null then block");
+    }
     // Whiles and blocks: box conditions and null/empty bodies.
     {
         curlee::parser::WhileStmt w;
@@ -729,6 +767,13 @@ void check_scan_box_stmt_arms()
         w.body = box_block();
         expect_block(single(mk_stmt(std::move(w))), true,
                      "while box body");
+    }
+    {
+        // A forged null body is clean (the parser always fills it).
+        curlee::parser::WhileStmt w;
+        w.cond = int_lit();
+        expect_block(single(mk_stmt(std::move(w))), false,
+                     "while null body");
     }
     {
         curlee::parser::BlockStmt b;
@@ -769,6 +814,24 @@ void check_scan_box_stmt_arms()
         m.arms.push_back(std::move(arm));
         expect_block(single(mk_stmt(std::move(m))), true,
                      "match box arm");
+    }
+    {
+        // A box arm followed by a clean arm: the second iteration sees
+        // arms already true and skips re-evaluation.
+        curlee::parser::MatchStmt m;
+        m.value = int_lit();
+        curlee::parser::MatchArm box_arm;
+        box_arm.pattern.enum_name = "E";
+        box_arm.pattern.variant_name = "A";
+        box_arm.body = box_block();
+        m.arms.push_back(std::move(box_arm));
+        curlee::parser::MatchArm clean_arm;
+        clean_arm.pattern.enum_name = "E";
+        clean_arm.pattern.variant_name = "B";
+        clean_arm.body = std::make_unique<curlee::parser::Block>();
+        m.arms.push_back(std::move(clean_arm));
+        expect_block(single(mk_stmt(std::move(m))), true,
+                     "match box then clean arm");
     }
     {
         curlee::parser::MatchStmt m;

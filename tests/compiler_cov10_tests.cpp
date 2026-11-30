@@ -136,12 +136,45 @@ static void check_retry()
     emit_ok("struct P { x: Int; }\nfn main() -> Int { let a: [P; 2] = [P { x: 1 }, P { x: 2 }]; a[0].x = 4; return a[0].x + a[1].x; }", "struct list field assign");
 }
 
+static void check_box_new_error_arms()
+{
+    // A failing initial value stops emission before the element-type
+    // constant is emitted.
+    emit_diag("fn main() -> Int {\n"
+              "  let b: Box<[U8]> = box_new::<U8>(4, nosuchval);\n"
+              "  return 0;\n"
+              "}\n",
+              "box_new bad initial value");
+    // Enough box allocations to overflow the u16 constant index: every
+    // box_new emits its element-type name through emit_string_constant.
+    std::string src = "fn main() -> Int {\n"
+                      "  let b: Box<[U8]> = box_new::<U8>(4, 0);\n";
+    for (int i = 0; i < 70000; ++i)
+        src += "  b = box_new::<U8>(4, 0);\n";
+    src += "  return 0;\n}\n";
+    std::string keep;
+    std::vector<curlee::lexer::Token> toks;
+    auto prog = parse_ok(src, "box_new constant overflow", keep, toks);
+    const auto result = curlee::compiler::emit_bytecode(prog);
+    if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+            result))
+        fail("expected constant index overflow for box_new flood");
+    bool overflow = false;
+    for (const auto& d :
+         std::get<std::vector<curlee::diag::Diagnostic>>(result))
+        if (d.message.find("constant index overflow") != std::string::npos)
+            overflow = true;
+    if (!overflow)
+        fail("expected a constant index overflow diagnostic");
+}
+
 int main()
 {
     check_retry();
     check_functions();
     check_arrays_stmts();
     check_calls_binary();
+    check_box_new_error_arms();
     std::cout << "compiler_cov10_tests: all passed\n";
     return 0;
 }

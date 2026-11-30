@@ -220,6 +220,27 @@ static void check_extern_ghost_boundary()
         run_confine("extern fn ext(b: Box<[Int]>) -> Int;\n"
                     "fn main() -> Int { return 0; }\n"),
         "Box<[T]> cannot cross an extern or ghost function boundary");
+    // A Box return mints an owner across the boundary too.
+    expect_diag(
+        run_confine("extern fn mint_box() -> Box<[Int]>;\n"
+                    "fn main() -> Int { return 0; }\n"),
+        "Box<[T]> cannot cross an extern or ghost function boundary");
+    expect_diag(
+        run_confine("ghost fn g() -> Box<[Int]> {\n"
+                    "  return box_new::<Int>(2, 5);\n"
+                    "}\n"
+                    "fn main() -> Int { return 0; }\n"),
+        "Box<[T]> cannot cross an extern or ghost function boundary");
+    // Multi-parameter externs evaluate every argument for crossings.
+    expect_diag(
+        run_confine("extern fn ext2(x: Int, b: Box<[Int]>) -> Int;\n"
+                    "fn main() -> Int { return 0; }\n"),
+        "Box<[T]> cannot cross an extern or ghost function boundary");
+    expect_diag(
+        run_confine("extern fn cap2(x: Int, c: cap io.stdout) -> Unit;\n"
+                    "fn main() -> Unit { return; }\n"),
+        "capability types cannot cross an extern or ghost function "
+        "boundary");
 }
 
 // Checked functions without capabilities still cross extern and ghost

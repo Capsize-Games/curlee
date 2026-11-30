@@ -195,6 +195,14 @@ static void check_member_and_decl_error_arms()
                                     "fn main() -> Int { return 0; }\n",
                                     "interface member");
         (void)prog2;
+        // `state` stays usable in member position too.
+        const auto prog3 = parse_ok("struct S { x: Int; }\n"
+                                    "fn f(s: S) -> Int {\n"
+                                    "  return s.state;\n"
+                                    "}\n"
+                                    "fn main() -> Int { return 0; }\n",
+                                    "state member");
+        (void)prog3;
     }
     // A broken declaration before an equivalence stops recovery at it:
     // the failed `fn` reports its own error, recovery halts at `equiv`
@@ -336,6 +344,25 @@ static void check_pred_member_parses()
         std::string::npos)
     {
         fail("dump missing (result.x equal_equal p.x)");
+    }
+}
+
+// A string literal in a contract clause parses as a PredString and dumps
+// back verbatim.
+static void check_pred_string_parses_and_dumps()
+{
+    const std::string src = "fn f(x: Int) -> Int [ ensures result == \"hi\"; ] "
+                            "{ return x; }\n";
+    const auto prog = parse_ok(src, "string literal in a contract");
+    const auto& cmp = std::get<curlee::parser::PredBinary>(
+        prog.functions[0].ensures[0].node);
+    if (!std::holds_alternative<curlee::parser::PredString>(cmp.rhs->node))
+    {
+        fail("expected a string literal as a PredString");
+    }
+    if (curlee::parser::dump(prog).find("\"hi\"") == std::string::npos)
+    {
+        fail("dump missing the string literal");
     }
 }
 
@@ -644,6 +671,7 @@ int main()
     check_index_nested_field_assign_rejected();
     check_member_and_decl_error_arms();
     check_pred_member_parses();
+    check_pred_string_parses_and_dumps();
     check_state_decl_parses();
     check_state_decl_parses_milestones();
     check_state_decl_rejected();

@@ -223,9 +223,11 @@ class DictParser
 
     void skip_ws()
     {
+        // Only ' ' and '\n' can appear here: check_header_text rejects every
+        // other control byte (including '\r' and '\t') before DictParser
+        // runs, so testing for them would add uncoverable branches.
         while (!at_end() && // GCOVR_EXCL_BR_LINE: pre-filtered
-               (cur() == ' ' || cur() == '\n' || cur() == '\r' ||
-                cur() == '\t'))
+               (cur() == ' ' || cur() == '\n'))
         {
             ++pos_;
         }

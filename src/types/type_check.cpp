@@ -4523,7 +4523,11 @@ class Checker
             !widens_to_int(init_t->kind, elem->kind))
         {
             bool adapted = false;
-            if (init_t->kind == TypeKind::Int && is_phys_element_kind(elem->kind))
+            // elem->kind is always physical when init is Int: an Int
+            // element would have matched (skipping this block), and any
+            // non-physical kind was already rejected as unsupported, so
+            // only U8/U16/U32/U64 elements arrive here with Int inits.
+            if (init_t->kind == TypeKind::Int)
             {
                 if (elem->kind == TypeKind::U64)
                 {

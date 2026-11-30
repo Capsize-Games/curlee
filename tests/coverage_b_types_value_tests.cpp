@@ -6,6 +6,8 @@
 #include <curlee/vm/value.h>
 #include <iostream>
 #include <limits>
+#include <optional>
+#include <string>
 
 static void expect_true(bool v, const char* what)
 {
@@ -131,6 +133,23 @@ static void check_type_strings()
     expect_eq(to_display_string(named), "[U16; 2]", "disp named elem");
     Type unknown{.kind = TypeKind::Array, .element_kind = TypeKind::U32};
     expect_eq(to_display_string(unknown), "[U32; <unknown>]", "disp unknown len");
+    Type box_named{.kind = TypeKind::Box, .element_name = "U16"};
+    expect_eq(to_display_string(box_named), "Box<[U16]>", "disp box named");
+    Type box_anon{.kind = TypeKind::Box, .element_kind = TypeKind::U32};
+    expect_eq(to_display_string(box_anon), "Box<[U32]>", "disp box kind");
+    Type box_default{.kind = TypeKind::Box};
+    expect_eq(to_display_string(box_default), "Box<[Int]>", "disp box default");
+    // Heap-allocated element names exercise the long-string append arms.
+    const std::string long_name(200, 'A');
+    Type box_long{.kind = TypeKind::Box, .element_name = long_name};
+    expect_true(to_display_string(box_long).find(long_name) !=
+                    std::string::npos,
+                "disp box long name");
+    Type arr_long{.kind = TypeKind::Array, .element_name = long_name,
+                  .array_len = 1};
+    expect_true(to_display_string(arr_long).find(long_name) !=
+                    std::string::npos,
+                "disp array long name");
     FunctionType fa{{Type{.kind = TypeKind::Int}}, Type{.kind = TypeKind::Bool}};
     FunctionType fb = fa;
     expect_true(fa == fb, "function type same");
@@ -202,6 +221,21 @@ static void check_value_factories()
     expect_true(en.payload != nullptr && en.payload->int_value == 9,
                 "enum payload");
     expect_true(Value::enum_v("E", "A").payload == nullptr, "enum no payload");
+    // Lvalue payloads copy into the optional instead of moving.
+    Value live_pay = Value::int_v(7);
+    auto en_copy = Value::enum_v("E", "A", live_pay);
+    expect_true(en_copy.payload != nullptr && en_copy.payload->int_value == 7,
+                "enum lvalue payload");
+    expect_true(live_pay.int_value == 7, "enum lvalue payload kept");
+    const Value frozen_pay = Value::int_v(8);
+    auto en_frozen = Value::enum_v("E", "A", frozen_pay);
+    expect_true(en_frozen.payload != nullptr &&
+                    en_frozen.payload->int_value == 8,
+                "enum const lvalue payload");
+    // A disengaged lvalue optional copies to a disengaged payload.
+    std::optional<Value> no_pay;
+    auto en_none = Value::enum_v("E", "A", no_pay);
+    expect_true(en_none.payload == nullptr, "enum disengaged lvalue");
     auto arr = Value::array_v("Int", {Value::int_v(1), Value::int_v(2)});
     expect_true(arr.array_value != nullptr && arr.array_value->items.size() == 2,
                 "array factory");
@@ -267,6 +301,18 @@ static void check_value_equality()
     expect_false(bare_arr == Value::array_v("Int", {}), "array null vs value");
     expect_false(Value::array_v("Int", {}) == Value::array_v("U8", {}),
                  "array elem name ne");
+    expect_true(Value::array_v("Int", {Value::int_v(1)}) ==
+                    Value::array_v("Int", {Value::int_v(1)}),
+                "array eq");
+    expect_false(Value::array_v("Int", {Value::int_v(1)}) ==
+                     Value::array_v("Int", {Value::int_v(2)}),
+                 "array items ne");
+    auto box_ok_arr = Value::array_v("Int", {Value::int_v(1)});
+    auto box_bad_arr = Value::array_v("Int", {Value::int_v(1)});
+    box_bad_arr.array_value->box_ok = false;
+    expect_false(box_ok_arr == box_bad_arr, "array box_ok ne");
+    box_ok_arr.array_value->box_ok = false;
+    expect_true(box_ok_arr == box_bad_arr, "array box_ok both failed");
 }
 
 static void check_value_strings()

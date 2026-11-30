@@ -144,6 +144,30 @@ void check_shape_edges()
     const auto header = curlee::interop::parse_npy_header(spaced);
     expect(header.has_value(), "whitespacey shape parses");
     expect(header->element_count == 8, "whitespacey shape count");
+    // A letter right after digits is neither a separator nor a closer.
+    expect_reject("{'descr': '|u1', 'fortran_order': False, "
+                  "'shape': (4x,), }",
+                  0, "bad 'shape' value", "digit run with letter suffix");
+    // A header that ends right after '(' (modulo the mandatory trailing
+    // newline) hits end-of-text while skipping to the first dimension.
+    {
+        std::string text =
+            "{'descr': '|u1', 'fortran_order': False, 'shape': (";
+        const std::size_t base = 10 + text.size() + 1;
+        text.append((64 - base % 64) % 64, ' ');
+        text.push_back('\n');
+        std::vector<std::uint8_t> bytes{0x93, 'N', 'U', 'M', 'P', 'Y',
+                                        1,    0};
+        bytes.push_back(static_cast<std::uint8_t>(text.size() & 0xFF));
+        bytes.push_back(
+            static_cast<std::uint8_t>((text.size() >> 8) & 0xFF));
+        bytes.insert(bytes.end(), text.begin(), text.end());
+        const auto parsed = curlee::interop::parse_npy_header(bytes);
+        expect(!parsed.has_value(), "truncated shape is rejected");
+        expect(parsed.error().find("bad 'shape' dimension") !=
+                   std::string::npos,
+               "truncated shape diagnostic");
+    }
 }
 
 void check_header_text_edges()
