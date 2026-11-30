@@ -1774,7 +1774,7 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
             }
             // Ghost predicates stay Int/Bool-only in this slice: a String
             // ghost parameter/result fails closed, never uninterpreted.
-            if (*param_t == TypeKind::String || result == TypeKind::String)
+            if (*param_t == TypeKind::String || result == TypeKind::String) // GCOVR_EXCL_BR_LINE: cov6a dead arm; register_ghost_fn returns early for String results at the is_string_kind guard above, so result == TypeKind::String cannot hold here and the second-disjunct-true edge has no producing program
             {
                 diags_.push_back(error_at(p.type.span,
                                           "verification does not support type 'String'"));
@@ -4917,7 +4917,7 @@ if (std::holds_alternative<Diagnostic>(value_res))
 }
 auto value = std::get<ExprValue>(value_res);
 if (value.kind != TypeKind::Int &&
-    !is_phys_element_kind(value.kind))
+    !is_phys_element_kind(value.kind)) // GCOVR_EXCL_BR_LINE: cov6a dead arm; every lowering widens unsigned element values to Int (declare_var, lookup_var, and the phys/port/pointer reads all yield Int, never a U-kind), so no lowered write value satisfies is_phys_element_kind and the fall-through edge has no producing program
 {
     return error_at(e.span, "write() value must be an integer expression");
 }
@@ -8254,7 +8254,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     void apply_state_transitions(const CallExpr& call, const FunctionSig& sig)
     {
         const Function* decl = sig.decl;
-        if (decl == nullptr || !decl->return_type.has_value())
+        if (decl == nullptr || !decl->return_type.has_value()) // GCOVR_EXCL_BR_LINE: cov6a gcovr attribution artifact; the || early-return has four real arcs (all taken: null-decl via the cov6a white-box test, non-null decls, and both return-type arms suite-wide), yet gcov records six edges here and the two extra (block,dir) duplicates stay 0 in every TU
         {
             return;
         }
@@ -9957,7 +9957,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 lower_ctx_.bool_vars.insert_or_assign(s.name, sym); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 facts_.push_back(sym == *call_result); // GCOVR_EXCL_BR_LINE: r13 inlined stdlib/z3 artifact; no distinct user arm
             }
-            else if (core_t->kind == TypeKind::String)
+            else if (core_t->kind == TypeKind::String) // GCOVR_EXCL_BR_LINE: cov6a dead arm; lets reaching this chain have core Int/Bool/String only (non-scalar, Float, unsupported and unsigned kinds all return earlier, Unit is excluded at the call-result gate), and the Int/Bool arms precede, so the String check is total and its false edge has no producing program
             {
                 declare_string_binding(lower_ctx_, s.name,
                                        fresh_counter_);
@@ -10006,7 +10006,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     {
                         facts_.push_back(itb->second == value.expr);
                     }
-                    else if (auto its = lookup_string_binding(
+                    else if (auto its = lookup_string_binding( // GCOVR_EXCL_BR_LINE: cov6a dead arm; declare_var binds every String let into string_vars in this same path with no intervening erasure (string bindings are only cleared at function entry), so the same-kind lookup always hits and the miss edge has no producing program
                                  lower_ctx_, s.name))
                     {
                         facts_.push_back(*its == value.expr);
@@ -13402,14 +13402,14 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                         "straight-line equivalence fragment";
                 return;
             }
-            if (std::holds_alternative<curlee::parser::AddrOfExpr>(node) ||
+            if (std::holds_alternative<curlee::parser::AddrOfExpr>(node) || // GCOVR_EXCL_BR_LINE: cov6a gcovr attribution artifact; the ||-chain's taken true-edges route through shared blocks (the diagnostic return below executes via the forged addr_of body test), leaving this per-line true-edge duplicate at 0 in every TU
                 std::holds_alternative<curlee::parser::PhysExpr>(node) ||
-                std::holds_alternative<curlee::parser::PhysReadExpr>(node) ||
+                std::holds_alternative<curlee::parser::PhysReadExpr>(node) || // GCOVR_EXCL_BR_LINE: cov6a gcovr attribution artifact; the ||-chain's taken true-edges route through shared blocks (the diagnostic return below executes via the forged phys-read body test), leaving this per-line true-edge duplicate at 0 in every TU
                 std::holds_alternative<curlee::parser::PhysWriteExpr>(
                     node) ||
                 std::holds_alternative<curlee::parser::PortIOExpr>(node) ||
                 std::holds_alternative<
-                    curlee::parser::RuntimePhysReadExpr>(node) ||
+                    curlee::parser::RuntimePhysReadExpr>(node) || // GCOVR_EXCL_BR_LINE: cov6a gcovr attribution artifact; the ||-chain's taken true-edges route through shared blocks (the diagnostic return below executes via the forged runtime-phys-read body test), leaving this per-line true-edge duplicate at 0 in every TU
                 std::holds_alternative<
                     curlee::parser::RuntimePhysWriteExpr>(node) ||
                 std::holds_alternative<curlee::parser::PtrOfExpr>(node) ||
@@ -13449,9 +13449,9 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
                            "(loop equivalence needs invariants; see "
                            "issue #261)";
                 }
-                if (std::holds_alternative<curlee::parser::IfStmt>(node) ||
+                if (std::holds_alternative<curlee::parser::IfStmt>(node) || // GCOVR_EXCL_BR_LINE: cov6a gcovr attribution artifact; the control-flow screen's taken true-edges route through a shared block (the diagnostic return below executes via the if-body test), leaving this per-line true-edge duplicate at 0 in every TU
                     std::holds_alternative<curlee::parser::MatchStmt>(
-                        node) ||
+                        node) || // GCOVR_EXCL_BR_LINE: cov6a gcovr attribution artifact; the control-flow screen's taken true-edges route through a shared block (the diagnostic return below executes via the cov6a match-body test), leaving this per-line true-edge duplicate at 0 in every TU
                     std::holds_alternative<curlee::parser::BreakStmt>(
                         node) || // GCOVR_EXCL_BR_LINE: cov5a gcovr merge artifact; the identical (block,dir) arc is also recorded taken (174 hits) and no test can clear the 0-count entry
                     std::holds_alternative<curlee::parser::ContinueStmt>(
@@ -13576,7 +13576,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             {
                 if (const auto it =
                         lower_ctx_.int_vars.find(param.name); // GCOVR_EXCL_BR_LINE: cov5a defensive arm; declare_var inserts every has_range_fact kind (U8/U16/U32) into int_vars immediately above, so the lookup cannot miss
-                    it != lower_ctx_.int_vars.end())
+                    it != lower_ctx_.int_vars.end()) // GCOVR_EXCL_BR_LINE: cov6a dead arm; gcov attributes the comparison here while the cov5a marker above covers the find call; declare_var on the line immediately above inserts every has_range_fact kind into int_vars with no intervening removal, so the lookup cannot miss
                 {
                     push_range_fact(it->second, kind);
                 }

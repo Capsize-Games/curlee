@@ -2862,6 +2862,269 @@ static void box_param_temp_move_cov5a()
     check(!run_bind(mk(std::move(fresh))), "temp box arg stays unbound");
 }
 
+// Sad (white-box): a stateful-param call whose argument was never tracked
+// stays quiet (covers the untracked-name miss arm of the requires-time
+// state mirroring: the Struct-typed argument lowers without a lowering
+// context entry, so the state lookup misses and nothing is inherited).
+static void untracked_state_arg_call_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "state File { Open, Closed }\n"
+        "fn g(f: File<Open>) -> Int { return 0; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "untracked state arg call");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_state_decls(program);
+    v.collect_signatures(program);
+    auto it = v.functions_.find("g");
+    check(it != v.functions_.end(), "stateful callee registered");
+    parser::CallExpr call;
+    call.callee = name_p("g");
+    call.args.push_back(mk(parser::NameExpr{"untracked_arg"}));
+    const std::size_t before = v.diags_.size();
+    v.check_call(call);
+    check(v.diags_.size() == before, "untracked state arg stays quiet");
+    check(v.lower_ctx_.state_vars.count("untracked_arg") == 0,
+          "untracked arg gains no tracking");
+}
+
+// Sad (white-box): a String-result call with no result capture stays
+// quiet (covers the null-out-result arm: the bound result symbol is
+// simply not stored anywhere, and the inherited ensures is assumed).
+static void string_call_null_out_result_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn ident(s: String) -> String [ ensures result == s; ] "
+        "{ return s; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "string call null out result");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    auto it = v.functions_.find("ident");
+    check(it != v.functions_.end(), "string callee registered");
+    parser::CallExpr call;
+    call.callee = name_p("ident");
+    call.args.push_back(mk(parser::StringExpr{"\"hi\""}));
+    const std::size_t before = v.diags_.size();
+    v.check_call(call);
+    check(v.diags_.size() == before, "discarded string result stays quiet");
+}
+
+// Sad (white-box): a state transition over a contract-less signature
+// stops quietly (covers the null-decl arm of the transition guard).
+static void state_transition_null_decl_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "state File { Open, Closed }\n"
+        "fn close(f: File<Open>) -> File<Closed> { return f; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "state transition null decl");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_state_decls(program);
+    v.collect_signatures(program);
+    auto it = v.functions_.find("close");
+    check(it != v.functions_.end(), "close signature present");
+    parser::CallExpr call;
+    call.callee = name_p("close");
+    call.args.push_back(mk(parser::NameExpr{"missing_arg"}));
+    FunctionSig sig;
+    sig.decl = nullptr;
+    const std::size_t before = v.diags_.size();
+    v.apply_state_transitions(call, sig);
+    check(v.diags_.size() == before, "null decl stays quiet");
+}
+
+// Sad (white-box, forged table): a product check whose left contract
+// is intact but whose right signature lost its declaration stops
+// quietly (covers the rhs-null-decl arm).
+static void product_rhs_null_decl_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "product rhs null decl");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.contract_table_ = build_milestone_contract_table(program);
+    v.functions_.find("b")->second.decl = nullptr;
+    const std::size_t before = v.diags_.size();
+    v.check_equiv(program.equivs.front());
+    check(v.diags_.size() == before, "null rhs decl stops quietly");
+}
+
+// Sad (white-box): returning a stateful-typed name the lowering context
+// never tracked skips the result-state alias quietly (covers the
+// struct-return miss arm: no entry, no alias, no diagnostic).
+static void struct_return_untracked_state_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "state File { Open, Closed }\n"
+        "fn f() -> File<Closed> { return f; }\n"
+        "fn main() -> Int { return 0; }\n",
+        "struct return untracked state");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_state_decls(program);
+    v.collect_signatures(program);
+    const curlee::parser::Function* func = nullptr;
+    for (const auto& fn : program.functions)
+    {
+        if (fn.name == "f")
+        {
+            func = &fn;
+        }
+    }
+    check(func != nullptr, "stateful function present");
+    parser::ReturnStmt ret;
+    ret.value = mk(parser::NameExpr{"ghost_result"});
+    const std::size_t before = v.diags_.size();
+    v.check_struct_return(ret, Span{}, func);
+    check(v.diags_.size() == before, "untracked state return stays quiet");
+}
+
+// Sad (white-box, forged value): an equivalence side with no return
+// statement on the right has no return value to relate (covers the
+// missing-side-b-return arm).
+static void equiv_no_return_rhs_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv no return rhs");
+    for (auto& fn : program.functions)
+    {
+        if (fn.name == "b")
+        {
+            fn.body.stmts.clear();
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "could not determine a return value",
+                   "no-return rhs text");
+}
+
+// Sad (white-box, forged value): an equivalence side with a bare
+// `return;` on the left has no return value to relate (covers the
+// missing-side-a-value arm).
+static void equiv_bare_return_lhs_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv bare return lhs");
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != "a")
+        {
+            continue;
+        }
+        for (auto& s : fn.body.stmts)
+        {
+            if (auto* ret = std::get_if<parser::ReturnStmt>(&s.node))
+            {
+                ret->value.reset();
+            }
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "could not determine a return value",
+                   "bare lhs return text");
+}
+
+// Sad (white-box, forged value): an equivalence side with no return
+// statement on the left has no return value to relate (covers the
+// missing-side-a-return arm).
+static void equiv_no_return_lhs_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv no return lhs");
+    for (auto& fn : program.functions)
+    {
+        if (fn.name == "a")
+        {
+            fn.body.stmts.clear();
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "could not determine a return value",
+                   "no-return lhs text");
+}
+
+// Sad: an equivalence with an extern function on the right reports the
+// assumed body (covers the rhs-extern arm).
+static void extern_equiv_rhs_cov6a()
+{
+    check_equiv_diag(
+        "fn a(x: Int) -> Int { return x + 1; }\n"
+        "extern fn e(x: Int) -> Int;\n"
+        "equiv a == e forall x where x >= 0;\n"
+        "fn main() -> Int { return 0; }\n",
+        "assumed, not verified", "extern rhs equiv", false);
+}
+
+// Sad (white-box, forged statement): a `match` in an equiv body names
+// the control-flow exclusion (covers the Match arm of the body screen).
+static void equiv_match_body_cov6a()
+{
+    auto program = checker_test_support::parse_program_or_fail(
+        "fn a(x: Int) -> Int { return x; }\n"
+        "fn b(x: Int) -> Int { return x; }\n"
+        "equiv a == b forall x where x >= 0;\n",
+        "equiv match body");
+    for (auto& fn : program.functions)
+    {
+        if (fn.name != "a")
+        {
+            continue;
+        }
+        for (auto& s : fn.body.stmts)
+        {
+            parser::MatchStmt match;
+            match.value = mk(parser::NameExpr{"x"});
+            s.node = std::move(match);
+        }
+    }
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check_diag_has(v, "uses control flow", "match body text");
+}
+
+// Sad (white-box, forged type): a Bool `let` bound to an Int value
+// records nothing and stays quiet (covers the Int-value/non-Int-core
+// arm of the rebind chain).
+static void bool_let_int_value_cov6a()
+{
+    parser::LetStmt s;
+    s.name = "w";
+    s.type.name = "Bool";
+    s.value = mk(parser::IntExpr{"5"});
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.check_stmt_node(s, Span{}, TypeKind::Int);
+    check_no_diags(v, "bool let with int value");
+}
+
 } // namespace cc3b
 
 int main()
@@ -2982,6 +3245,17 @@ int main()
     cc3b::equiv_unknown_product_cov5a();
     cc3b::equiv_unknown_validator_cov5a();
     cc3b::box_param_temp_move_cov5a();
+    cc3b::untracked_state_arg_call_cov6a();
+    cc3b::string_call_null_out_result_cov6a();
+    cc3b::state_transition_null_decl_cov6a();
+    cc3b::product_rhs_null_decl_cov6a();
+    cc3b::struct_return_untracked_state_cov6a();
+    cc3b::equiv_no_return_rhs_cov6a();
+    cc3b::equiv_bare_return_lhs_cov6a();
+    cc3b::equiv_no_return_lhs_cov6a();
+    cc3b::extern_equiv_rhs_cov6a();
+    cc3b::equiv_match_body_cov6a();
+    cc3b::bool_let_int_value_cov6a();
     std::cout << "checker_cov3b_tests passed\n";
     return 0;
 }
