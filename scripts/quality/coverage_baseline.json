@@ -2,11 +2,11 @@
   "branch_covered": 25313,
   "branch_percent": 100.0,
   "branch_total": 25313,
-  "exclusion_total": 6577,
+  "exclusion_total": 6582,
   "function_covered": 2849,
   "function_percent": 100.0,
   "function_total": 2849,
-  "line_covered": 25508,
+  "line_covered": 25512,
   "line_percent": 100.0,
-  "line_total": 25508
+  "line_total": 25512
 }
