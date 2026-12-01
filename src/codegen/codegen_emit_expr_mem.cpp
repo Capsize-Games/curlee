@@ -83,7 +83,7 @@ namespace curlee::codegen
         }
         push_error(span,
                    std::string(verb) + "() on a non-literal Phys value is "
-                   "not supported in freestanding target");
+                   "not supported in " + std::string(target_label()));
         return false;
     }
 
@@ -193,6 +193,12 @@ namespace curlee::codegen
 
     std::string CEmitter::emit_expr_node(const PortIOExpr& expr, Span span)
     {
+        if (hosted_)
+        {
+            push_error(span, "builtin " + std::string(expr.op) +
+                                 " is not supported in hosted target");
+            return "0";
+        }
         // A constant literal port (single IntExpr token) emits the stripped
         // lexeme, byte-identical to the pre-#276 output; a runtime port emits
         // the general expression text.
@@ -224,6 +230,12 @@ namespace curlee::codegen
     std::string CEmitter::emit_expr_node(const RuntimePhysReadExpr& expr,
                                          Span span)
     {
+        if (hosted_)
+        {
+            push_error(span, "builtin " + std::string(expr.op) +
+                                 " is not supported in hosted target");
+            return "0";
+        }
         if (expr.addr == nullptr)
         {
             push_error(span, "missing runtime phys read address");
@@ -267,6 +279,12 @@ namespace curlee::codegen
     std::string CEmitter::emit_expr_node(const RuntimePhysWriteExpr& expr,
                                          Span span)
     {
+        if (hosted_)
+        {
+            push_error(span, "builtin " + std::string(expr.op) +
+                                 " is not supported in hosted target");
+            return "0";
+        }
         // executes 11x; null arms forged-only.
         if (expr.addr == nullptr ||
             expr.value == nullptr) // GCOVR_EXCL_BR_LINE: unwind/short-circuit

@@ -8,6 +8,15 @@ namespace curlee::codegen
     {
         // Node types do not carry their own id; TypeInfo is keyed by it.
         current_expr_id_ = expr.id;
+        if (hosted_)
+        {
+            // Hosted `String + String` lowers through the runtime
+            // helper; anything else falls through below.
+            if (const auto concat = try_emit_hosted_string_add(expr))
+            {
+                return *concat;
+            }
+        }
         return std::visit([&](const auto& node) { return emit_expr_node(node,
                           expr.span); },
                           expr.node);
@@ -68,8 +77,15 @@ namespace curlee::codegen
         return expr.value ? "1" : "0";
     }
 
-    std::string CEmitter::emit_expr_node(const StringExpr&, Span span)
+    std::string CEmitter::emit_expr_node(const StringExpr& expr, Span span)
     {
+        if (hosted_)
+        {
+            // The Curlee escape set (`\n \t \r \\ \"`) matches C, so
+            // the lexeme (quotes included) is already a valid C string
+            // literal; the front-end rejects anything else.
+            return "curlee_str_from_cstr(" + std::string(expr.lexeme) + ")";
+        }
         push_error(span, "builtin string literal is not supported in "
                          "freestanding target");
         return "0";

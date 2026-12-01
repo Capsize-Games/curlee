@@ -159,8 +159,18 @@ namespace curlee::codegen
         {
             push_error(
                 s.span, "static '" + std::string(s.name) + "': type '" +
-                    std::string(s.type.name) + "' is not supported in "
-                    "freestanding target");
+                    std::string(s.type.name) + "' is not supported in " +
+                    std::string(target_label()));
+            return false;
+        }
+        if (hosted_ && s.type.name == "String")
+        {
+            // A file-scope `curlee_str` cannot be initialized by the
+            // `curlee_str_from_cstr` call (not a constant expression in
+            // C): initialize the string in a function body instead.
+            push_error(s.span, "static '" + std::string(s.name) +
+                                   "': type 'String' cannot be a "
+                                   "module-level static in hosted target");
             return false;
         }
         const std::string init = emit_expr_as_text(s.value);
@@ -186,7 +196,8 @@ namespace curlee::codegen
             {
                 push_error(s.span, "static '" + std::string(s.name) +
                                        "': Box<[T]> owners cannot be stored "
-                                       "in statics in freestanding target");
+                                       "in statics in " +
+                                       std::string(target_label()));
                 return;
             }
             if (s.type.is_slice)

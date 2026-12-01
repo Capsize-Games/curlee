@@ -246,6 +246,10 @@ namespace curlee::codegen
     std::optional<std::string> CEmitter::try_emit_named_builtin_call(
         const CallExpr& expr, Span span, const NameExpr& callee_name)
     {
+        if (hosted_)
+        {
+            return emit_hosted_builtin_call(expr, span, callee_name);
+        }
         if (callee_name.name == "len")
         {
             return emit_len_call(expr, span).value();
@@ -271,37 +275,18 @@ namespace curlee::codegen
         if (curlee::resolver::is_builtin_call_name(callee_name.name))
         {
             push_error(span, "builtin " + std::string(callee_name.name) +
-                                 " is not supported in freestanding target");
+                                 " is not supported in " +
+                                 std::string(target_label()));
             return "0";
         }
         return std::nullopt;
     }
 
-    std::optional<std::string> CEmitter::try_emit_enum_ctor_call(
-        const CallExpr& expr, Span span)
-    {
-        // Enum constructor: `Enum::Variant(payload)` or bare `Enum::Variant`.
-        const auto* callee_scoped =
-            std::get_if<ScopedNameExpr>(&expr.callee->node);
-        if (callee_scoped == nullptr)
-        {
-            return std::nullopt;
-        }
-        if (expr.args.size() > 1)
-        {
-            push_error(span,
-                "enum constructors in freestanding target accept at most one "
-                             "payload argument");
-            return "0";
-        }
-        const Expr* payload = expr.args.empty() ? nullptr : &expr.args[0];
-        return emit_enum_constructor(*callee_scoped, payload, span);
-    }
-
     void CEmitter::reject_python_ffi_call(const CallExpr& expr, Span span)
     {
-        // python_ffi.call is a hosted-only builtin (defense-in-depth; the
-        // resolver already rejects python_ffi at resolve time).
+        // python_ffi.call is rejected on every codegen target
+        // (defense-in-depth; the resolver already rejects python_ffi
+        // at resolve time).
         if (const auto* recv = std::get_if<MemberExpr>(&expr.callee->node);
             // runs 419x.
             recv != nullptr && recv->base != nullptr) // GCOVR_EXCL_BR_LINE: unwind/short-circuit
@@ -312,8 +297,9 @@ namespace curlee::codegen
                 base_name->name == "python_ffi" &&
                 recv->member == "call")
             {
-                push_error(span, "builtin python_ffi.call is not supported in "
-                                 "freestanding target");
+                push_error(
+                    span, "builtin python_ffi.call is not supported in " +
+                              std::string(target_label()));
             }
         }
     }

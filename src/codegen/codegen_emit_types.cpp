@@ -19,6 +19,13 @@ namespace curlee::codegen
         {
             return false;
         }
+        if (type_name.name == "String")
+        {
+            // The hosted target stores strings as `curlee_str`
+            // (runtime/rt_hosted.h); the freestanding target has no
+            // string representation.
+            return hosted_;
+        }
         if (c_type_for_core(type_name.name).has_value())
         {
             // Unit maps to void; not storable.
@@ -56,7 +63,8 @@ namespace curlee::codegen
         }
         std::string message = std::string(context) + ": type '" +
                               std::string(type_name.name) +
-                              "' is not supported in freestanding target";
+                              "' is not supported in " +
+                              std::string(target_label());
         if (type_name.name == "Phys")
         {
             message += " (Phys<T> has no storable C representation; use it "
@@ -175,7 +183,15 @@ namespace curlee::codegen
             return mangle_type_name(type_name.name);
         }
 
-        // Unsupported nominal types (String/Vec/Set...) are rejected
+        if (type_name.name == "String")
+        {
+            // Hosted strings are `curlee_str` values; freestanding has
+            // no representation (callers reject it via type_is_storable
+            // before this is ever used to emit a declaration).
+            return hosted_ ? "curlee_str" : "void";
+        }
+
+        // Unsupported nominal types (Vec/Set...) are rejected
         // fires a diagnostic before this is ever used to emit a declaration.
         return "void";
     }
@@ -352,7 +368,8 @@ namespace curlee::codegen
                 }
                 diags_.push_back(
                     error_at(span, "cannot emit recursive nominal type '" +
-                                       n + "' in freestanding target"));
+                                       n + "' in " +
+                                       std::string(target_label())));
                 return false;
             }
         }

@@ -28,6 +28,7 @@
 #include <iostream>
 #include <memory>
 #include <optional>
+#include <set>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -118,9 +119,18 @@ void print_usage(std::ostream& out)
     out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
     out << "  curlee build [--target freestanding-c] [--link] [--arch <x86_64|i386>] "
            "[--opt-level <0|1|2|3|s|z>] [--define NAME=VALUE]... [-o out] <entry.curlee>\n";
+    out << "  curlee build --target hosted-c [--cap <capability>]... "
+           "[--seed <n>] [-o out] <entry.curlee>\n";
+    out << "  curlee build --target hosted-exe --link [--cap <capability>]... "
+           "[--seed <n>] -o <exe> <entry.curlee>\n";
     out << "    --target freestanding-c: emit freestanding C for the verified program\n";
-    out << "      (the only supported target; no hosted builtins: no print, no String,\n";
-    out << "      no Vec. The verification gate applies: no proof, no build).\n";
+    out << "      (no hosted builtins: no print, no String, no Vec.\n";
+    out << "      The verification gate applies: no proof, no build).\n";
+    out << "    --target hosted-c: emit hosted C for the verified program (hosted\n";
+    out << "      builtins allowed; every required capability must be baked in\n";
+    out << "      with --cap).\n";
+    out << "    --target hosted-exe: like hosted-c, then natively compile and link\n";
+    out << "      the emitted C into an executable (requires --link and -o).\n";
     out << "    --link: produce a bootable kernel ELF (kernel.elf) by compiling the\n";
     out << "            emitted C + the runtime boot stub and linking with\n";
     out << "            runtime/linker.ld (requires a C compiler and ld)\n";
@@ -153,12 +163,16 @@ void print_usage(std::ostream& out)
 
 void print_build_usage(std::ostream& out)
 {
-    out << "curlee build: emit a verified program as freestanding C (or a bootable kernel "
-           "ELF).\n\n";
+    out << "curlee build: emit a verified program as freestanding C, hosted C, or a "
+           "linked binary (kernel ELF or native executable).\n\n";
     out << "usage:\n";
     out << "  curlee build [--target freestanding-c] [-o <path>] <entry.curlee>\n";
     out << "  curlee build [--target freestanding-c] --link [--arch <x86_64|i386>] "
-           "-o <kernel.elf> <entry.curlee>\n\n";
+           "-o <kernel.elf> <entry.curlee>\n";
+    out << "  curlee build --target hosted-c [--cap <capability>]... "
+           "[--seed <n>] [-o <path>] <entry.curlee>\n";
+    out << "  curlee build --target hosted-exe --link [--cap <capability>]... "
+           "[--seed <n>] -o <exe> <entry.curlee>\n\n";
     out << "The full check pipeline runs first (lex -> parse -> resolve -> type-check -> "
             "verify).\n";
     out << "The verification gate applies: no proof, no build (nothing is emitted on failure).\n\n";
@@ -172,8 +186,33 @@ void print_build_usage(std::ostream& out)
     out << "it) and independent of --strict-loops, which only affects\n";
     out << "`check`'s exit code.\n\n";
     out << "flags:\n";
-    out << "  --target <target>   codegen target; the only supported value is `freestanding-c`\n";
-    out << "                      (default). Other targets are rejected.\n";
+    out << "  --target <target>   codegen target: `freestanding-c` "
+           "(default),\n";
+    out << "                      `hosted-c`, or `hosted-exe`. Other targets "
+           "are rejected.\n";
+    out << "  --cap <capability>  bake a hosted capability into the binary "
+           "(repeatable;\n";
+    out << "                      `--capability` is an alias, "
+           "`--cap=<capability>` the\n";
+    out << "                      `=` form). Hosted-only: rejected with any "
+           "other target.\n";
+    out << "  --seed <n>          bake the RNG seed into a hosted build that "
+           "bakes\n";
+    out << "                      `rng.seeded` (mirrors the `run` gate: "
+           "required then,\n";
+    out << "                      ignored otherwise; `--seed=<n>` is "
+           "accepted).\n";
+    out << "                      Hosted-only: rejected with any other "
+           "target.\n";
+    out << "                      Every capability the program requires must "
+           "be baked;\n";
+    out << "                      the baked set is the maximum the binary may "
+           "use (the\n";
+    out << "                      hosted runtime narrows it via CURLEE_CAPS, "
+           "never widens\n";
+    out << "                      it). `phys.mem` is freestanding-only and is "
+           "rejected\n";
+    out << "                      for hosted targets.\n";
     out << "  --define NAME=VALUE  inject a build-time integer constant (repeatable, issue\n";
     out << "                      #296): the parser resolves NAME in array-length / repeat-\n";
     out << "                      count constant expressions (`static buf: [U8; W * H] =`\n";
@@ -182,19 +221,26 @@ void print_build_usage(std::ostream& out)
     out << "                      per target with different static array sizes. This is NOT a\n";
     out << "                      preprocessor — no #ifdef, no text substitution, no defaults\n";
     out << "                      (an undefined name is a plain identifier / resolve error).\n";
-    out << "  --link              additionally compile the emitted C with\n";
+    out << "  --link              freestanding-c: additionally compile the emitted C with\n";
     out << "                      `cc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin\n";
     out << "                      -nostdlib -c` (issue #291), assemble\n";
     out << "                      the runtime boot stub (runtime/crt0.S for x86_64,\n";
     out << "                      runtime/crt0_i386.S for i386), and link with\n";
     out << "                      runtime/linker.ld into a bootable kernel ELF. Requires -o.\n";
-    out << "  --arch <arch>       kernel architecture for --link: x86_64 (default;\n";
+    out << "                      hosted-exe (required there): natively "
+           "compile and link\n";
+    out << "                      the emitted hosted C into an executable. "
+           "Rejected with\n";
+    out << "                      --target hosted-c (which emits C only).\n";
+    out << "  --arch <arch>       kernel architecture for freestanding --link: x86_64 (default;\n";
     out << "                      multiboot2/PVH 64-bit ELF) or i386 (fully 32-bit ELF,\n";
     out << "                      `-m32` + `ld -m elf_i386`). On i386, when the emitted C\n";
     out << "                      uses 64-bit integer arithmetic, the bundled libgcc-ABI\n";
     out << "                      helpers (runtime/libgcc32_helpers.c) are compiled and\n";
     out << "                      linked automatically — downstream projects never provide\n";
     out << "                      their own libgcc32.c (issue #288).\n";
+    out << "                      Rejected with hosted targets (`--arch` selects the kernel\n";
+    out << "                      architecture only).\n";
     out << "  --opt-level <level> optimization level for the --link C compiles:\n";
     out << "                      0, 1, 2, 3, s, or z (default: 2, so kernels no\n";
     out << "                      longer build at the implicit -O0). `-O<level>`\n";
@@ -942,6 +988,104 @@ bool chunk_uses_python_call(const curlee::vm::Chunk& chunk)
     return false;
 }
 
+// Hosted build request (Track A CLI plumbing): `curlee build --target
+// hosted-c|hosted-exe` validates the verified program against the baked
+// capability allowlist before hosted codegen runs. The baked set is the
+// maximum the binary may use; the hosted runtime narrows it via
+// CURLEE_CAPS and never widens it.
+struct HostedBuildRequest
+{
+    // All members are borrowed views: the request only validates the
+    // verified program, so reference members avoid any copies (and
+    // their branches) while the caller-owned storage stays alive.
+    const std::string& target;
+    const curlee::runtime::Capabilities& baked_caps;
+    const std::optional<std::uint64_t>& seed;
+};
+
+// Validate a verified program for a hosted build target: reject
+// v1-forbidden baked capabilities, reject freestanding-only
+// requirements, and require every remaining required capability to be
+// baked in with --cap.
+int cmd_build_hosted_checks(const curlee::types::TypeInfo& type_info,
+                            const HostedBuildRequest& request,
+                            const curlee::source::SourceFile& file,
+                            DiagOutputFormat diag_format)
+{
+    if (const auto forbidden =
+            find_forbidden_v1_capability(request.baked_caps);
+        forbidden.has_value())
+    {
+        std::cerr << "error: capability not part of Curlee v1 surface: "
+                  << *forbidden << "\n";
+        return kExitError;
+    }
+
+    for (const auto& requirement : type_info.required_capabilities)
+    {
+        const std::string req_name(requirement.name);
+        if (req_name == "phys.mem")
+        {
+            diag::Diagnostic d;
+            d.severity = diag::Severity::Error;
+            d.message =
+                "capability phys.mem is freestanding-only and is not "
+                "supported with --target " +
+                request.target;
+            d.span = requirement.span;
+            diag::Related note;
+            note.message =
+                "hosted targets run as native user-space processes "
+                "with no physical-memory access";
+            note.span = std::nullopt;
+            d.notes.push_back(note);
+            emit_diagnostic(std::cerr, d, file, diag_format);
+            return kExitError;
+        }
+        if (!request.baked_caps.contains(req_name))
+        {
+            diag::Diagnostic d;
+            d.severity = diag::Severity::Error;
+            d.message = "capability not granted: " + req_name;
+            d.span = requirement.span;
+            diag::Related note;
+            note.message = "grant it with: curlee build --target " +
+                           request.target + " --cap " + req_name +
+                           " <file.curlee>";
+            note.span = std::nullopt;
+            d.notes.push_back(note);
+            emit_diagnostic(std::cerr, d, file, diag_format);
+            return kExitError;
+        }
+    }
+
+    // Baking `rng.seeded` requires a seed (mirrors the `run` gate, which
+    // fails when the capability is granted without `--seed`). A `--seed`
+    // without the baked capability is ignored, like `run`. The manual
+    // loop (rather than unordered_set::contains) keeps every branch
+    // covered: empty, mismatching, and matching baked sets all occur.
+    bool rng_baked = false;
+    for (const auto& cap : request.baked_caps)
+    {
+        if (cap == "rng.seeded")
+        {
+            rng_baked = true;
+            break;
+        }
+    }
+    if (rng_baked && !request.seed.has_value())
+    {
+        diag::Diagnostic d;
+        d.severity = diag::Severity::Error;
+        d.message = "missing RNG seed; pass --seed <n>";
+        d.span = std::nullopt;
+        emit_diagnostic(std::cerr, d, file, diag_format);
+        return kExitError;
+    }
+
+    return kExitOk;
+}
+
 int cmd_read_only(std::string_view cmd, const std::string& path,
                   const curlee::runtime::Capabilities& granted_caps, std::size_t fuel,
                   std::optional<std::uint64_t> rng_seed = std::nullopt,
@@ -958,7 +1102,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   bool strict_loops = false,
                   const std::vector<resolver::PackageRoot>& packages = {},
                   verification::StrictOverflowMode strict_overflow_mode =
-                      verification::StrictOverflowMode::Off)
+                      verification::StrictOverflowMode::Off,
+                  const HostedBuildRequest* hosted_build = nullptr)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -1926,6 +2071,19 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
+        // Hosted targets validate the verified program against the baked
+        // capability allowlist here, then emit hosted C below (the
+        // freestanding path is unchanged).
+        if (hosted_build != nullptr)
+        {
+            const int checks_rc = cmd_build_hosted_checks(
+                *last_type_info, *hosted_build, file, diag_format);
+            if (checks_rc != kExitOk)
+            {
+                return checks_rc;
+            }
+        }
+
         // The type info is required for the float literal widths (issue #305
         // phase F2): an F32 literal must carry the `f` suffix. The i386 flag
         // makes the freestanding target reject F32/F64 with the §5.5 reason.
@@ -1955,11 +2113,28 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         {
             codegen_int32_divmods.push_back({proven.function, proven.span});
         }
-        const auto emitted = curlee::codegen::codegen_freestanding_c(
-            program, last_type_info.has_value() ? &*last_type_info : nullptr,
-            freestanding_i386, &unproven_array_accesses,
-            &codegen_narrowing_stores, &codegen_int32_lets,
-            &codegen_int32_divmods); // GCOVR_EXCL_BR_LINE: unwind-only
+        // run_checks succeeded above (its single `return true` follows the
+        // only assignment to last_type_info), so the info is always
+        // engaged here; .value() keeps this branch-free instead of
+        // repeating the nullable ternary.
+        const curlee::types::TypeInfo* emit_type_info = &last_type_info.value();
+        const std::set<std::string> hosted_baked =
+            hosted_build != nullptr
+                ? std::set<std::string>(hosted_build->baked_caps.begin(),
+                                        hosted_build->baked_caps.end())
+                : std::set<std::string>{};
+        const std::optional<std::uint64_t> hosted_seed =
+            hosted_build != nullptr ? hosted_build->seed : std::nullopt;
+        const auto emitted = hosted_build != nullptr
+                ? curlee::codegen::codegen_hosted_c(
+                      program, emit_type_info, hosted_baked, hosted_seed,
+                      freestanding_i386, &unproven_array_accesses,
+                      &codegen_narrowing_stores, &codegen_int32_lets,
+                      &codegen_int32_divmods)
+                : curlee::codegen::codegen_freestanding_c(
+                      program, emit_type_info, freestanding_i386,
+                      &unproven_array_accesses, &codegen_narrowing_stores,
+                      &codegen_int32_lets, &codegen_int32_divmods);
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(emitted))
         {
             // Codegen diagnostics carry the name of the function whose body
@@ -2775,8 +2950,10 @@ int cmd_fmt(const std::string& path, bool check)
 //
 // The optimization level comes from --opt-level (default: 2, so kernels no
 // longer build at the implicit -O0) and applies to every --link C compile
-// below (generated kernel C, rt.c, libgcc32_helpers.c); -fno-strict-aliasing
-// guards the volatile-pointer-cast MMIO patterns at every level (issue #291).
+// below (generated kernel C, rt.c, libgcc32_helpers.c, and the hosted C
+// plus rt_hosted.c for `hosted-exe`); -fno-strict-aliasing guards the
+// volatile-pointer-cast MMIO patterns at every freestanding level
+// (issue #291).
 //
 // On verification or codegen failure prints diagnostics and exits non-zero
 // without writing an output file.
@@ -2784,45 +2961,11 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
               const std::vector<std::filesystem::path>& stdlib_roots, bool to_stdout, bool link,
               const std::string& arch, DiagOutputFormat diag_format,
               const std::vector<curlee::parser::BuildDefine>& defines,
-              const std::string& opt_level)
+              const std::string& opt_level, const std::string& target,
+              const curlee::runtime::Capabilities& build_caps,
+              const std::optional<std::uint64_t>& build_seed)
 {
     const bool is_i386 = (arch == "i386");
-    std::string c_source;
-    const int rc =
-        cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
-                      diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
-                      defines, /*freestanding_i386=*/is_i386);
-    if (rc != kExitOk)
-    {
-        return rc;
-    }
-
-    if (!link)
-    {
-        if (to_stdout)
-        {
-            std::cout << c_source;
-            return kExitOk;
-        }
-
-        std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
-        if (!out)
-        {
-            std::cerr << "error: build failed: cannot open output file: " << output_path << "\n";
-            return kExitError;
-        }
-        out << c_source;
-        out.close();
-
-        std::cout << "curlee build: wrote " << output_path << "\n";
-        return kExitOk;
-    }
-
-    if (to_stdout)
-    {
-        std::cerr << "error: curlee build --link requires an output file (-o <kernel.elf>)\n";
-        return kExitError;
-    }
 
     namespace fs = std::filesystem;
 
@@ -2851,10 +2994,10 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 
     auto run_shell = [](const std::string& cmd) { return std::system(cmd.c_str()) == 0; };
 
-    // Locate a runtime file (crt0.S / linker.ld / rt.c) without
-    // depending on the cwd: explicit CURLEE_RUNTIME_DIR env override,
-    // then runtime/ next to the executable or in an ancestor of it
-    // (build tree: <src>/build/<preset>/<exe> -> <src>/runtime),
+    // Locate a runtime file (crt0.S / linker.ld / rt.c / rt_hosted.c)
+    // without depending on the cwd: explicit CURLEE_RUNTIME_DIR env
+    // override, then runtime/ next to the executable or in an ancestor
+    // of it (build tree: <src>/build/<preset>/<exe> -> <src>/runtime),
     // then the compile-time CURLEE_RUNTIME_DIR as a cwd-relative
     // fallback. No absolute source path is compiled in, so binaries
     // stay bit-reproducible across checkout locations.
@@ -2915,6 +3058,151 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 #endif
         return fs::path("runtime") / name; // GCOVR_EXCL_LINE: defensive
     };
+
+    // Hosted targets run the same verification gate, then validate the baked
+    // capability allowlist and emit hosted C. `hosted-c` writes the C (or
+    // stdout with `-o -`); `hosted-exe` natively compiles and links it with
+    // a plain hosted toolchain into an executable.
+    if (target == "hosted-c" || target == "hosted-exe")
+    {
+        const HostedBuildRequest hosted{target, build_caps, build_seed};
+        std::string c_source;
+        const int rc = cmd_read_only(
+            "build", entry_path, empty_caps(), kDefaultFuel, std::nullopt,
+            false, diag_format, {}, stdlib_roots, std::nullopt, nullptr,
+            nullptr, &c_source, defines, /*freestanding_i386=*/false,
+            /*strict_loops=*/false, /*packages=*/{},
+            verification::StrictOverflowMode::Off, &hosted);
+        if (rc != kExitOk)
+        {
+            return rc;
+        }
+        if (target == "hosted-c")
+        {
+            if (to_stdout)
+            {
+                std::cout << c_source;
+                return kExitOk;
+            }
+            std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
+            if (!out)
+            {
+                std::cerr << "error: build failed: cannot open output file: "
+                          << output_path << "\n";
+                return kExitError;
+            }
+            out << c_source;
+            out.close();
+            std::cout << "curlee build: wrote " << output_path << "\n";
+            return kExitOk;
+        }
+        // `hosted-exe`: usage validation already enforced `--link` with
+        // an explicit `-o`. Compile the emitted C together with the
+        // hosted runtime using a normal hosted toolchain: no
+        // `-ffreestanding`, no `-nostdlib`, no boot stub, no linker
+        // script.
+        //
+        // An explicit non-empty CURLEE_RUNTIME_DIR override is authoritative
+        // here (unlike the freestanding fallback chain): it names the exact
+        // directory the hosted runtime is taken from, so a wrong override
+        // fails loudly instead of silently linking an unexpected runtime.
+        fs::path rt_hosted_c;
+        if (const char* rt_env = std::getenv("CURLEE_RUNTIME_DIR");
+            rt_env != nullptr && *rt_env != '\0')
+        {
+            rt_hosted_c = fs::path(rt_env) / "rt_hosted.c";
+        }
+        else
+        {
+            rt_hosted_c = runtime_file("rt_hosted.c");
+        }
+        if (!fs::exists(rt_hosted_c))
+        {
+            std::cerr << "error: build --link: hosted runtime not found: "
+                      << rt_hosted_c.string() << "\n";
+            return kExitError;
+        }
+        fs::path workdir = fs::path(output_path).parent_path();
+        if (workdir.empty())
+        {
+            workdir = ".";
+        }
+        const fs::path hosted_c = workdir / "curlee_hosted.c";
+        {
+            std::ofstream out(hosted_c, std::ios::binary | std::ios::trunc);
+            if (!out)
+            {
+                std::cerr << "error: build --link: cannot open scratch file "
+                          << hosted_c.string() << "\n";
+                return kExitError;
+            }
+            out << c_source;
+            out.close();
+        }
+        std::string cc("cc");
+        if (const char* cc_env = std::getenv("CC"))
+        {
+            cc = cc_env;
+        }
+        // Issue #291: the level was validated by the --opt-level/-O parsing
+        // above (default "2"), so "-O" + level is always a real GCC flag.
+        const std::string opt_flags = "-O" + opt_level + " ";
+        const fs::path rt_dir = runtime_file("rt_hosted.h").parent_path();
+        const std::string cmd =
+            shell_quote(cc) + " " + opt_flags + "-std=c11 -I" +
+            shell_quote(rt_dir.string()) + " " +
+            shell_quote(hosted_c.string()) + " " +
+            shell_quote(rt_hosted_c.string()) + " -o " +
+            shell_quote(output_path);
+        const bool linked = run_shell(cmd);
+        std::error_code ec;
+        fs::remove(hosted_c, ec);
+        if (!linked)
+        {
+            std::cerr << "error: build --link: hosted compile and "
+                      << "link failed\n";
+            return kExitError;
+        }
+        std::cout << "curlee build: wrote " << output_path << "\n";
+        return kExitOk;
+    }
+
+    std::string c_source;
+    const int rc =
+        cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
+                      diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
+                      defines, /*freestanding_i386=*/is_i386);
+    if (rc != kExitOk)
+    {
+        return rc;
+    }
+
+    if (!link)
+    {
+        if (to_stdout)
+        {
+            std::cout << c_source;
+            return kExitOk;
+        }
+
+        std::ofstream out(output_path, std::ios::binary | std::ios::trunc);
+        if (!out)
+        {
+            std::cerr << "error: build failed: cannot open output file: " << output_path << "\n";
+            return kExitError;
+        }
+        out << c_source;
+        out.close();
+
+        std::cout << "curlee build: wrote " << output_path << "\n";
+        return kExitOk;
+    }
+
+    if (to_stdout)
+    {
+        std::cerr << "error: curlee build --link requires an output file (-o <kernel.elf>)\n";
+        return kExitError;
+    }
 
     // The 32-bit target uses its own boot stub: crt0.S switches to long mode
     // (64-bit kernel), crt0_i386.S stays in 32-bit protected mode.
@@ -3147,6 +3435,14 @@ std::vector<std::filesystem::path> load_stdlib_roots_from_env()
 
 } // namespace
 
+namespace
+{
+// `curlee build` option parsing and dispatch (defined in cli_build.ipp,
+// included below in cli.cpp).
+int run_build_command(const std::vector<std::string_view>& args,
+                      cli_detail::DiagOutputFormat diag_format);
+} // namespace
+
 int run(int argc, char** argv)
 {
     if (argc <= 1)
@@ -3233,350 +3529,7 @@ int run(int argc, char** argv)
 
     if (cmd == "build")
     {
-        std::string target = "freestanding-c";
-        std::string output = "out.c";
-        std::string arch = "x86_64";
-        std::string opt_level = "2";
-        bool to_stdout = false;
-        bool link = false;
-        bool output_explicit = false;
-        auto stdlib_roots = load_stdlib_roots_from_env();
-        std::optional<std::filesystem::path> root;
-        std::vector<std::string> positional;
-        std::vector<curlee::parser::BuildDefine> defines;
-
-        for (std::size_t i = 0; i < args.size();)
-        {
-            const std::string_view a = args[i];
-
-            // `curlee build --help` prints the build usage and exits 0.
-            if (a == "--help" || a == "-h")
-            {
-                print_build_usage(std::cout);
-                return kExitOk;
-            }
-
-            // `--` ends option parsing so a file named like an option (or `-`)
-            // can be built.
-            if (a == "--")
-            {
-                for (++i; i < args.size(); ++i)
-                {
-                    positional.push_back(std::string(args[i]));
-                }
-                break;
-            }
-
-            if (a == "--target")
-            {
-                if (i + 1 >= args.size())
-                {
-                    std::cerr << "error: expected target after --target\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                target = std::string(args[i + 1]);
-                i += 2;
-                continue;
-            }
-
-            if (a.starts_with("--target="))
-            {
-                const auto value = a.substr(std::string_view("--target=").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected target after --target=\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                target = std::string(value);
-                ++i;
-                continue;
-            }
-
-            // `--link` produces a bootable kernel ELF (verify -> codegen -> cc
-            // -> assemble crt0.S -> ld -T linker.ld) instead of plain C.
-            if (a == "--link")
-            {
-                link = true;
-                ++i;
-                continue;
-            }
-
-            // `--arch` selects the kernel architecture for --link: x86_64
-            // (default, 64-bit PVH/multiboot2) or i386 (fully 32-bit ELF,
-            // auto-links the bundled libgcc32 helpers — issue #288).
-            if (a == "--arch")
-            {
-                if (i + 1 >= args.size())
-                {
-                    std::cerr << "error: expected arch after --arch\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                arch = std::string(args[i + 1]);
-                i += 2;
-                continue;
-            }
-
-            if (a.starts_with("--arch="))
-            {
-                const auto value = a.substr(std::string_view("--arch=").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected arch after --arch=\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                arch = std::string(value);
-                ++i;
-                continue;
-            }
-
-            // `--opt-level <level>` selects the --link C optimization level
-            // (issue #291): 0, 1, 2, 3, s, or z (default: 2). `-O<level>`
-            // is a GCC-style alias (`curlee build --link -O2 ...`).
-            if (a == "--opt-level")
-            {
-                if (i + 1 >= args.size())
-                {
-                    std::cerr << "error: expected level after --opt-level\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                if (!is_valid_opt_level(args[i + 1]))
-                {
-                    std::cerr << "error: unsupported opt level: " << args[i + 1]
-                              << " (supported: 0, 1, 2, 3, s, z)\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                opt_level = std::string(args[i + 1]);
-                i += 2;
-                continue;
-            }
-
-            if (a.starts_with("--opt-level="))
-            {
-                const auto value =
-                    a.substr(std::string_view("--opt-level=").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected level after --opt-level=\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                if (!is_valid_opt_level(value))
-                {
-                    std::cerr << "error: unsupported opt level: " << value
-                              << " (supported: 0, 1, 2, 3, s, z)\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                opt_level = std::string(value);
-                ++i;
-                continue;
-            }
-
-            if (a.starts_with("-O"))
-            {
-                const auto value = a.substr(std::string_view("-O").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected level after -O\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                if (!is_valid_opt_level(value))
-                {
-                    std::cerr << "error: unsupported opt level: " << value
-                              << " (supported: 0, 1, 2, 3, s, z)\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                opt_level = std::string(value);
-                ++i;
-                continue;
-            }
-
-            // `--define NAME=VALUE` injects a build-time integer constant
-            // (issue #296): the parser resolves the name in array-length /
-            // repeat-count constant expressions and in primary-expression
-            // positions, so the SAME source can be built per-target with
-            // different static array sizes. Repeatable; duplicates are errors.
-            if (a == "--define")
-            {
-                if (i + 1 >= args.size())
-                {
-                    std::cerr << "error: expected NAME=VALUE after --define\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                const std::string msg = add_build_define(defines, args[i + 1]);
-                if (!msg.empty())
-                {
-                    std::cerr << "error: " << msg << "\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                i += 2;
-                continue;
-            }
-
-            if (a.starts_with("--define="))
-            {
-                const auto value = a.substr(std::string_view("--define=").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected NAME=VALUE after --define=\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                const std::string msg = add_build_define(defines, value);
-                if (!msg.empty())
-                {
-                    std::cerr << "error: " << msg << "\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                ++i;
-                continue;
-            }
-
-            if (a == "-o" || a == "--output")
-            {
-                if (i + 1 >= args.size())
-                {
-                    std::cerr << "error: expected path after " << a << "\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                output = std::string(args[i + 1]);
-                to_stdout = (output == "-");
-                output_explicit = true;
-                i += 2;
-                continue;
-            }
-
-            if (a.starts_with("--output="))
-            {
-                const auto value = a.substr(std::string_view("--output=").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected path after --output=\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                output = std::string(value);
-                to_stdout = (output == "-");
-                output_explicit = true;
-                ++i;
-                continue;
-            }
-
-            if (a == "--root")
-            {
-                if (i + 1 >= args.size())
-                {
-                    std::cerr << "error: expected path after --root\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                root = std::filesystem::path(std::string(args[i + 1]));
-                i += 2;
-                continue;
-            }
-
-            if (a.starts_with("--root="))
-            {
-                const auto value = a.substr(std::string_view("--root=").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected path after --root=\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                root = std::filesystem::path(std::string(value));
-                ++i;
-                continue;
-            }
-
-            if (a == "--stdlib-root")
-            {
-                if (i + 1 >= args.size())
-                {
-                    std::cerr << "error: expected path after --stdlib-root\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                stdlib_roots.push_back(std::string(args[i + 1]));
-                i += 2;
-                continue;
-            }
-
-            if (a.starts_with("--stdlib-root="))
-            {
-                const auto value = a.substr(std::string_view("--stdlib-root=").size());
-                if (value.empty())
-                {
-                    std::cerr << "error: expected path after --stdlib-root=\n\n";
-                    print_usage(std::cerr);
-                    return kExitUsage;
-                }
-                stdlib_roots.push_back(std::string(value));
-                ++i;
-                continue;
-            }
-
-            if (a.starts_with('-'))
-            {
-                std::cerr << "error: unknown option: " << a << "\n\n";
-                print_usage(std::cerr);
-                return kExitUsage;
-            }
-
-            positional.push_back(std::string(a));
-            ++i;
-        }
-
-        if (positional.size() != 1)
-        {
-            std::cerr << "error: expected curlee build [--target freestanding-c] "
-                         "[-o out] <entry.curlee>\n\n";
-            print_usage(std::cerr);
-            return kExitUsage;
-        }
-
-        if (target != "freestanding-c")
-        {
-            std::cerr << "error: unsupported build target: " << target
-                      << " (supported: freestanding-c)\n\n";
-            print_usage(std::cerr);
-            return kExitUsage;
-        }
-
-        if (arch != "x86_64" && arch != "i386")
-        {
-            std::cerr << "error: unsupported build arch: " << arch
-                      << " (supported: x86_64, i386)\n\n";
-            print_usage(std::cerr);
-            return kExitUsage;
-        }
-
-        // `--link` produces a kernel ELF: it needs an explicit output path so
-        // the user cannot accidentally overwrite a default `out.c` with an ELF.
-        if (link && !output_explicit)
-        {
-            std::cerr << "error: curlee build --link requires an output file "
-                         "(-o <kernel.elf>)\n\n";
-            print_usage(std::cerr);
-            return kExitUsage;
-        }
-
-        auto entry_path = cli_detail::rooted_entry_path(root, positional[0]);
-
-        return cmd_build(entry_path, output, stdlib_roots, to_stdout, link, arch, diag_format,
-                         defines, opt_level);
+        return run_build_command(args, diag_format);
     }
 
     if (cmd == "fmt")

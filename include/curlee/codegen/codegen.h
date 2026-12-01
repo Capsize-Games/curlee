@@ -5,21 +5,29 @@
 #include <curlee/parser/ast.h>
 #include <curlee/source/span.h>
 #include <curlee/types/type_check.h>
+#include <cstdint>
+#include <optional>
+#include <set>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
 /**
  * @file codegen.h
- * @brief Freestanding C code generation from verified Curlee programs.
+ * @brief Freestanding and hosted C code generation from verified programs.
  *
- * The codegen module emits freestanding C from a fully checked and verified
- * `curlee::parser::Program`. It is the second execution target of the compiler
- * (after the bytecode VM) and is intended for freestanding/kernel
- * environments:
+ * The codegen module emits C from a fully checked and verified
+ * `curlee::parser::Program`. The freestanding target is the second
+ * execution target of the compiler (after the bytecode VM) and is
+ * intended for freestanding/kernel environments:
  * the emitted C only depends on the freestanding `<stdint.h>` header and is
  * compiled with `gcc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin
  * -nostdlib -c` (the `curlee build --link` default; see `--opt-level`).
+ * The hosted target (`curlee build --target hosted-c`) instead emits
+ * hosted C for normal OS executables: `String` becomes storable, the
+ * hosted IO builtins lower to `runtime/rt_hosted.h` calls gated by
+ * baked capabilities, and the unit defines its own `int main`.
  *
  * The verification gate is identical to the `run` path: callers are expected
  * to run the full lex -> parse -> resolve -> type-check -> verify pipeline
@@ -30,11 +38,36 @@
 namespace curlee::codegen
 {
 
-/** @brief Supported codegen targets (freestanding-c only here). */
+/** @brief Supported codegen targets. */
 enum class Target
 {
     FreestandingC,
+    HostedC,
 };
+
+/**
+ * @brief Capability a hosted builtin requires, or nullopt otherwise.
+ *
+ * Single source of truth for the hosted allowlist: the hosted emitter
+ * and the CLI build gate both consult this predicate, so the baked
+ * capability set and the emitted runtime checks can never disagree
+ * about which builtin needs which capability.
+ *
+ * Covered builtins (mirroring the type checker's require_capability
+ * sites and the VM's gate checks):
+ * - `print` needs `io.stdout`;
+ * - `__read_line` needs `io.stdin`;
+ * - `__fs_read_text` needs `fs.read`;
+ * - `__fs_write_text` needs `fs.write`;
+ * - `__tty_clear`, `__tty_write_at`, `__tty_flush` need `io.tty`;
+ * - `__rng_next_int` needs `rng.seeded`.
+ *
+ * Every other builtin name yields nullopt: either it is shared (e.g.
+ * `len`, `addr_of`, `box_ok`) or it is rejected on the hosted target
+ * (e.g. port I/O, physical memory, vector/set helpers).
+ */
+[[nodiscard]] std::optional<std::string_view>
+hosted_capability_for_builtin(std::string_view name);
 
 /**
  * @brief Result of code generation: emitted C source or diagnostics.
@@ -184,6 +217,54 @@ struct ProvenInt32Divmod
 [[nodiscard]] CodegenResult codegen_freestanding_c(
     const curlee::parser::Program& program,
     const curlee::types::TypeInfo* type_info = nullptr,
+    bool freestanding_i386 = false,
+    const std::vector<curlee::source::Span>* unproven_array_accesses = nullptr,
+    const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores =
+        nullptr,
+    const std::vector<ProvenInt32Let>* proven_int32_lets = nullptr,
+    const std::vector<ProvenInt32Divmod>* proven_int32_divmods = nullptr);
+
+/**
+ * @brief Emit hosted C from a verified Program.
+ *
+ * Same verification gate as `codegen_freestanding_c` (the caller runs
+ * the full pipeline first): the result is either C source text or
+ * diagnostics, never silent guessing.
+ *
+ * Hosted differences from the freestanding target:
+ * - `String` is storable (`curlee_str` from `runtime/rt_hosted.h`):
+ *   literals, locals, parameters, returns, struct fields and enum
+ *   payloads. `String + String` lowers to `curlee_str_concat`
+ *   (string equality stays rejected by the type checker).
+ * - The hosted IO builtins lower to `rt_hosted` calls: `print` (Int,
+ *   Bool, String), `__read_line`, `__fs_read_text`,
+ *   `__fs_write_text`, `__tty_clear`, `__tty_write_at`,
+ *   `__tty_flush`, `__rng_next_int`. Each use requires its
+ *   capability (see `hosted_capability_for_builtin`) in
+ *   `baked_caps`; otherwise the build fails with
+ *   "capability not granted: <cap>". Capability parameters are
+ *   dropped from the emitted calls: authority lives in the baked
+ *   set, not in a runtime value.
+ * - Freestanding-only builtins (port I/O, physical memory) and the
+ *   not-yet-hosted vector/set helpers are rejected with
+ *   "builtin X is not supported in hosted target".
+ * - The emitted unit defines `int main(void)`, which bakes the
+ *   capabilities via `curlee_hosted_init` and then runs
+ *   `curlee_main`. At run time the `CURLEE_CAPS` environment variable
+ *   may only narrow the baked set, never widen it.
+ *
+ * @param baked_caps Capabilities granted at build time (the
+ *   `--cap` set). Only these builtins may be used.
+ * @param baked_seed RNG seed baked into the unit. Required when
+ *   `rng.seeded` is in `baked_caps` (mirrors the `run` gate); the
+ *   `CURLEE_SEED` environment variable may override it at run time.
+ *   The remaining parameters mirror `codegen_freestanding_c`.
+ */
+[[nodiscard]] CodegenResult codegen_hosted_c(
+    const curlee::parser::Program& program,
+    const curlee::types::TypeInfo* type_info = nullptr,
+    const std::set<std::string>& baked_caps = {},
+    std::optional<std::uint64_t> baked_seed = std::nullopt,
     bool freestanding_i386 = false,
     const std::vector<curlee::source::Span>* unproven_array_accesses = nullptr,
     const std::vector<UnprovenNarrowingStore>* unproven_narrowing_stores =

@@ -303,7 +303,8 @@ namespace curlee::codegen
             }
             push_error(span, "local '" + std::string(stmt.name) + "': type '" +
                                  std::string(stmt.type.name) +
-                                 "' is not supported in freestanding target");
+                                 "' is not supported in " +
+                                 std::string(target_label()));
             return;
         }
 

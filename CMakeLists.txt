@@ -182,6 +182,7 @@ set(CURLEE_COMPILER_SOURCES
   src/codegen/codegen_emit_program.cpp
   src/codegen/codegen_emit_stmt.cpp
   src/codegen/codegen_emit_types.cpp
+  src/codegen/codegen_hosted.cpp
   src/diag/render.cpp
   src/interop/npy_reader.cpp
   src/interop/npy_reader_text.cpp
@@ -1759,6 +1760,72 @@ add_test(
 )
 set_tests_properties(curlee_codegen_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
 
+# Hosted-exe (phase-2): CLI-level tests for
+# `curlee build --target hosted-c`.
+add_executable(curlee_hosted_io_tests
+  tests/hosted_io_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_hosted_io_tests PRIVATE include)
+target_link_libraries(curlee_hosted_io_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_hosted_io_tests)
+
+add_test(
+  NAME curlee_hosted_io_tests
+  COMMAND curlee_hosted_io_tests
+)
+set_tests_properties(curlee_hosted_io_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# Hosted-exe: unit tests for the hosted runtime's pure helpers
+# (runtime/rt_hosted.c is linked in; it is outside the gcovr source
+# filter, like the freestanding runtime).
+add_executable(curlee_hosted_rt_tests
+  tests/hosted_rt_tests.cpp
+  runtime/rt_hosted.c
+)
+target_include_directories(curlee_hosted_rt_tests PRIVATE runtime)
+curlee_add_build_info(curlee_hosted_rt_tests)
+
+add_test(
+  NAME curlee_hosted_rt_tests
+  COMMAND curlee_hosted_rt_tests
+)
+set_tests_properties(curlee_hosted_rt_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# Hosted-exe: direct `codegen_hosted_c` tests (parse-only programs plus
+# the bake helpers and the allowlist predicate).
+add_executable(curlee_hosted_codegen_tests
+  tests/hosted_codegen_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_hosted_codegen_tests PRIVATE include)
+target_link_libraries(curlee_hosted_codegen_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_hosted_codegen_tests)
+
+add_test(
+  NAME curlee_hosted_codegen_tests
+  COMMAND curlee_hosted_codegen_tests
+)
+set_tests_properties(curlee_hosted_codegen_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
+# Hosted-exe: extended direct `codegen_hosted_c` tests (shared-builtin
+# lowering, per-target diagnostics, bake-gate edge cases, and hosted-only
+# rejections). Split from curlee_hosted_codegen_tests to keep both test
+# binaries within the project size budgets.
+add_executable(curlee_hosted_codegen_extra_tests
+  tests/hosted_codegen_extra_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_hosted_codegen_extra_tests PRIVATE include)
+target_link_libraries(curlee_hosted_codegen_extra_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_hosted_codegen_extra_tests)
+
+add_test(
+  NAME curlee_hosted_codegen_extra_tests
+  COMMAND curlee_hosted_codegen_extra_tests
+)
+set_tests_properties(curlee_hosted_codegen_extra_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 # Compile the emitted C for every positive codegen fixture with a freestanding
 # compiler. A successful `gcc -ffreestanding -fno-builtin -nostdlib -c` is the
 # primary guarantee that the emitted C is self-contained (only <stdint.h>).
@@ -2076,6 +2143,26 @@ target_compile_options(curlee_rt PRIVATE
   -Wpedantic
 )
 
+# --- Hosted runtime (runtime/rt_hosted.c + runtime/rt_hosted.h) ---
+#
+# Object library for generated hosted C. Built with a normal hosted
+# toolchain (no -ffreestanding, no -nostdlib): rt_hosted.c requires libc
+# (stdio/stdlib) by design — curlee_panic reports on stderr and exits,
+# process exit codes carry program results. Consumers link this with a
+# plain `cc` invocation (see cmake/hosted_link_smoke.cmake, which pins
+# that link shape); no boot stub or linker script is used.
+add_library(curlee_rt_hosted OBJECT
+  runtime/rt_hosted.c
+)
+target_include_directories(curlee_rt_hosted PUBLIC
+  ${CMAKE_CURRENT_SOURCE_DIR}/runtime
+)
+target_compile_options(curlee_rt_hosted PRIVATE
+  -Wall
+  -Wextra
+  -Wpedantic
+)
+
 # Host-visible unit tests for the mem builtins. Compile rt.c into the test
 # binary (via curlee_rt) and call the same functions the freestanding image
 # links. -fno-builtin keeps the compiler from constant-folding the calls.
@@ -2124,6 +2211,25 @@ if(CURLEE_ENABLE_FREESTANDING_SMOKE)
   set_tests_properties(curlee_rt_compile_smoke PROPERTIES
     WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   )
+
+  # Hosted link-and-execute smoke: rt_hosted.c compiles with a plain hosted
+  # cc, rt_hosted.h includes from C and C++, a hosted executable links with
+  # a normal cc link (no -nostdlib, no boot stub, no linker script), runs to
+  # exit 0 with the exact expected stdout, and the panic path reports on
+  # stderr with a non-zero exit.
+  set(_hosted_smoke_workdir "${CMAKE_BINARY_DIR}/hosted_link_smoke")
+  file(MAKE_DIRECTORY "${_hosted_smoke_workdir}")
+  add_test(
+    NAME curlee_hosted_link_smoke
+    COMMAND ${CMAKE_COMMAND}
+      -Dcurlee_cc=${CURLEE_FREESTANDING_CC}
+      -Dcurlee_rt_dir=${CMAKE_CURRENT_SOURCE_DIR}/runtime
+      -Dcurlee_workdir=${_hosted_smoke_workdir}
+      -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/hosted_link_smoke.cmake
+  )
+  set_tests_properties(curlee_hosted_link_smoke PROPERTIES
+    WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  )
 endif()
 
 # Wave-8 coverage extraction: wave-added test blocks relocated from
@@ -2158,6 +2264,36 @@ target_link_libraries(curlee_cli_bad_args_cov4_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_bad_args_cov4_tests)
 
 add_test(NAME curlee_cli_bad_args_cov4_tests COMMAND curlee_cli_bad_args_cov4_tests)
+
+# Hosted-exe: `curlee build --target hosted-c|hosted-exe` CLI plumbing,
+# hosted --link routing, and build-time --cap/--seed validation.
+add_executable(curlee_cli_build_hosted_tests
+  tests/cli_build_hosted_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_build_hosted_tests PRIVATE include)
+target_link_libraries(curlee_cli_build_hosted_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_build_hosted_tests)
+
+add_test(NAME curlee_cli_build_hosted_tests COMMAND curlee_cli_build_hosted_tests)
+set_tests_properties(curlee_cli_build_hosted_tests
+  PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
+
+# Hosted-exe: end-to-end `--target hosted-exe --link` tests (native link,
+# execution, scratch cleanup, and failure paths).
+add_executable(curlee_cli_build_hosted_exe_tests
+  tests/cli_build_hosted_exe_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_build_hosted_exe_tests PRIVATE include)
+target_link_libraries(curlee_cli_build_hosted_exe_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_build_hosted_exe_tests)
+
+add_test(NAME curlee_cli_build_hosted_exe_tests COMMAND curlee_cli_build_hosted_exe_tests)
+set_tests_properties(curlee_cli_build_hosted_exe_tests
+  PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+)
 
 add_executable(curlee_cli_bad_args_cov5_tests
   tests/cli_bad_args_cov5_tests.cpp
@@ -2938,6 +3074,7 @@ add_executable(curlee_coverage_r11_compiler_codegen_tests
   src/codegen/codegen_emit_program.cpp
   src/codegen/codegen_emit_stmt.cpp
   src/codegen/codegen_emit_types.cpp
+  src/codegen/codegen_hosted.cpp
   src/compiler/emitter_operators.cpp
   src/compiler/emitter_stmt.cpp
   src/lexer/lexer.cpp

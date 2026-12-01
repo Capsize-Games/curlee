@@ -207,6 +207,16 @@ class CEmitter
     // site's operands in range.
     [[nodiscard]] bool is_narrowed_divmod(Span span) const;
 
+    void set_hosted_mode(bool hosted);
+
+    void set_baked_caps(const std::set<std::string>& caps);
+
+    void set_baked_seed(std::optional<std::uint64_t> seed);
+
+    // "hosted target" for the hosted emitter, "freestanding target"
+    // otherwise: shared rejection messages name the active target.
+    [[nodiscard]] std::string_view target_label() const;
+
     // Box<[T]> (issues #353/#354): true when runnable code needs the
     // bounded arena runtime emitted into the prologue. Ghost functions
     // are erased, so their Box surface needs no runtime.
@@ -341,9 +351,68 @@ class CEmitter
     // for spans that collide across imported files.
     std::string current_function_name_;
 
+    // Hosted mode (`curlee build --target hosted-c`): String is
+    // storable, the hosted IO builtins lower to runtime/rt_hosted.h
+    // calls, and every gated builtin use must carry its capability
+    // in baked_caps_ (the `--cap` set), or the build fails.
+    bool hosted_ = false;
+    std::set<std::string> baked_caps_;
+    std::optional<std::uint64_t> baked_seed_ = std::nullopt;
+
+    // True when the hosted build baked `cap`.
+    [[nodiscard]] bool baked_cap_granted(std::string_view cap) const;
+
+    // Push "capability not granted: <cap>" when the hosted build did
+    // not bake it (mirrors the `run` gate message).
+    bool require_baked_cap(std::string_view cap, Span span);
+
+    // True when the type checker typed the expression as String.
+    [[nodiscard]] bool is_string_expr(const Expr& expr) const;
+
+    // Hosted `String + String`: the type checker types the Plus node
+    // itself as String, so one check on the result suffices (mixed
+    // shapes never reach codegen). Returns the concatenation call,
+    // or nullopt for anything else.
+    std::optional<std::string> try_emit_hosted_string_add(
+        const Expr& expr);
+
+    // Shared arity gate for the hosted builtins below (the type
+    // checker enforces arities before codegen; this is defense in
+    // depth for directly-constructed programs).
+    bool check_hosted_arity(const CallExpr& expr, Span span,
+                            const std::string& name, std::size_t want);
+
+    // One small emitter per hosted builtin family (see
+    // emit_hosted_builtin_call): keeps each within the size budget.
+    std::optional<std::string> emit_hosted_print(const CallExpr& expr,
+                                                 Span span);
+    std::optional<std::string> emit_hosted_read_line(const CallExpr& expr,
+                                                     Span span);
+    std::optional<std::string> emit_hosted_fs_read(const CallExpr& expr,
+                                                   Span span);
+    std::optional<std::string> emit_hosted_fs_write(const CallExpr& expr,
+                                                     Span span);
+    std::optional<std::string> emit_hosted_tty(const CallExpr& expr,
+                                                Span span,
+                                                const NameExpr& callee_name);
+    std::optional<std::string> emit_hosted_rng(const CallExpr& expr,
+                                               Span span);
+
+    // Hosted IO builtins (`print`, `__read_line`, `__fs_*`,
+    // `__tty_*`, `__rng_next_int`) lower to runtime/rt_hosted.h
+    // calls with the capability argument dropped. Returns the call
+    // text, or nullopt when the callee is not a capability-gated
+    // hosted builtin (shared builtins lower exactly as on the
+    // freestanding target; anything else hosted-rejected is
+    // diagnosed here).
+    std::optional<std::string> emit_hosted_builtin_call(
+        const CallExpr& expr, Span span, const NameExpr& callee_name);
+
     // A type is storable in C if it lowers to a real C type (not `void`).
     // Capabilities, Phys<T>, Unit, String, Vec, Set all lower to `void` and
-    // cannot appear in a storage position (struct field / enum payload / let).
+    // cannot appear in a storage position (struct field / enum payload /
+    // let). The hosted target is the one exception: String lowers to
+    // `curlee_str` there (see type_is_storable).
     // Fixed-size arrays (`[T; N]`) are storable ONLY as local `let` bindings
     // (issue #278), while slices are parameter-only. Struct fields, enum
     // payloads and return types reject both (type_is_storable returns false
@@ -933,5 +1002,22 @@ class CEmitter
 
     std::string emit_expr_node(const RefArgExpr& expr, Span);
 };
+
+// Hosted bake preconditions, checked before emission (see
+// codegen_hosted_c): the RNG seed gate mirrors the `run` gate, baked
+// capability names must be plain identifiers (they are embedded in a
+// C string literal), and `main` must return Int or Unit (the wrapper
+// reports an Int exit code, or 0). Nullopt when the bake is sound.
+[[nodiscard]] std::optional<std::vector<Diagnostic>> check_hosted_bake(
+    const Program& program, const std::set<std::string>& baked_caps,
+    std::optional<std::uint64_t> baked_seed);
+
+// The hosted `int main(void)` tail: bakes the capabilities/seed
+// through `curlee_hosted_init`, then runs `curlee_main`. Empty when
+// the program has no entry (unreachable after a successful run;
+// directly testable).
+[[nodiscard]] std::string build_hosted_main(
+    const Program& program, const std::set<std::string>& baked_caps,
+    std::optional<std::uint64_t> baked_seed);
 
 } // namespace curlee::codegen
