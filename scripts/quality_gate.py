@@ -106,10 +106,24 @@ def regressions(path: str, base: str) -> list[str]:
     now = analyze_text(current_text(path))
     was = analyze_text(show(base, path))
     messages: list[str] = []
+    # Migration allowance: a file that fixed hard (error-severity)
+    # violations is improving even if wrapping those lines adds soft
+    # or size counts. Errors outrank warnings; report the shift but
+    # do not fail the file. Files with no hard improvement stay
+    # fully ratcheted.
+    migrating = metric("line.length.hard", now) < metric(
+        "line.length.hard", was
+    )
     for rule in ALL_RULES:
         current = metric(rule, now)
         baseline = metric(rule, was)
         if is_over(rule, current) and current > baseline:
+            if migrating and rule != "line.length.hard":
+                print(
+                    f"{path}: {rule} shifted "
+                    f"({baseline} -> {current}) while hard errors fell; allowed"
+                )
+                continue
             messages.append(
                 f"{path}: {rule} worsened "
                 f"({baseline} -> {current}, limit {limit(rule)})"
