@@ -44,9 +44,16 @@ Other presets: `linux-debug-coverage` (coverage build), `linux-release`.
   checks present, no design decision required. `good first issue` and
   `ai-friendly` labels mark that shape; `status:needs-spec` means do not
   start.
-- Keep changes small and scoped to the issue. Open a branch off
-  `develop` (or the repo's current integration branch) and a PR with a
-  conventional-style subject (`feat:`, `fix:`, `tests:`, `docs:`).
+- Owner delivery orders are authorization: when the owner says commit,
+  push, tag, or release (including "finalize everything" over listed
+  steps), that is approval for those exact writes — do not re-confirm and
+  do not wait on reviews the owner told you to skip. Open a PR when the
+  owner asks for one or when branch protections require it.
+- Keep changes small and scoped to the issue. Work on a branch off
+  `develop` (or the repo's current integration branch) with a
+  conventional-style subject (`feat:`, `fix:`, `tests:`, `docs:`) unless
+  the owner directs otherwise.
 - Sign off commits: `git commit -s` (DCO, Apache-2.0 outbound).
-- Record verification evidence in the PR: commands run, results, and any
-  excluded/skipped checks. Do not claim a check passed if it did not run.
+- Record verification evidence with the delivery: commands run, results,
+  and any excluded/skipped checks. Do not claim a check passed if it did
+  not run.

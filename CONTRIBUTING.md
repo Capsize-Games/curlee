@@ -95,11 +95,17 @@ replace that boundary with a release-enabled check and add a regression test.
 
 ## Commit and PR process
 
-- Work on a branch off `develop`; open a PR against `develop`.
+- PRs against `develop` are the default for collaborative work.
+- The owner's explicit delivery order (commit, push, tag, release, direct
+  integration) is authorization for those writes; do not gate an
+  owner-ordered delivery on a PR or a review the owner told you to skip.
+  Where GitHub branch protections enforce checks or reviews, those still
+  apply — report the blocker instead of bypassing it.
 - Conventional-style commit subjects (`feat:`, `fix:`, `tests:`, `docs:`, ...)
   match the existing history.
 - CI must pass: debug+release build/test, coverage gate, quality audit,
-  golden/orphan checks and the Curlee quality checks.
+  golden/orphan checks and the Curlee quality checks. Report real results;
+  never present an unrun check as passing.
 - For agent-driven changes: follow the code style, tests and coverage
   rules in this file; agent-specific instruction files are not published.
 
