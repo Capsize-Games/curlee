@@ -209,6 +209,22 @@ static void check_global_predicates()
           "opaque msg mmio");
 }
 
+static void check_add_fact_arms()
+{
+    // add_fact with allow_reads=false routes a structurally unlowerable
+    // predicate to a diagnostic without touching the solver: an unbound
+    // name fails in name resolution, pinning the condition value on every
+    // toolchain (covers the false-arm lowering-failure edge).
+    curlee::types::TypeInfo type_info;
+    curlee::verification::Verifier v(type_info);
+    const std::size_t before = v.diags_.size();
+    v.add_fact(name_pred("zz_unbound_cov7"), /*allow_reads=*/false);
+    check(v.diags_.size() == before + 1, "add_fact false-arm failure");
+    check(v.diags_.back().message.find("unknown predicate name") !=
+              std::string::npos,
+          "add_fact false-arm message");
+}
+
 static void check_bounds_helpers()
 {
     curlee::types::TypeInfo type_info;
@@ -420,6 +436,7 @@ int main()
     check_symbol_caches();
     check_pred_visitors();
     check_global_predicates();
+    check_add_fact_arms();
     check_bounds_helpers();
     check_condition_facts();
     check_struct_and_phys_lower();

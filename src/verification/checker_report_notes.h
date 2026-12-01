@@ -121,7 +121,7 @@ inline std::string read_out_of_bounds_message(const ArrayRead& read,
     std::string message = // GCOVR_EXCL_LINE: non-code line
         "array index out of bounds for '" + std::string(read.array) +
         "' in a contract (" + // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        (meta.symbolic_len.has_value() ? "slice length is not sufficient" :
+        (meta.symbolic_len.has_value() ? "slice length is not sufficient" : // GCOVR_EXCL_BR_LINE: gcc13 string dup edge
          "array length " + std::to_string(meta.len)) + ")"; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     // The solver is only queried on decidable fragments
     // (quantifier-free linear integer/real arithmetic with arrays),

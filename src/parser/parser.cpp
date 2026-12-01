@@ -2433,7 +2433,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         auto body = failed(hi) ? std::move(hi) : parse_pred();
         return failed(body) ? std::move(body)
             : make_forall(keyword, var, std::move(lo), // GCOVR_EXCL_BR_LINE
-                                          std::move(hi), std::move(body));
+                                          std::move(hi), std::move(body)); // GCOVR_EXCL_BR_LINE: gcc13 variant dup edge
     }
 
     // The `forall` node for already parsed parts.

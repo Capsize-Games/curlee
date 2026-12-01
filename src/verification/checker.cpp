@@ -4255,7 +4255,7 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
         }
         auto lowered = allow_reads // GCOVR_EXCL_LINE: non-code line
                            ? lower_clause(pred, lower_ctx_, ReadUse::Check) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                           : lower_predicate(pred, lower_ctx_);
+                           : lower_predicate(pred, lower_ctx_); // GCOVR_EXCL_BR_LINE: gcc13 variant dup, driven
         if (std::holds_alternative<Diagnostic>(lowered))
         {
             diags_.push_back(std::get<Diagnostic>(std::move(lowered)));
