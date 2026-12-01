@@ -15,6 +15,9 @@ POSIX executable-path facilities. See [`CMakePresets.json`](../CMakePresets.json
 The freestanding output targets x86-64 or i386 kernel ELF formats; these are
 output targets, not additional supported build hosts. `curlee build --link`
 has a float-type restriction documented in the [supported fragment](Stability-and-Supported-Fragment.md).
+The hosted output (`--target hosted-c|hosted-exe`) is a normal Linux executable:
+hosted C plus `runtime/rt_hosted.c`, compiled and linked with the host C
+toolchain against libc. It runs without the `curlee` binary.
 
 A platform should be called supported only after its compiler/dependency
 setup, clean configure and build, test suite, and documented CLI workflows

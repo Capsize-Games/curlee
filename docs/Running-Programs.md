@@ -14,14 +14,40 @@ For the freestanding surface (`Phys<T>`, `extern fn`, see [Language Syntax](Lang
 **not** through the VM. The freestanding execution path is:
 
 - `curlee build <entry.curlee>` — verify, then emit freestanding C (default `out.c`).
-- `curlee build --target freestanding-c <entry.curlee>` — the only supported target (the
-  default); the flag exists for explicitness and forward-compat.
+- `curlee build --target freestanding-c <entry.curlee>` — the default target; the flag
+  exists for explicitness and forward-compat.
 - `curlee build --link -o kernel.elf <entry.curlee>` — emit C, compile it with
   `gcc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -c` (issue #291),
   assemble `runtime/crt0.S`, and link with
   `runtime/linker.ld` into a bootable x86-64 kernel ELF. `--arch i386` selects the separate 32-bit runtime.
   `--opt-level <0|1|2|3|s|z>` (or `-O<level>`) overrides the default `-O2`.
 - `-o -` writes the C to stdout (not valid with `--link`).
+
+### Hosted target (`curlee build --target hosted-c|hosted-exe`)
+
+Hosted programs (no `Phys<T>`, no `extern fn`, no port I/O) compile to a
+normal Linux executable through the host C toolchain — no `curlee` binary
+needed at run time, only libc:
+
+- `curlee build --target hosted-c [-o out] <entry.curlee>` — verify, then emit hosted C.
+- `curlee build --target hosted-exe --link -o <exe> <entry.curlee>` — emit hosted C,
+  compile it with a plain `cc -O2 -std=c11` (no `-ffreestanding`, no `-nostdlib`,
+  no boot stub, no linker script) together with `runtime/rt_hosted.c`, and link a native
+  executable. `--opt-level` selects the optimization level as for kernels.
+- `main` returns `Int` (used as the process exit status) or `Unit` (exit status 0).
+  `print`, file/stdin/stdout, TTY, and seeded-RNG builtins lower to libc calls.
+
+Capabilities are baked into the binary at build time and checked the same way as `run`:
+
+- `--cap <capability>` (repeatable; `--capability` is an alias, `--cap=<capability>` the
+  `=` form) grants a capability to the binary. Every capability the program requires must
+  be baked; a missing grant fails with `capability not granted: <cap>` and a `--cap` hint.
+  `phys.mem` is freestanding-only and is rejected for hosted targets.
+- `--seed <n>` (or `--seed=<n>`) bakes the RNG seed. Baking `rng.seeded` without `--seed`
+  fails with `missing RNG seed; pass --seed <n>`; a `--seed` without the baked capability
+  is ignored, like `run`.
+- At run time `CURLEE_CAPS` (comma/space-separated) may narrow the baked allowlist,
+  never widen it.
 
 Verification gate:
 
