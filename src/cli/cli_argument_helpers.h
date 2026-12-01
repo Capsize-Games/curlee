@@ -96,7 +96,7 @@ inline std::string rooted_entry_path(
 )
 {
     if (root.has_value() && // GCOVR_EXCL_BR_LINE
-        !std::filesystem::path(entry_path) // GCOVR_EXCL_BR_LINE: path-temporary construction residual (root-absent, relative, and absolute combos all driven); the path-ctor internal edge has no source-level arm
+        !std::filesystem::path(entry_path) // GCOVR_EXCL_BR_LINE: path-ctor residual; all combos driven
              .is_absolute()) // GCOVR_EXCL_BR_LINE: unwind-only
     {
         entry_path = (*root / entry_path).string();

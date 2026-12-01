@@ -108,7 +108,8 @@ static void check_decls_types()
     expect_diag("fn main() -> Int { let a: [String; 2] = [1, 2]; return 0; }", "string array");
     expect_diag("fn main() -> Int { let a: [Foo; 2] = [1, 2]; return 0; }", "unknown array");
     expect_diag("fn main() -> Int { let a: [Int; 0] = [1]; return 0; }", "zero len");
-    expect_ok("struct P { x: Int; }\nfn main() -> Int { let a: [P; 2] = [P { x: 1 }; 2]; return a[0].x; }", "struct array");
+    expect_ok("struct P { x: Int; }\nfn main() -> Int { let a: [P; 2] = [P { x: 1 }; 2]; return a[0].x; }",
+        "struct array");
     expect_diag("struct B { s: String; }\nfn main() -> Int { let a: [B; 2] = [1; 2]; return 0; }", "bad struct array");
     expect_ok("fn f(p: Phys<U8>) -> Int { return 0; }\nfn main() -> Int { return 0; }", "phys ok");
     expect_diag("fn f(p: Phys) -> Int { return 0; }\nfn main() -> Int { return 0; }", "phys no arg");
@@ -128,7 +129,10 @@ static void check_stmts()
     expect_diag("fn main() -> Int { let x: U64 = 4294967296; return 0; }", "let u64 big");
     expect_diag("fn main() -> Int { let x: Foo = 1; return 0; }", "let unknown type");
     expect_ok("fn f() -> Int { ghost let g = 1; return g; }\nfn main() -> Int { return f(); }", "ghost inferred");
-    expect_diag("fn f(x: Int) -> Int [ ghost let g: [Int; 2] = [1, 2]; requires x > 0; ensures result >= 0; ] { return x; }\nfn main() -> Int { return f(1); }", "ghost array");
+    expect_diag(
+        "fn f(x: Int) -> Int [ ghost let g: [Int; 2] = [1, 2]; requires x > 0; ensures result >= 0; ] { return x; }\n"
+        "fn main() -> Int { return f(1); }",
+        "ghost array");
     expect_diag("fn main() -> Int { let a: [Int; 2] = [1, 2]; return a[5]; }", "index oob const");
     expect_diag("fn main() -> Int { let a: [Int; 2] = [1, 2]; return a[-1]; }", "index neg");
     expect_ok("fn main() -> Int { let a: [Int; 2] = [1, 2]; let i: Int = 1; return a[i]; }", "index var");
@@ -161,10 +165,16 @@ static void check_calls()
 
 static void check_retry()
 {
-    expect_diag("fn f(x: Int) -> Int [ ghost let g: U64 = -1; requires x > 0; ensures result >= 0; ] { return x; }\nfn main() -> Int { return f(1); }", "ghost u64 neg");
-    expect_diag("fn f(x: Int) -> Int [ ghost let g: Bool = 1; requires x > 0; ensures result >= 0; ] { return x; }\nfn main() -> Int { return f(1); }", "ghost mismatch");
-    expect_ok("struct P { x: Int; }\nfn f(a: &[P]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "slice struct");
-    expect_diag("struct B { f: F32; }\nfn main() -> Int { let a: [B; 2] = [1; 2]; return 0; }", "struct array float field");
+    expect_diag("fn f(x: Int) -> Int [ ghost let g: U64 = -1; requires x > 0; ensures result >= 0; ] { return x; }\n"
+        "fn main() -> Int { return f(1); }",
+        "ghost u64 neg");
+    expect_diag("fn f(x: Int) -> Int [ ghost let g: Bool = 1; requires x > 0; ensures result >= 0; ] { return x; }\n"
+        "fn main() -> Int { return f(1); }",
+        "ghost mismatch");
+    expect_ok("struct P { x: Int; }\nfn f(a: &[P]) -> Int { return len(a); }\nfn main() -> Int { return 0; }",
+        "slice struct");
+    expect_diag("struct B { f: F32; }\nfn main() -> Int { let a: [B; 2] = [1; 2]; return 0; }",
+        "struct array float field");
     expect_diag("struct S { x: [Int; 2]; }\nfn main() -> Int { return 0; }", "array field retry");
     expect_diag("enum E { A([Int; 2]); }\nfn main() -> Int { return 0; }", "array payload retry");
     expect_ok("fn main() -> Int { let a: [Int; 2] = [1, 2]; let x: U64 = 3; return a[0]; }", "assign widen prep");

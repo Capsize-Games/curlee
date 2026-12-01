@@ -182,7 +182,7 @@ struct Value
 
     static Value enum_v( // GCOVR_EXCL_BR_LINE: r11 shadow
         std::string enum_name, std::string variant_name,
-        std::optional<Value> payload = std::nullopt) // GCOVR_EXCL_BR_LINE: default-argument construction residual (both call shapes, payload and no-payload, driven in value tests); the optional-init internal edge has no source-level arm
+        std::optional<Value> payload = std::nullopt) // GCOVR_EXCL_BR_LINE: default-arg residual; both shapes driven
     {
         Value out;
         out.kind = ValueKind::Enum;

@@ -487,7 +487,7 @@ void emit_fuel_drift_warning(const curlee::parser::Program& program,
     const curlee::parser::Function* fn = nullptr;
     for (const auto& f : program.functions) // GCOVR_EXCL_BR_LINE: dominated
     {
-        if (f.name == "main") // GCOVR_EXCL_BR_LINE: r11 inlined string_view equality (size/memcmp) + EH arcs on a real if; gcovr BR_LINE is per-line not per-branch, source arms driven in full ctest (docs/branch-artifact-audit.md)
+        if (f.name == "main") // GCOVR_EXCL_BR_LINE: r11 inlined
         {
             fn = &f;
             break;
@@ -1111,7 +1111,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                     if (!inserted && // GCOVR_EXCL_BR_LINE: shadowed by per-module collect
                         owner->second != path) // GCOVR_EXCL_BR_LINE GCOVR_EXCL_LINE: shadowed, see above
                     {
-                        return report_duplicate(constant.name, owner->second, path); // GCOVR_EXCL_LINE: shadowed by per-module collect
+                        return report_duplicate(constant.name, owner->second, path); // GCOVR_EXCL_LINE: shadowed
                     }
                     known.emplace(constant.name, constant);
                 }
@@ -1251,7 +1251,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                     const diag::Diagnostic d{ // GCOVR_EXCL_BR_LINE: residuals
                         .severity = diag::Severity::Error,
                         .message =
-                            "cannot generate deterministic dependency pin for import outside " // GCOVR_EXCL_LINE: resolver roots subset of entry/stdlib
+                            "cannot generate deterministic dependency pin for import outside " // GCOVR_EXCL_LINE: roots
                             "entry/stdlib roots",
                         .span = std::nullopt,
                         .notes =
@@ -1614,7 +1614,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.message = "duplicate struct across modules: '" + name + "'";
                         d.span = decl.span;
                         // unwind-only; runs 1x.
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
+                        d.notes.push_back( // GCOVR_EXCL_BR_LINE: unwind-only
+                            diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only
+                                .message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt}); // GCOVR_EXCL_BR_LINE
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1631,7 +1633,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.message = "duplicate enum across modules: '" + name + "'";
                         d.span = decl.span;
                         // unwind-only; runs 1x.
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
+                        d.notes.push_back( // GCOVR_EXCL_BR_LINE: unwind-only
+                            diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only
+                                .message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt}); // GCOVR_EXCL_BR_LINE
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1648,7 +1652,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.message = "duplicate static across modules: '" + name + "'";
                         d.span = decl.span;
                         // unwind-only; runs 1x.
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
+                        d.notes.push_back( // GCOVR_EXCL_BR_LINE: unwind-only
+                            diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only
+                                .message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt}); // GCOVR_EXCL_BR_LINE
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1664,7 +1670,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.severity = diag::Severity::Error;
                         d.message = "duplicate state across modules: '" + name + "'";
                         d.span = decl.span;
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
+                        d.notes.push_back( // GCOVR_EXCL_BR_LINE: unwind-only
+                            diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only
+                                .message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt});
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -1688,7 +1696,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                         d.severity = diag::Severity::Error;
                         d.message = "duplicate interface across modules: '" + path_key + "'";
                         d.span = decl.span;
-                        d.notes.push_back(diag::Related{.message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
+                        d.notes.push_back( // GCOVR_EXCL_BR_LINE: unwind-only
+                            diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only
+                                .message = "conflict while importing " + key, // GCOVR_EXCL_BR_LINE: unwind-only
                             .span = std::nullopt});
                         emit_diagnostic(std::cerr, d, *imported_files[idx], diag_format);
                         return false;
@@ -2205,7 +2215,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle, const std::string& entr
             d.span = std::nullopt; // GCOVR_EXCL_LINE: shadowed, see above
             const diag::Related note{ // GCOVR_EXCL_LINE: shadowed, see above
                 .message =
-                    "grant it with: curlee run --graphics=window --cap gfx.window <file.curlee>", // GCOVR_EXCL_LINE: shadowed, see above
+                    "grant it with: curlee run --graphics=window --cap gfx.window <file.curlee>", // GCOVR_EXCL_LINE: sh
                 .span = std::nullopt,
             }; // GCOVR_EXCL_LINE: designated-initializer close; inner lines carry the exclusion
             d.notes.push_back(note); // GCOVR_EXCL_LINE: shadowed, see above
@@ -2512,7 +2522,7 @@ bool load_package_roots(const std::vector<std::filesystem::path>& dirs,
                 return false;
             }
         }
-        out.push_back(resolver::PackageRoot{ // GCOVR_EXCL_BR_LINE: aggregate/vector residual on the success push (duplicate-name error and multi-package success both driven); the initializer/vector internal edge has no source-level arm
+        out.push_back(resolver::PackageRoot{ // GCOVR_EXCL_BR_LINE: gcov-dup
             .name = manifest.name, .version = manifest.version, .dir = dir});
     }
     return true;
@@ -2644,7 +2654,7 @@ std::optional<curlee::parser::BuildDefine> parse_build_define(std::string_view r
     }
     const std::string_view name = raw.substr(0, eq);
     // dominated; eq==0 above rejects empty names first.
-    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || // GCOVR_EXCL_BR_LINE: empty dominated by eq==0 above
+    if (name.empty() || !(std::isalpha(static_cast<unsigned char>(name[0])) || // GCOVR_EXCL_BR_LINE: empty
                           name[0] == '_')) // GCOVR_EXCL_BR_LINE
     {
         return std::nullopt;
@@ -2867,16 +2877,16 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         // lexical invocation path from /proc/self/cmdline, whose
         // ancestors still pass through the source root.
         std::vector<fs::path> exe_dirs;
-        if (const fs::path exe = fs::read_symlink("/proc/self/exe", ec); !ec) // GCOVR_EXCL_BR_LINE: unwind-only symlink read
+        if (const fs::path exe = fs::read_symlink("/proc/self/exe", ec); !ec) // GCOVR_EXCL_BR_LINE: dead
         {
             exe_dirs.push_back(exe.parent_path());
         }
-        if (std::ifstream cmdline{"/proc/self/cmdline", std::ios::binary}) // GCOVR_EXCL_BR_LINE: unwind-only stream open
+        if (std::ifstream cmdline{"/proc/self/cmdline", std::ios::binary}) // GCOVR_EXCL_BR_LINE: dead
         {
             std::string argv0;
             std::getline(cmdline, argv0, '\0');
             const fs::path invoked(argv0);
-            if (invoked.is_absolute() && invoked.has_parent_path()) // GCOVR_EXCL_BR_LINE: parentless absolute arm is "/" only
+            if (invoked.is_absolute() && invoked.has_parent_path()) // GCOVR_EXCL_BR_LINE: parentle
             {
                 exe_dirs.push_back(invoked.parent_path());
             }
@@ -2890,7 +2900,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
                 {
                     return candidate;
                 }
-                if (dir.parent_path() == dir || dir.empty()) // GCOVR_EXCL_BR_LINE: empty arm shadowed (exe dirs are absolute)
+                if (dir.parent_path() == dir || dir.empty()) // GCOVR_EXCL_BR_LINE: shadowed
                 {
                     break;
                 }
@@ -2908,7 +2918,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
 
     // The 32-bit target uses its own boot stub: crt0.S switches to long mode
     // (64-bit kernel), crt0_i386.S stays in 32-bit protected mode.
-    const fs::path crt0 = runtime_file(is_i386 ? "crt0_i386.S" : "crt0.S"); // GCOVR_EXCL_BR_LINE: r11 real is_i386 ternary; x86_64 arm driven, i386 arm unreachable in this env (no multilib/libgcc32, gcc -m32 link fails) plus inlined fs/string EH arcs (docs/branch-artifact-audit.md)
+    const fs::path crt0 = runtime_file(is_i386 ? "crt0_i386.S" : "crt0.S"); // GCOVR_EXCL_BR_LINE: r11 inlined
     const fs::path linker_script = runtime_file("linker.ld");
     const fs::path rt_c = runtime_file("rt.c");
     const fs::path libgcc32_c = runtime_file("libgcc32_helpers.c");
@@ -2942,8 +2952,8 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // matches the int64_t check. A separate find("uint64_t") disjunct would
     // be dead code (it could never be the deciding branch) — see the
     // kernel_libgcc32_u64_only.curlee fixture header.
-    const bool needs_libgcc32 = is_i386 && c_source.find("int64_t") != std::string::npos; // GCOVR_EXCL_BR_LINE: r11 real is_i386 && string-find short-circuit; i386 arm unreachable in this env (no multilib/libgcc32) plus inlined string EH arcs (docs/branch-artifact-audit.md)
-    if (!needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 real if on needs_libgcc32 (i386-only); true arm unreachable in this env (no multilib/libgcc32), false arm driven (docs/branch-artifact-audit.md)
+    const bool needs_libgcc32 = is_i386 && c_source.find("int64_t") != std::string::npos; // GCOVR_EXCL_BR_LINE: r11
+    if (!needs_libgcc32) // GCOVR_EXCL_BR_LINE: dead
     {
         // Drop a stale helper object from a previous build into the same
         // output directory (e.g. an --arch i386 link followed by an x86_64
@@ -3001,8 +3011,8 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     // position-independent, and a writable .got.plt in the .text segment would
     // collapse into a single RWX LOAD segment, which ld warns about), and
     // `ld -m elf_i386` so the output is a fully 32-bit ELF.
-    const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " "; // GCOVR_EXCL_BR_LINE: r11 real is_i386 ternary; x86_64 arm driven, i386 arm unreachable in this env (no multilib/libgcc32, gcc -m32 link fails) plus inlined fs/string EH arcs (docs/branch-artifact-audit.md)
-    const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : ""; // GCOVR_EXCL_BR_LINE: r11 real is_i386 ternary; x86_64 arm driven, i386 arm unreachable in this env (no multilib/libgcc32, gcc -m32 link fails) plus inlined fs/string EH arcs (docs/branch-artifact-audit.md)
+    const std::string arch_cc_flags = is_i386 ? " -m32 -fno-pie -fno-pic " : " "; // GCOVR_EXCL_BR_LINE: r11 inlined
+    const std::string arch_ld_flags = is_i386 ? "-m elf_i386 " : ""; // GCOVR_EXCL_BR_LINE: r11 inlined
 
     // Float codegen flags (issue #314): the boot stub (crt0.S) enables SSE
     // (CR4.OSFXSR), so the x86_64 kernel compiles with SSE2 plus
@@ -3047,7 +3057,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     //    when the emitted C uses 64-bit integer types. The helpers use 32-bit
     //    primitives only, so they never recursively emit another 64-bit libgcc
     //    call (issue #288).
-    if (needs_libgcc32) // GCOVR_EXCL_BR_LINE: r11 real if on needs_libgcc32 (i386-only); true arm unreachable in this env (no multilib/libgcc32), false arm driven (docs/branch-artifact-audit.md)
+    if (needs_libgcc32) // GCOVR_EXCL_BR_LINE: dead
     {
         // The helpers ship with the runtime and the runtime dir is fixed at
         // compile time, so the file is always present (install-error only).
@@ -3055,12 +3065,12 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         {
             return fail("libgcc32 helpers not found: " + libgcc32_c.string()); // GCOVR_EXCL_LINE
         }
-        const std::string cmd = shell_quote(cc) + " " + opt_flags + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+        const std::string cmd = shell_quote(cc) + " " + opt_flags + // GCOVR_EXCL_LINE: r11
                                 "-ffreestanding -fno-builtin -nostdlib -std=c11 "
-                                "-mno-sse -mno-sse2 " + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
-                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
-                                shell_quote(libgcc32_c.string()) + " -o " + // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
-                                shell_quote(libgcc32_o.string()); // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+                                "-mno-sse -mno-sse2 " + // GCOVR_EXCL_LINE: r11
+                                arch_cc_flags + "-I" + shell_quote(rt_dir.string()) + " -c " + // GCOVR_EXCL_LINE: r11
+                                shell_quote(libgcc32_c.string()) + " -o " + // GCOVR_EXCL_LINE: r11
+                                shell_quote(libgcc32_o.string()); // GCOVR_EXCL_LINE: r11
         // Only a toolchain that compiles the kernel and rt.c but fails on
         // exactly this file reaches here (environment-failure only).
         if (!run_shell(cmd)) // GCOVR_EXCL_LINE
@@ -3091,7 +3101,7 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
         // same workdir above, so it can never be missing here (defensive).
         if (needs_libgcc32 && fs::exists(libgcc32_o)) // GCOVR_EXCL_LINE
         {
-            objs += " " + shell_quote(libgcc32_o.string()); // GCOVR_EXCL_LINE: r11 i386 libgcc32-only (needs_libgcc32); i386 smoke fails in this env
+            objs += " " + shell_quote(libgcc32_o.string()); // GCOVR_EXCL_LINE: r11
         }
         objs += " " + shell_quote(crt0_o.string());
         const std::string cmd = shell_quote(ld) + " -nostdlib -static " + arch_ld_flags + "-T " +

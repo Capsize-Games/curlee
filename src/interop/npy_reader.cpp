@@ -44,7 +44,7 @@ constexpr std::array<AcceptedDescriptor, 5> kAccepted{{
     {"<i8", NpyKind::I64, 8},
 }}; // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
 
-[[nodiscard]] const AcceptedDescriptor* find_descriptor(std::string_view descr) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] const AcceptedDescriptor* find_descriptor(std::string_view descr) // GCOVR_EXCL_LINE: sig
 {
     for (const auto& candidate : kAccepted)
     {
@@ -59,11 +59,11 @@ constexpr std::array<AcceptedDescriptor, 5> kAccepted{{
 struct HeaderFields // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 {
     std::string descr;
-    bool fortran_order = false; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+    bool fortran_order = false; // GCOVR_EXCL_LINE: agg
     std::vector<std::uint64_t> shape;
-    bool has_descr = false; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+    bool has_descr = false; // GCOVR_EXCL_LINE: agg
     bool has_fortran = false;
-    bool has_shape = false; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+    bool has_shape = false; // GCOVR_EXCL_LINE: agg
 }; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 
 // A deliberately small parser for the three-key `.npy` header dict. It accepts
@@ -94,9 +94,9 @@ class DictParser
     }
 
   private: // GCOVR_EXCL_LINE: access specifier; no executable code
-    std::optional<std::string> parse_entries(HeaderFields& out) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    std::optional<std::string> parse_entries(HeaderFields& out) // GCOVR_EXCL_LINE: sig
     {
-        while (true) // GCOVR_EXCL_LINE: loop executes (see body counts); gcov records no count for the condition-free header
+        while (true) // GCOVR_EXCL_LINE: loop
         {
             skip_ws();
             if (eat('}'))
@@ -135,7 +135,7 @@ class DictParser
         }
     }
 
-    std::optional<std::string> read_value(const std::string& key, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    std::optional<std::string> read_value(const std::string& key, // GCOVR_EXCL_LINE: sig
                                           HeaderFields& out)
     {
         if (key == "descr")
@@ -152,12 +152,12 @@ class DictParser
             std::string word;
             if (!read_word(word))
             {
-                return "ingest format: malformed header " // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+                return "ingest format: malformed header " // GCOVR_EXCL_LINE: cont
                        "(bad 'fortran_order' value)";
             }
             if (word != "True" && word != "False")
             {
-                return "ingest format: malformed header " // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+                return "ingest format: malformed header " // GCOVR_EXCL_LINE: cont
                        "(bad 'fortran_order' value)";
             }
             out.fortran_order = word == "True";
@@ -193,11 +193,11 @@ class DictParser
             {
                 ++pos_;
             }
-            const auto dim = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+            const auto dim = // GCOVR_EXCL_LINE: cont
                 npy_detail::parse_digits(text_.substr(begin, pos_ - begin));
             if (!dim.has_value())
             {
-                return "ingest format: malformed header " // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+                return "ingest format: malformed header " // GCOVR_EXCL_LINE: cont
                        "(bad 'shape' dimension)";
             }
             out.shape.push_back(*dim);
@@ -281,10 +281,10 @@ class DictParser
     }
 
     std::string_view text_;
-    std::size_t pos_ = 0; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+    std::size_t pos_ = 0; // GCOVR_EXCL_LINE: agg
 };
 
-[[nodiscard]] std::expected<std::uint64_t, std::string> // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] std::expected<std::uint64_t, std::string> // GCOVR_EXCL_LINE: sig
 checked_product(const std::vector<std::uint64_t>& dims, std::string_view what)
 {
     std::uint64_t product = 1;
@@ -310,11 +310,11 @@ bool is_accepted_npy_descr(std::string_view descr)
 
 // Preamble, version and header-length checks. Sets header_len on success.
 [[nodiscard]] std::optional<std::string> // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
-read_preamble(std::span<const std::uint8_t> bytes, std::size_t& header_len) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+read_preamble(std::span<const std::uint8_t> bytes, std::size_t& header_len) // GCOVR_EXCL_LINE: sig
 {
     if (bytes.size() < kPreambleSize)
     {
-        return "ingest: truncated .npy preamble (expected at least 10 " // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        return "ingest: truncated .npy preamble (expected at least 10 " // GCOVR_EXCL_LINE: cont
                "bytes, found " +
                std::to_string(bytes.size()) + ")";
     }
@@ -350,7 +350,7 @@ read_preamble(std::span<const std::uint8_t> bytes, std::size_t& header_len) // G
 
 // Newline terminator, 64-byte alignment and printable-ASCII checks.
 [[nodiscard]] std::optional<std::string>
-check_header_text(std::string_view header_text, std::size_t header_len) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+check_header_text(std::string_view header_text, std::size_t header_len) // GCOVR_EXCL_LINE: sig
 {
     if (header_text.empty() || header_text.back() != '\n')
     {
@@ -358,7 +358,7 @@ check_header_text(std::string_view header_text, std::size_t header_len) // GCOVR
     }
     if ((kPreambleSize + header_len) % kHeaderAlignment != 0)
     {
-        return "ingest format: malformed header " // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        return "ingest format: malformed header " // GCOVR_EXCL_LINE: cont
                "(header block is not 64-byte aligned)";
     }
     // The accepted subset is a space-padded ASCII dict terminated by a
@@ -382,7 +382,7 @@ check_header_text(std::string_view header_text, std::size_t header_len) // GCOVR
 // size for the payload-offset guard.
 [[nodiscard]] std::optional<std::string>
 fill_header(const HeaderFields& fields, std::size_t header_len,
-            std::size_t file_size, NpyHeader& out) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+            std::size_t file_size, NpyHeader& out) // GCOVR_EXCL_LINE: sig
 {
     if (!fields.has_descr)
     {
@@ -400,7 +400,7 @@ fill_header(const HeaderFields& fields, std::size_t header_len,
 
     if (!fields.has_fortran)
     {
-        return "ingest format: malformed header " // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        return "ingest format: malformed header " // GCOVR_EXCL_LINE: cont
                "(missing 'fortran_order')";
     }
     if (fields.fortran_order)
@@ -429,7 +429,7 @@ fill_header(const HeaderFields& fields, std::size_t header_len,
     out.cols = out.rank == 2 ? fields.shape[1] : out.element_count;
     out.payload_offset = kPreambleSize + header_len;
 
-    const auto payload = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+    const auto payload = // GCOVR_EXCL_LINE: cont
         checked_product({out.element_count, out.itemsize}, "payload size");
     if (!payload.has_value())
     {
@@ -439,14 +439,14 @@ fill_header(const HeaderFields& fields, std::size_t header_len,
     if (out.payload_offset > file_size) // GCOVR_EXCL_LINE: guarded above
     {
         static constexpr std::string_view kPastEnd =
-            "ingest: truncated .npy header " // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+            "ingest: truncated .npy header " // GCOVR_EXCL_LINE: cont
             "(payload offset past end of file)";
         return std::string(kPastEnd); // GCOVR_EXCL_LINE: guarded above
     }
     return std::nullopt;
 }
 
-std::expected<NpyHeader, std::string> parse_npy_header( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+std::expected<NpyHeader, std::string> parse_npy_header( // GCOVR_EXCL_LINE: sig
     std::span<const std::uint8_t> bytes)
 {
     std::size_t header_len = 0;
@@ -478,8 +478,8 @@ std::expected<NpyHeader, std::string> parse_npy_header( // GCOVR_EXCL_LINE: sign
     return out;
 }
 
-std::optional<std::string> verify_npy_payload_size( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
-    std::span<const std::uint8_t> bytes, const NpyHeader& header) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+std::optional<std::string> verify_npy_payload_size( // GCOVR_EXCL_LINE: sig
+    std::span<const std::uint8_t> bytes, const NpyHeader& header) // GCOVR_EXCL_LINE: sig
 {
     const std::size_t available = bytes.size() - header.payload_offset;
     if (static_cast<std::uint64_t>(available) < header.payload_bytes)
@@ -500,7 +500,7 @@ std::optional<std::string> verify_npy_payload_size( // GCOVR_EXCL_LINE: signatur
 }
 
 std::expected<std::vector<std::uint64_t>, std::string>
-read_npy_elements(std::span<const std::uint8_t> bytes, const NpyHeader& header) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+read_npy_elements(std::span<const std::uint8_t> bytes, const NpyHeader& header) // GCOVR_EXCL_LINE: sig
 {
     // Defense in depth: `parse_npy_header` already cross-checked the payload
     // against the file size, and the ingestion pass checks the ceilings before

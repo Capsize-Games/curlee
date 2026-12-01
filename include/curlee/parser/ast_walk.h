@@ -101,7 +101,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
+    void subexprs_of(const RuntimePhysReadExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code split line
 {
     // A null address is invalid AST; skipping it keeps robustness probes
     // diagnostic-only instead of crashing the walk.
@@ -170,7 +170,7 @@ template <class F>
 }
 
 template <class F>
-    void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
+    void subexprs_of(const StructLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code split line
 {
     for (const auto& field : n.fields)
     {
@@ -210,7 +210,7 @@ template <class F> void subexprs_of(const BoxNewExpr& n, F& visit)
 }
 
 template <class F>
-    void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code line (split declarator continuation)
+    void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code split line
 {
     if (n.value != nullptr)
     {

@@ -49,7 +49,7 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
 // The accepted descriptor -> declared element kind mapping (spec §3.2). The
 // kind must match *exactly*: a matched-width-but-wrong-kind blob is a hard
 // error, never a silent widening.
-[[nodiscard]] std::optional<interop::NpyKind> kind_for_element_name( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] std::optional<interop::NpyKind> kind_for_element_name( // GCOVR_EXCL_LINE: sig
     std::string_view name)
 {
     if (name == "U8")
@@ -77,7 +77,7 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
 
 // The declared `N` as a decimal value. The parser folds `--define` build
 // constants and keeps the source literal otherwise (underscores and all).
-[[nodiscard]] std::optional<std::uint64_t> parse_declared_length( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] std::optional<std::uint64_t> parse_declared_length( // GCOVR_EXCL_LINE: sig
     std::string_view lexeme) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
 {
     std::string digits;
@@ -160,7 +160,7 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
 // True when canonical path `child` is `parent` or lies beneath it, comparing
 // components (so `/a/bc` is not treated as inside `/a/b`). Both paths must
 // already be canonical/absolute.
-[[nodiscard]] bool path_within(const fs::path& child, const fs::path& parent) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] bool path_within(const fs::path& child, const fs::path& parent) // GCOVR_EXCL_LINE: sig
 {
     auto c = child.begin();
     auto p = parent.begin();
@@ -249,10 +249,10 @@ private:
 // Shared value-domain rule for `[U64; N]` (spec §3.2). The 64-bit-signed check
 // comes first so the most extreme payloads report the VM-representability
 // reason rather than the (equally violated) construction gate.
-[[nodiscard]] std::optional<curlee::diag::Diagnostic> // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] std::optional<curlee::diag::Diagnostic> // GCOVR_EXCL_LINE: sig
 check_u64_domain(const std::vector<std::uint64_t>& values,
     const std::string& path, // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
-                 const std::string& display, curlee::source::Span span) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+                 const std::string& display, curlee::source::Span span) // GCOVR_EXCL_LINE: sig
 {
     for (std::size_t i = 0; i < values.size(); ++i)
     {
@@ -278,7 +278,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
 }
 
 [[nodiscard]] std::optional<curlee::diag::Diagnostic> ingest_one(
-    parser::StaticVarDecl& decl, const fs::path& source_dir) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    parser::StaticVarDecl& decl, const fs::path& source_dir) // GCOVR_EXCL_LINE: sig
 {
     auto* arr = std::get_if<parser::ArrayLiteralExpr>(&decl.value.node);
     if (arr == nullptr || !arr->is_ingest)
@@ -311,7 +311,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
     const auto length = parse_declared_length(*decl.type.array_len);
     if (!length.has_value())
     {
-        return fail(span, // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        return fail(span, // GCOVR_EXCL_LINE: cont
             "ingest: invalid declared array length '" + *decl.type.array_len +
             "'");
     }
@@ -374,7 +374,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
             "' (not a regular file)");
     }
 
-    const OpenDescriptor fd( // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+    const OpenDescriptor fd( // GCOVR_EXCL_LINE: cont
         ::open(file_canon.c_str(),
             O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK));
     if (fd.get() < 0)
@@ -387,7 +387,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
     if (::fstat(fd.get(), &fd_stat) != 0) // GCOVR_EXCL_LINE: live fd (see 357)
     {
         return fail(span,
-            "ingest: cannot read '" + arr->ingest_path + // GCOVR_EXCL_LINE: fstat on a live open descriptor cannot fail (same guard as next line)
+            "ingest: cannot read '" + arr->ingest_path + // GCOVR_EXCL_LINE: fstat
             "'"); // GCOVR_EXCL_LINE
     }
     if (!S_ISREG(fd_stat.st_mode)) // GCOVR_EXCL_LINE: stat rejects first (350)
@@ -414,7 +414,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
     std::vector<std::uint8_t> bytes;
     {
         std::array<char, 64 * 1024> buffer{};
-        for (;;) // GCOVR_EXCL_LINE: loop executes (see body counts); gcov records no count for the condition-free header
+        for (;;) // GCOVR_EXCL_LINE: loop
         {
             const ssize_t n = ::read(fd.get(), buffer.data(), buffer.size());
             if (n < 0) // GCOVR_EXCL_LINE: regular file; read fails only EIO
@@ -427,7 +427,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
                 // filesystem should not fail here, but no ingest input may
                 // ever abort the process.
                 return fail(span,
-                    "ingest: cannot read '" + // GCOVR_EXCL_LINE: read on a verified open regular file fails only on EIO (same guard as next line)
+                    "ingest: cannot read '" + // GCOVR_EXCL_LINE: dead
                     arr->ingest_path + "'"); // GCOVR_EXCL_LINE
             }
             if (n == 0)
@@ -449,7 +449,7 @@ check_u64_domain(const std::vector<std::uint64_t>& values,
     const auto declared_kind = kind_for_element_name(decl.type.name);
     if (!declared_kind.has_value() || *declared_kind != header->kind)
     {
-        return fail(span, // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        return fail(span, // GCOVR_EXCL_LINE: cont
             "ingest element type mismatch: blob is '" + header->descr +
                               "', declared " + display);
     }

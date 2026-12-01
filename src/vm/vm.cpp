@@ -221,7 +221,7 @@ std::optional<Value> VM::pop()
 {
     if (stack_.empty())
     {
-        return std::nullopt; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        return std::nullopt; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
     }
     Value value = stack_.back();
     stack_.pop_back();
@@ -248,7 +248,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
 }
 VmResult VM::run(const Chunk& chunk, const Capabilities& capabilities, const VmRunOptions& options)
 {
-    return run(chunk, std::numeric_limits<std::size_t>::max(), capabilities, options); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+    return run(chunk, std::numeric_limits<std::size_t>::max(), capabilities, options); // GCOVR_EXCL_BR_LINE: r11 driven
 }
 VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capabilities,
                  const VmRunOptions& options)
@@ -267,7 +267,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             return err_result("missing capability gfx.window", std::nullopt);
         }
         command_stream.push_back("gfx.window:init");
-        if (const auto* fail_init = std::getenv("CURLEE_GFX_WINDOW_INIT_FAIL"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        if (const auto* fail_init = std::getenv("CURLEE_GFX_WINDOW_INIT_FAIL"); // GCOVR_EXCL_BR_LINE: r11 driven
             fail_init != nullptr && std::string_view(fail_init) == "1")
         {
             VmResult init_fail = err_result("graphics backend init failed", std::nullopt);
@@ -285,9 +285,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         --fuel;
         const std::size_t op_index = ip;
         const auto op = static_cast<OpCode>(chunk.code[ip++]);
-        const auto span = (op_index < chunk.spans.size()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+        const auto span = (op_index < chunk.spans.size()) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                               ? std::optional<curlee::source::Span>(chunk.spans[op_index])
-                              : std::nullopt; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                              : std::nullopt; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
         switch (op)
         {
         case OpCode::Constant:
@@ -405,7 +405,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("div expects Int", span);
             }
-            if (auto err = div_error(false, lhs->int_value, rhs->int_value)) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (auto err = div_error(false, lhs->int_value, rhs->int_value)) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result(err, span);
             }
@@ -604,7 +604,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             // Wrap-around left shift (64-bit two's complement), matching the
             // freestanding C target's uint64_t semantics.
             push(Value::int_v(static_cast<std::int64_t>(static_cast<std::uint64_t>(
-                                 lhs->int_value) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                                 lhs->int_value) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                                  << rhs->int_value)));
             break;
         }
@@ -668,7 +668,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             if (options.use_window_graphics_backend)
             {
                 command_stream.push_back("gfx.window:present");
-                if (const auto* fail_present = std::getenv("CURLEE_GFX_WINDOW_PRESENT_FAIL"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                if (const auto* fail_present = std::getenv("CURLEE_GFX_WINDOW_PRESENT_FAIL"); // GCOVR_EXCL_BR_LINE: r11
                     fail_present != nullptr && std::string_view(fail_present) == "1")
                 {
                     VmResult present_fail =
@@ -688,7 +688,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             const std::uint16_t lo = chunk.code[ip++]; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             const std::uint16_t hi = chunk.code[ip++];
-            const std::uint16_t target = static_cast<std::uint16_t>(lo | (hi << 8)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            const std::uint16_t target = static_cast<std::uint16_t>(lo | (hi << 8)); // GCOVR_EXCL_BR_LINE: unwind
             if (static_cast<std::size_t>(target) >= chunk.code.size())
             {
                 return err_result("jump target out of range", span);
@@ -752,7 +752,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             std::uint32_t target = 0;
             for (unsigned byte = 0; byte < sizeof(target); ++byte) // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             {
-                target |= static_cast<std::uint32_t>(chunk.code[ip++]) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                target |= static_cast<std::uint32_t>(chunk.code[ip++]) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                           << (byte * 8);
             }
             bool should_jump = true;
@@ -805,13 +805,13 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("return with empty call stack", span);
             }
-            ip = call_stack.back(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            ip = call_stack.back(); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             call_stack.pop_back();
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
         }
         case OpCode::Print:
         {
-            if (!capabilities.contains("io.stdout")) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (!capabilities.contains("io.stdout")) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("missing capability io.stdout", span);
             }
@@ -826,7 +826,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         }
         case OpCode::ReadLine: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
         {
-            if (!capabilities.contains("io.stdin")) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (!capabilities.contains("io.stdin")) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("missing capability io.stdin", span);
             }
@@ -838,7 +838,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             std::string line;
             if (!std::getline(std::cin, line))
             {
-                std::cin.clear(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                std::cin.clear(); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 push(Value::string_v(""));
                 break; // GCOVR_EXCL_BR_LINE: unwind artifact
             }
@@ -876,7 +876,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("invalid fs path", span);
             }
-            const std::filesystem::path path(path_value->string_value); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            const std::filesystem::path path(path_value->string_value); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             std::error_code ec;
             const bool exists = std::filesystem::exists(path, ec); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             if (ec)
@@ -906,14 +906,14 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
 
             std::ifstream in(path, std::ios::binary);
-            if (!in.is_open()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (!in.is_open()) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("fs access denied", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
 
             std::string content; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             content.resize(static_cast<std::size_t>(size));
-            if (size > 0) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (size > 0) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 in.read(content.data(), static_cast<std::streamsize>(size));
                 // Platform-dependent low-level stream I/O failure path.
@@ -965,14 +965,14 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("invalid fs path", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            if (content_value->string_value.size() > kMaxFsBytes) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (content_value->string_value.size() > kMaxFsBytes) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("fs content too large", span);
             }
 
             const std::filesystem::path path(path_value->string_value);
             const auto parent = path.parent_path();
-            if (!parent.empty() && std::filesystem::exists(parent) && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (!parent.empty() && std::filesystem::exists(parent) && // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 !has_owner_write_permission(parent))
             {
                 return err_result("fs access denied", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
@@ -1009,7 +1009,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         }
         case OpCode::TtyWriteAt:
         {
-            if (!capabilities.contains("io.tty")) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (!capabilities.contains("io.tty")) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("missing capability io.tty", span);
             }
@@ -1038,7 +1038,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("tty coordinates must be Int", span);
             }
-            if (text->kind != ValueKind::String) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (text->kind != ValueKind::String) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("tty text must be String", span);
             }
@@ -1051,9 +1051,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("tty coordinates out of bounds (max 999)", span);
             }
 
-            tty_buffer.push_back("[tty.write_at row=" + std::to_string(row->int_value) + // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            tty_buffer.push_back("[tty.write_at row=" + std::to_string(row->int_value) + // GCOVR_EXCL_BR_LINE: unwind
                                  " col=" + std::to_string(col->int_value) + " text=\"" +
-                                 escape_tty_text(text->string_value) + "\"]"); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                                 escape_tty_text(text->string_value) + "\"]"); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             push(Value::unit_v());
             break;
         }
@@ -1079,7 +1079,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         }
         case OpCode::RngNextInt: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
         {
-            if (!capabilities.contains("rng.seeded")) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (!capabilities.contains("rng.seeded")) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("missing capability rng.seeded", span);
             }
@@ -1103,7 +1103,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
 
             rng_state = (rng_state * 6364136223846793005ULL) + 1ULL;
-            const auto limit = static_cast<std::uint64_t>(bound->int_value); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            const auto limit = static_cast<std::uint64_t>(bound->int_value); // GCOVR_EXCL_BR_LINE: unwind artifact
             const auto out = static_cast<std::int64_t>(rng_state % limit);
             push(Value::int_v(out)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             break;
@@ -1123,7 +1123,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("vec max length must be >= 0", span);
             }
-            push(Value::vec_v(static_cast<std::size_t>(max_len->int_value), VecElementKind::Int)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            push(Value::vec_v( // GCOVR_EXCL_BR_LINE: unwind
+                    static_cast<std::size_t>(max_len->int_value), // GCOVR_EXCL_BR_LINE: unwind
+                    VecElementKind::Int)); // GCOVR_EXCL_BR_LINE: unwind
             break;
         }
         case OpCode::VecLen: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
@@ -1142,7 +1144,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("vec value must be Vec<Int>", span);
             }
 
-            push(Value::int_v(static_cast<std::int64_t>(vec->vec_value->items.size()))); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            push(Value::int_v(static_cast<std::int64_t>(vec->vec_value->items.size()))); // GCOVR_EXCL_BR_LINE: unwind
             break;
         }
         case OpCode::VecPush: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
@@ -1157,11 +1159,11 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("vec value must be Vec", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            if (vec->vec_value->element_kind != VecElementKind::Int) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (vec->vec_value->element_kind != VecElementKind::Int) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("vec value must be Vec<Int>", span);
             }
-            if (value->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (value->kind != ValueKind::Int) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("vec element must be Int", span);
             }
@@ -1190,7 +1192,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("vec value must be Vec<Int>", span);
             }
             if (index->kind != ValueKind::Int || index->int_value < 0 ||
-                static_cast<std::size_t>(index->int_value) >= vec->vec_value->items.size()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                static_cast<std::size_t>(index->int_value) >= vec->vec_value->items.size()) // GCOVR_EXCL_BR_LINE: r11
             {
                 return err_result("vec index out of bounds", span);
             }
@@ -1206,11 +1208,11 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("vec value must be Vec", span);
             }
-            if (vec->vec_value->element_kind != VecElementKind::Int) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (vec->vec_value->element_kind != VecElementKind::Int) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("vec value must be Vec<Int>", span);
             }
@@ -1262,7 +1264,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("vec value must be Vec<Bool>", span);
             }
 
-            push(Value::int_v(static_cast<std::int64_t>(vec->vec_value->items.size()))); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            push(Value::int_v(static_cast<std::int64_t>(vec->vec_value->items.size()))); // GCOVR_EXCL_BR_LINE: unwind
             break;
         }
         case OpCode::VecPushBool: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
@@ -1277,11 +1279,11 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("vec value must be Vec", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            if (vec->vec_value->element_kind != VecElementKind::Bool) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (vec->vec_value->element_kind != VecElementKind::Bool) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("vec value must be Vec<Bool>", span);
             }
-            if (value->kind != ValueKind::Bool) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (value->kind != ValueKind::Bool) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("vec element must be Bool", span);
             }
@@ -1310,7 +1312,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("vec value must be Vec<Bool>", span);
             }
             if (index->kind != ValueKind::Int || index->int_value < 0 ||
-                static_cast<std::size_t>(index->int_value) >= vec->vec_value->items.size()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                static_cast<std::size_t>(index->int_value) >= vec->vec_value->items.size()) // GCOVR_EXCL_BR_LINE: r11
             {
                 return err_result("vec index out of bounds", span);
             }
@@ -1326,7 +1328,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("vec value must be Vec", span);
             }
@@ -1396,13 +1398,13 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 }
             }
             else if (repeat->kind != ValueKind::Int &&
-                repeat->kind != ValueKind::Struct) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                repeat->kind != ValueKind::Struct) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("array element must be Int or Struct", span);
             }
 
             std::vector<Value> items; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
-            items.assign(static_cast<std::size_t>(count->int_value), *repeat); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            items.assign(static_cast<std::size_t>(count->int_value), *repeat); // GCOVR_EXCL_BR_LINE: unwind artifact
             push(Value::array_v(elem_name, std::move(items)));
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
         }
@@ -1413,12 +1415,12 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("truncated packed array operands", span);
             }
             const auto type_idx = static_cast<std::uint16_t>( // GCOVR_EXCL_LINE: non-code line
-                chunk.code[ip] | (chunk.code[ip + 1] << 8)); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                chunk.code[ip] | (chunk.code[ip + 1] << 8)); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             const auto data_idx = static_cast<std::uint16_t>( // GCOVR_EXCL_LINE: non-code line
                 chunk.code[ip + 2] | (chunk.code[ip + 3] << 8));
             ip += 4;
             if (type_idx >= chunk.constants.size() ||
-                chunk.constants[type_idx].kind != ValueKind::String) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                chunk.constants[type_idx].kind != ValueKind::String) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("packed array element type index out of range", span);
             }
@@ -1452,7 +1454,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 {
                     bits |= static_cast<std::uint64_t>( // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
                                 static_cast<unsigned char>(packed[offset + byte]))
-                            << (byte * 8); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                            << (byte * 8); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 }
                 std::int64_t value = 0;
                 std::memcpy(&value, &bits, sizeof(value)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
@@ -1465,12 +1467,12 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         case OpCode::ArrayLen:
         {
             auto array = pop();
-            VmResult result; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-            if (!array.has_value()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            VmResult result; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
+            if (!array.has_value()) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 result = err_result("stack underflow", span);
             }
-            else if (array->kind != ValueKind::Array || // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            else if (array->kind != ValueKind::Array || // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                      array->array_value == nullptr)
             {
                 result = err_result("array value must be Array", span);
@@ -1482,7 +1484,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             if (!result.ok)
             {
-                return result; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                return result; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             }
             push(std::move(result.value));
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
@@ -1577,17 +1579,18 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            if (array->kind != ValueKind::Array || array->array_value == nullptr) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (array->kind != ValueKind::Array || array->array_value == nullptr) // GCOVR_EXCL_BR_LINE: r11 driven
             {
                 return err_result("array value must be Array", span);
             }
             if (index->kind != ValueKind::Int || index->int_value < 0 ||
-                static_cast<std::size_t>(index->int_value) >= array->array_value->items.size()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                static_cast<std::size_t>(index->int_value) // GCOVR_EXCL_BR_LINE: r11
+                    >= array->array_value->items.size()) // GCOVR_EXCL_BR_LINE: r11
             {
                 return err_result("array index out of bounds", span);
             }
 
-            push(array->array_value->items[static_cast<std::size_t>(index->int_value)]); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            push(array->array_value->items[static_cast<std::size_t>(index->int_value)]); // GCOVR_EXCL_BR_LINE: unwind
             break;
         }
         case OpCode::ArraySet:
@@ -1616,13 +1619,14 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                                       span);
                 }
             }
-            else if (value->kind != ValueKind::Int && // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            else if (value->kind != ValueKind::Int && // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 value->kind != ValueKind::Struct)
             {
                 return err_result("array element must be Int or Struct", span);
             }
             if (index->kind != ValueKind::Int || index->int_value < 0 ||
-                static_cast<std::size_t>(index->int_value) >= array->array_value->items.size()) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                static_cast<std::size_t>(index->int_value) // GCOVR_EXCL_BR_LINE: r11
+                    >= array->array_value->items.size()) // GCOVR_EXCL_BR_LINE: r11
             {
                 return err_result("array index out of bounds", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
@@ -1631,7 +1635,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("narrowing store out of range", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            array->array_value->items[static_cast<std::size_t>(index->int_value)] = *value; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            array->array_value->items[static_cast<std::size_t>(index->int_value)] = *value; // GCOVR_EXCL_BR_LINE: EH
             push(Value::unit_v());
             break;
         }
@@ -1654,7 +1658,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("set value must be Int", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            push(Value::bool_v(set->set_value->items.contains(value->int_value))); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            push(Value::bool_v(set->set_value->items.contains(value->int_value))); // GCOVR_EXCL_BR_LINE: unwind
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
         }
         case OpCode::SetInsertInt: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
@@ -1684,15 +1688,15 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("python capability required", span);
             }
 
-            const std::string runner = find_python_runner_path(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-            const std::string request = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
-                "{\"protocol_version\":1,\"id\":\"vm\",\"op\":\"handshake\"}\n"; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            const std::string runner = find_python_runner_path(); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
+            const std::string request = // GCOVR_EXCL_LINE: driven; gcov elsewhere
+                "{\"protocol_version\":1,\"id\":\"vm\",\"op\":\"handshake\"}\n"; // GCOVR_EXCL_BR_LINE: r11 driven
 
             const bool use_sandbox = capabilities.contains("python.sandbox");
-            ProcResult proc; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            ProcResult proc; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             if (use_sandbox)
             {
-                const std::string bwrap = find_bwrap_path(); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                const std::string bwrap = find_bwrap_path(); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
 
                 std::vector<std::string> argv_storage; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
                 argv_storage.push_back(bwrap);
@@ -1721,7 +1725,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             else // GCOVR_EXCL_LINE: non-code line
             {
-                proc = run_process(runner, request, kPythonRunnerTimeoutMs, // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                proc = run_process(runner, request, kPythonRunnerTimeoutMs, // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                                    kPythonRunnerMaxOutputBytes);
             }
             if (proc.timed_out)
@@ -1732,16 +1736,17 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("python runner output too large", span);
             }
-            if (!response_ok_true(proc.out)) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (!response_ok_true(proc.out)) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
-                std::string msg = "python runner failed"; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                std::string msg = "python runner failed"; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 if (auto m = extract_error_message(proc.out); m.has_value())
                 {
                     msg = *m;
                 }
                 else if (proc.exit_code == 127)
                 {
-                    msg = use_sandbox ? "python sandbox exec failed" : "python runner exec failed"; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                    msg = use_sandbox ? "python sandbox exec failed" // GCOVR_EXCL_BR_LINE: r11
+                            : "python runner exec failed"; // GCOVR_EXCL_BR_LINE: r11
                 }
                 else if (use_sandbox)
                 {
@@ -1761,8 +1766,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             const std::uint16_t struct_lo = chunk.code[ip++]; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             const std::uint16_t struct_hi = chunk.code[ip++]; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             const std::uint16_t struct_idx =
-                static_cast<std::uint16_t>(struct_lo | (struct_hi << 8)); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-            if (struct_idx >= chunk.constants.size() || // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                static_cast<std::uint16_t>(struct_lo | (struct_hi << 8)); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
+            if (struct_idx >= chunk.constants.size() || // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 chunk.constants[struct_idx].kind != ValueKind::String)
             {
                 return err_result("invalid struct constructor name", span);
@@ -1773,7 +1778,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             const std::uint16_t count_lo = chunk.code[ip++];
             const std::uint16_t count_hi = chunk.code[ip++];
-            const std::uint16_t field_count = static_cast<std::uint16_t>(count_lo | (count_hi << 8)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            const std::uint16_t field_count = // GCOVR_EXCL_BR_LINE: unwind artifact
+                static_cast<std::uint16_t>(count_lo | (count_hi << 8)); // GCOVR_EXCL_BR_LINE: unwind artifact
             std::vector<std::string> field_names;
             field_names.reserve(field_count); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             for (std::size_t i = 0; i < field_count; ++i)
@@ -1790,7 +1796,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 {
                     return err_result("invalid struct constructor field name", span);
                 }
-                field_names.push_back(chunk.constants[field_idx].string_value); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+                field_names.push_back(chunk.constants[field_idx].string_value); // GCOVR_EXCL_BR_LINE: unwind artifact
             }
             std::vector<std::pair<std::string, Value>> fields;
             fields.reserve(field_count);
@@ -1805,7 +1811,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 fields.emplace_back(field_names[field_index], std::move(*field_value));
             }
             std::reverse(fields.begin(), fields.end());
-            push(Value::struct_v(chunk.constants[struct_idx].string_value, std::move(fields))); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            push(Value::struct_v(chunk.constants[struct_idx].string_value, std::move(fields))); // GCOVR_EXCL_BR_LINE:EH
             break;
         }
         case OpCode::GetField: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
@@ -1816,9 +1822,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             const std::uint16_t field_lo = chunk.code[ip++]; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             const std::uint16_t field_hi = chunk.code[ip++];
-            const std::uint16_t field_idx = static_cast<std::uint16_t>(field_lo | (field_hi << 8)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            const std::uint16_t field_idx = // GCOVR_EXCL_BR_LINE: unwind artifact
+                static_cast<std::uint16_t>(field_lo | (field_hi << 8)); // GCOVR_EXCL_BR_LINE: unwind artifact
             if (field_idx >= chunk.constants.size() ||
-                chunk.constants[field_idx].kind != ValueKind::String) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                chunk.constants[field_idx].kind != ValueKind::String) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("invalid struct field name", span);
             }
@@ -1832,12 +1839,12 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("member access expects Struct", span);
             }
             bool found = false;
-            const std::string& field_name = chunk.constants[field_idx].string_value; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            const std::string& field_name = chunk.constants[field_idx].string_value; // GCOVR_EXCL_BR_LINE: unwind
             for (const auto& [name, value] : base->struct_fields)
             {
                 if (name != field_name)
                 {
-                    continue; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                    continue; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 }
                 if (value == nullptr)
                 {
@@ -1856,7 +1863,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         case OpCode::SetField: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
         {
             const std::string* field = read_field_name_operand(chunk, ip);
-            if (field == nullptr) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (field == nullptr) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             {
                 return err_result("invalid struct field name", span);
             }
@@ -1866,7 +1873,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            if (const char* e = // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            if (const char* e = // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                     replace_struct_field(*base, *field, std::move(*new_value)))
             {
                 return err_result(e, span);
@@ -1900,7 +1907,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             if (variant_idx >= chunk.constants.size() ||
                 chunk.constants[variant_idx].kind != ValueKind::String)
             {
-                return err_result("invalid enum constructor variant name", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
+                return err_result("invalid enum constructor variant name", span); // GCOVR_EXCL_BR_LINE: unwind-only
             }
 
             if (ip >= chunk.code.size())
@@ -1909,7 +1916,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             const bool has_payload = chunk.code[ip++] != 0; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
 
-            std::optional<Value> payload; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+            std::optional<Value> payload; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
             if (has_payload)
             {
                 auto payload_value = pop(); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
@@ -1920,7 +1927,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 payload = std::move(*payload_value);
             }
             push(Value::enum_v(chunk.constants[enum_idx].string_value,
-                               chunk.constants[variant_idx].string_value, std::move(payload))); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                               chunk.constants[variant_idx].string_value, // GCOVR_EXCL_BR_LINE: r11
+                               std::move(payload))); // GCOVR_EXCL_BR_LINE: r11
             break;
         }
         case OpCode::EnumIs:
@@ -1966,7 +1974,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
 
             const bool matches = // GCOVR_EXCL_LINE: non-code line
                 value->enum_name == chunk.constants[enum_idx].string_value &&
-                value->variant_name == chunk.constants[variant_idx].string_value; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                value->variant_name == chunk.constants[variant_idx].string_value; // GCOVR_EXCL_BR_LINE: r11 driven
             push(Value::bool_v(matches));
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
         }
@@ -1992,8 +2000,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             const std::uint16_t variant_lo = chunk.code[ip++]; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             const std::uint16_t variant_hi = chunk.code[ip++];
             const std::uint16_t variant_idx = // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
-                static_cast<std::uint16_t>(variant_lo | (variant_hi << 8)); // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
-            if (variant_idx >= chunk.constants.size() || // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                static_cast<std::uint16_t>(variant_lo | (variant_hi << 8)); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
+            if (variant_idx >= chunk.constants.size() || // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                 chunk.constants[variant_idx].kind != ValueKind::String)
             {
                 return err_result("invalid enum-unwrap variant name", span);
@@ -2007,7 +2015,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             const bool matches = // GCOVR_EXCL_LINE: non-code line
                 value->kind == ValueKind::Enum &&
                 value->enum_name == chunk.constants[enum_idx].string_value &&
-                value->variant_name == chunk.constants[variant_idx].string_value; // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                value->variant_name == chunk.constants[variant_idx].string_value; // GCOVR_EXCL_BR_LINE: r11 driven
             if (!matches)
             {
                 return err_result("enum unwrap variant mismatch", span);
@@ -2040,7 +2048,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                                  : (op == OpCode::SubFloat) ? '-'
                                  : (op == OpCode::MulFloat) ? '*'
                                                             : '/'; // GCOVR_EXCL_LINE: non-code line
-            push(float_result(float_apply(op_char, lhs->float_value, rhs->float_value, *lw), *lw)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+            push(float_result( // GCOVR_EXCL_BR_LINE: unwind
+                    float_apply(op_char, lhs->float_value, rhs->float_value, *lw), // GCOVR_EXCL_BR_LINE: unwind
+                    *lw)); // GCOVR_EXCL_BR_LINE: unwind
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
         }
         case OpCode::NegFloat: // GCOVR_EXCL_BR_LINE: switch dispatch artifact
@@ -2057,7 +2067,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             if (*width == FloatWidth::F32)
             {
-                push(Value::f32_v(-static_cast<float>(value->float_value))); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+                push(Value::f32_v(-static_cast<float>(value->float_value))); // GCOVR_EXCL_BR_LINE: unwind artifact
                 break;
             }
             push(Value::f64_v(-value->float_value));
@@ -2089,7 +2099,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             const bool result = (op == OpCode::EqualFloat)        ? (a == b)
                                 : (op == OpCode::NotEqualFloat)   ? (a != b)
                                 : (op == OpCode::LessFloat)      ? (a < b)
-                                : (op == OpCode::LessEqualFloat) ? (a <= b) // GCOVR_EXCL_BR_LINE: r11 inline/short-circuit shadow (merge-use-line-min); both arms driven in coverage_r11_vm_types_tests + vm/types suites
+                                : (op == OpCode::LessEqualFloat) ? (a <= b) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
                                 : (op == OpCode::GreaterFloat)   ? (a > b)
                                                                  : (a >= b);
             push(Value::bool_v(result));

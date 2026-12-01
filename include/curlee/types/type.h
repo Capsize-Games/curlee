@@ -100,7 +100,7 @@ struct Type
     bool is_slice = false;
 }; // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
-[[nodiscard]] constexpr bool operator==(Type a, Type b) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr bool operator==(Type a, Type b) // GCOVR_EXCL_LINE: sig
 {
     if (a.kind != b.kind) // GCOVR_EXCL_BR_LINE: r11 shadow (both arms driven in types equality tests)
     {
@@ -160,12 +160,12 @@ struct Type
 /** @brief Function type with parameter types and a result type. */
 struct FunctionType // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 {
-    std::vector<Type> params; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+    std::vector<Type> params; // GCOVR_EXCL_LINE: agg
     Type result; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 }; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 
 [[nodiscard]] inline bool operator==( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
-    const FunctionType& a, const FunctionType& b) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    const FunctionType& a, const FunctionType& b) // GCOVR_EXCL_LINE: sig
 {
     return a.params == b.params && a.result == b.result;
 }
@@ -178,15 +178,15 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
 }; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
 
 [[nodiscard]] inline bool operator==( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
-    const CapabilityType& a, const CapabilityType& b) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    const CapabilityType& a, const CapabilityType& b) // GCOVR_EXCL_LINE: sig
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     return a.name == b.name;
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
 /** // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
- * @brief Stringify a TypeKind for diagnostics and tests. // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
+ * @brief Stringify a TypeKind for diagnostics and tests. // GCOVR_EXCL_LINE: non-code
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-[[nodiscard]] constexpr std::string_view to_string(TypeKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string(TypeKind kind) // GCOVR_EXCL_LINE: sig
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     switch (kind)
     { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -232,7 +232,7 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
     return "<unknown>"; // GCOVR_EXCL_BR_LINE: defensive; switch covers every TypeKind enumerator
 }
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
-[[nodiscard]] constexpr std::string_view to_string(Type t) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string(Type t) // GCOVR_EXCL_LINE: sig
 { // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
     if (t.kind == TypeKind::Capability || t.kind == TypeKind::Struct ||
         t.kind == TypeKind::Enum)
@@ -256,8 +256,8 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
 }
 
 /** // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
- * @brief Human-readable display string for a Type, including array lengths // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
- * (`[Int; 8]`). Unlike the constexpr `to_string`, this can format the // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
+ * @brief Human-readable display string for a Type, including array lengths // GCOVR_EXCL_LINE: non-code
+ * (`[Int; 8]`). Unlike the constexpr `to_string`, this can format the // GCOVR_EXCL_LINE: non-code
  * numeric // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  * array length, so diagnostics use it when an array type may be involved.
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -276,25 +276,25 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
         const std::string elem =
             t.element_name.empty() // GCOVR_EXCL_BR_LINE: both arms driven (named vs anonymous arrays); EH rest
                 ? std::string(to_string(t.element_kind.value_or(
-                      TypeKind::Int))) // GCOVR_EXCL_BR_LINE: inlined optional artifact; statement driven, no distinct user arm // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
-                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: driven by named-array display tests; unwind-only arc
+                      TypeKind::Int))) // GCOVR_EXCL_BR_LINE: inlined // GCOVR_EXCL_LINE: cont
+                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: dead
         if (t.is_slice)
         {
             return "&[" + elem + "]";
         }
-        const std::string len = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        const std::string len = // GCOVR_EXCL_LINE: cont
             t.array_len.has_value() // GCOVR_EXCL_BR_LINE: both arms driven (sized vs slice/unknown-len); EH rest
                 ? std::to_string(*t.array_len)
-                : std::string("<unknown>"); // GCOVR_EXCL_BR_LINE: gcov attribution duplicate of the ternary arm (sized 78x, slice/unknown-len 9x both driven); the residual block has no source-level alternative
+                : std::string("<unknown>"); // GCOVR_EXCL_BR_LINE: gcov-dup
         return "[" + elem + "; " + len + "]";
     }
     if (t.kind == TypeKind::Box)
     {
-        const std::string elem = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        const std::string elem = // GCOVR_EXCL_LINE: cont
             t.element_name.empty()
-                ? std::string(to_string(t.element_kind.value_or( // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
-                      TypeKind::Int))) // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
-                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: gcov attribution duplicate of the ternary arm (element-name and kind-fallback both driven 4x); the residual block has no source-level alternative
+                ? std::string(to_string(t.element_kind.value_or( // GCOVR_EXCL_LINE: cont
+                      TypeKind::Int))) // GCOVR_EXCL_LINE: cont
+                : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: gcov-dup
         return "Box<[" + elem + "]>";
     }
     return std::string(to_string(t));
@@ -302,7 +302,7 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 /** // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
  * @brief True if the kind is a supported fixed-size array element kind:
- * Int, U8, U16, U32, U64 (the freestanding storable core types; issue // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
+ * Int, U8, U16, U32, U64 (the freestanding storable core types; issue // GCOVR_EXCL_LINE: non-code
  * #278) and, since issue #310, F32/F64. Bool arrays are out of scope.
  * // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
  */
@@ -315,9 +315,9 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
            kind == TypeKind::F32 || kind == TypeKind::F64;
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 
-/** @brief True for the scalar `Box<[T]>` element fragment (issue #351): // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
+/** @brief True for the scalar `Box<[T]>` element fragment (issue #351): // GCOVR_EXCL_LINE: non-code
  * Int, U8, U16, U32, U64 only — no Bool, floats, structs, or nested Box. */
-[[nodiscard]] constexpr bool is_box_element_kind(TypeKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr bool is_box_element_kind(TypeKind kind) // GCOVR_EXCL_LINE: sig
 {
     return kind == TypeKind::Int || kind == TypeKind::U8 ||
            kind == TypeKind::U16 ||
@@ -325,7 +325,7 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
 }
 
 /**
- * @brief Resolve a core type name ("Int", "Bool", "String", "Unit") // GCOVR_EXCL_LINE: comment fragment missed by the non-code filter; no executable code
+ * @brief Resolve a core type name ("Int", "Bool", "String", "Unit") // GCOVR_EXCL_LINE: non-code
  * to a Type.
  */ // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 [[nodiscard]] inline std::optional<Type> core_type_from_name(

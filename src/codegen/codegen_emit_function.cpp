@@ -283,7 +283,7 @@ namespace curlee::codegen
         {
             const auto& p = fn.params[parameter_index];
             // parser-dom; bare &T rejected
-            if (!p.type.is_ref || !p.type.is_array()) // GCOVR_EXCL_BR_LINE: guarded by parser/typechecker invariant; non-ref params rejected upstream
+            if (!p.type.is_ref || !p.type.is_array()) // GCOVR_EXCL_BR_LINE: parser/typechecker invariant
             {
                 continue;
             }

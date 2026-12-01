@@ -63,7 +63,8 @@ static void check_globals()
     expect_ok("const a: [Int; 3] = [1, 2, 3];\nfn main() -> Int { return a[2]; }", "g const list");
     expect_ok("static n: Int = -7;\nfn main() -> Int { return n; }", "g neg");
     expect_diag("static x: Int = 1;\nstatic x: Int = 2;\nfn main() -> Int { return x; }", "g365 dup");
-    expect_diag("static helper: Int = 1;\nfn helper() -> Int { return 1; }\nfn main() -> Int { return helper(); }", "g371 fn collision");
+    expect_diag("static helper: Int = 1;\nfn helper() -> Int { return 1; }\nfn main() -> Int { return helper(); }",
+        "g371 fn collision");
     expect_diag("static print: Int = 1;\nfn main() -> Int { return 0; }", "g379 reserved print");
     expect_diag("static len: Int = 1;\nfn main() -> Int { return 0; }", "g reserved len");
     expect_diag("static x: Foo = 1;\nfn main() -> Int { return 0; }", "g387 unknown type");
@@ -88,9 +89,13 @@ static void check_globals()
 // type_from_ast: 661-751 + collect_structs_and_enums: 221-305
 static void check_types_and_decls()
 {
-    expect_ok("struct S { a: U8; b: U16; c: U32; d: U64; e: Bool; f: Int; g: F32; h: String; }\nfn main(s: S) -> Int { return s.f; }", "t struct fields");
-    expect_ok("struct B { x: Int; }\nstruct A { b: B; }\nfn main(a: A) -> Int { return a.b.x; }", "t forward/nested struct");
-    expect_ok("enum E { A(Int); B(Bool); C(String); D; }\nfn main() -> Int { let e: E = E::B(true); return 0; }", "t enum payloads");
+    expect_ok("struct S { a: U8; b: U16; c: U32; d: U64; e: Bool; f: Int; g: F32; h: String; }\n"
+        "fn main(s: S) -> Int { return s.f; }",
+        "t struct fields");
+    expect_ok("struct B { x: Int; }\nstruct A { b: B; }\nfn main(a: A) -> Int { return a.b.x; }",
+        "t forward/nested struct");
+    expect_ok("enum E { A(Int); B(Bool); C(String); D; }\nfn main() -> Int { let e: E = E::B(true); return 0; }",
+        "t enum payloads");
     expect_ok("enum E { A(S); }\nstruct S { x: Int; }\nfn main() -> Int { return 0; }", "t enum struct payload fwd");
     expect_diag("struct S { x: Int; }\nstruct S { y: Int; }\nfn main() -> Int { return 0; }", "t228 dup struct");
     expect_diag("enum E { A; }\nenum E { B; }\nfn main() -> Int { return 0; }", "t237 dup enum");
@@ -102,31 +107,46 @@ static void check_types_and_decls()
     expect_diag("enum E { A(Foo); }\nfn main() -> Int { return 0; }", "t294 unknown payload");
     // array element kinds (699-741)
     expect_ok("fn main() -> Int { let a: [Int; 2] = [1, 2]; return a[0]; }", "t array int");
-    expect_ok("struct P { x: Int; y: Bool; }\nfn main() -> Int { let a: [P; 2] = [P { x: 1, y: true }; 2]; return a[0].x; }", "t714 struct array");
+    expect_ok("struct P { x: Int; y: Bool; }\n"
+        "fn main() -> Int { let a: [P; 2] = [P { x: 1, y: true }; 2]; return a[0].x; }",
+        "t714 struct array");
     expect_diag("fn main() -> Int { let a: [F32; 2] = [1, 2]; return 0; }", "t703 float array");
-    expect_diag("struct B { s: String; }\nfn main() -> Int { let a: [B; 2] = [1; 2]; return 0; }", "t717 bad struct array");
-    expect_diag("struct B { f: F32; }\nfn main() -> Int { let a: [B; 1] = [1; 1]; return 0; }", "t717 float-field struct array");
+    expect_diag("struct B { s: String; }\nfn main() -> Int { let a: [B; 2] = [1; 2]; return 0; }",
+        "t717 bad struct array");
+    expect_diag("struct B { f: F32; }\nfn main() -> Int { let a: [B; 1] = [1; 1]; return 0; }",
+        "t717 float-field struct array");
     expect_diag("fn main() -> Int { let a: [Foo; 2] = [1, 2]; return 0; }", "t729 unknown array");
     expect_diag("fn main() -> Int { let a: [String; 2] = [1, 2]; return 0; }", "t729 string array");
     expect_diag("fn main() -> Int { let a: [Int; 0] = [1]; return 0; }", "t738 zero len");
     // scalar / Phys / capability / struct / enum returns (751-793)
-    expect_ok("fn f(a: F32, b: F64, c: String, d: Bool, e: U8) -> F64 { return b; }\nfn main() -> Int { return 0; }", "t core types");
+    expect_ok("fn f(a: F32, b: F64, c: String, d: Bool, e: U8) -> F64 { return b; }\nfn main() -> Int { return 0; }",
+        "t core types");
     expect_ok("fn f(p: Phys<U8>) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t phys ok");
     expect_diag("fn f(p: Phys) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t762 phys no arg");
     expect_diag("fn f(p: Phys<Int>) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t769 phys bad elem");
     expect_diag("fn f(p: Phys<String>) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t769 phys string");
     expect_diag("fn f(a: Foo) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t790 unknown type");
-    expect_ok("fn main(pm: cap phys.mem) -> Int { let p: Phys<U32> = phys<U32>(0x4000); return 0; }", "t753 cap + phys");
+    expect_ok("fn main(pm: cap phys.mem) -> Int { let p: Phys<U32> = phys<U32>(0x4000); return 0; }",
+        "t753 cap + phys");
     // slices (663-696): &[T] param syntax
-    expect_ok("fn f(a: &[Int]) -> Int { return len(a); }\nfn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&m); }", "t664 slice int");
-    expect_ok("fn f(a: &[U8]) -> Int { return len(a); }\nfn main() -> Int { let m: [U8; 2] = [1; 2]; return f(&m); }", "t slice u8");
-    expect_ok("struct P { x: Int; }\nfn f(a: &[P]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "t677 slice struct ok");
+    expect_ok("fn f(a: &[Int]) -> Int { return len(a); }\n"
+        "fn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&m); }",
+        "t664 slice int");
+    expect_ok("fn f(a: &[U8]) -> Int { return len(a); }\nfn main() -> Int { let m: [U8; 2] = [1; 2]; return f(&m); }",
+        "t slice u8");
+    expect_ok("struct P { x: Int; }\nfn f(a: &[P]) -> Int { return len(a); }\nfn main() -> Int { return 0; }",
+        "t677 slice struct ok");
     expect_ok("fn f(a: &mut [Int]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "t665 mut slice");
     expect_ok("fn f(a: &[F32]) -> Int { return len(a); }\nfn main() -> Int { return 0; }", "t684 slice float");
     expect_diag("fn f(a: &[Foo]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t684 slice unknown");
-    expect_diag("struct B { s: String; }\nfn f(a: &[B]) -> Int { return 0; }\nfn main() -> Int { return 0; }", "t684 slice bad struct");
-    expect_ok("fn f(a: &[Int; 2]) -> Int { return a[0]; }\nfn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&m); }", "t ref array");
-    expect_ok("fn f(a: &mut [Int; 2]) -> Int { a[0] = 9; return a[0]; }\nfn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&mut m); }", "t mut ref array");
+    expect_diag("struct B { s: String; }\nfn f(a: &[B]) -> Int { return 0; }\nfn main() -> Int { return 0; }",
+        "t684 slice bad struct");
+    expect_ok("fn f(a: &[Int; 2]) -> Int { return a[0]; }\n"
+        "fn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&m); }",
+        "t ref array");
+    expect_ok("fn f(a: &mut [Int; 2]) -> Int { a[0] = 9; return a[0]; }\n"
+        "fn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&mut m); }",
+        "t mut ref array");
 }
 
 // CallExpr check_expr_node: 2726-2915
@@ -140,7 +160,8 @@ static void check_calls()
     expect_diag("enum E { A(Int); }\nfn main() -> Int { let e: E = E::A(); return 0; }", "c2777 payload missing");
     expect_diag("enum E { A(Int); }\nfn main() -> Int { let e: E = E::A(1, 2); return 0; }", "c2777 payload extra");
     expect_diag("enum E { A(Int); }\nfn main() -> Int { let e: E = E::A(true); return 0; }", "c2792 payload mismatch");
-    expect_diag("enum E { A(Int); }\nfn main() -> Int { let e: E = E::A(nosuch); return 0; }", "c2785 payload unknown expr");
+    expect_diag("enum E { A(Int); }\nfn main() -> Int { let e: E = E::A(nosuch); return 0; }",
+        "c2785 payload unknown expr");
     expect_diag("fn main() -> Int { return foo.bar(1); }", "c2824 unknown module qualifier");
     expect_diag("fn main() -> Int { return nosuchfn(1); }", "c unknown callee");
     expect_diag("fn f(a: Int) -> Int { return a; }\nfn main() -> Int { return f(); }", "c arity few");
@@ -162,7 +183,9 @@ static void check_calls()
     expect_diag("fn main(c: cap io.stdout) -> Unit { print(1, 2); return; }", "c print arity 2");
     expect_diag("fn main(c: cap io.stdout) -> Unit { print(1.5); return; }", "c2908 print float");
     expect_diag("fn main(c: cap io.stdout) -> Unit { print(nosuch); return; }", "c2902 print unknown");
-    expect_diag("struct P { x: Int; }\nfn main(c: cap io.stdout) -> Unit { let p: P = P { x: 1 }; print(p); return; }", "c2908 print struct");
+    expect_diag("struct P { x: Int; }\n"
+        "fn main(c: cap io.stdout) -> Unit { let p: P = P { x: 1 }; print(p); return; }",
+        "c2908 print struct");
 }
 
 int main()

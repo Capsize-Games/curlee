@@ -16,7 +16,7 @@ namespace
     curlee::diag::Diagnostic d;
     d.severity = curlee::diag::Severity::Error;
     d.message = message;
-    d.notes.push_back(curlee::diag::Related{ // GCOVR_EXCL_BR_LINE: unwind-only; push of a throwing temporary into an empty vector has no source-level untaken arm
+    d.notes.push_back(curlee::diag::Related{ // GCOVR_EXCL_BR_LINE: dead
         .message = "import: '" + import_name + "'",
         .span = std::nullopt});
     return std::unexpected(d);
@@ -37,13 +37,13 @@ namespace
     const fs::path root = fs::absolute(pkg_dir).lexically_normal();
     const fs::path abs = fs::absolute(module_path).lexically_normal();
     const fs::path rel = abs.lexically_relative(root);
-    if (rel.empty() || *rel.begin() == "..") // GCOVR_EXCL_BR_LINE: lexical escape untestable: every hostile segment is rejected above, so only the confined arm exists
+    if (rel.empty() || *rel.begin() == "..") // GCOVR_EXCL_BR_LINE: lexical
     {
-        return package_import_error(import_name, // GCOVR_EXCL_LINE: unreachable: lexical escape impossible by construction; hostile segments rejected above
-            "invalid package import: '" + import_name + "'"); // GCOVR_EXCL_LINE: unreachable: lexical escape impossible by construction; hostile segments rejected above
+        return package_import_error(import_name, // GCOVR_EXCL_LINE: lexical
+            "invalid package import: '" + import_name + "'"); // GCOVR_EXCL_LINE: lexical
     }
     std::error_code ec;
-    if (!fs::exists(abs, ec) || ec) // GCOVR_EXCL_BR_LINE: defensive: exists-false dominates (an error yields false), so the ec disjunct never decides; no filesystem state reaches it
+    if (!fs::exists(abs, ec) || ec) // GCOVR_EXCL_BR_LINE: defensive
     {
         return package_import_error(import_name,
             "import not found: '" + import_name + "'");
@@ -55,18 +55,18 @@ namespace
     const fs::path canonical_root = fs::canonical(root, ec);
     if (ec) // GCOVR_EXCL_BR_LINE: canonical-root failure needs a removal race between exists and canonical; untestable
     {
-        return package_import_error(import_name, // GCOVR_EXCL_LINE: unreachable without a canonical-root race; exists-check dominates, no test can interleave it
-            "import not found: '" + import_name + "'"); // GCOVR_EXCL_LINE: unreachable without a canonical-root race; exists-check dominates, no test can interleave it
+        return package_import_error(import_name, // GCOVR_EXCL_LINE: dead
+            "import not found: '" + import_name + "'"); // GCOVR_EXCL_LINE: dead
     }
     const fs::path canonical_abs = fs::canonical(abs, ec);
     if (ec) // GCOVR_EXCL_BR_LINE: canonical-target failure needs a swap race between exists and canonical; untestable
     {
         return package_import_error(import_name,
-            "import not found: '" + import_name + "'"); // GCOVR_EXCL_LINE: unreachable without a canonical-target race; exists-check dominates, no test can interleave it
+            "import not found: '" + import_name + "'"); // GCOVR_EXCL_LINE: dead
     }
-    const fs::path canonical_rel = canonical_abs.lexically_relative( // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+    const fs::path canonical_rel = canonical_abs.lexically_relative( // GCOVR_EXCL_LINE: cont
         canonical_root);
-    if (canonical_rel.empty() || *canonical_rel.begin() == "..") // GCOVR_EXCL_BR_LINE: empty() unreachable on POSIX (lexically_relative of two absolute paths never yields empty; equal paths yield "."); the ".." escape arm is driven by the dir-symlink escape test
+    if (canonical_rel.empty() || *canonical_rel.begin() == "..") // GCOVR_EXCL_BR_LINE: lexical
     {
         return package_import_error(import_name,
             "invalid package import: '" + import_name + "'");
@@ -80,7 +80,7 @@ namespace
 [[nodiscard]] std::optional<curlee::SingleResult<ResolvedModule>>
 try_resolve_package_import( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     const std::vector<std::string_view>& import_path,
-    const ModuleSearchOptions& options, const std::string& import_name) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    const ModuleSearchOptions& options, const std::string& import_name) // GCOVR_EXCL_LINE: sig
 {
 if (import_path.size() < 3 || import_path[0] != "pkg")
 {
@@ -122,9 +122,9 @@ return confine_package_module(pkg->dir, import_path, import_name);
 
 } // namespace
 
-[[nodiscard]] curlee::SingleResult<ResolvedModule> // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] curlee::SingleResult<ResolvedModule> // GCOVR_EXCL_LINE: sig
 resolve_module_path(const std::vector<std::string_view>& import_path,
-                    const ModuleSearchOptions& options) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+                    const ModuleSearchOptions& options) // GCOVR_EXCL_LINE: sig
 {
     namespace fs = std::filesystem;
 
@@ -233,7 +233,7 @@ resolve_module_path(const std::vector<std::string_view>& import_path,
 
         const curlee::diag::Related hint{
             .message =
-                "remove/rename one of the modules " // GCOVR_EXCL_LINE: string-fragment continuation; the statement executes (see the next line)
+                "remove/rename one of the modules " // GCOVR_EXCL_LINE: frag
                 "so the import is unambiguous", // GCOVR_EXCL_LINE: stmt fragment; cont execs
             .span = std::nullopt,
         };

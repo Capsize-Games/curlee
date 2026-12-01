@@ -122,10 +122,10 @@ class Lexer
     // identically. Byte-compared (never whitespace-folded): any other
     // non-ASCII byte still falls through to the invalid-character error.
     bool lex_equiv_operator(char c, char next, std::vector<Token>& tokens,
-                            std::size_t start) // GCOVR_EXCL_LINE: signature continuation; entry counts on the body lines, never here
+                            std::size_t start) // GCOVR_EXCL_LINE: sig-cont
     {
         if (static_cast<unsigned char>(c) != 0xE2u ||
-            static_cast<unsigned char>(next) != 0x89u) // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+            static_cast<unsigned char>(next) != 0x89u) // GCOVR_EXCL_LINE: cont
         {
             return false;
         }
@@ -215,7 +215,7 @@ class Lexer
     // Scan the exponent part of a float literal (`e`/`E`, optional sign,
     // digits). `pos_` is at the `e`. Returns a diagnostic when no
     // exponent digits follow.
-    [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_exponent( // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_exponent( // GCOVR_EXCL_LINE: sig
         std::size_t start) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
     {
         advance(); // 'e' | 'E'
@@ -244,7 +244,7 @@ class Lexer
     [[nodiscard]] std::optional<curlee::diag::Diagnostic> lex_number(
         std::size_t start, std::vector<Token>& tokens);
 
-    [[nodiscard]] bool is_at_end() const { return pos_ >= input_.size(); } // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
+    [[nodiscard]] bool is_at_end() const { return pos_ >= input_.size(); } // GCOVR_EXCL_LINE: inlined
     [[nodiscard]] char peek() const; // GCOVR_EXCL_LINE: declaration without executable code; never counted
 
     [[nodiscard]] char peek_next() const
@@ -260,17 +260,17 @@ class Lexer
         return c == ' ' || c == '\t' || c == '\n' || c == '\r';
     }
 
-    [[nodiscard]] bool next_is(char expected) const // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+    [[nodiscard]] bool next_is(char expected) const // GCOVR_EXCL_LINE: sig
     {
         return (pos_ + 1) < input_.size() && input_[pos_ + 1] == expected;
     }
 
-    static bool is_dec_digit(char c) // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
+    static bool is_dec_digit(char c) // GCOVR_EXCL_LINE: inlined
     {
         return std::isdigit(static_cast<unsigned char>(c)) != 0;
     }
 
-    static bool is_hex_digit(char c) // GCOVR_EXCL_LINE: single-line function; execution is attributed to callers, never here
+    static bool is_hex_digit(char c) // GCOVR_EXCL_LINE: inlined
     {
         return std::isxdigit(static_cast<unsigned char>(c)) != 0;
     }
@@ -289,10 +289,10 @@ class Lexer
 
     static TokenKind keyword_or_ident(std::string_view lexeme)
     {
-        static constexpr struct // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+        static constexpr struct // GCOVR_EXCL_LINE: agg
         {
-            std::string_view name; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
-            TokenKind kind; // GCOVR_EXCL_LINE: aggregate member; init code is attributed to construction sites, never here
+            std::string_view name; // GCOVR_EXCL_LINE: agg
+            TokenKind kind; // GCOVR_EXCL_LINE: agg
         } kKeywords[] = {
             {"fn", TokenKind::KwFn}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"extern", TokenKind::KwExtern}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
@@ -309,8 +309,8 @@ class Lexer
             {"ensures", TokenKind::KwEnsures},
             {"where", TokenKind::KwWhere}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"ghost", TokenKind::KwGhost},
-            {"invariant", TokenKind::KwInvariant}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
-            {"decreases", TokenKind::KwDecreases}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"invariant", TokenKind::KwInvariant}, // GCOVR_EXCL_LINE: const
+            {"decreases", TokenKind::KwDecreases}, // GCOVR_EXCL_LINE: const
             {"fuel", TokenKind::KwFuel},
             {"state", TokenKind::KwState}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"equiv", TokenKind::KwEquiv}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
@@ -325,7 +325,7 @@ class Lexer
             {"static", TokenKind::KwStatic}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"const", TokenKind::KwConst}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
             {"break", TokenKind::KwBreak},
-            {"continue", TokenKind::KwContinue}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+            {"continue", TokenKind::KwContinue}, // GCOVR_EXCL_LINE: const
             {"phys", TokenKind::KwPhys},
         };
         for (const auto& kw : kKeywords)
@@ -341,13 +341,13 @@ class Lexer
     [[nodiscard]] Token make_token(TokenKind kind, std::size_t start,
                                  std::size_t end) const
     {
-        return Token{.kind = kind, // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+        return Token{.kind = kind, // GCOVR_EXCL_LINE: cont
                      .lexeme = input_.substr(start, end - start),
                      .span = {start, end}};
     }
 
     [[nodiscard]] curlee::diag::Diagnostic make_error(
-        std::size_t start, std::size_t end, std::string_view message) const // GCOVR_EXCL_LINE: signature continuation; entry counts on the body lines, never here
+        std::size_t start, std::size_t end, std::string_view message) const // GCOVR_EXCL_LINE: sig-cont
     {
         curlee::diag::Diagnostic d;
         d.severity = curlee::diag::Severity::Error;

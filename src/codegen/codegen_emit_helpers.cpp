@@ -160,7 +160,7 @@ namespace curlee::codegen
             "(sizeof(" + base + ") / sizeof((" + base + ")[0]))";
         const std::string len_expr = ref_len != ref_array_param_lens_.end()
                                          ? ref_len->second
-                                         : sizeof_expr; // GCOVR_EXCL_BR_LINE: sizeof fallback for locals/statics; recorded len for ref params
+                                         : sizeof_expr; // GCOVR_EXCL_BR_LINE: sizeof for locals; recorded len for refs
         return "curlee_bounds_guard(" + index + ", (int64_t)" + len_expr +
               ", \"" + msg + "\")";
     }

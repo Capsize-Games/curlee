@@ -141,7 +141,7 @@ struct Token
 };
 
 /** @brief Stringify literal TokenKinds; empty when `kind` is not one. */
-[[nodiscard]] constexpr std::string_view to_string_literal(TokenKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string_literal(TokenKind kind) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     switch (kind)
     {
@@ -164,7 +164,7 @@ struct Token
 }
 
 /** @brief Stringify declaration keywords; empty when `kind` is not one. */
-[[nodiscard]] constexpr std::string_view to_string_keyword_decl(TokenKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string_keyword_decl(TokenKind kind) // GCOVR_EXCL_LINE: counted on body
 {
     switch (kind)
     {
@@ -198,7 +198,7 @@ struct Token
 
 /** @brief Stringify contract keywords; empty when `kind` is not one. */
 [[nodiscard]] constexpr std::string_view // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
-to_string_keyword_contract(TokenKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+to_string_keyword_contract(TokenKind kind) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     switch (kind)
     {
@@ -229,7 +229,7 @@ to_string_keyword_contract(TokenKind kind) // GCOVR_EXCL_LINE: signature line; e
 }
 
 /** @brief Stringify module keywords; empty when `kind` is not one. */
-[[nodiscard]] constexpr std::string_view to_string_keyword_mod(TokenKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string_keyword_mod(TokenKind kind) // GCOVR_EXCL_LINE: counted on body
 {
     switch (kind)
     {
@@ -264,7 +264,7 @@ to_string_keyword_contract(TokenKind kind) // GCOVR_EXCL_LINE: signature line; e
 }
 
 /** @brief Stringify grouping punctuation; empty when `kind` is not one. */
-[[nodiscard]] constexpr std::string_view to_string_punct(TokenKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string_punct(TokenKind kind) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     switch (kind)
     {
@@ -301,7 +301,7 @@ to_string_keyword_contract(TokenKind kind) // GCOVR_EXCL_LINE: signature line; e
 }
 
 /** @brief Stringify operator TokenKinds; empty when `kind` is not one. */
-[[nodiscard]] constexpr std::string_view to_string_operator(TokenKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string_operator(TokenKind kind) // GCOVR_EXCL_LINE: counted on body
 {
     switch (kind)
     {
@@ -356,7 +356,7 @@ to_string_keyword_contract(TokenKind kind) // GCOVR_EXCL_LINE: signature line; e
 }
 
 /** @brief Stringify a TokenKind for diagnostics and tests. */
-[[nodiscard]] constexpr std::string_view to_string(TokenKind kind) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+[[nodiscard]] constexpr std::string_view to_string(TokenKind kind) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     if (const std::string_view s = to_string_literal(kind); !s.empty())
     {

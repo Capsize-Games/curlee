@@ -87,7 +87,7 @@ void assign_expr_ids_stmt(curlee::parser::Stmt& stmt, std::size_t& next_id)
                 assign_expr_ids(node.value, next_id);
                 for (auto& arm : node.arms)
                 {
-                    if (arm.body != nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed; MatchArm body always make_unique<Block> in parse_match_stmt
+                    if (arm.body != nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed
                     {
                         assign_expr_ids_block(*arm.body, next_id);
                     }
@@ -171,7 +171,7 @@ void assign_expr_ids(curlee::parser::Expr& expr, std::size_t& next_id)
             }
             else if constexpr (std::is_same_v<Node, curlee::parser::AddrOfExpr>)
             {
-                if (node.target != nullptr) // GCOVR_EXCL_BR_LINE: r7 AddrOf target always set by parser construction; null arm shadowed
+                if (node.target != nullptr) // GCOVR_EXCL_BR_LINE: r7 shadowed
                 {
                     assign_expr_ids(*node.target, next_id);
                 }
@@ -186,14 +186,14 @@ void assign_expr_ids(curlee::parser::Expr& expr, std::size_t& next_id)
                     assign_expr_ids(*node.target, next_id);
                 }
             }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PtrReadExpr>) // GCOVR_EXCL_LINE: constexpr dispatch; taken arm counted on body
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrReadExpr>) // GCOVR_EXCL_LINE: constexpr
             {
                 if (node.base != nullptr)
                 {
                     assign_expr_ids(*node.base, next_id);
                 }
             }
-            else if constexpr (std::is_same_v<Node, curlee::parser::PtrAddrExpr>) // GCOVR_EXCL_LINE: constexpr dispatch; taken arm counted on body
+            else if constexpr (std::is_same_v<Node, curlee::parser::PtrAddrExpr>) // GCOVR_EXCL_LINE: constexpr
             {
                 if (node.base != nullptr)
                 {
@@ -208,7 +208,7 @@ void assign_expr_ids(curlee::parser::Expr& expr, std::size_t& next_id)
             {
                 for (auto& f : node.fields)
                 {
-                    if (f.value != nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed; StructLiteral field value always make_unique in parse_struct_literal_after_name
+                    if (f.value != nullptr) // GCOVR_EXCL_BR_LINE: r8 shadowed
                     {
                         assign_expr_ids(*f.value, next_id);
                     }
@@ -263,7 +263,7 @@ void assign_expr_ids_program(curlee::parser::Program& program) // GCOVR_EXCL_LIN
 class Parser // GCOVR_EXCL_LINE: non-code line
 {
   public:
-    explicit Parser(std::span<const Token> tokens, std::span<const BuildDefine> defines = {}, // GCOVR_EXCL_LINE: sig fragment
+    explicit Parser(std::span<const Token> tokens, std::span<const BuildDefine> defines = {}, // GCOVR_EXCL_LINE: sig
                     std::span<const ImportedConstant> imported_constants = {})
         : tokens_(tokens), defines_(defines.begin(), defines.end())
     {
@@ -275,7 +275,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
     }
 
-    [[nodiscard]] const std::vector<ImportedConstant>& exported_constants() const // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] const std::vector<ImportedConstant>& exported_constants() const // GCOVR_EXCL_LINE: sig
     {
         return declared_constants_;
     }
@@ -612,7 +612,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return tokens_[pos_ - 1];
     }
 
-    [[nodiscard]] bool check(TokenKind kind) const { return peek().kind == kind; } // GCOVR_EXCL_LINE: inlined at all call sites; no outline copy
+    [[nodiscard]] bool check(TokenKind kind) const { return peek().kind == kind; } // GCOVR_EXCL_LINE: inlined
 
     // True when the current token may serve as a member/field name after
     // `.`. The roadmap keywords (issues #263-#265) are reserved words, but a
@@ -627,7 +627,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     const Token& advance() // GCOVR_EXCL_LINE: sig line; entry counted on body
     {
-        if (!is_at_end()) // GCOVR_EXCL_BR_LINE: r8 shadowed; advance() EOF arm, callers guarded by is_at_end/check/consume
+        if (!is_at_end()) // GCOVR_EXCL_BR_LINE: r8 shadowed
         {
             ++pos_;
         }
@@ -902,7 +902,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return elements;
     }
 
-    [[nodiscard]] std::variant<TypeName, curlee::diag::Diagnostic> parse_type() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<TypeName, curlee::diag::Diagnostic> parse_type() // GCOVR_EXCL_LINE: sig
     {
         // Fixed-size array type: `[T; N]` (issue #278). T is a storable core
         // element type (Int/U8/U16/U32/U64) and N is a compile-time constant
@@ -918,7 +918,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 return error_at(peek(), "expected element type name after '[' in array type");
             }
             const Token elem = advance();
-            if (match(TokenKind::RBracket)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (match(TokenKind::RBracket)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
                 const Token rbracket = previous();
                 return TypeName{
@@ -956,13 +956,13 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             const Token kw = previous();
             // Capability names may include the `phys` keyword segment (e.g. `cap phys.mem`).
-            const bool is_ident = check(TokenKind::Identifier) || check(TokenKind::KwPhys); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            const bool is_ident = check(TokenKind::Identifier) || check(TokenKind::KwPhys); // GCOVR_EXCL_BR_LINE: r9
             if (!is_ident)
             {
-                return error_at(peek(), "expected capability name after 'cap'"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return error_at(peek(), "expected capability name after 'cap'"); // GCOVR_EXCL_BR_LINE: r9 inlined
             }
 
-            const Token first = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            const Token first = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined
             Token last = first;
 
             // Qualified capability name: cap io.stdout
@@ -997,7 +997,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
         if (!check(TokenKind::Identifier))
         {
-            return error_at(peek(), "expected type name"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at(peek(), "expected type name"); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         const Token t = advance();
         if (t.lexeme == "Box" && check(TokenKind::Less))
@@ -1030,7 +1030,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 .type_arg = box_elem.lexeme, // GCOVR_EXCL_LINE: stmt fragment
                 .is_box = true};
         }
-        if (match(TokenKind::Less)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (match(TokenKind::Less)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             if (!check(TokenKind::Identifier))
             {
@@ -1043,7 +1043,8 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 return *err;
             }
             const Token gt = previous();
-            return TypeName{.span = curlee::source::Span{.start = t.span.start, .end = gt.span.end}, // GCOVR_EXCL_BR_LINE: gcov attribution duplicate of the multi-fragment TypeName initializer (consume-error and success outcomes both driven); the residual block has no source-level alternative
+            return TypeName{.span = curlee::source::Span{.start = t.span.start, // GCOVR_EXCL_BR_LINE: dup
+                .end = gt.span.end}, // GCOVR_EXCL_BR_LINE: dup
                             .is_capability = false, // GCOVR_EXCL_LINE: stmt fragment
                             .name = t.lexeme, // GCOVR_EXCL_LINE: stmt fragment
                             .type_arg = arg.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs
@@ -1059,9 +1060,9 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     [[nodiscard]] std::variant<ImportDecl, curlee::diag::Diagnostic> parse_import()
     {
-        if (auto err = consume(TokenKind::KwImport, "expected 'import'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r8 shadowed; KwImport checked at top-level dispatch before parse_import
+        if (auto err = consume(TokenKind::KwImport, "expected 'import'"); err.has_value()) // GCOVR_EXCL_BR_LINE: shad
         {
-            return *err; // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+            return *err; // GCOVR_EXCL_BR_LINE: dead
         } // GCOVR_EXCL_BR_LINE: r8 shadowed; KwImport checked at top-level dispatch before parse_import
         const Token kw = previous();
 
@@ -1085,11 +1086,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
 
         std::optional<std::string_view> alias;
-        if (match(TokenKind::KwAs)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (match(TokenKind::KwAs)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             if (!check(TokenKind::Identifier))
             {
-                return error_at(peek(), "expected identifier after 'as' in import declaration"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return error_at(peek(), "expected identifier after 'as' in import declaration"); // GCOVR_EXCL_BR_LINE:i
             }
             const Token name = advance();
             alias = name.lexeme;
@@ -1116,7 +1117,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     // signatures plus `requires`/`ensures` (and parameter refinements) are
     // meaningful here: ghost snapshots, fuel, modifies and strict_overflow
     // belong to the implementation and are rejected.
-    [[nodiscard]] std::variant<InterfaceDecl, curlee::diag::Diagnostic> parse_interface() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<InterfaceDecl, curlee::diag::Diagnostic> parse_interface() // GCOVR_EXCL_LINE: sig
     {
         // The caller matched `interface`, so it is consumed directly: there
         // is no failure arm to cover.
@@ -1155,7 +1156,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return error_at(peek(), "expected 'fn' entry in interface block");
             }
-            auto entry_res = parse_function(/*is_extern=*/false, /*is_ghost=*/false, // GCOVR_EXCL_LINE: stmt head; count lands on continuation
+            auto entry_res = parse_function(/*is_extern=*/false, /*is_ghost=*/false, // GCOVR_EXCL_LINE: cont
                                             /*is_interface_entry=*/true);
             if (std::holds_alternative<curlee::diag::Diagnostic>(entry_res))
             {
@@ -1207,9 +1208,9 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     [[nodiscard]] std::variant<StructDecl, curlee::diag::Diagnostic> parse_struct_decl()
     {
-        if (auto err = consume(TokenKind::KwStruct, "expected 'struct'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r8 shadowed; KwStruct checked at top-level dispatch before parse_struct_decl
+        if (auto err = consume(TokenKind::KwStruct, "expected 'struct'"); err.has_value()) // GCOVR_EXCL_BR_LINE: shad
         {
-            return *err; // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+            return *err; // GCOVR_EXCL_BR_LINE: dead
         } // GCOVR_EXCL_BR_LINE: r8 shadowed; KwStruct checked at top-level dispatch before parse_struct_decl
         const Token kw = previous();
 
@@ -1232,13 +1233,13 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             if (!check(TokenKind::Identifier))
             {
-                return error_at(peek(), "expected field name in struct declaration"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return error_at(peek(), "expected field name in struct declaration"); // GCOVR_EXCL_BR_LINE: inlined
             }
-            const Token field_name = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            const Token field_name = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             if (auto it = seen.find(field_name.lexeme); it != seen.end())
             {
-                auto d = error_at(field_name, "duplicate field name in struct declaration"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                auto d = error_at(field_name, "duplicate field name in struct declaration"); // GCOVR_EXCL_BR_LINE: r9
                 set_notes1(d, "previous field declaration is here", it->second);
                 return d;
             }
@@ -1250,7 +1251,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
             }
 
-            auto type_res = parse_type(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto type_res = parse_type(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(type_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(type_res));
@@ -1283,11 +1284,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                           .fields = std::move(fields)};
     }
 
-    [[nodiscard]] std::variant<EnumDecl, curlee::diag::Diagnostic> parse_enum_decl() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<EnumDecl, curlee::diag::Diagnostic> parse_enum_decl() // GCOVR_EXCL_LINE: sig
     {
-        if (auto err = consume(TokenKind::KwEnum, "expected 'enum'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r8 shadowed; KwEnum checked at top-level dispatch before parse_enum_decl
+        if (auto err = consume(TokenKind::KwEnum, "expected 'enum'"); err.has_value()) // GCOVR_EXCL_BR_LINE: shadowed
         {
-            return *err; // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+            return *err; // GCOVR_EXCL_BR_LINE: dead
         } // GCOVR_EXCL_BR_LINE: r8 shadowed; KwEnum checked at top-level dispatch before parse_enum_decl
         const Token kw = previous();
 
@@ -1297,9 +1298,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
         const Token name = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
 
-        if (auto err = consume(TokenKind::LBrace, "expected '{' after enum name"); err.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = consume(TokenKind::LBrace, // GCOVR_EXCL_BR_LINE: r9
+                "expected '{' after enum name"); err.has_value()) // GCOVR_EXCL_BR_LINE: r9
         {
-            return *err; // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+            return *err; // GCOVR_EXCL_BR_LINE: dead
         }
 
         std::vector<EnumDeclVariant> variants;
@@ -1309,27 +1311,27 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             if (!check(TokenKind::Identifier))
             {
-                return error_at(peek(), "expected variant name in enum declaration"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return error_at(peek(), "expected variant name in enum declaration"); // GCOVR_EXCL_BR_LINE: inlined
             }
             const Token variant_name = advance();
 
             if (auto it = seen.find(variant_name.lexeme); it != seen.end())
             {
-                auto d = error_at(variant_name, "duplicate variant name in enum declaration"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                auto d = error_at(variant_name, "duplicate variant name in enum declaration"); // GCOVR_EXCL_BR_LINE: r9
                 set_notes1(d, "previous variant declaration is here", it->second);
                 return d;
             }
-            seen.emplace(variant_name.lexeme, variant_name.span); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            seen.emplace(variant_name.lexeme, variant_name.span); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             std::optional<TypeName> payload;
-            if (match(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (match(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
                 auto type_res = parse_type();
                 if (std::holds_alternative<curlee::diag::Diagnostic>(type_res))
                 {
-                    return std::get<curlee::diag::Diagnostic>(std::move(type_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    return std::get<curlee::diag::Diagnostic>(std::move(type_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
                 }
-                payload = std::get<TypeName>(std::move(type_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                payload = std::get<TypeName>(std::move(type_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
                 if (auto err =
                         consume(TokenKind::RParen, "expected ')' after enum variant payload");
@@ -1436,7 +1438,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] bool at_ingest_call() const
     {
         return check(TokenKind::Identifier) && peek().lexeme == "ingest" &&
-               check_next(TokenKind::LParen); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+               check_next(TokenKind::LParen); // GCOVR_EXCL_BR_LINE: r9 shadowed
     }
 
     // True when the current token is the contextual `mut` identifier (this
@@ -1456,14 +1458,14 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     // filesystem — the resolver-level ingestion pass reads and validates the
     // blob and fills in the elements (or fails the compilation; no partial
     // ingest).
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_ingest_initializer() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_ingest_initializer() // GCOVR_EXCL_LINE: sig
     {
-        const Token kw = advance(); // the contextual `ingest` identifier // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        const Token kw = advance(); // the contextual `ingest` identifier // GCOVR_EXCL_BR_LINE: r9 inlined
         if (auto err = consume(TokenKind::LParen, "expected '(' after 'ingest'"); err.has_value()) // GCOVR_EXCL_BR_LINE
         {
             return *err; // GCOVR_EXCL_LINE: at_ingest_call pre-checks LParen
         } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
-        if (!check(TokenKind::StringLiteral)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (!check(TokenKind::StringLiteral)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return error_at(peek(), "ingest path must be a string literal");
         }
@@ -1472,7 +1474,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             return error_at(path, "ingest path must be a string literal"); // GCOVR_EXCL_LINE
         }
-        std::string decoded(path.lexeme.substr(1, path.lexeme.size() - 2)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        std::string decoded(path.lexeme.substr(1, path.lexeme.size() - 2)); // GCOVR_EXCL_BR_LINE: r9 inlined
         if (auto err = consume(TokenKind::RParen, "expected ')' after ingest path");
             err.has_value())
         {
@@ -1533,7 +1535,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] std::variant<StaticVarDecl, curlee::diag::Diagnostic>
     parse_static_decl(bool is_extern) // GCOVR_EXCL_LINE: sig fragment
     {
-        if (is_extern) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (is_extern) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             if (auto err = consume(TokenKind::KwExtern, "expected 'extern'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             {
@@ -1548,7 +1550,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
         if (!check(TokenKind::Identifier))
         {
-            return error_at(peek(), "expected variable name after 'static'"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at(peek(), "expected variable name after 'static'"); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         const Token name = advance();
 
@@ -1558,16 +1560,16 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
 
-        auto type_res = parse_type(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto type_res = parse_type(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(type_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(type_res));
         }
         TypeName type = std::get<TypeName>(std::move(type_res));
 
-        if (type.is_slice) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (type.is_slice) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
-            return error_at_span(type.span, // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at_span(type.span, // GCOVR_EXCL_BR_LINE: r9 inlined
                             "slices are only supported as function parameters");
         }
 
@@ -1580,7 +1582,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         Expr value;
         if (at_ingest_call())
         {
-            auto ingest_res = parse_ingest_initializer(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto ingest_res = parse_ingest_initializer(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (auto* err = std::get_if<curlee::diag::Diagnostic>(&ingest_res))
             {
                 return *err;
@@ -1592,8 +1594,8 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // span-precise hard errors.
             if (is_extern || !type.array_len.has_value())
             {
-                return error_at_span(value.span, // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-                                     "ingest is only allowed as a module-level static array " // GCOVR_EXCL_LINE: stmt fragment; cont execs
+                return error_at_span(value.span, // GCOVR_EXCL_BR_LINE: r9 inlined
+                                     "ingest is only allowed as a module-level static array " // GCOVR_EXCL_LINE: frag
                                      "initializer");
             }
         }
@@ -1602,7 +1604,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             auto value_res = parse_expr();
             if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
             {
-                return std::get<curlee::diag::Diagnostic>(std::move(value_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return std::get<curlee::diag::Diagnostic>(std::move(value_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
             }
             value = std::get<Expr>(std::move(value_res));
         }
@@ -1650,7 +1652,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             const auto it = consts_.find(std::string(peek().lexeme));
             if (it != consts_.end() && it->second.is_bool)
             {
-                advance(); // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+                advance(); // GCOVR_EXCL_BR_LINE: dead
                 return ConstScalar{.is_bool = true,
                                    .bool_value = it->second.bool_value};
             }
@@ -1710,10 +1712,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             return error_at(peek(), "const scalars support Int, Bool, U8, "
                                     "U16 and U32 only, not '" +
-                                        std::string(type.name) + "'"); // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+                                        std::string(type.name) + "'"); // GCOVR_EXCL_BR_LINE: dead
         }
 
-        auto value_res = parse_array_length_constant(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto value_res = parse_array_length_constant(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(value_res));
@@ -1767,7 +1769,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
         if (!check(TokenKind::Identifier))
         {
-            return error_at(peek(), "expected variable name after 'const'"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at(peek(), "expected variable name after 'const'"); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         const Token name = advance();
 
@@ -1780,7 +1782,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         if (consts_.contains(std::string(name.lexeme)))
         {
             const std::string n(name.lexeme);
-            return error_at(name, "duplicate const '" + n + "'"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at(name, "duplicate const '" + n + "'"); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
 
         const auto colon_err = consume(TokenKind::Colon, "expected ':'");
@@ -1798,7 +1800,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
         if (type.is_slice)
         {
-            return error_at_span(type.span, // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at_span(type.span, // GCOVR_EXCL_BR_LINE: r9 inlined
                             "slices are only supported as function parameters");
         }
 
@@ -1827,7 +1829,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
         Expr value = std::get<Expr>(std::move(value_res));
 
-        const auto semi_err = consume(TokenKind::Semicolon, "expected ';'"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        const auto semi_err = consume(TokenKind::Semicolon, "expected ';'"); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (semi_err.has_value())
         {
             return *semi_err;
@@ -1886,27 +1888,27 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
         const Token amp = previous();
         const bool is_mut = at_contextual_mut();
-        if (is_mut) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (is_mut) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
-            advance(); // consume 'mut' // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            advance(); // consume 'mut' // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         if (!check(TokenKind::LBracket))
         {
-            return error_at(peek(), "expected '[' after '&'/'&mut' array ref"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at(peek(), "expected '[' after '&'/'&mut' array ref"); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         auto inner_res = parse_type();
         if (std::holds_alternative<curlee::diag::Diagnostic>(inner_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(inner_res));
         }
-        auto inner = std::get<TypeName>(std::move(inner_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        auto inner = std::get<TypeName>(std::move(inner_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
         inner.span.start = amp.span.start;
         inner.is_ref = true;
         inner.is_mut = is_mut;
         return inner;
     }
 
-    [[nodiscard]] std::variant<Function::Param, curlee::diag::Diagnostic> parse_param() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Function::Param, curlee::diag::Diagnostic> parse_param() // GCOVR_EXCL_LINE: sig
     {
         if (!check(TokenKind::Identifier))
         {
@@ -1914,7 +1916,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
         const Token name = advance();
 
-        if (auto err = consume(TokenKind::Colon, "expected ':' after parameter name"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = consume(TokenKind::Colon, "expected ':' after parameter name"); // GCOVR_EXCL_BR_LINE: shadowed
             err.has_value())
         {
             return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -1954,7 +1956,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
 
         const curlee::source::Span span = refinement.has_value()
-                                              ? span_cover(name.span, refinement->span) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                                              ? span_cover(name.span, refinement->span) // GCOVR_EXCL_BR_LINE: shad
                                               : span_cover(name.span, type.span);
         return Function::Param{.span = span,
                                .name = name.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs
@@ -1968,10 +1970,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return parse_pred_or();
     }
 
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_or() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_or() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_and();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -1980,7 +1982,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         while (match(TokenKind::OrOr))
         {
             const Token op = previous();
-            auto rhs_res = parse_pred_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_pred_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -1999,10 +2001,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Bitwise or: lowest-precedence bitwise operator (just above logical `&&`).
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_bit_or() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_bit_or() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_bit_xor();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2011,7 +2013,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         while (match(TokenKind::Pipe))
         {
             const Token op = previous();
-            auto rhs_res = parse_pred_bit_xor(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_pred_bit_xor(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -2030,10 +2032,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Bitwise xor: binds tighter than bitwise or, looser than bitwise and.
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_bit_xor() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_bit_xor() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_bit_and();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2042,7 +2044,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         while (match(TokenKind::Caret))
         {
             const Token op = previous();
-            auto rhs_res = parse_pred_bit_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_pred_bit_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -2061,10 +2063,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Bitwise and: binds tighter than xor, looser than equality (C precedence).
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_bit_and() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_bit_and() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_equality();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2093,10 +2095,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     // Logical `&&` binds looser than all bitwise operators (C precedence:
     // || < && < | < ^ < & < ==), so it parses bitwise or as its operand.
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_and() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_and() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_bit_or();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2110,7 +2112,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
             }
-            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             Pred combined;
             combined.span = span_cover(pred.span, rhs.span);
@@ -2123,10 +2125,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return pred;
     }
 
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_equality() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_equality() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_comparison();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2140,7 +2142,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
             }
-            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             Pred combined;
             combined.span = span_cover(pred.span, rhs.span);
@@ -2153,7 +2155,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return pred;
     }
 
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_comparison() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_comparison() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_shift();
         if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res))
@@ -2166,7 +2168,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                match(TokenKind::GreaterEqual))
         {
             const Token op = previous();
-            auto rhs_res = parse_pred_shift(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_pred_shift(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -2185,10 +2187,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Shifts bind tighter than comparisons, looser than additive (C-like).
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_shift() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_shift() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_term();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2202,7 +2204,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
             }
-            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             Pred combined;
             combined.span = span_cover(pred.span, rhs.span);
@@ -2215,10 +2217,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return pred;
     }
 
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_term() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_term() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_pred_factor();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2232,7 +2234,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
             }
-            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Pred rhs = std::get<Pred>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             Pred combined;
             combined.span = span_cover(pred.span, rhs.span);
@@ -2248,7 +2250,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_factor()
     {
         auto lhs_res = parse_pred_unary();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
@@ -2275,7 +2277,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return pred;
     }
 
-    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_unary() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_unary() // GCOVR_EXCL_LINE: sig
     {
         if (match(TokenKind::Bang) || match(TokenKind::Minus) || match(TokenKind::Tilde))
         {
@@ -2308,7 +2310,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         const Token field = advance();
         Pred access;
         access.span = span_cover(pred.span, field.span);
-        access.node = PredMember{ // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        access.node = PredMember{ // GCOVR_EXCL_BR_LINE: r9 shadowed
             .base = std::make_unique<Pred>(std::move(pred)),
             .field = field.lexeme};
         return access;
@@ -2326,7 +2328,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             return base_res;
         }
-        Pred pred = std::get<Pred>(std::move(base_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Pred pred = std::get<Pred>(std::move(base_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
         while (match(TokenKind::Dot))
         {
             auto access_res = parse_pred_member_access(std::move(pred));
@@ -2381,7 +2383,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     [[nodiscard]] static bool failed(const PredResult& result) // GCOVR_EXCL_LINE: sig line; entry counted on body
     {
-        return std::holds_alternative<curlee::diag::Diagnostic>(result); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        return std::holds_alternative<curlee::diag::Diagnostic>(result); // GCOVR_EXCL_BR_LINE: r9 inlined
     }
 
     // A predicate followed by `closer`, which is consumed.
@@ -2405,7 +2407,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     {
         advance(); // consume '('
         auto inner = parse_pred_before(TokenKind::RParen, // GCOVR_EXCL_LINE: stmt head; cont L2090 execs
-                                       "expected ')' after old(...)"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                                       "expected ')' after old(...)"); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (failed(inner))
         {
             return inner;
@@ -2422,7 +2424,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] PredResult parse_pred_forall(const Token& keyword)
     {
         const Token var = advance(); // the bound variable
-        advance();                   // 'in' // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        advance();                   // 'in' // GCOVR_EXCL_BR_LINE: r9 inlined
         auto lo = parse_pred_before(TokenKind::DotDot, // GCOVR_EXCL_LINE: stmt head; count lands on continuation
                                     "expected '..' in forall range");
         // A failed `lo` is passed on as the failure of `hi`.
@@ -2472,7 +2474,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     [[nodiscard]] std::variant<Pred, curlee::diag::Diagnostic> parse_pred_primary()
     {
-        if (match(TokenKind::IntLiteral)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (match(TokenKind::IntLiteral)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             const Token lit = previous();
             Pred pred;
@@ -2485,7 +2487,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         // the `(r, e)` real + error-term carrier; whether that is in fragment is
         // decided there, with the literal's own span, rather than silently
         // ignored or rejected at parse time.
-        if (match(TokenKind::FloatLiteral)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (match(TokenKind::FloatLiteral)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             const Token lit = previous();
             Pred pred;
@@ -2558,14 +2560,14 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
             if (name.lexeme == "old" && check(TokenKind::LParen))
             {
-                return parse_pred_old(name); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return parse_pred_old(name); // GCOVR_EXCL_BR_LINE: r9 inlined
             }
             if (name.lexeme == "forall" && check(TokenKind::Identifier) &&
                 check_next(TokenKind::KwIn))
             {
                 return parse_pred_forall(name);
             }
-            if (check(TokenKind::LBracket)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (check(TokenKind::LBracket)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
                 return parse_pred_index(name);
             }
@@ -2587,7 +2589,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     pred.node = PredInt{.lexeme = std::to_string(*define)};
                     return pred;
                 }
-                const auto it = consts_.find(std::string(name.lexeme)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                const auto it = consts_.find(std::string(name.lexeme)); // GCOVR_EXCL_BR_LINE: r9 inlined
                 if (it != consts_.end())
                 {
                     return const_scalar_to_pred(name.span, it->second);
@@ -2596,7 +2598,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
             // Function call predicate: `name(args...)`. Restricted to ghost
             // functions by the resolver/verifier.
-            if (check(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (check(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
                 advance(); // consume '('
                 std::vector<Pred> args;
@@ -2618,7 +2620,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                         break;
                     }
                 }
-                if (auto err = consume(TokenKind::RParen, "expected ')' after predicate call"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                if (auto err = consume(TokenKind::RParen, "expected ')' after predicate call"); // GCOVR_EXCL_BR_LINE:r9
                     err.has_value())
                 {
                     return *err;
@@ -2656,11 +2658,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
             Pred pred;
             pred.span = span_cover(l.span, r.span);
-            pred.node = PredGroup{.inner = std::make_unique<Pred>(std::move(inner))}; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            pred.node = PredGroup{.inner = std::make_unique<Pred>(std::move(inner))}; // GCOVR_EXCL_BR_LINE: inlined
             return pred;
         }
 
-        return error_at(peek(), "expected predicate"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        return error_at(peek(), "expected predicate"); // GCOVR_EXCL_BR_LINE: r9 inlined
     }
 
     // Parses a `phys` bound literal (decimal `IntLiteral` or hex/underscore
@@ -2694,7 +2696,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             begin += 2;
         }
         const auto res = std::from_chars(begin, end, value, base);
-        if (res.ec != std::errc{} || res.ptr != end) // GCOVR_EXCL_BR_LINE: partial-consume arm dead; bound lexemes hold only [0-9a-fA-F_] runs, so from_chars consumes all of cleaned or fails ec
+        if (res.ec != std::errc{} || res.ptr != end) // GCOVR_EXCL_BR_LINE: partial
         {
             return error_at(bound, "physical range bound is out of range");
         }
@@ -2772,7 +2774,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             if (!entries.empty() && !match(TokenKind::Comma))
             {
-                return error_at(peek(), "expected ',' or ';' in 'modifies'"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return error_at(peek(), "expected ',' or ';' in 'modifies'"); // GCOVR_EXCL_BR_LINE: r9 inlined
             }
             if (check(TokenKind::KwPhys) && check_next(TokenKind::LBracket))
             {
@@ -2787,11 +2789,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             }
             if (!check(TokenKind::Identifier))
             {
-                return error_at(peek(), // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return error_at(peek(), // GCOVR_EXCL_BR_LINE: r9 inlined
                                 "expected a static name in 'modifies'");
             }
             const Token name = advance();
-            entries.push_back(ModifiesName{name.span, name.lexeme}); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            entries.push_back(ModifiesName{name.span, name.lexeme}); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         return entries;
     }
@@ -2802,7 +2804,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] std::optional<curlee::diag::Diagnostic>
     parse_modifies_clause(std::optional<std::vector<ModifiesEntry>>& out) // GCOVR_EXCL_LINE: sig fragment
     {
-        const Token keyword = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        const Token keyword = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined
         if (out.has_value())
         {
             return error_at(keyword, // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
@@ -2937,21 +2939,21 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 return *err; // GCOVR_EXCL_LINE: caller 419 set Extern (415)
             } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         }
-        if (is_ghost) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (is_ghost) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             if (auto err = consume(TokenKind::KwGhost, "expected 'ghost'"); err.has_value()) // GCOVR_EXCL_BR_LINE
             {
                 return *err; // GCOVR_EXCL_LINE: caller 419 set Ghost (411)
             } // GCOVR_EXCL_BR_LINE: r8 artifact; closing brace, branch belongs to excluded guard above
         }
-        if (auto err = consume(TokenKind::KwFn, "expected 'fn'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = consume(TokenKind::KwFn, "expected 'fn'"); err.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return *err;
         }
 
-        if (!check(TokenKind::Identifier)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (!check(TokenKind::Identifier)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
-            return error_at(peek(), "expected function name"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return error_at(peek(), "expected function name"); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         const Token name = advance();
 
@@ -2966,14 +2968,14 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             while (true) // GCOVR_EXCL_LINE: loop head; iterations counted on body
             {
-                auto param_res = parse_param(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                auto param_res = parse_param(); // GCOVR_EXCL_BR_LINE: r9 shadowed
                 if (std::holds_alternative<curlee::diag::Diagnostic>(param_res))
                 {
-                    return std::get<curlee::diag::Diagnostic>(std::move(param_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    return std::get<curlee::diag::Diagnostic>(std::move(param_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
                 }
                 params.push_back(std::get<Function::Param>(std::move(param_res)));
 
-                if (match(TokenKind::Comma)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                if (match(TokenKind::Comma)) // GCOVR_EXCL_BR_LINE: r9 shadowed
                 {
                     continue;
                 }
@@ -2981,7 +2983,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             }
         }
 
-        if (auto err = consume(TokenKind::RParen, "expected ')' after parameter list"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = consume(TokenKind::RParen, "expected ')' after parameter list"); // GCOVR_EXCL_BR_LINE: shad
             err.has_value())
         {
             return *err;
@@ -3014,10 +3016,10 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     // clause. The snapshot name is visible to this function's
                     // `requires`/`ensures` and (via call-site post-state
                     // inheritance) to callers.
-                    auto ghost_res = parse_ghost_let_clause(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                    auto ghost_res = parse_ghost_let_clause(); // GCOVR_EXCL_BR_LINE: r9 shadowed
                     if (std::holds_alternative<curlee::diag::Diagnostic>(ghost_res))
                     {
-                        return std::get<curlee::diag::Diagnostic>(std::move(ghost_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                        return std::get<curlee::diag::Diagnostic>(std::move(ghost_res)); // GCOVR_EXCL_BR_LINE: inl
                     }
                     ghost_lets.push_back(std::get<GhostLetStmt>(std::move(ghost_res)));
                     continue;
@@ -3028,20 +3030,20 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     auto pred_res = parse_pred();
                     if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res))
                     {
-                        return std::get<curlee::diag::Diagnostic>(std::move(pred_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                        return std::get<curlee::diag::Diagnostic>(std::move(pred_res)); // GCOVR_EXCL_BR_LINE: inlined
                     }
-                    requires_clauses.push_back(std::get<Pred>(std::move(pred_res))); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    requires_clauses.push_back(std::get<Pred>(std::move(pred_res))); // GCOVR_EXCL_BR_LINE: r9 inlined
                 }
-                else if (match(TokenKind::KwEnsures)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                else if (match(TokenKind::KwEnsures)) // GCOVR_EXCL_BR_LINE: r9 shadowed
                 {
-                    auto pred_res = parse_pred(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                    if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    auto pred_res = parse_pred(); // GCOVR_EXCL_BR_LINE: r9 shadowed
+                    if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
                     {
-                        return std::get<curlee::diag::Diagnostic>(std::move(pred_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                        return std::get<curlee::diag::Diagnostic>(std::move(pred_res)); // GCOVR_EXCL_BR_LINE: inlined
                     }
                     ensures.push_back(std::get<Pred>(std::move(pred_res)));
                 }
-                else if (match(TokenKind::KwFuel)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                else if (match(TokenKind::KwFuel)) // GCOVR_EXCL_BR_LINE: r9 shadowed
                 {
                     // Static WCET bound: `fuel <pred>;` — an Int-valued expression
                     // over the function's inputs bounding worst-case cost. A
@@ -3053,24 +3055,24 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     }
                     if (fuel_bound.has_value())
                     {
-                        return error_at(peek(), "duplicate 'fuel' clause in contract block"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                        return error_at(peek(), "duplicate 'fuel' clause in contract block"); // GCOVR_EXCL_BR_LINE: inl
                     }
                     fuel_bound = std::get<Pred>(std::move(pred_res));
                 }
-                else if (check(TokenKind::Identifier) && // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                else if (check(TokenKind::Identifier) && // GCOVR_EXCL_BR_LINE: r9 shadowed
                          peek().lexeme == "modifies")
                 {
-                    if (auto err = parse_modifies_clause(modifies); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                    if (auto err = parse_modifies_clause(modifies); // GCOVR_EXCL_BR_LINE: r9 shadowed
                         err.has_value())
                     {
                         return *err;
                     }
                 }
-                else if (check(TokenKind::Identifier) && // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                else if (check(TokenKind::Identifier) && // GCOVR_EXCL_BR_LINE: r9 shadowed
                          peek().lexeme == "strict_overflow")
                 {
                     const Token keyword = advance();
-                    if (strict_overflow) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                    if (strict_overflow) // GCOVR_EXCL_BR_LINE: r9 shadowed
                     {
                         return error_at(
                             keyword, // GCOVR_EXCL_LINE: sig fragment
@@ -3110,7 +3112,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // Require a terminating semicolon; a body is an error.
             const char* semi_msg = is_interface_entry
                                        ? "expected ';' after interface entry"
-                                       : "expected ';' after extern declaration"; // GCOVR_EXCL_LINE: phantom line; arm folded into the L3108 condition block, no executable code here
+                                       : "expected ';' after extern declaration"; // GCOVR_EXCL_LINE: phantom
             if (auto err = consume(TokenKind::Semicolon, semi_msg);
                 err.has_value())
             {
@@ -3138,7 +3140,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             return fn;
         }
 
-        auto body_res = parse_block(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto body_res = parse_block(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(body_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(body_res));
@@ -3163,7 +3165,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return fn;
     }
 
-    [[nodiscard]] std::variant<Block, curlee::diag::Diagnostic> parse_block() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Block, curlee::diag::Diagnostic> parse_block() // GCOVR_EXCL_LINE: sig
     {
         if (auto err = consume(TokenKind::LBrace, "expected '{' to start block"); err.has_value())
         {
@@ -3177,7 +3179,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             auto stmt_res = parse_stmt();
             if (std::holds_alternative<curlee::diag::Diagnostic>(stmt_res))
             {
-                diagnostics_.push_back(std::get<curlee::diag::Diagnostic>(std::move(stmt_res))); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                diagnostics_.push_back(std::get<curlee::diag::Diagnostic>(std::move(stmt_res))); // GCOVR_EXCL_BR_LINE:i
                 synchronize_stmt();
                 continue;
             }
@@ -3220,9 +3222,9 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         auto cond_res = parse_expr();
         if (auto err = propagate(cond_res))
         {
-            return *err; // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+            return *err; // GCOVR_EXCL_BR_LINE: dead
         }
-        if (auto err = // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = // GCOVR_EXCL_BR_LINE: r9 shadowed
                 consume(TokenKind::RParen, "expected ')' after if condition");
             err.has_value())
         {
@@ -3237,7 +3239,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     parse_required_block() // GCOVR_EXCL_LINE: sig fragment
     {
         auto block_res = parse_block();
-        if (auto err = propagate(block_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = propagate(block_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return *err;
         }
@@ -3340,7 +3342,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     // Wraps a single statement in a Block whose span is the statement's own
     // span (there are no real braces to cover), so a diagnostic raised
     // inside a synthesized 'else if' arm still points at that arm's source.
-    [[nodiscard]] std::unique_ptr<Block> wrap_in_synthetic_block(Stmt stmt) // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::unique_ptr<Block> wrap_in_synthetic_block(Stmt stmt) // GCOVR_EXCL_LINE: sig
     {
         const curlee::source::Span span = stmt.span;
         std::vector<Stmt> stmts;
@@ -3369,7 +3371,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         }
 
         auto nested_res = parse_if_stmt();
-        if (auto err = propagate(nested_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = propagate(nested_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return *err;
         }
@@ -3422,7 +3424,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     // Parses `if (cond) { ... }` plus its optional 'else' tail (see
     // parse_else_tail). The caller has already matched the leading 'if'
     // keyword via match(TokenKind::KwIf).
-    [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_if_stmt() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_if_stmt() // GCOVR_EXCL_LINE: sig
     {
         const Token kw = previous();
         auto cond_res = parse_if_cond();
@@ -3497,7 +3499,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             return *err;
         }
         const Token var_tok = previous();
-        if (auto err = consume(TokenKind::KwIn, // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = consume(TokenKind::KwIn, // GCOVR_EXCL_BR_LINE: r9 shadowed
                                "expected 'in' after for-loop variable");
             err.has_value())
         {
@@ -3512,7 +3514,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     parse_for_range(const Token& var_tok)
     {
         auto lo_res = parse_expr();
-        if (auto err = propagate(lo_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = propagate(lo_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return *err;
         }
@@ -3553,7 +3555,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             return *err;
         }
-        return ForRangeTail{range_tok, std::get<Expr>(std::move(hi_res))}; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        return ForRangeTail{range_tok, std::get<Expr>(std::move(hi_res))}; // GCOVR_EXCL_BR_LINE: r9 inlined
     }
 
     // One statement's contribution to check_block_no_assign below: an
@@ -3568,12 +3570,12 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             if (assign->name == name)
             {
                 return error_at_span(stmt.span,
-                    "cannot assign to '" + std::string(name) + // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    "cannot assign to '" + std::string(name) + // GCOVR_EXCL_BR_LINE: r9 inlined
                         "': it is the 'for' loop's induction variable");
             }
             return std::nullopt;
         }
-        if (const auto* let = std::get_if<LetStmt>(&stmt.node)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (const auto* let = std::get_if<LetStmt>(&stmt.node)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             shadowed = (let->name == name);
             return std::nullopt;
@@ -3607,7 +3609,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] std::optional<curlee::diag::Diagnostic> // GCOVR_EXCL_LINE: sig fragment
     check_if_no_assign(const IfStmt& s, std::string_view name)
     {
-        if (auto err = check_block_no_assign(*s.then_block, name, false)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = check_block_no_assign(*s.then_block, name, false)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return err;
         }
@@ -3686,8 +3688,8 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] static Pred mk_binary_pred(TokenKind op, Pred lhs, Pred rhs)
     {
         const curlee::source::Span span = span_cover(lhs.span, rhs.span);
-        auto lhs_ptr = std::make_unique<Pred>(std::move(lhs)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-        auto rhs_ptr = std::make_unique<Pred>(std::move(rhs)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        auto lhs_ptr = std::make_unique<Pred>(std::move(lhs)); // GCOVR_EXCL_BR_LINE: r9 inlined
+        auto rhs_ptr = std::make_unique<Pred>(std::move(rhs)); // GCOVR_EXCL_BR_LINE: r9 inlined
         return Pred{.span = span,
                    .node = PredBinary{.op = op, .lhs = std::move(lhs_ptr),
                                       .rhs = std::move(rhs_ptr)}};
@@ -3789,7 +3791,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     // Assembles the for-loop's `if (__for_lo < __for_hi) { let i = ...;
     // while (...) { ... } }` then-branch, once the while itself is built.
-    [[nodiscard]] Stmt build_for_if(const Token& kw, Stmt let_i, Stmt loop) // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] Stmt build_for_if(const Token& kw, Stmt let_i, Stmt loop) // GCOVR_EXCL_LINE: sig
     {
         const curlee::source::Span then_span = loop.span;
         std::vector<Stmt> then_stmts;
@@ -3843,11 +3845,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         const curlee::source::Span outer_span = // GCOVR_EXCL_LINE: stmt head; cont L3254 execs
             span_cover(kw.span, if_stmt.span);
         std::vector<Stmt> outer_stmts;
-        outer_stmts.push_back(std::move(lets.lo)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-        outer_stmts.push_back(std::move(lets.hi)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-        outer_stmts.push_back(std::move(if_stmt)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        outer_stmts.push_back(std::move(lets.lo)); // GCOVR_EXCL_BR_LINE: r9 inlined
+        outer_stmts.push_back(std::move(lets.hi)); // GCOVR_EXCL_BR_LINE: r9 inlined
+        outer_stmts.push_back(std::move(if_stmt)); // GCOVR_EXCL_BR_LINE: r9 inlined
         auto outer_block = std::make_unique<Block>(
-            Block{.span = outer_span, .stmts = std::move(outer_stmts)}); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Block{.span = outer_span, .stmts = std::move(outer_stmts)}); // GCOVR_EXCL_BR_LINE: r9 inlined
         return Stmt{.span = outer_span,
                    .node = BlockStmt{.block = std::move(outer_block)}};
     }
@@ -3884,11 +3886,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
         auto contract_res = parse_loop_contract();
-        if (auto err = propagate(contract_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = propagate(contract_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return *err;
         }
-        auto contract = std::get<LoopContract>(std::move(contract_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        auto contract = std::get<LoopContract>(std::move(contract_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
         if (auto err = reject_for_decreases(contract))
         {
             return *err;
@@ -3908,7 +3910,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             return *err;
         }
         auto body = std::get<std::unique_ptr<Block>>(std::move(body_res));
-        if (auto err = check_block_no_assign(*body, i_name, false)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = check_block_no_assign(*body, i_name, false)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return *err;
         }
@@ -3920,21 +3922,21 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_for_stmt()
     {
         const Token kw = previous();
-        auto parts_res = parse_for_header_and_contract(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto parts_res = parse_for_header_and_contract(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (auto err = propagate(parts_res))
         {
             return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
         auto parts = std::get<ForParts>(std::move(parts_res));
 
-        auto body_res = parse_for_body(parts.header.var_tok.lexeme); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-        if (auto err = propagate(body_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto body_res = parse_for_body(parts.header.var_tok.lexeme); // GCOVR_EXCL_BR_LINE: r9 shadowed
+        if (auto err = propagate(body_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
 
         auto body = std::get<std::unique_ptr<Block>>(std::move(body_res));
-        return build_for_stmt(kw, std::move(parts.header), // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        return build_for_stmt(kw, std::move(parts.header), // GCOVR_EXCL_BR_LINE: r9 inlined
                              std::move(parts.contract), std::move(body));
     }
 
@@ -3966,7 +3968,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(type_res));
             }
-            type = std::get<TypeName>(std::move(type_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            type = std::get<TypeName>(std::move(type_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
 
         if (auto err = consume(TokenKind::Equal, "expected '=' in ghost let statement");
@@ -3980,9 +3982,9 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         {
             return std::get<curlee::diag::Diagnostic>(std::move(expr_res));
         }
-        Expr value = std::get<Expr>(std::move(expr_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr value = std::get<Expr>(std::move(expr_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
-        if (auto err = consume(TokenKind::Semicolon, "expected ';' after ghost let statement"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (auto err = consume(TokenKind::Semicolon, "expected ';' after ghost let statement"); // GCOVR_EXCL_BR_LINE:r9
             err.has_value())
         {
             return *err;
@@ -4015,7 +4017,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     .node = std::move(node)};
     }
 
-    [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_stmt() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Stmt, curlee::diag::Diagnostic> parse_stmt() // GCOVR_EXCL_LINE: sig
     {
         const std::size_t start_pos = pos_;
 
@@ -4042,7 +4044,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             }
 
             auto block_res = parse_block();
-            if (std::holds_alternative<curlee::diag::Diagnostic>(block_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            if (std::holds_alternative<curlee::diag::Diagnostic>(block_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(block_res));
             }
@@ -4079,9 +4081,9 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return error_at(peek(), "expected identifier after 'let'");
             }
-            const Token name = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            const Token name = advance(); // GCOVR_EXCL_BR_LINE: r9 inlined
 
-            if (auto err = consume(TokenKind::Colon, "expected ':' after let name"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (auto err = consume(TokenKind::Colon, "expected ':' after let name"); // GCOVR_EXCL_BR_LINE: shadowed
                 err.has_value())
             {
                 return *err;
@@ -4095,7 +4097,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             TypeName type = std::get<TypeName>(std::move(type_res));
 
             std::optional<Pred> refinement;
-            if (match(TokenKind::KwWhere)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (match(TokenKind::KwWhere)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
                 auto pred_res = parse_pred();
                 if (std::holds_alternative<curlee::diag::Diagnostic>(pred_res))
@@ -4122,17 +4124,17 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 {
                     return *err;
                 }
-                return error_at_span(std::get<Expr>(std::move(ingest_res)).span, // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
-                                     "ingest is only allowed as a module-level static array " // GCOVR_EXCL_LINE: stmt fragment
+                return error_at_span(std::get<Expr>(std::move(ingest_res)).span, // GCOVR_EXCL_BR_LINE: dead
+                                     "ingest is only allowed as a module-level static array " // GCOVR_EXCL_LINE: frag
                                      "initializer");
             }
 
             auto expr_res = parse_expr();
             if (std::holds_alternative<curlee::diag::Diagnostic>(expr_res))
             {
-                return std::get<curlee::diag::Diagnostic>(std::move(expr_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return std::get<curlee::diag::Diagnostic>(std::move(expr_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
             }
-            Expr value = std::get<Expr>(std::move(expr_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Expr value = std::get<Expr>(std::move(expr_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             if (auto err = consume(TokenKind::Semicolon, "expected ';' after let statement");
                 err.has_value())
@@ -4151,12 +4153,12 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             return stmt;
         }
 
-        if (match(TokenKind::KwIf)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (match(TokenKind::KwIf)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return parse_if_stmt(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
 
-        if (match(TokenKind::KwFor)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        if (match(TokenKind::KwFor)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return parse_for_stmt(); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
@@ -4172,11 +4174,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             }
 
             auto cond_res = parse_expr();
-            if (std::holds_alternative<curlee::diag::Diagnostic>(cond_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            if (std::holds_alternative<curlee::diag::Diagnostic>(cond_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(cond_res));
             }
-            Expr cond = std::get<Expr>(std::move(cond_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Expr cond = std::get<Expr>(std::move(cond_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             if (auto err = consume(TokenKind::RParen, "expected ')' after while condition");
                 err.has_value())
@@ -4187,7 +4189,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // Optional loop contract block: `[ invariant ...; decreases ...; ]`.
             // A loop with clauses is verified with the loop-invariant proof
             // obligations; without them it keeps the legacy single-pass mode.
-            auto contract_res = parse_loop_contract(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto contract_res = parse_loop_contract(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (auto err = propagate(contract_res))
             {
                 return *err;
@@ -4195,11 +4197,11 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             auto contract = std::get<LoopContract>(std::move(contract_res));
 
             auto body_res = parse_required_block();
-            if (auto err = propagate(body_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (auto err = propagate(body_res)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
                 return *err;
             }
-            auto body = std::get<std::unique_ptr<Block>>(std::move(body_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            auto body = std::get<std::unique_ptr<Block>>(std::move(body_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             Stmt stmt{ // GCOVR_EXCL_LINE: stmt head; cont L3615 execs
                 .span = span_cover(kw.span, body->span),
@@ -4234,7 +4236,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 return *err;
             }
 
-            if (auto err = consume(TokenKind::LBrace, "expected '{' after match value"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (auto err = consume(TokenKind::LBrace, "expected '{' after match value"); // GCOVR_EXCL_BR_LINE: shad
                 err.has_value())
             {
                 return *err;
@@ -4245,7 +4247,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 if (!check(TokenKind::Identifier))
                 {
-                    return error_at(peek(), "expected match arm pattern"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    return error_at(peek(), "expected match arm pattern"); // GCOVR_EXCL_BR_LINE: r9 inlined
                 }
 
                 const Token enum_name = advance();
@@ -4273,7 +4275,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     const Token payload = advance();
                     payload_name = payload.lexeme;
                     if (auto err = consume(TokenKind::RParen,
-                                           "expected ')' after match arm payload binding"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                                           "expected ')' after match arm payload binding"); // GCOVR_EXCL_BR_LINE: r9
                         err.has_value())
                     {
                         return *err;
@@ -4281,7 +4283,8 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     pattern_span = span_cover(enum_name.span, previous().span);
                 }
 
-                if (auto err = consume(TokenKind::Equal, "expected '=>' after match arm pattern"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                if (auto err = consume(TokenKind::Equal, // GCOVR_EXCL_BR_LINE: r9
+                        "expected '=>' after match arm pattern"); // GCOVR_EXCL_BR_LINE: r9
                     err.has_value())
                 {
                     return *err;
@@ -4292,7 +4295,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     return *err;
                 }
 
-                auto body_res = parse_block(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                auto body_res = parse_block(); // GCOVR_EXCL_BR_LINE: r9 shadowed
                 if (std::holds_alternative<curlee::diag::Diagnostic>(body_res))
                 {
                     return std::get<curlee::diag::Diagnostic>(std::move(body_res));
@@ -4303,8 +4306,8 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     MatchArm{.span = span_cover(pattern_span, body->span),
                              .pattern = MatchArmPattern{.span = pattern_span,
                                                         .enum_name = enum_name.lexeme,
-                                                        .variant_name = variant_name.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs
-                                                        .payload_name = payload_name}, // GCOVR_EXCL_LINE: stmt fragment; cont execs
+                                                        .variant_name = variant_name.lexeme, // GCOVR_EXCL_LINE: frag
+                                                        .payload_name = payload_name}, // GCOVR_EXCL_LINE: frag
                              .body = std::move(body)});
             }
 
@@ -4350,7 +4353,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
         if (match(TokenKind::KwBreak))
         {
-            return parse_break_or_continue(BreakStmt{}, "break"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return parse_break_or_continue(BreakStmt{}, "break"); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
 
         if (match(TokenKind::KwContinue))
@@ -4379,7 +4382,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 advance(); // consume '='
 
                 auto rhs_res = parse_expr();
-                if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
                 {
                     return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
                 }
@@ -4425,7 +4428,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 auto rhs_res = parse_expr();
                 if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
                 {
-                    return std::get<curlee::diag::Diagnostic>( // GCOVR_EXCL_LINE: phantom line; statement counted on its L4426 continuation line
+                    return std::get<curlee::diag::Diagnostic>( // GCOVR_EXCL_LINE: phantom
                         std::move(rhs_res));
                 }
                 Expr value = std::get<Expr>(std::move(rhs_res));
@@ -4465,7 +4468,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
             }
-            Expr value = std::get<Expr>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            Expr value = std::get<Expr>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
             if (auto err = consume(TokenKind::Semicolon, "expected ';' after assignment");
                 err.has_value())
@@ -4502,19 +4505,19 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_expr() { return parse_or(); }
 
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_or() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_or() // GCOVR_EXCL_LINE: sig
     {
-        auto lhs_res = parse_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto lhs_res = parse_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
-        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
         while (match(TokenKind::OrOr))
         {
             const Token op = previous();
-            auto rhs_res = parse_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -4536,19 +4539,19 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Bitwise or: lowest-precedence bitwise operator (just above logical `&&`).
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_bit_or() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_bit_or() // GCOVR_EXCL_LINE: sig
     {
-        auto lhs_res = parse_bit_xor(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto lhs_res = parse_bit_xor(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
-        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
         while (match(TokenKind::Pipe))
         {
             const Token op = previous();
-            auto rhs_res = parse_bit_xor(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_bit_xor(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -4570,19 +4573,19 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Bitwise xor: binds tighter than bitwise or, looser than bitwise and.
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_bit_xor() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_bit_xor() // GCOVR_EXCL_LINE: sig
     {
-        auto lhs_res = parse_bit_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto lhs_res = parse_bit_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
-        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
         while (match(TokenKind::Caret))
         {
             const Token op = previous();
-            auto rhs_res = parse_bit_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_bit_and(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -4604,16 +4607,16 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Bitwise and: binds tighter than xor, looser than equality (C precedence).
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_bit_and() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_bit_and() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_equality();
         if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res))
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return std::get<curlee::diag::Diagnostic>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         Expr expr = std::get<Expr>(std::move(lhs_res));
 
-        while (match(TokenKind::Amp)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        while (match(TokenKind::Amp)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             const Token op = previous();
             auto rhs_res = parse_equality();
@@ -4639,16 +4642,16 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     // Logical `&&` binds looser than all bitwise operators (C precedence:
     // || < && < | < ^ < & < ==), so it parses bitwise or as its operand.
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_and() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_and() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_bit_or();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
-        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
-        while (match(TokenKind::AndAnd)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        while (match(TokenKind::AndAnd)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             const Token op = previous();
             auto rhs_res = parse_bit_or();
@@ -4672,19 +4675,19 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return expr;
     }
 
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_equality() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_equality() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_comparison();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
-        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
         while (match(TokenKind::EqualEqual) || match(TokenKind::BangEqual))
         {
             const Token op = previous();
-            auto rhs_res = parse_comparison(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_comparison(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -4705,20 +4708,21 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return expr;
     }
 
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_comparison() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_comparison() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_shift();
         if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res))
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return std::get<curlee::diag::Diagnostic>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
         Expr expr = std::get<Expr>(std::move(lhs_res));
 
-        while (match(TokenKind::Less) || match(TokenKind::LessEqual) || match(TokenKind::Greater) || // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        while (match(TokenKind::Less) || match(TokenKind::LessEqual) || // GCOVR_EXCL_BR_LINE: r9
+               match(TokenKind::Greater) || // GCOVR_EXCL_BR_LINE: r9
                match(TokenKind::GreaterEqual))
         {
             const Token op = previous();
-            auto rhs_res = parse_shift(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto rhs_res = parse_shift(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(rhs_res));
@@ -4740,16 +4744,16 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     }
 
     // Shifts bind tighter than comparisons, looser than additive (C-like).
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_shift() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_shift() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_term();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
-        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
-        while (match(TokenKind::ShiftLeft) || match(TokenKind::ShiftRight)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        while (match(TokenKind::ShiftLeft) || match(TokenKind::ShiftRight)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             const Token op = previous();
             auto rhs_res = parse_term();
@@ -4773,16 +4777,16 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         return expr;
     }
 
-    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_term() // GCOVR_EXCL_LINE: sig line; entry counted on body
+    [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_term() // GCOVR_EXCL_LINE: sig
     {
         auto lhs_res = parse_factor();
-        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res)) // GCOVR_EXCL_BR_LINE: r9 inlined
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
         }
-        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+        Expr expr = std::get<Expr>(std::move(lhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
 
-        while (match(TokenKind::Plus) || match(TokenKind::Minus)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        while (match(TokenKind::Plus) || match(TokenKind::Minus)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             const Token op = previous();
             auto rhs_res = parse_factor();
@@ -4808,7 +4812,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> parse_factor()
     {
-        auto lhs_res = parse_unary(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto lhs_res = parse_unary(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(lhs_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(lhs_res));
@@ -4847,7 +4851,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             auto rhs_res = parse_unary();
             if (std::holds_alternative<curlee::diag::Diagnostic>(rhs_res))
             {
-                return std::get<curlee::diag::Diagnostic>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return std::get<curlee::diag::Diagnostic>(std::move(rhs_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
             }
             Expr rhs = std::get<Expr>(std::move(rhs_res));
 
@@ -4888,7 +4892,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         auto callee_res = parse_primary();
         if (std::holds_alternative<curlee::diag::Diagnostic>(callee_res))
         {
-            return std::get<curlee::diag::Diagnostic>(std::move(callee_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            return std::get<curlee::diag::Diagnostic>(std::move(callee_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
         }
 
         Expr expr = std::get<Expr>(std::move(callee_res));
@@ -4905,7 +4909,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 const Token member = advance();
 
                 // Physical memory read: `base.read()`.
-                if (member.lexeme == "read" && check(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                if (member.lexeme == "read" && check(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed
                 {
                     advance(); // consume '('
                     if (!check(TokenKind::RParen))
@@ -4942,7 +4946,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                         {
                             return std::get<curlee::diag::Diagnostic>(std::move(value_res));
                         }
-                        value = std::get<Expr>(std::move(value_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                        value = std::get<Expr>(std::move(value_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
                     }
                     if (auto err = consume(TokenKind::RParen, "expected ')' after write(...)");
                         err.has_value())
@@ -5009,7 +5013,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 curlee::parser::is_runtime_phys_read_builtin_name(phys_name->name) &&
                 check(TokenKind::LParen))
             {
-                return parse_runtime_phys_read_call(expr.span, *phys_name); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                return parse_runtime_phys_read_call(expr.span, *phys_name); // GCOVR_EXCL_BR_LINE: r9 inlined
             }
 
             // Runtime-address physical memory writes: `phys_write_u8(addr, v)`,
@@ -5023,7 +5027,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             if (const auto* phys_name = std::get_if<NameExpr>(&expr.node);
                 phys_name != nullptr &&
                 curlee::parser::is_runtime_phys_write_builtin_name(phys_name->name) &&
-                check(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                check(TokenKind::LParen)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
                 return parse_runtime_phys_write_call(expr.span, *phys_name);
             }
@@ -5035,7 +5039,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // Parsed as a dedicated node so the builtin name cannot be
             // shadowed by user functions (resolver defense) and the target
             // child is carried explicitly.
-            if (const auto* addr_name = std::get_if<NameExpr>(&expr.node); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            if (const auto* addr_name = std::get_if<NameExpr>(&expr.node); // GCOVR_EXCL_BR_LINE: r9 inlined
                 addr_name != nullptr && curlee::parser::is_addr_of_builtin_name(addr_name->name) &&
                 check(TokenKind::LParen))
             {
@@ -5058,7 +5062,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // value (out* variants) is a general expression of the matching
             // width. Parsed as a dedicated node so the constant-port rule is
             // enforced here (mirroring `phys<U>(literal)`).
-            if (const auto* port_name = std::get_if<NameExpr>(&expr.node); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            if (const auto* port_name = std::get_if<NameExpr>(&expr.node); // GCOVR_EXCL_BR_LINE: r9 inlined
                 port_name != nullptr && curlee::parser::is_port_io_builtin_name(port_name->name) &&
                 check(TokenKind::LParen))
             {
@@ -5173,7 +5177,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     parse_box_new_call(const curlee::source::Span& start_span) // GCOVR_EXCL_LINE: sig fragment
     {
         advance(); // consume '::'
-        if (auto err = consume(TokenKind::Less, "expected '<' after 'box_new::'"); // GCOVR_EXCL_BR_LINE: dead arm; parse_primary only returns box_new before '<'
+        if (auto err = consume(TokenKind::Less, "expected '<' after 'box_new::'"); // GCOVR_EXCL_BR_LINE: dead
             err.has_value())
         {
             return *err; // GCOVR_EXCL_LINE: dead return; guarded by parse_primary check_next(Less)
@@ -5305,7 +5309,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     // (an Int value adapts for unsigned widths, mirroring `Phys<T>.write()`),
     // mirroring the phys_read_* builtins (issue #279).
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic> // GCOVR_EXCL_LINE: sig fragment
-    parse_runtime_phys_write_call(const curlee::source::Span& start_span, const NameExpr& name) // GCOVR_EXCL_LINE: sig fragment
+    parse_runtime_phys_write_call(const curlee::source::Span& start_span, const NameExpr& name) // GCOVR_EXCL_LINE: sig
     {
         advance(); // consume '('
 
@@ -5323,7 +5327,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             return *err; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
         }
 
-        auto value_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+        auto value_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed
         if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
         {
             return std::get<curlee::diag::Diagnostic>(std::move(value_res));
@@ -5331,7 +5335,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         auto value = std::make_unique<Expr>(std::get<Expr>(std::move(value_res)));
 
         if (auto err = consume(TokenKind::RParen,
-                               "expected ')' after runtime phys write value"); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+                               "expected ')' after runtime phys write value"); // GCOVR_EXCL_BR_LINE: r9 shadowed
             err.has_value())
         {
             return *err;
@@ -5379,7 +5383,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // The value is a general expression of the matching width. Hex /
             // underscore constants (PhysAddrLiteral) parse as constant Int
             // expressions via parse_primary (mirrors the write() value handling).
-            auto value_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto value_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(value_res));
@@ -5405,7 +5409,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
     [[nodiscard]] std::variant<Expr, curlee::diag::Diagnostic>
     parse_struct_literal_after_name(const Token& type_name) // GCOVR_EXCL_LINE: sig fragment
     {
-        if (auto err = consume(TokenKind::LBrace, "expected '{' to start struct literal"); // GCOVR_EXCL_BR_LINE: r8 shadowed; caller checks LBrace before parse_struct_literal_after_name
+        if (auto err = consume(TokenKind::LBrace, "expected '{' to start struct literal"); // GCOVR_EXCL_BR_LINE: shad
             err.has_value())
         {
             return *err; // GCOVR_EXCL_BR_LINE: r8 shadowed; caller checks LBrace before parse_struct_literal_after_name
@@ -5444,7 +5448,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             Expr value = std::get<Expr>(std::move(value_res));
 
             const curlee::source::Span field_span = span_cover(field_name.span, value.span);
-            fields.push_back(StructLiteralExprField{ // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            fields.push_back(StructLiteralExprField{ // GCOVR_EXCL_BR_LINE: r9 inlined
                 .span = field_span, // GCOVR_EXCL_LINE: stmt fragment
                 .name = field_name.lexeme, // GCOVR_EXCL_LINE: stmt fragment; cont execs
                 .value = std::make_unique<Expr>(std::move(value)),
@@ -5488,7 +5492,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             const Token lit = previous();
             Expr expr;
             expr.span = lit.span;
-            expr.node = IntExpr{.lexeme = std::string(lit.lexeme)}; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            expr.node = IntExpr{.lexeme = std::string(lit.lexeme)}; // GCOVR_EXCL_BR_LINE: r9 inlined
             return expr;
         }
 
@@ -5544,7 +5548,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         if (match(TokenKind::LBracket))
         {
             const Token lbracket = previous();
-            auto value_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto value_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(value_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(value_res));
@@ -5552,9 +5556,9 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
             // Element-wise list literal `[e0, e1, ..., eN]`: the next token
             // is `,` or `]` instead of `;` (the repeat form's separator).
-            if (check(TokenKind::Comma) || check(TokenKind::RBracket)) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (check(TokenKind::Comma) || check(TokenKind::RBracket)) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
-                Expr first_el = std::get<Expr>(std::move(value_res)); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                Expr first_el = std::get<Expr>(std::move(value_res)); // GCOVR_EXCL_BR_LINE: r9 inlined
                 return finish_array_list_literal(lbracket, std::move(first_el));
             }
 
@@ -5603,7 +5607,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             {
                 if (!check(TokenKind::Identifier))
                 {
-                    return error_at(peek(), "expected identifier after '::'"); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    return error_at(peek(), "expected identifier after '::'"); // GCOVR_EXCL_BR_LINE: r9 inlined
                 }
                 const Token rhs = advance();
                 Expr expr;
@@ -5626,7 +5630,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
             // user collision with a function/index/member name and is left to
             // the resolver (so a call on a substituted constant never reaches
             // the type checker).
-            if (!check(TokenKind::LParen) && !check(TokenKind::LBracket) && // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            if (!check(TokenKind::LParen) && !check(TokenKind::LBracket) && // GCOVR_EXCL_BR_LINE: r9 shadowed
                 !check(TokenKind::Dot))
             {
                 const auto define = lookup_define(name.lexeme);
@@ -5634,7 +5638,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 {
                     Expr expr;
                     expr.span = name.span;
-                    expr.node = IntExpr{.lexeme = std::to_string(*define)}; // GCOVR_EXCL_BR_LINE: r7 variant/optional EH fallthrough arc never taken in scoped gcovr audit; source line executed, no distinct source arm (docs/branch-artifact-audit.md)
+                    expr.node = IntExpr{.lexeme = std::to_string(*define)}; // GCOVR_EXCL_BR_LINE: dead
                     return expr;
                 }
                 // A module-level `const` scalar (this ticket) folds the
@@ -5645,7 +5649,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                 const auto it = consts_.find(std::string(name.lexeme));
                 if (it != consts_.end())
                 {
-                    return const_scalar_to_expr(name.span, it->second); // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+                    return const_scalar_to_expr(name.span, it->second); // GCOVR_EXCL_BR_LINE: r9 inlined
                 }
             }
 
@@ -5702,7 +5706,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
         if (match(TokenKind::LParen))
         {
             const Token l = previous();
-            auto inner_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            auto inner_res = parse_expr(); // GCOVR_EXCL_BR_LINE: r9 shadowed
             if (std::holds_alternative<curlee::diag::Diagnostic>(inner_res))
             {
                 return std::get<curlee::diag::Diagnostic>(std::move(inner_res));
@@ -5718,7 +5722,7 @@ class Parser // GCOVR_EXCL_LINE: non-code line
 
             Expr expr;
             expr.span = span_cover(l.span, r.span);
-            expr.node = GroupExpr{.inner = std::make_unique<Expr>(std::move(inner))}; // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            expr.node = GroupExpr{.inner = std::make_unique<Expr>(std::move(inner))}; // GCOVR_EXCL_BR_LINE: inlined
             return expr;
         }
 

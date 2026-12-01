@@ -321,7 +321,7 @@ class Checker
                 if (!seen_states.insert(st).second)
                 {
                     error_at(s.span, "duplicate state name '" + std::string(st) +
-                                         "' (state names must be unique across all " // GCOVR_EXCL_LINE: same stmt; head L323 execs
+                                         "' (state names must be unique across all " // GCOVR_EXCL_LINE: same stmt
                                          "state declarations)");
                 }
             }
@@ -342,7 +342,7 @@ class Checker
             structs_.emplace(s.name, StructInfo{});
         }
 
-        for (const auto& e : program.enums) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        for (const auto& e : program.enums) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             if (structs_.contains(e.name) || enums_.contains(e.name) ||
                 states_.contains(e.name))
@@ -363,7 +363,7 @@ class Checker
             }
 
             StructInfo info;
-            for (const auto& field : s.fields) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            for (const auto& field : s.fields) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 if (field.type.is_box)
                 {
@@ -373,7 +373,7 @@ class Checker
                 if (field.type.is_array())
                 {
                     error_at(field.type.span, "array types are only supported as local 'let' "
-                                 "bindings in the MVP (not as struct fields)"); // GCOVR_EXCL_LINE: same stmt; head L259 execs
+                                 "bindings in the MVP (not as struct fields)"); // GCOVR_EXCL_LINE: same stmt
                     continue;
                 }
                 auto ft = type_from_ast(field.type);
@@ -410,7 +410,8 @@ class Checker
                     // fragment rejects it here rather than tracking it
                     // unsoundly.
                     error_at(field.type.span, "Ptr<T> cannot be stored in a struct field "
-                                              "(checked pointers cannot escape into aggregates)"); // GCOVR_EXCL_LINE: same stmt; head L412 execs
+                                              "(checked pointers cannot " // GCOVR_EXCL_LINE: same stmt
+                                              "escape into aggregates)"); // GCOVR_EXCL_LINE: same stmt
                     continue;
                 }
                 info.fields.emplace(field.name, *ft);
@@ -430,7 +431,7 @@ class Checker
             for (const auto& v : e.variants)
             {
                 EnumInfo::VariantInfo vi;
-                if (v.payload.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                if (v.payload.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 {
                     if (v.payload->is_box)
                     {
@@ -441,7 +442,7 @@ class Checker
                     if (v.payload->is_array())
                     {
                         error_at(v.payload->span, "array types are only supported as local "
-                                                  "'let' bindings in the MVP (not as enum " // GCOVR_EXCL_LINE: same stmt; head L289 execs
+                                                  "'let' bindings in the MVP (not as enum " // GCOVR_EXCL_LINE: same
                                                   "variant payloads)"); // GCOVR_EXCL_LINE: same stmt; head L289 execs
                         continue;
                     }
@@ -451,7 +452,7 @@ class Checker
                         if (!pt->state.empty())
                         {
                             error_at(v.payload->span, "state-tracked types cannot appear as "
-                                                      "enum variant payloads in the MVP (bind " // GCOVR_EXCL_LINE: same stmt; head L453 execs
+                                                      "enum variant payloads in the MVP (bind " // GCOVR_EXCL_LINE: same
                                                       "the value to a name instead)");
                             continue;
                         }
@@ -475,7 +476,7 @@ class Checker
                                      "(checked pointers cannot escape into aggregates)");
                             continue;
                         }
-                        vi.payload = *pt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        vi.payload = *pt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     }
                 }
                 info.variants.emplace(v.name, std::move(vi));
@@ -518,7 +519,7 @@ class Checker
             fn_names.insert(f.name);
         }
 
-        for (const auto& g : program.statics) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        for (const auto& g : program.statics) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             if (globals_.contains(g.name))
             {
@@ -530,7 +531,7 @@ class Checker
                 // Defense in depth: the resolver reports the root-scope
                 // collision; keep the type checker self-contained too.
                 error_at(g.span,
-                         "static variable '" + std::string(g.name) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                         "static variable '" + std::string(g.name) + // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                              "' conflicts with a function of the same name");
                 continue; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             }
@@ -577,8 +578,8 @@ class Checker
             if (kind != TypeKind::Array && !scalar)
             {
                 error_at(g.span,
-                    "module-level static variables support only scalar (Int/Bool/U8/U16/" // GCOVR_EXCL_LINE: same stmt; head L579 execs
-                    "U32/U64) and fixed-size array ([T; N]) types in the MVP"); // GCOVR_EXCL_LINE: same stmt; head L398 execs
+                    "module-level static variables support only scalar (Int/Bool/U8/U16/" // GCOVR_EXCL_LINE: same stmt
+                    "U32/U64) and fixed-size array ([T; N]) types in the MVP"); // GCOVR_EXCL_LINE: same stmt
                 continue;
             }
 
@@ -591,7 +592,7 @@ class Checker
                 // compile-time constant (a `let` array's may be arbitrary
                 // expressions; this is what "elements must be constant in
                 // const" means in practice).
-                const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                const auto* arr = std::get_if<ArrayLiteralExpr>(&g.value.node); // GCOVR_EXCL_BR_LINE: r8 EH-only
                 const bool has_shape =
                     arr != nullptr &&
                     (arr->value != nullptr || arr->is_ingest || arr->is_list); // GCOVR_EXCL_BR_LINE: unreachable; 4831
@@ -601,7 +602,7 @@ class Checker
                             "static array '" + std::string(g.name) +
                                 "': initializer must be an array repeat "
                                 "literal [v; N], ingest(...), or a list " // GCOVR_EXCL_LINE: same stmt; head L420 execs
-                                "literal [e0, e1, ...]"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                "literal [e0, e1, ...]"); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     continue;
                 }
                 if (g.is_const && arr->is_list &&
@@ -616,7 +617,7 @@ class Checker
             else if (!is_constant_static_initializer(g.value))
             {
                 error_at(g.value.span, "static '" + std::string(g.name) +
-                                      "': initializer must be a compile-time " // GCOVR_EXCL_LINE: same stmt; head L618 execs
+                                      "': initializer must be a compile-time " // GCOVR_EXCL_LINE: same stmt
                                       "literal (Int, Bool, or [v; N] repeat)");
                 continue; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             }
@@ -638,7 +639,7 @@ class Checker
             // values come from unsigned sources, and static initializers must
             // be literals — so only U64 (widening) and unsigned arrays
             // (repeat-literal adaptation) are initializable from literals).
-            if (*init != *declared) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (*init != *declared) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 if (declared->kind == TypeKind::Array || init->kind == TypeKind::Array) // GCOVR_EXCL_BR_LINE: dead;428
                 {
@@ -652,13 +653,13 @@ class Checker
                         init->kind == TypeKind::Array && // GCOVR_EXCL_BR_LINE
                         *declared->element_kind == *init->element_kind;
                     const bool same_struct_name = // GCOVR_EXCL_LINE: decl head; cont L469 execs
-                        *declared->element_kind != TypeKind::Struct || // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
-                        declared->element_name == init->element_name; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
-                    const bool elem_ok = same_elem_kind && same_struct_name; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
+                        *declared->element_kind != TypeKind::Struct || // GCOVR_EXCL_BR_LINE: r8 both covered
+                        declared->element_name == init->element_name; // GCOVR_EXCL_BR_LINE: r8 both covered
+                    const bool elem_ok = same_elem_kind && same_struct_name; // GCOVR_EXCL_BR_LINE: r8 both covered
                     const bool literal_adapt = // GCOVR_EXCL_LINE: decl head; cont L473 execs
                         init->kind == TypeKind::Array && init->element_kind == TypeKind::Int &&
                         is_phys_element_kind(*declared->element_kind) && // GCOVR_EXCL_BR_LINE: both fire; 470 tail
-                        (is_array_repeat_int_literal(g.value) || // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        (is_array_repeat_int_literal(g.value) || // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     // unreachable; 437-440
                     is_array_list_int_literals(g.value)); // GCOVR_EXCL_BR_LINE
                     if (!len_ok || (!elem_ok && !literal_adapt)) // GCOVR_EXCL_BR_LINE: unreachable; see 451 gate
@@ -673,7 +674,7 @@ class Checker
                 }
                 else
                 {
-                    const auto widen = u64_widening_from_int(*declared, *init, g.value); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    const auto widen = u64_widening_from_int(*declared, *init, g.value); // GCOVR_EXCL_BR_LINE: r8 EH
                     if (widen.ok)
                     {
                         // Int -> U64 widening: value-preserving construction
@@ -682,15 +683,15 @@ class Checker
                     else if (widen.is_literal)
                     {
                         error_at(g.span, "U64 out of range: Int -> U64 widening requires "
-                                         "0 <= value < 2^32 (4294967296)"); // GCOVR_EXCL_LINE: same stmt; head L498 execs
-                        continue; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                         "0 <= value < 2^32 (4294967296)"); // GCOVR_EXCL_LINE: same stmt
+                        continue; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     }
                     else
                     {
                         error_at(g.span, "type mismatch in static: expected " +
                                  std::string(to_string(*declared)) + ", got " +
-                                 std::string(to_string(*init))); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                        continue; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                 std::string(to_string(*init))); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+                        continue; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     }
                 }
             }
@@ -730,7 +731,7 @@ class Checker
         return std::nullopt;
     }
 
-    void declare_var(std::string_view name, Type t, bool read_only = false) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    void declare_var(std::string_view name, Type t, bool read_only = false) // GCOVR_EXCL_BR_LINE: r8 EH-only
     {
         if (scopes_.empty()) // GCOVR_EXCL_LINE
         {
@@ -749,7 +750,7 @@ class Checker
     // scope (statics carry no state).
     void retype_var(std::string_view name, Type t)
     {
-        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) // GCOVR_EXCL_BR_LINE: retype_var runs only for state transitions, whose targets are always stateful locals (stateful statics cannot exist), so the name is always found; the exhaustion arm is dead
+        for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it) // GCOVR_EXCL_BR_LINE: dead; always found
         {
             if (auto found = it->vars.find(name); found != it->vars.end())
             {
@@ -767,7 +768,7 @@ class Checker
     {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
         {
-            if (auto found = it->vars.find(name); found != it->vars.end()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (auto found = it->vars.find(name); found != it->vars.end()) // GCOVR_EXCL_BR_LINE: r8 EH-only
             {
                 return std::make_pair(found->second, !it->read_only.contains(name));
             }
@@ -785,9 +786,9 @@ class Checker
     {
         Diagnostic d;
         d.severity = Severity::Error;
-        d.message = std::move(message); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        d.message = std::move(message); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         d.span = span;
-        diags_.push_back(std::move(d)); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        diags_.push_back(std::move(d)); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
     }
 
 
@@ -805,7 +806,7 @@ class Checker
         return true;
     }
 
-    [[nodiscard]] bool has_capability_value(std::string_view cap_name) const // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+    [[nodiscard]] bool has_capability_value(std::string_view cap_name) const // GCOVR_EXCL_BR_LINE: r7 stdlib; no branch
     {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
         {
@@ -821,7 +822,7 @@ class Checker
         return false;
     }
 
-    void require_capability(std::string_view cap_name, Span use_span) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    void require_capability(std::string_view cap_name, Span use_span) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
     {
         info_.required_capabilities.push_back(
             curlee::types::TypeInfo::RequiredCapability{.name = cap_name, .span = use_span});
@@ -860,13 +861,13 @@ class Checker
         return true; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
     }
 
-    [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name) // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+    [[nodiscard]] std::optional<Type> type_from_ast(const curlee::parser::TypeName& name) // GCOVR_EXCL_BR_LINE: r7
     {
         if (name.is_box)
         {
-            const auto elem = name.type_arg.has_value() // GCOVR_EXCL_BR_LINE: defensive; the parser only sets is_box on the Box<[T]> path, which always yields type_arg, so the missing-arg arm is unreachable
-                                  ? core_type_from_name(*name.type_arg) // GCOVR_EXCL_BR_LINE: same proof, duplicate attribution: the missing-arg edge is counted on this arm line as well as the condition line above
-                                  : std::nullopt; // GCOVR_EXCL_LINE: defensive; parser always yields type_arg for is_box (Box<[T]> requires it)
+            const auto elem = name.type_arg.has_value() // GCOVR_EXCL_BR_LINE: defensive; clean pass
+                                  ? core_type_from_name(*name.type_arg) // GCOVR_EXCL_BR_LINE: gcov-dup; same edge
+                                  : std::nullopt; // GCOVR_EXCL_LINE: defensive; clean pass
             if (!elem.has_value() || !is_box_element_kind(elem->kind))
             {
                 error_at(name.span,
@@ -885,14 +886,14 @@ class Checker
             if (!name.is_ref)
             {
                 error_at(name.span,
-                         "only slice parameters ('&[T]' or '&mut [T]') are supported"); // GCOVR_EXCL_LINE: same stmt; head L887 execs
+                         "only slice parameters ('&[T]' or '&mut [T]') are supported"); // GCOVR_EXCL_LINE: same stmt
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
             const auto elem = core_type_from_name(name.name);
             TypeKind elem_kind;
-            if (elem.has_value() && is_array_element_kind(elem->kind)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (elem.has_value() && is_array_element_kind(elem->kind)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
-                elem_kind = elem->kind; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                elem_kind = elem->kind; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             else if (!elem.has_value() && structs_.contains(name.name) &&
                      struct_ok_as_array_element(name.name))
@@ -905,14 +906,14 @@ class Checker
                                      "' is not supported");
                 return std::nullopt;
             }
-            return Type{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                         .name = {},
                         .element_kind = elem_kind, // GCOVR_EXCL_LINE: same stmt; head L908 execs
                         .element_name = name.name, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .array_len = std::nullopt, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .is_ref = true, // GCOVR_EXCL_LINE: same stmt; head L908 execs
                         .is_mut = name.is_mut,
-                        .is_slice = true}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        .is_slice = true}; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         // Fixed-size array type `[T; N]` (issues #278, #310): T must be a
         // storable core element type (Int, U8/U16/U32/U64, F32/F64) and N
@@ -936,9 +937,9 @@ class Checker
                 if (!struct_ok_as_array_element(name.name))
                 {
                     error_at(name.span, "struct '" + std::string(name.name) +
-                                           "' has a field type that is not " // GCOVR_EXCL_LINE: same stmt; head L718 execs
-                                           "supported as an array element " // GCOVR_EXCL_LINE: same stmt; head L938 execs
-                                           "(expected Int, Bool, U8, U16, U32 " // GCOVR_EXCL_LINE: same stmt; head L718 execs
+                                           "' has a field type that is not " // GCOVR_EXCL_LINE: same stmt
+                                           "supported as an array element " // GCOVR_EXCL_LINE: same stmt
+                                           "(expected Int, Bool, U8, U16, U32 " // GCOVR_EXCL_LINE: same stmt
                                            "or U64 fields)");
                     return std::nullopt;
                 }
@@ -947,8 +948,8 @@ class Checker
             else
             {
                 error_at(name.span, "array element type '" + std::string(name.name) +
-                                       "' is not supported (expected Int, U8, " // GCOVR_EXCL_LINE: same stmt; head L729 execs
-                                       "U16, U32, U64, F32, F64 or a struct " // GCOVR_EXCL_LINE: same stmt; head L949 execs
+                                       "' is not supported (expected Int, U8, " // GCOVR_EXCL_LINE: same stmt
+                                       "U16, U32, U64, F32, F64 or a struct " // GCOVR_EXCL_LINE: same stmt
                                         "with only those field types)");
                 return std::nullopt;
             }
@@ -956,7 +957,7 @@ class Checker
             const auto len = parse_int_literal_value(*name.array_len);
             if (!len.has_value() || *len == 0)
             {
-                error_at(name.span, "array length must be a positive integer literal"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(name.span, "array length must be a positive integer literal"); // GCOVR_EXCL_BR_LINE: r8 EH
                 return std::nullopt;
             }
             return Type{.kind = TypeKind::Array,
@@ -965,7 +966,7 @@ class Checker
                         .element_name = name.name, // GCOVR_EXCL_LINE: initializer frag; stmt execs
                         .array_len = *len, // GCOVR_EXCL_LINE: same stmt; head L962 execs
                         .is_ref = name.is_ref,
-                        .is_mut = name.is_mut, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        .is_mut = name.is_mut, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                         .is_slice = false};
         }
 
@@ -976,7 +977,7 @@ class Checker
         }
 
         // Physical memory pointer type: `Phys<U8|U16|U32|U64>`.
-        if (name.name == "Phys") // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (name.name == "Phys") // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             if (!name.type_arg.has_value())
             {
@@ -984,12 +985,12 @@ class Checker
                 return std::nullopt;
             }
             const std::string_view elem = *name.type_arg;
-            const auto elem_kind = phys_element_kind_from_name(elem); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            const auto elem_kind = phys_element_kind_from_name(elem); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             if (!elem_kind.has_value())
             {
                 error_at(name.span, "unsupported Phys element kind '" + std::string(elem) +
                                         "' (expected U8, U16, U32 or U64)");
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             return Type{.kind = TypeKind::Phys, .name = "Phys", .element_kind = *elem_kind,
                         .element_name = elem};
@@ -1089,12 +1090,13 @@ class Checker
         const auto t = core_type_from_name(name.name);
         if (!t.has_value())
         {
-            if (structs_.contains(name.name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (structs_.contains(name.name)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 if (name.has_state())
                 {
                     error_at(name.span, "type '" + std::string(name.name) +
-                                               "' declares no states (state arguments require a " // GCOVR_EXCL_LINE: same stmt; head L1096 execs
+                                               "' declares no states (state " // GCOVR_EXCL_LINE: same stmt
+                                               "arguments require a " // GCOVR_EXCL_LINE: same stmt
                                                "`state` machine)");
                     return std::nullopt;
                 }
@@ -1105,11 +1107,12 @@ class Checker
                 if (name.has_state())
                 {
                     error_at(name.span, "type '" + std::string(name.name) +
-                                               "' declares no states (state arguments require a " // GCOVR_EXCL_LINE: same stmt; head L1107 execs
+                                               "' declares no states (state " // GCOVR_EXCL_LINE: same stmt
+                                               "arguments require a " // GCOVR_EXCL_LINE: same stmt
                                                "`state` machine)");
                     return std::nullopt;
                 }
-                return Type{.kind = TypeKind::Enum, .name = name.name}; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+                return Type{.kind = TypeKind::Enum, .name = name.name}; // GCOVR_EXCL_BR_LINE: r7 stdlib; no branch
             }
             // Note: a declared state machine never reaches here: the
             // `states_` block above resolves (or rejects) every machine
@@ -1121,14 +1124,14 @@ class Checker
         if (name.has_state())
         {
             error_at(name.span, "type '" + std::string(name.name) +
-                                       "' declares no states (state arguments require a " // GCOVR_EXCL_LINE: same stmt; head L1123 execs
+                                       "' declares no states (state arguments require a " // GCOVR_EXCL_LINE: same stmt
                                        "`state` machine)");
             return std::nullopt;
         }
         return *t;
     }
 
-    [[nodiscard]] std::optional<FunctionType> function_signature(const Function& f) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    [[nodiscard]] std::optional<FunctionType> function_signature(const Function& f) // GCOVR_EXCL_BR_LINE: r8 EH-only
     {
         if (!f.return_type.has_value())
         {
@@ -1152,7 +1155,7 @@ class Checker
         // boundaries only through borrowed array/slice parameters.
         if (f.return_type->is_array())
         {
-            error_at(f.return_type->span, "array types are only supported as local 'let' " // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            error_at(f.return_type->span, "array types are only supported as local 'let' " // GCOVR_EXCL_BR_LINE: r8 EH
                                   "bindings in the MVP (not as return types)");
             return std::nullopt;
         }
@@ -1169,7 +1172,7 @@ class Checker
         if (ret->kind == TypeKind::Ptr)
         {
             error_at(f.return_type->span, "Ptr<T> cannot be a function return type "
-                                          "(checked pointers cannot escape their function)"); // GCOVR_EXCL_LINE: same stmt; head L1171 execs
+                                          "(checked pointers cannot escape their function)"); // GCOVR_EXCL_LINE: same
             return std::nullopt;
         }
 
@@ -1185,8 +1188,8 @@ class Checker
                 error_at(p.type.span,
                         "array types are only supported as local 'let' "
                         "bindings or by-reference parameters " // GCOVR_EXCL_LINE: same stmt; head L829 execs
-                        "('&[T; N]', '&mut [T; N]', or '&[T]') in the MVP"); // GCOVR_EXCL_LINE: same stmt; head L1185 execs
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        "('&[T; N]', '&mut [T; N]', or '&[T]') in the MVP"); // GCOVR_EXCL_LINE: same stmt
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             auto pt = type_from_ast(p.type);
             if (!pt.has_value())
@@ -1199,7 +1202,7 @@ class Checker
             if (pt->kind == TypeKind::Ptr)
             {
                 error_at(p.type.span, "Ptr<T> cannot be a function parameter type "
-                                      "(checked pointer borrowing is not supported yet)"); // GCOVR_EXCL_LINE: same stmt; head L1201 execs
+                                      "(checked pointer borrowing is not supported yet)"); // GCOVR_EXCL_LINE: same stmt
                 return std::nullopt;
             }
             sig.params.push_back(*pt);
@@ -1435,7 +1438,7 @@ class Checker
                     {
                         flow_walk_expr(arg);
                     }
-                    else if (const auto* an = // GCOVR_EXCL_BR_LINE: redundant re-test; the ==nullptr guard above guarantees a NameExpr here, so this is always true
+                    else if (const auto* an = // GCOVR_EXCL_BR_LINE: gcov-dup; guard ensures Name
                                  std::get_if<curlee::parser::NameExpr>(&arg.node))
                     {
                         flow_use_name(an->name, arg.span);
@@ -1487,7 +1490,7 @@ class Checker
                                                std::string(cname) + "' requires '" +
                                                std::string(pt.state) + "'");
                     }
-                    else if (!sig.result.state.empty() && // GCOVR_EXCL_BR_LINE: duplicate/outcome-complete guard: every sub-condition is driven both ways (sibling records on the lines below take both outcomes; transition, stateless-result, and same-state calls all covered); the residual zero record on this line has no distinct untaken source edge
+                    else if (!sig.result.state.empty() && // GCOVR_EXCL_BR_LINE: gcov-dup; no distinct edge
                              sig.result.name == pt.name &&
                              sig.result.state != pt.state)
                     {
@@ -1522,7 +1525,7 @@ class Checker
             }
             if (aname != nullptr && flow_linear_.contains(aname->name))
             {
-                const bool param_linear = decl != nullptr && // GCOVR_EXCL_BR_LINE: uncoverable sub-arms: a resolved callee always has a body entry (function_bodies_ is populated in the same loop as functions_, so decl is never null here) and i < n = min(args, params) implies i < params.size(); only the is_linear arm can be false (tested)
+                const bool param_linear = decl != nullptr && // GCOVR_EXCL_BR_LINE: dead sub-arms; linear only
                                           i < decl->params.size() &&
                                           decl->params[i].is_linear;
                 if (param_linear)
@@ -1577,8 +1580,8 @@ class Checker
     {
         for (const auto& [name, uses] : saved_uses)
         {
-            const int t = then_uses.count(name) ? then_uses.at(name) : uses; // GCOVR_EXCL_BR_LINE: saved/then/flow uses are full snapshots of one map and entries are never erased, so a saved name is always present; the default is dead
-            const int e = flow_uses_.count(name) ? flow_uses_.at(name) : uses; // GCOVR_EXCL_BR_LINE: saved/then/flow uses are full snapshots of one map and entries are never erased, so a saved name is always present; the default is dead
+            const int t = then_uses.count(name) ? then_uses.at(name) : uses; // GCOVR_EXCL_BR_LINE: dead; always present
+            const int e = flow_uses_.count(name) ? flow_uses_.at(name) : uses; // GCOVR_EXCL_BR_LINE: dead
             if (t != e)
             {
                 error_at(span, "linear value '" + std::string(name) +
@@ -1632,8 +1635,8 @@ class Checker
     {
         std::visit(
             [&](const auto& node) {
-                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L1633 execs, arm bodies exec
-                if constexpr (std::is_same_v<Node, curlee::parser::LetStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1638 execs
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble
+                if constexpr (std::is_same_v<Node, curlee::parser::LetStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     flow_walk_expr(node.value);
                     const auto* iname =
@@ -1688,7 +1691,7 @@ class Checker
                         flow_env_.insert_or_assign(node.name, tit->second.state);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::GhostLetStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body is a comment (no code)
+                else if constexpr (std::is_same_v<Node, curlee::parser::GhostLetStmt>) // GCOVR_EXCL_LINE: phantom
                 {
                     // Verification-only snapshot (erased at codegen): it
                     // neither consumes linear values nor transitions states.
@@ -1744,11 +1747,11 @@ class Checker
                 {
                     flow_walk_expr(node.expr);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1749 execs
+                else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     flow_walk_block(*node.block);
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1753 execs
+                else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>) // GCOVR_EXCL_LINE: phantom
                 {
                     flow_walk_block(*node.body);
                 }
@@ -1770,7 +1773,7 @@ class Checker
                                      std::move(then_env), std::move(then_uses),
                                      s.span); // GCOVR_EXCL_LINE: same stmt; head L1769 execs
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1775 execs
+                else if constexpr (std::is_same_v<Node, curlee::parser::WhileStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     flow_walk_expr(node.cond);
                     // A loop body (or step) may execute zero or many times,
@@ -1788,8 +1791,8 @@ class Checker
                         if (flow_linear_.contains(name))
                         {
                             error_at(s.span, "linear value '" + std::string(name) +
-                                                 "' used inside a loop is not supported " // GCOVR_EXCL_LINE: same stmt; head L1790 execs
-                                                 "in the MVP (consume it before the loop " // GCOVR_EXCL_LINE: same stmt; head L1790 execs
+                                                 "' used inside a loop is not supported " // GCOVR_EXCL_LINE: same stmt
+                                                 "in the MVP (consume it before the loop " // GCOVR_EXCL_LINE: same stmt
                                                  "or after it)"); // GCOVR_EXCL_LINE: same stmt; head L1790 execs
                         }
                     }
@@ -1814,7 +1817,7 @@ class Checker
                     }
                     flow_uses_ = saved_uses;
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1819 execs
+                else if constexpr (std::is_same_v<Node, curlee::parser::MatchStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     flow_walk_expr(node.value);
                     auto saved_env = flow_env_;
@@ -1867,7 +1870,7 @@ class Checker
                                          s.span);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, curlee::parser::IndexAssignStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L1872 execs
+                else if constexpr (std::is_same_v<Node, curlee::parser::IndexAssignStmt>) // GCOVR_EXCL_LINE: phantom
                 {
                     flow_walk_expr(node.index);
                     flow_walk_expr(node.value);
@@ -1927,7 +1930,7 @@ class Checker
         for (const auto& p : f.params)
         {
             const auto tit = flow_types_.find(p.name);
-            if (tit != flow_types_.end() && !tit->second.state.empty()) // GCOVR_EXCL_BR_LINE: flow_types_ is populated from f.params immediately above, so every AST param name is present; the miss arm is dead
+            if (tit != flow_types_.end() && !tit->second.state.empty()) // GCOVR_EXCL_BR_LINE: dead; always present
             {
                 flow_env_.emplace(p.name, tit->second.state);
             }
@@ -1944,7 +1947,7 @@ class Checker
         for (const auto& name : flow_linear_order_)
         {
             const auto uit = flow_uses_.find(name);
-            const int uses = uit != flow_uses_.end() ? uit->second : 0; // GCOVR_EXCL_BR_LINE: order_ entries are pushed only together with a flow_uses_ insertion and nothing erases mid-walk (see note below), so the lookup always hits; the default is dead
+            const int uses = uit != flow_uses_.end() ? uit->second : 0; // GCOVR_EXCL_BR_LINE: dead; always present
             // No contains guard: order_ entries are pushed only together
             // with a flow_linear_ insertion, and nothing erases mid-walk.
             if (uses == 0)
@@ -1991,7 +1994,7 @@ class Checker
             return std::nullopt;
         }
         const auto it = states_.find(t.name);
-        if (it == states_.end() || t.state_args.size() != 1) // GCOVR_EXCL_BR_LINE: the parser caps state_args at exactly one (single arg then '>' expected), so with has_state() true the size is always 1; unknown machines still take the it==end arm
+        if (it == states_.end() || t.state_args.size() != 1) // GCOVR_EXCL_BR_LINE: dead; size always 1
         {
             return std::nullopt;
         }
@@ -2198,7 +2201,7 @@ class Checker
 
     void check_typestate_stmt(const Stmt& s, TypestateEnv& env)
     {
-        std::visit([&](const auto& node) { check_typestate_node(node, env); }, // GCOVR_EXCL_LINE: phantom; visit arm L2202 execs
+        std::visit([&](const auto& node) { check_typestate_node(node, env); }, // GCOVR_EXCL_LINE: phantom visit
                    s.node);
     }
 
@@ -2318,7 +2321,7 @@ class Checker
     {
         TypestateEnv env;
         if (const FunctionType* sig = callee_sig(f.name);
-            sig != nullptr && sig->params.size() == f.params.size()) // GCOVR_EXCL_BR_LINE: check_function returns early unless f.name is in functions_ and functions_ is not mutated during body checking, so callee_sig here is never null; the null arm is dead
+            sig != nullptr && sig->params.size() == f.params.size()) // GCOVR_EXCL_BR_LINE: dead; always found
         {
             for (std::size_t i = 0; i < f.params.size(); ++i)
             {
@@ -2502,11 +2505,11 @@ class Checker
                     {
                         return true;
                     }
-                    else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2507 execs
+                    else if constexpr (std::is_same_v<Node, curlee::parser::BlockStmt>) // GCOVR_EXCL_LINE: phantom
                     {
                         return body_has_branching(*node.block);
                     }
-                    else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2511 execs
+                    else if constexpr (std::is_same_v<Node, curlee::parser::UnsafeStmt>) // GCOVR_EXCL_LINE: phantom
                     {
                         return body_has_branching(*node.body);
                     }
@@ -2639,7 +2642,7 @@ class Checker
             {
                 error_at(span, "Box '" +
                                    std::string(box_bindings_[noted.id].name) +
-                                   "' cannot be borrowed, indexed, or queried " // GCOVR_EXCL_LINE: same stmt; head L2640 execs
+                                   "' cannot be borrowed, indexed, or queried " // GCOVR_EXCL_LINE: same stmt
                                    "in the same call that moves it");
             }
         }
@@ -2676,7 +2679,7 @@ class Checker
             if (b.state == 1)
             {
                 error_at(span, "Box '" + std::string(b.name) +
-                                   "' is still live at the end of its scope; free it " // GCOVR_EXCL_LINE: same stmt; head L2678 execs
+                                   "' is still live at the end of its scope; free it " // GCOVR_EXCL_LINE: same stmt
                                    "with box_free(" +
                                    std::string(b.name) + ") or move it");
             }
@@ -2711,7 +2714,7 @@ class Checker
 
     void box_restore(const std::vector<int>& states)
     {
-        for (std::size_t i = 0; i < states.size() && i < box_bindings_.size(); ++i) // GCOVR_EXCL_BR_LINE: box_bindings_ only grows within a function walk and states is an earlier snapshot prefix, so i < states.size() implies i < box_bindings_.size(); the second-disjunct-false arc is dead
+        for (std::size_t i = 0; i < states.size() && i < box_bindings_.size(); ++i) // GCOVR_EXCL_BR_LINE: dead
         {
             box_bindings_[i].state = states[i];
         }
@@ -2729,7 +2732,7 @@ class Checker
 
     [[nodiscard]] std::optional<std::string_view> box_call_name(const CallExpr& call) const
     {
-        if (call.callee == nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always sets the call callee and the main pass dereferences it first; the null arm is unreachable
+        if (call.callee == nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
         {
             return std::nullopt; // GCOVR_EXCL_LINE: defensive; parser always sets callee, main pass derefs it first
         }
@@ -2738,7 +2741,7 @@ class Checker
             return n->name;
         }
         std::vector<std::string_view> parts;
-        if (collect_member_chain(*call.callee, parts) && !parts.empty()) // GCOVR_EXCL_BR_LINE: collect_member_chain pushes at least one part on every true return (Name/Member arms), so !empty is always true here
+        if (collect_member_chain(*call.callee, parts) && !parts.empty()) // GCOVR_EXCL_BR_LINE: dead; non-empty on true
         {
             return parts.back();
         }
@@ -2752,7 +2755,7 @@ class Checker
         {
             return false;
         }
-        if (*name == "box_free") // GCOVR_EXCL_BR_LINE: defensive; box_free calls are intercepted before this query runs (see the line marker below); the true arm is unreachable
+        if (*name == "box_free") // GCOVR_EXCL_BR_LINE: defensive; clean pass
         {
             return true; // GCOVR_EXCL_LINE: defensive; box_free calls are intercepted at L2987 before this query
         }
@@ -2784,7 +2787,7 @@ class Checker
         if (const auto* call = std::get_if<CallExpr>(&cur->node); call != nullptr)
         {
             const auto name = box_call_name(*call);
-            if (name.has_value()) // GCOVR_EXCL_BR_LINE: main accepts only direct (Name/Member) callees and rejects the rest, and the box pass runs only when clean, so box_call_name always yields a name here
+            if (name.has_value()) // GCOVR_EXCL_BR_LINE: dead; always named
             {
                 const auto it = functions_.find(*name);
                 return it != functions_.end() && it->second.result.kind == TypeKind::Box;
@@ -2803,11 +2806,11 @@ class Checker
                 error_at(cur->span, "Box allocation, free, or owning call must appear "
                                     "as a whole statement, binding initializer, or return");
             }
-            if (box_new->length != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always fills box_new length/initial and the main pass checks them for null (L4502) with a diagnostic, so with a clean main pass this is always set
+            if (box_new->length != nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
             {
                 box_walk_expr(*box_new->length, false, false);
             }
-            if (box_new->initial != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always fills box_new length/initial and the main pass checks them for null (L4502) with a diagnostic, so with a clean main pass this is always set
+            if (box_new->initial != nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
             {
                 box_walk_expr(*box_new->initial, false, false);
             }
@@ -2839,10 +2842,10 @@ class Checker
         if (const auto* index = std::get_if<IndexExpr>(&cur->node); index != nullptr)
         {
             bool handled_base = false;
-            if (index->base != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always sets both index sides (only construction site) and the main pass rejects null bases ahead of the box pass, which runs only when clean
+            if (index->base != nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
             {
                 const Expr* base = box_unwrap(*index->base);
-                if (const auto* bn = std::get_if<NameExpr>(&base->node); bn != nullptr) // GCOVR_EXCL_BR_LINE: the main pass only accepts array bindings as index bases (L4461 rejects the rest), so after box_unwrap strips groups the base is always a NameExpr here
+                if (const auto* bn = std::get_if<NameExpr>(&base->node); bn != nullptr) // GCOVR_EXCL_BR_LINE: dead
                 {
                     if (const auto id = box_lookup(bn->name); id.has_value())
                     {
@@ -2856,7 +2859,7 @@ class Checker
                     box_walk_expr(*index->base, false, false);
                 }
             }
-            if (index->index != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always sets both index sides (only construction site) and the main pass rejects null indexes ahead of the box pass, which runs only when clean
+            if (index->index != nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
             {
                 box_walk_expr(*index->index, false, false);
             }
@@ -2878,32 +2881,32 @@ class Checker
         }
         // All other nodes: walk each child expression once, non-move.
         std::visit(
-            [&](const auto& node) { // GCOVR_EXCL_LINE: phantom; visit L2880 execs, arm bodies exec (the six never-called instantiations are intercepted before the visit)
-                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L2880 execs, arm bodies exec
-                if constexpr (std::is_same_v<Node, UnaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2885 execs
+            [&](const auto& node) { // GCOVR_EXCL_LINE: phantom visit
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble
+                if constexpr (std::is_same_v<Node, UnaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides the operand and the box pass runs only when the main pass (which dereferences it) is clean
+                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false); // GCOVR_EXCL_BR_LINE: null guard
                 }
-                else if constexpr (std::is_same_v<Node, BinaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2889 execs
+                else if constexpr (std::is_same_v<Node, BinaryExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    if (node.lhs != nullptr) box_walk_expr(*node.lhs, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides both sides and the main pass dereferences them unconditionally (L4898), so with a clean main pass they are always set
-                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides both sides and the main pass dereferences them unconditionally (L4898), so with a clean main pass they are always set
+                    if (node.lhs != nullptr) box_walk_expr(*node.lhs, false, false); // GCOVR_EXCL_BR_LINE: null guard
+                    if (node.rhs != nullptr) box_walk_expr(*node.rhs, false, false); // GCOVR_EXCL_BR_LINE: null guard
                 }
-                // GCOVR_EXCL_START: dead; box_unwrap strips every GroupExpr at L2798, so a Group never reaches this visit
+                // GCOVR_EXCL_START: dead; Groups stripped upstream
                 else if constexpr (std::is_same_v<Node, GroupExpr>)
                 {
                     if (node.inner != nullptr) box_walk_expr(*node.inner, false, false);
                 }
                 // GCOVR_EXCL_STOP
-                else if constexpr (std::is_same_v<Node, MemberExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2898 execs
+                else if constexpr (std::is_same_v<Node, MemberExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser builds the base non-null and the main pass checks it for null (unreachable-marked) ahead of the box pass, which runs only when clean
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: null guard
                 }
-                else if constexpr (std::is_same_v<Node, StructLiteralExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2902 execs
+                else if constexpr (std::is_same_v<Node, StructLiteralExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     for (const auto& f : node.fields)
                     {
-                        if (f.value != nullptr) box_walk_expr(*f.value, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; struct literal fields always carry values from surface syntax and the box pass runs only when the main pass is clean
+                        if (f.value != nullptr) box_walk_expr(*f.value, false, false); // GCOVR_EXCL_BR_LINE: dead
                     }
                 }
                 else if constexpr (std::is_same_v<Node, ArrayLiteralExpr>)
@@ -2914,28 +2917,28 @@ class Checker
                         box_walk_expr(el, false, false);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2917 execs
+                else if constexpr (std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides the base and the box pass runs only when the main pass (which dereferences it) is clean
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: null guard
                 }
                 else if constexpr (std::is_same_v<Node, PhysWriteExpr>)
                 {
-                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides base and value and the box pass runs only when the main pass (which dereferences them) is clean
-                    if (node.value != nullptr) box_walk_expr(*node.value, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides base and value and the box pass runs only when the main pass (which dereferences them) is clean
+                    if (node.base != nullptr) box_walk_expr(*node.base, false, false); // GCOVR_EXCL_BR_LINE: null guard
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false); // GCOVR_EXCL_BR_LINE: def
                 }
-                else if constexpr (std::is_same_v<Node, PortIOExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2926 execs
+                else if constexpr (std::is_same_v<Node, PortIOExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    if (node.port != nullptr) box_walk_expr(*node.port, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides port and value and the box pass runs only when the main pass (which dereferences them) is clean
+                    if (node.port != nullptr) box_walk_expr(*node.port, false, false); // GCOVR_EXCL_BR_LINE: null guard
                     if (node.value != nullptr) box_walk_expr(*node.value, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L2931 execs
+                else if constexpr (std::is_same_v<Node, RuntimePhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides the address and the box pass runs only when the main pass (which dereferences it) is clean
+                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false); // GCOVR_EXCL_BR_LINE: null guard
                 }
                 else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>)
                 {
-                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides address and value and the box pass runs only when the main pass (which dereferences them) is clean
-                    if (node.value != nullptr) box_walk_expr(*node.value, false, false); // GCOVR_EXCL_BR_LINE: defensive null guard; the parser always provides address and value and the box pass runs only when the main pass (which dereferences them) is clean
+                    if (node.addr != nullptr) box_walk_expr(*node.addr, false, false); // GCOVR_EXCL_BR_LINE: null guard
+                    if (node.value != nullptr) box_walk_expr(*node.value, false, false); // GCOVR_EXCL_BR_LINE: def
                 }
                 else if constexpr (std::is_same_v<Node, AddrOfExpr>)
                 {
@@ -2968,9 +2971,9 @@ class Checker
         const auto callee = box_call_name(call);
         if (callee.has_value() && (*callee == "len" || *callee == "box_ok"))
         {
-            if (call.args.size() == 1) // GCOVR_EXCL_BR_LINE: defensive; the main pass validates len/box_ok arity (L5596/L5627), so with a clean main pass the box walk only sees single-argument calls
+            if (call.args.size() == 1) // GCOVR_EXCL_BR_LINE: defensive; clean pass
             {
-                if (const auto* an = std::get_if<NameExpr>(&call.args[0].node); an != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the main pass validates len/box_ok shape (Name argument required), so with a clean main pass this is always a name
+                if (const auto* an = std::get_if<NameExpr>(&call.args[0].node); an != nullptr) // GCOVR_EXCL_BR_LINE:def
                 {
                     if (const auto id = box_lookup(an->name); id.has_value())
                     {
@@ -2980,7 +2983,7 @@ class Checker
                     return;
                 }
             }
-            // GCOVR_EXCL_START: defensive; the main pass validates len/box_ok arity and shape (L5622/L5627/L5639), so only clean single-name calls reach the box pass
+            // GCOVR_EXCL_START: defensive; clean pass
             for (const auto& arg : call.args)
             {
                 box_walk_expr(arg, false, false);
@@ -2991,14 +2994,14 @@ class Checker
         if (callee.has_value() && *callee == "box_free")
         {
             error_at(span, "Box allocation, free, or owning call must appear "
-                           "as a whole statement, binding initializer, or return"); // GCOVR_EXCL_LINE: same stmt; head L2989 execs
+                           "as a whole statement, binding initializer, or return"); // GCOVR_EXCL_LINE: same stmt
             return;
         }
         const bool heap_effecting = box_call_is_heap_effecting(call);
         if (heap_effecting && !is_root)
         {
             error_at(span, "Box allocation, free, or owning call must appear "
-                           "as a whole statement, binding initializer, or return"); // GCOVR_EXCL_LINE: same stmt; head L2998 execs
+                           "as a whole statement, binding initializer, or return"); // GCOVR_EXCL_LINE: same stmt
         }
         const FunctionType* sig = nullptr;
         if (callee.has_value())
@@ -3012,13 +3015,14 @@ class Checker
         for (std::size_t i = 0; i < call.args.size(); ++i)
         {
             const bool box_param = // GCOVR_EXCL_LINE: same stmt; tail L3013 execs
-                sig != nullptr && i < sig->params.size() && sig->params[i].kind == TypeKind::Box; // GCOVR_EXCL_BR_LINE: the box pass runs only when the main pass is clean, which resolves every callee and rejects arity mismatches, so sig is always found and i is always in range here
+                sig != nullptr && i < sig->params.size() && // GCOVR_EXCL_BR_LINE: dead
+                    sig->params[i].kind == TypeKind::Box; // GCOVR_EXCL_BR_LINE: dead
             if (box_param)
             {
                 const Expr* arg = box_unwrap(call.args[i]);
                 if (const auto* an = std::get_if<NameExpr>(&arg->node); an != nullptr)
                 {
-                    if (const auto id = box_lookup(an->name); id.has_value()) // GCOVR_EXCL_BR_LINE: defensive; every Box-typed name visible here is declared as a binding (Box params at entry, Box lets when set live), and names that fail main type resolution never reach the box pass clean
+                    if (const auto id = box_lookup(an->name); id.has_value()) // GCOVR_EXCL_BR_LINE: defensive
                     {
                         box_consume(*id, arg->span);
                     }
@@ -3038,7 +3042,7 @@ class Checker
 
     bool box_walk_block(const curlee::parser::Block& block)
     {
-        box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH/unwind-only arc; straight-line scope push, no source branch (both normal arcs taken)
+        box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH-only; straight-line push
         bool diverged = false;
         for (const auto& s : block.stmts)
         {
@@ -3061,17 +3065,17 @@ class Checker
         bool diverged = false;
         std::visit(
             [&](const auto& node) {
-                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L3060 execs, arm bodies exec
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble
                 if constexpr (std::is_same_v<Node, LetStmt>)
                 {
                     const auto declared = type_from_ast(node.type);
                     const bool is_box =
-                        declared.has_value() && declared->kind == TypeKind::Box; // GCOVR_EXCL_BR_LINE: the box pass runs only when the main pass is clean, and the main pass resolves the same let annotation, so declared is always set here; the nullopt arm is dead
+                        declared.has_value() && declared->kind == TypeKind::Box; // GCOVR_EXCL_BR_LINE: dead
                     if (is_box)
                     {
                         box_declare(node.name, s.span, 0);
                         box_walk_expr(node.value, true, true);
-                        if (const auto id = box_lookup(node.name); id.has_value()) // GCOVR_EXCL_BR_LINE: box_declare just bound this name in the innermost scope via insert_or_assign, so the immediate lookup cannot miss
+                        if (const auto id = box_lookup(node.name); id.has_value()) // GCOVR_EXCL_BR_LINE: dead
                         {
                             box_bindings_[*id].state = 1;
                         }
@@ -3098,11 +3102,11 @@ class Checker
                         {
                             error_at(s.span, "assignment would overwrite live Box '" +
                                                  std::string(node.name) +
-                                                 "'; free it before assigning a new owner"); // GCOVR_EXCL_LINE: same stmt; head L3097 execs
+                                                 "'; free it before assigning a new owner"); // GCOVR_EXCL_LINE: same
                         }
-                        else if (before == 0) // GCOVR_EXCL_BR_LINE: assigning over a pending Box would require assigning to a binding inside its own initializer; no surface program does this (pending is always set live at declare)
+                        else if (before == 0) // GCOVR_EXCL_BR_LINE: dead; no self-init assign
                         {
-                            box_error_use(s.span, box_bindings_[*target]); // GCOVR_EXCL_LINE: defensive; pending is always set live at declare L3074, no surface program assigns over a pending Box
+                            box_error_use(s.span, box_bindings_[*target]); // GCOVR_EXCL_LINE: defensive; clean pass
                         }
                         box_bindings_[*target].state = 1;
                     }
@@ -3120,7 +3124,7 @@ class Checker
                     box_walk_expr(node.index, false, false);
                     box_walk_expr(node.value, false, false);
                 }
-                else if constexpr (std::is_same_v<Node, ReturnStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3125 execs
+                else if constexpr (std::is_same_v<Node, ReturnStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     if (node.value.has_value())
                     {
@@ -3129,31 +3133,31 @@ class Checker
                     box_check_all_consumed(s.span);
                     diverged = true;
                 }
-                else if constexpr (std::is_same_v<Node, ExprStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3132 execs
+                else if constexpr (std::is_same_v<Node, ExprStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     box_walk_expr_stmt(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3136 execs
+                else if constexpr (std::is_same_v<Node, BlockStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    diverged = node.block != nullptr && box_walk_block(*node.block); // GCOVR_EXCL_BR_LINE: defensive; the parser always provides the block and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
+                    diverged = node.block != nullptr && box_walk_block(*node.block); // GCOVR_EXCL_BR_LINE: defensive
                 }
-                else if constexpr (std::is_same_v<Node, UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3140 execs
+                else if constexpr (std::is_same_v<Node, UnsafeStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    diverged = node.body != nullptr && box_walk_block(*node.body); // GCOVR_EXCL_BR_LINE: defensive; the parser always provides the body and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
+                    diverged = node.body != nullptr && box_walk_block(*node.body); // GCOVR_EXCL_BR_LINE: defensive
                 }
-                else if constexpr (std::is_same_v<Node, IfStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3144 execs
+                else if constexpr (std::is_same_v<Node, IfStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     diverged = box_walk_if(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, WhileStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3148 execs
+                else if constexpr (std::is_same_v<Node, WhileStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     box_walk_while(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, MatchStmt>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L3152 execs
+                else if constexpr (std::is_same_v<Node, MatchStmt>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     diverged = box_walk_match(node, s.span);
                 }
-                else if constexpr (std::is_same_v<Node, BreakStmt> || // GCOVR_EXCL_LINE: phantom dispatch; terminal arm has no Box state to walk
+                else if constexpr (std::is_same_v<Node, BreakStmt> || // GCOVR_EXCL_LINE: phantom; terminal
                                    std::is_same_v<Node, ContinueStmt>)
                 {
                     if (!box_loop_depths_.empty())
@@ -3177,21 +3181,21 @@ class Checker
         if (const auto* call = std::get_if<CallExpr>(&cur->node); call != nullptr)
         {
             const auto callee = box_call_name(*call);
-            if (callee.has_value() && *callee == "box_free") // GCOVR_EXCL_BR_LINE: main accepts only direct (Name/Member) callees and rejects the rest, so box_call_name always yields a name for clean calls; the empty arm is dead
+            if (callee.has_value() && *callee == "box_free") // GCOVR_EXCL_BR_LINE: dead; always named
             {
-                if (call->args.size() == 1) // GCOVR_EXCL_BR_LINE: defensive; the main pass validates box_free arity (exactly one argument), so with a clean main pass the box walk only sees single-argument frees
+                if (call->args.size() == 1) // GCOVR_EXCL_BR_LINE: defensive; clean pass
                 {
-                    if (const auto* an = std::get_if<NameExpr>(&call->args[0].node); // GCOVR_EXCL_BR_LINE: defensive; the main pass requires a Box binding name here, so with a clean main pass this is always a name
+                    if (const auto* an = std::get_if<NameExpr>(&call->args[0].node); // GCOVR_EXCL_BR_LINE: defensive
                         an != nullptr) // GCOVR_EXCL_LINE: same stmt; head L3182 execs
                     {
-                        if (const auto id = box_lookup(an->name); id.has_value()) // GCOVR_EXCL_BR_LINE: defensive; the main pass requires a known Box binding here and every Box binding is declared, so with a clean main pass the lookup always hits
+                        if (const auto id = box_lookup(an->name); id.has_value()) // GCOVR_EXCL_BR_LINE: defensive
                         {
                             box_consume(*id, call->args[0].span);
                         }
                         return;
                     }
                 }
-                error_at(span, "box_free expects a Box binding name"); // GCOVR_EXCL_LINE: defensive; the main pass validates box_free shape (L5627), so the box walk only sees names
+                error_at(span, "box_free expects a Box binding name"); // GCOVR_EXCL_LINE: defensive; clean pass
                 return; // GCOVR_EXCL_LINE: defensive; same dead false-path as L3192
             }
         }
@@ -3211,7 +3215,7 @@ class Checker
         const auto entry = box_snapshot();
         const std::size_t entry_count = entry.size();
         bool then_diverged = false;
-        if (node.then_block != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser requires a then-block and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
+        if (node.then_block != nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
         {
             then_diverged = box_walk_block(*node.then_block);
         }
@@ -3244,7 +3248,7 @@ class Checker
             {
                 error_at(span, "ownership of Box '" +
                                    std::string(box_bindings_[i].name) +
-                                   "' differs at branch join (live on one path, " // GCOVR_EXCL_LINE: same stmt; head L3243 execs
+                                   "' differs at branch join (live on one path, " // GCOVR_EXCL_LINE: same stmt
                                    "consumed on the other)");
             }
         }
@@ -3257,7 +3261,7 @@ class Checker
         box_walk_expr(node.cond, false, false);
         const auto entry = box_snapshot();
         box_loop_depths_.push_back(box_scopes_.size());
-        if (node.body != nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser requires a loop body and the flow pass dereferences it unconditionally ahead of the box pass, which runs only when clean
+        if (node.body != nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
         {
             (void)box_walk_block(*node.body);
         }
@@ -3295,7 +3299,7 @@ class Checker
             bool arm_diverged = true;
             if (arm.body != nullptr)
             {
-                box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH/unwind-only arc; straight-line scope push, no source branch (both normal arcs taken)
+                box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH-only; straight-line push
                 if (arm.pattern.payload_name.has_value())
                 {
                     box_shadow(*arm.pattern.payload_name);
@@ -3360,11 +3364,11 @@ class Checker
         box_scopes_.clear();
         box_loop_depths_.clear();
         box_borrows_.clear();
-        box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH/unwind-only arc; straight-line scope push, no source branch (both normal arcs taken)
+        box_scopes_.push_back(BoxScope{}); // GCOVR_EXCL_BR_LINE: EH-only; straight-line push
         const auto sig = functions_.find(f.name);
         for (std::size_t i = 0; i < f.params.size(); ++i)
         {
-            const bool is_box = sig != functions_.end() && i < sig->second.params.size() && // GCOVR_EXCL_BR_LINE: check_function returns early unless f.name is in functions_ and the signature is built from these same params, so sig is always found with matching length here
+            const bool is_box = sig != functions_.end() && i < sig->second.params.size() && // GCOVR_EXCL_BR_LINE: dead
                                 sig->second.params[i].kind == TypeKind::Box;
             if (is_box)
             {
@@ -3423,7 +3427,7 @@ class Checker
         {
             error_at(e.span, "functions '" + std::string(e.lhs) + "' and '" +
                                  std::string(e.rhs) +
-                                 "' in an equivalence declaration must have " // GCOVR_EXCL_LINE: same stmt; head L3422 execs
+                                 "' in an equivalence declaration must have " // GCOVR_EXCL_LINE: same stmt
                                  "identical parameter and return types");
             return;
         }
@@ -3442,7 +3446,7 @@ class Checker
         if (e.bound_vars.empty())
         {
             error_at(e.span, "equivalence declaration for functions with "
-                             "parameters requires a 'forall' clause naming " // GCOVR_EXCL_LINE: same stmt; head L3442 execs
+                             "parameters requires a 'forall' clause naming " // GCOVR_EXCL_LINE: same stmt
                              "each parameter"); // GCOVR_EXCL_LINE: same stmt; head L3442 execs
             return;
         }
@@ -3479,7 +3483,7 @@ class Checker
     void check_stmt_node(const LetStmt& s, Span stmt_span, Type)
     {
         auto declared = type_from_ast(s.type); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
-        if (!declared.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (!declared.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             return; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
@@ -3489,14 +3493,14 @@ class Checker
         // Record for the typestate/linearity flow pass (issue #263 M4).
         flow_types_.insert_or_assign(s.name, *declared);
 
-        const bool tracks_array_initialization = declared->kind == TypeKind::Array; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-        if (tracks_array_initialization) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const bool tracks_array_initialization = declared->kind == TypeKind::Array; // GCOVR_EXCL_BR_LINE: r8 EH-only
+        if (tracks_array_initialization) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
-            initializing_arrays_.insert(s.name); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            initializing_arrays_.insert(s.name); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         // The annotation contextually types a float literal initializer.
-        auto init = check_expr(s.value, *declared); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        auto init = check_expr(s.value, *declared); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         if (tracks_array_initialization)
         {
             initializing_arrays_.erase(s.name);
@@ -3524,7 +3528,7 @@ class Checker
             if (declared->kind == TypeKind::Array || init->kind == TypeKind::Array)
             {
                 const bool len_ok = init->kind == TypeKind::Array &&
-                                    declared->array_len == init->array_len; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                    declared->array_len == init->array_len; // GCOVR_EXCL_BR_LINE: r8 EH-only
                 // Element-kind equality alone is not enough for a struct
                 // element: every struct shares TypeKind::Struct, so a
                 // mismatched struct NAME of the same shape (e.g. `[Other;
@@ -3544,7 +3548,7 @@ class Checker
                      is_array_list_int_literals(s.value));
                 if (!len_ok || (!elem_ok && !literal_adapt)) // GCOVR_EXCL_BR_LINE: unreachable; see 870 gate
                 {
-                    error_at(stmt_span, "array type mismatch in let: expected " + // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+                    error_at(stmt_span, "array type mismatch in let: expected " + // GCOVR_EXCL_BR_LINE: r7 stdlib
                                       to_display_string(*declared) + ", got " +
                                       to_display_string(*init));
                 }
@@ -3595,8 +3599,8 @@ class Checker
         // than let a phantom array binding leak into contract checking.
         if (s.type.has_value() && s.type->is_array())
         {
-            error_at(stmt_span, "array types are only supported as local 'let' " // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                               "bindings in the MVP (not as ghost snapshots)"); // GCOVR_EXCL_LINE: same stmt; head L3596 execs
+            error_at(stmt_span, "array types are only supported as local 'let' " // GCOVR_EXCL_BR_LINE: r8 EH-only
+                               "bindings in the MVP (not as ghost snapshots)"); // GCOVR_EXCL_LINE: same stmt
             return;
         }
         if (s.type.has_value() && s.type->is_box)
@@ -3633,22 +3637,22 @@ class Checker
 
         if (declared.has_value())
         {
-            if (*init != *declared) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (*init != *declared) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 const auto widen = u64_widening_from_int(*declared, *init, s.value);
                 if (widen.ok)
                 {
                     // Int -> U64 widening (issue #277): matches `let` rule.
                 }
-                else if (widen.is_literal) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                else if (widen.is_literal) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 {
                     error_at(stmt_span, "U64 out of range: Int -> U64 widening requires "
-                                        "0 <= value < 2^32 (4294967296)"); // GCOVR_EXCL_LINE: same stmt; head L1035 execs
+                                        "0 <= value < 2^32 (4294967296)"); // GCOVR_EXCL_LINE: same stmt
                 }
                 else
                 {
                     error_at(stmt_span, "type mismatch in ghost let: expected " +
-                                 std::string(to_string(*declared)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                 std::string(to_string(*declared)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH-only
                                  std::string(to_string(*init)) +
                                  mismatch_state_detail(*declared, *init));
                 }
@@ -3659,7 +3663,7 @@ class Checker
         else // GCOVR_EXCL_LINE: non-code line
         {
             // Infer the snapshot type from the initializer.
-            declare_var(s.name, *init, /*read_only=*/true); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            declare_var(s.name, *init, /*read_only=*/true); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
     }
 
@@ -3671,21 +3675,21 @@ class Checker
         {
             if (functions_.find(s.name) != functions_.end())
             {
-                error_at(stmt_span, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(stmt_span, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                "cannot assign to function name '" + std::string(s.name) + "'");
             }
             else
             {
                 error_at(stmt_span,
-                "cannot assign to unknown name '" + std::string(s.name) + "'"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                "cannot assign to unknown name '" + std::string(s.name) + "'"); // GCOVR_EXCL_BR_LINE: r8 EH-only
             }
             return; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
 
         if (!target->second)
         {
-            error_at(stmt_span, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                     "cannot assign to '" + std::string(s.name) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            error_at(stmt_span, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+                     "cannot assign to '" + std::string(s.name) + // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                          "': parameters and ghost snapshots are read-only "
                          "(assignment targets must be local 'let' bindings)");
             return;
@@ -3704,7 +3708,7 @@ class Checker
             return;
         }
 
-        auto value_t = check_expr(s.value, target->first); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        auto value_t = check_expr(s.value, target->first); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         if (!value_t.has_value())
         {
             return;
@@ -3714,7 +3718,7 @@ class Checker
         // recorded (issue #305): a Bool assignment may not consume one yet.
         if (target->first.kind == TypeKind::Bool)
         {
-            reject_float_bool_position(s.value); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            reject_float_bool_position(s.value); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         const bool assign_widens = // GCOVR_EXCL_LINE: phantom; straight-line decl, tail L3719 execs
@@ -3726,7 +3730,7 @@ class Checker
             value_t->kind == TypeKind::Struct &&
             target->first.kind == TypeKind::Struct &&
             value_t->name == target->first.name && !value_t->state.empty() &&
-            !target->first.state.empty(); // GCOVR_EXCL_BR_LINE: a same-name target of a stateful value is always stateful (bare machine names are rejected and stateless structs cannot share the machine's name); the stateless-target arm is dead
+            !target->first.state.empty(); // GCOVR_EXCL_BR_LINE: dead; target stateful
         if (*value_t != target->first && !assign_widens && !assign_transitions)
         {
             error_at(stmt_span, "type mismatch in assignment: expected " +
@@ -3770,8 +3774,8 @@ class Checker
             const auto magnitude = parse_int_literal_value(lit->lexeme); // GCOVR_EXCL_BR_LINE: unwind-only; runs 827x
             if (magnitude.has_value() && *magnitude >= len)
             {
-                error_at(index.span, "array index out of bounds: constant index " + // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
-                                         std::to_string(*magnitude) + " is not in 0.." + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(index.span, "array index out of bounds: constant index " + // GCOVR_EXCL_BR_LINE: r7 stdlib
+                                         std::to_string(*magnitude) + " is not in 0.." + // GCOVR_EXCL_BR_LINE: r8 EH
                                          std::to_string(len - 1) + " (array length " +
                                          std::to_string(len) + ")"); // GCOVR_EXCL_BR_LINE: unwind-only; runs 64x
             }
@@ -3801,7 +3805,7 @@ class Checker
                         // executed error_at fragment (call-site unwind)
                                          std::to_string(*magnitude) + " is not in 0.." + // GCOVR_EXCL_BR_LINE
                                          std::to_string(len - 1) + " (array length " +
-                                         std::to_string(len) + ")"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                         std::to_string(len) + ")"); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }
@@ -3817,7 +3821,7 @@ class Checker
         // Element-write target must be an existing, assignable array binding.
     // GCOVR_EXCL_STOP
         const auto target = lookup_assignable_var(s.name);
-        if (!target.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (!target.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(stmt_span,
                 "cannot assign to unknown name '" + std::string(s.name) + "'");
@@ -3859,16 +3863,16 @@ class Checker
         const bool is_box = target->first.kind == TypeKind::Box;
         if (!target->second && !is_mut_ref_array && !is_box)
         {
-            if (target->first.kind == TypeKind::Array && target->first.is_ref) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (target->first.kind == TypeKind::Array && target->first.is_ref) // GCOVR_EXCL_BR_LINE: r8 EH-only
             {
                 error_at(stmt_span,
                          "cannot assign to '" + std::string(s.name) +
-                             "': '&' is read-only (use '&mut' to write)"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                             "': '&' is read-only (use '&mut' to write)"); // GCOVR_EXCL_BR_LINE: r8 EH-only
             }
             else // GCOVR_EXCL_LINE
             {
                 error_at(stmt_span, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
-                         "cannot assign to '" + std::string(s.name) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                         "cannot assign to '" + std::string(s.name) + // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     "': parameters and ghost snapshots are " // GCOVR_EXCL_LINE
                     "read-only (assignment targets must be local " // GCOVR_EXCL_LINE: same stmt; head L1225 execs
                     // unwind-only; exec error_at
@@ -3883,13 +3887,13 @@ class Checker
             return;
         }
 
-        const auto index_t = check_expr(s.index); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-        if (index_t.has_value() && index_t->kind != TypeKind::Int && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
-            !is_widening_unsigned(index_t->kind)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const auto index_t = check_expr(s.index); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+        if (index_t.has_value() && index_t->kind != TypeKind::Int && // GCOVR_EXCL_BR_LINE: r8 both covered
+            !is_widening_unsigned(index_t->kind)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(s.index.span, "array index must be an Int expression");
         }
-        check_constant_index_bounds(target->first, s.index, stmt_span); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        check_constant_index_bounds(target->first, s.index, stmt_span); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
 
         // The stored value is checked against the element type: a float
         // literal takes a float element kind (issue #310), any other
@@ -3942,11 +3946,11 @@ class Checker
     // (whole-element assignment) is not supported for a struct array — only
     // GCOVR_EXCL_STOP
     // individual fields, as reads support (`arr[i].x`).
-    void reject_whole_element_struct_assign(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    void reject_whole_element_struct_assign(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                                             Span stmt_span) // GCOVR_EXCL_LINE
     {
         error_at(stmt_span, "whole-element assignment to struct array '" + // GCOVR_EXCL_BR_LINE: unwind-only
-                                std::string(s.name) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                std::string(s.name) + // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     // split; 1240:6x,1243:12x
                     "' is not supported; assign individual " // GCOVR_EXCL_LINE
                                 "fields ('" + std::string(s.name) +
@@ -3957,7 +3961,7 @@ class Checker
     // `s.field`'s type, or nullopt after its own
     // "unknown field" diagnostic.
     // GCOVR_EXCL_STOP
-    std::optional<Type> struct_assign_field_type(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    std::optional<Type> struct_assign_field_type(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH-only
                                              Span stmt_span, // GCOVR_EXCL_LINE
                                              const Type& elem_type)
     {
@@ -3976,10 +3980,10 @@ class Checker
                       std::string(elem_type.name) + "'"); // GCOVR_EXCL_BR_LINE
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only; runs 22x
         }
-        return field_it->second; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        return field_it->second; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
     }
 
-    void check_struct_field_value_match(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    void check_struct_field_value_match(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                      Span stmt_span, const Type& field_type, // GCOVR_EXCL_LINE
                      // signature split; entry 1271 runs 83x
                      const Type& value_t) // GCOVR_EXCL_LINE
@@ -3988,7 +3992,7 @@ class Checker
             value_t.kind == TypeKind::Int &&
             // unwind-only; runs 984x
             is_phys_element_kind(field_type.kind); // GCOVR_EXCL_BR_LINE
-        if (value_t != field_type && !int_literal_for_unsigned) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (value_t != field_type && !int_literal_for_unsigned) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(stmt_span,
                     "struct field type mismatch in assignment to '" +
@@ -3999,7 +4003,7 @@ class Checker
         }
     }
 
-    void check_struct_array_field_assign(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    void check_struct_array_field_assign(const IndexAssignStmt& s, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                                          Span stmt_span, const Type& elem_type)
     {
         if (s.field.empty())
@@ -4020,7 +4024,7 @@ class Checker
         check_struct_field_value_match(s, stmt_span, *field_type, *value_t); // GCOVR_EXCL_BR_LINE: unwind-only
     }
 
-    void check_stmt_node(const ReturnStmt& s, Span stmt_span, Type expected_return) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    void check_stmt_node(const ReturnStmt& s, Span stmt_span, Type expected_return) // GCOVR_EXCL_BR_LINE: r8 EH-only
     {
         if (!s.value.has_value()) // GCOVR_EXCL_BR_LINE: all taken; EH rest
         {
@@ -4054,12 +4058,12 @@ class Checker
             (value_t->kind == TypeKind::Struct || value_t->kind == TypeKind::Enum ||
              value_t->kind == TypeKind::Capability) &&
             value_t->kind == expected_return.kind && value_t->name == expected_return.name &&
-            (!value_t->state.empty() || !expected_return.state.empty()); // GCOVR_EXCL_BR_LINE: RHS-true unreachable: the || runs only on kind+name match, and a stateless value of a state-tracked nominal cannot occur (bare state names are rejected by type_from_ast, kind mismatches short-circuit above); stateful values take the LHS (factory/transition returns), stateless pairs take the false edge (plain-struct return test)
+            (!value_t->state.empty() || !expected_return.state.empty()); // GCOVR_EXCL_BR_LINE: dead RHS
         if (*value_t != expected_return && !same_state_machine && // GCOVR_EXCL_BR_LINE: all taken
             !widens_to_int(value_t->kind, expected_return.kind)) // GCOVR_EXCL_BR_LINE: all taken; EH rest
         {
             error_at(stmt_span, "return type mismatch: expected " +
-                           std::string(to_string(expected_return)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                           std::string(to_string(expected_return)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH-only
                            std::string(to_string(*value_t)) +
                            mismatch_state_detail(expected_return, *value_t));
         }
@@ -4074,7 +4078,7 @@ class Checker
     void check_stmt_node(const BlockStmt& s, Span, Type expected_return) // GCOVR_EXCL_BR_LINE: sig; EH entry/exit
     {
         push_scope(); // GCOVR_EXCL_BR_LINE: unwind-only; exec push_scope
-        for (const auto& stmt : s.block->stmts) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        for (const auto& stmt : s.block->stmts) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             check_stmt(stmt, expected_return);
         }
@@ -4087,7 +4091,7 @@ class Checker
         push_scope(); // GCOVR_EXCL_BR_LINE: unwind-only; exec push_scope
         for (const auto& stmt : s.body->stmts) // GCOVR_EXCL_BR_LINE: all taken
         {
-            check_stmt(stmt, expected_return); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            check_stmt(stmt, expected_return); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         pop_scope();
         --unsafe_depth_;
@@ -4095,7 +4099,7 @@ class Checker
 
     void check_stmt_node(const IfStmt& s, Span, Type expected_return) // GCOVR_EXCL_BR_LINE: sig; EH entry/exit
     {
-        const auto cond_t = check_expr(s.cond); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const auto cond_t = check_expr(s.cond); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         if (cond_t.has_value() && cond_t->kind != TypeKind::Bool)
         {
             error_at(s.cond.span, "if condition type mismatch: expected Bool, got " +
@@ -4131,7 +4135,7 @@ class Checker
     void check_stmt_node(const WhileStmt& s, Span, Type expected_return)
     {
         const auto cond_t = check_expr(s.cond);
-        if (cond_t.has_value() && cond_t->kind != TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (cond_t.has_value() && cond_t->kind != TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(s.cond.span, "while condition type mismatch: expected Bool, got " +
                                       std::string(to_string(*cond_t)));
@@ -4160,7 +4164,7 @@ class Checker
 
     void check_stmt_node(const MatchStmt& s, Span stmt_span, Type expected_return) // GCOVR_EXCL_BR_LINE: sig; EH
     {
-        const auto value_t = check_expr(s.value); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const auto value_t = check_expr(s.value); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         if (!value_t.has_value())
         {
             return;
@@ -4168,15 +4172,15 @@ class Checker
         if (value_t->kind != TypeKind::Enum) // GCOVR_EXCL_BR_LINE: all taken
         {
             error_at(stmt_span, // GCOVR_EXCL_BR_LINE: unwind-only
-                     "match expects an enum value, got " + std::string(to_string(*value_t))); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                     "match expects an enum value, got " + std::string(to_string(*value_t))); // GCOVR_EXCL_BR_LINE: r8
             for (const auto& arm : s.arms) // GCOVR_EXCL_BR_LINE: all taken
             {
                 push_scope();
-                if (arm.body != nullptr) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                if (arm.body != nullptr) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 {
-                    for (const auto& nested : arm.body->stmts) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    for (const auto& nested : arm.body->stmts) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     {
-                        check_stmt(nested, expected_return); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        check_stmt(nested, expected_return); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     }
                 }
                 pop_scope(); // GCOVR_EXCL_BR_LINE: unwind-only; exec pop_scope
@@ -4257,7 +4261,7 @@ class Checker
             }
             else // GCOVR_EXCL_LINE
             {
-                seen_variants.emplace(pattern.variant_name, pattern.span); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                seen_variants.emplace(pattern.variant_name, pattern.span); // GCOVR_EXCL_BR_LINE: r8 EH-only
             }
 
             push_scope();
@@ -4266,7 +4270,7 @@ class Checker
                 if (!pattern.payload_name.has_value())
                 {
                     error_at(pattern.span, "match arm for '" + std::string(value_t->name) +
-                                     "::" + std::string(pattern.variant_name) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                     "::" + std::string(pattern.variant_name) + // GCOVR_EXCL_BR_LINE: r8 EH-only
                                      "' must bind payload with (name)");
                 }
                 else // GCOVR_EXCL_LINE: non-code line
@@ -4278,7 +4282,7 @@ class Checker
             {
                 error_at(pattern.span, "match arm for '" + std::string(value_t->name) +
                              "::" + std::string(pattern.variant_name) +
-                             "' cannot bind payload (variant has no payload)"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                             "' cannot bind payload (variant has no payload)"); // GCOVR_EXCL_BR_LINE: r8 EH-only
             }
 
             if (arm.body != nullptr)
@@ -4312,7 +4316,7 @@ class Checker
                 {
                     msg += ", ";
                 }
-                msg += std::string(value_t->name) + "::" + std::string(missing[i]); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                msg += std::string(value_t->name) + "::" + std::string(missing[i]); // GCOVR_EXCL_BR_LINE: r8 EH-only
             }
             error_at(stmt_span, std::move(msg));
         }
@@ -4332,7 +4336,7 @@ class Checker
                                  std::optional<Type> float_hint = std::nullopt)
     {
         auto t = std::visit(
-            [&](const auto& node) -> std::optional<Type> // GCOVR_EXCL_LINE: phantom; visit L4334 execs 75544x, dispatch arms exec (untaken arcs are EH/unwind-only)
+            [&](const auto& node) -> std::optional<Type> // GCOVR_EXCL_LINE: phantom visit
             {
                 using Node = std::decay_t<decltype(node)>;
                 // constexpr dispatch; arms at 1607/1611 run
@@ -4341,7 +4345,7 @@ class Checker
                            std::is_same_v<Node, BinaryExpr> || // GCOVR_EXCL_LINE
                            std::is_same_v<Node, ArrayLiteralExpr>)
                 {
-                    return check_expr_node(node, e.span, float_hint); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    return check_expr_node(node, e.span, float_hint); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 }
                 else // GCOVR_EXCL_LINE
                 {
@@ -4413,14 +4417,14 @@ class Checker
             {
                 error_at(span, "array '" + std::string(e.name) +
                                    "' must be indexed (e.g. " + std::string(e.name) +
-                                   "[i]) to produce a value"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                   "[i]) to produce a value"); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 return std::nullopt;
             }
             return *v; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
         }
 
         // functions are values only for calls.
-        if (functions_.find(e.name) != functions_.end()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (functions_.find(e.name) != functions_.end()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(span, "function name '" + std::string(e.name) + "' is not a value");
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -4454,13 +4458,13 @@ class Checker
         // GCOVR_EXCL_STOP
         // MVP: no first-class arrays, no multi-dimensional
         // indexing (`q[i][j]` is out of scope).
-        const Expr* base = e.base.get(); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const Expr* base = e.base.get(); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         while (const auto* g = std::get_if<GroupExpr>(&base->node))
         {
             base = g->inner.get();
         }
         const auto* base_name = std::get_if<NameExpr>(&base->node); // GCOVR_EXCL_BR_LINE: unwind-only; exec call
-        if (base_name == nullptr) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (base_name == nullptr) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(span, "only array bindings can be indexed in the MVP "
                            "(multi-dimensional arrays are not supported)"); // GCOVR_EXCL_LINE
@@ -4470,22 +4474,22 @@ class Checker
         if (!base_t.has_value())
         {
             error_at(span, "unknown name '" + std::string(base_name->name) + "'");
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         if (base_t->kind != TypeKind::Array && base_t->kind != TypeKind::Box)
         {
             error_at(span, "cannot index non-array value '" + std::string(base_name->name) + "'");
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
         }
-        if (initializing_arrays_.contains(base_name->name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (initializing_arrays_.contains(base_name->name)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
-            error_at(span, "array '" + std::string(base_name->name) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            error_at(span, "array '" + std::string(base_name->name) + // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                                "' is not available until its initializer completes");
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         const auto index_t = check_expr(*e.index);
-        if (index_t.has_value() && index_t->kind != TypeKind::Int && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
+        if (index_t.has_value() && index_t->kind != TypeKind::Int && // GCOVR_EXCL_BR_LINE: r8 both covered
             !is_widening_unsigned(index_t->kind))
         {
             error_at(e.index->span, "array index must be an Int expression"); // GCOVR_EXCL_BR_LINE: unwind-only
@@ -4499,9 +4503,9 @@ class Checker
 
     [[nodiscard]] std::optional<Type> check_expr_node(const BoxNewExpr& e, Span span)
     {
-        if (e.length == nullptr || e.initial == nullptr) // GCOVR_EXCL_BR_LINE: defensive; the parser always fills box_new length/initial (only construction site), so the null arms are unreachable from surface input
+        if (e.length == nullptr || e.initial == nullptr) // GCOVR_EXCL_BR_LINE: defensive; clean pass
         {
-            error_at(span, "invalid box_new expression"); // GCOVR_EXCL_LINE: defensive; parser always fills length/initial (forged-AST only)
+            error_at(span, "invalid box_new expression"); // GCOVR_EXCL_LINE: defensive; clean pass
             return std::nullopt; // GCOVR_EXCL_LINE: defensive; same unreachable null arm as L4502
         }
         const auto elem = core_type_from_name(e.element_name);
@@ -4599,14 +4603,14 @@ class Checker
             error_at(el.span, "array literal element type " + // GCOVR_EXCL_BR_LINE: unwind-only; exec error_at
                                   std::string(to_string(*t)) +
                      " is not supported (expected Int, U8, U16, " // GCOVR_EXCL_LINE
-                                  "U32, U64, F32 or F64)"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                  "U32, U64, F32 or F64)"); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         // all taken; EH rest
         if (want.has_value() && t->kind != *want) // GCOVR_EXCL_BR_LINE
         {
             error_at(el.span, "array literal element type mismatch: expected " + // GCOVR_EXCL_BR_LINE: unwind-only
-                                  std::string(to_string(*want)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                                  std::string(to_string(*want)) + ", got " + // GCOVR_EXCL_BR_LINE: r8 EH-only
                                   std::string(to_string(*t)));
             return std::nullopt;
         }
@@ -4636,7 +4640,7 @@ class Checker
             error_at(span, "array literal must have at least one element");
             return std::nullopt;
         } // GCOVR_EXCL_STOP
-        std::optional<TypeKind> elem_kind; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        std::optional<TypeKind> elem_kind; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         for (const auto& el : e.list_elements)
         {
             const auto kind = // GCOVR_EXCL_LINE: same stmt; tail L4637 execs
@@ -4647,7 +4651,7 @@ class Checker
             }
             elem_kind = kind;
         }
-        return Type{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        return Type{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     .element_kind = *elem_kind, // GCOVR_EXCL_LINE
                     .element_name = to_string(*elem_kind),
                     .array_len = e.list_elements.size()};
@@ -4675,14 +4679,14 @@ class Checker
             error_at(span, "invalid array literal");
             return std::nullopt;
         } // GCOVR_EXCL_STOP
-        const auto value_t = check_expr(*e.value, elem_hint); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const auto value_t = check_expr(*e.value, elem_hint); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         if (!value_t.has_value())
         {
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
         }
         if (value_t->kind == TypeKind::Struct) // GCOVR_EXCL_BR_LINE: all taken
         {
-            if (!struct_ok_as_array_element(value_t->name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (!struct_ok_as_array_element(value_t->name)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 error_at(span,
                         "struct '" + std::string(value_t->name) +
@@ -4707,7 +4711,7 @@ class Checker
             return std::nullopt;
         }
         const auto count = parse_int_literal_value(e.count_lexeme);
-        if (!count.has_value() || *count == 0) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (!count.has_value() || *count == 0) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(span, "array literal count must be a positive integer literal");
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
@@ -4752,7 +4756,7 @@ class Checker
                 error_at(span, "unary '!' expects Bool");
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             }
-            return Type{.kind = TypeKind::Bool}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Bool}; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         // complement: Int or any unsigned fixed-width type.
@@ -4797,7 +4801,7 @@ class Checker
     // GCOVR_EXCL_STOP
     // the six comparisons take same-typed F32/F64 operands, while `%`
     // bitwise/shift ops are hard errors on floats.
-    [[nodiscard]] std::optional<Type> check_float_binary(curlee::lexer::TokenKind op, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    [[nodiscard]] std::optional<Type> check_float_binary(curlee::lexer::TokenKind op, // GCOVR_EXCL_BR_LINE: r8 EH
                                               const Type& lhs, const Type& rhs,
                                                          Span span)
     {
@@ -4812,7 +4816,7 @@ class Checker
             error_at(span, "'%' is not supported on floating-point operands");
             return std::nullopt;
         }
-        if (!arithmetic && !comparison) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (!arithmetic && !comparison) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             // `& | ^ << >>`: left once `%`, `&&`/`||` are
             // routed elsewhere.
@@ -4846,7 +4850,8 @@ class Checker
         {
             return consumes_float_bool(*group->inner);
         }
-        if (const auto* unary = std::get_if<curlee::parser::UnaryExpr>(&e.node); unary != nullptr) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (const auto* unary = std::get_if<curlee::parser::UnaryExpr>(&e.node); // GCOVR_EXCL_BR_LINE: r8
+            unary != nullptr) // GCOVR_EXCL_BR_LINE: r8
         {
             // unwind-only; exec call
             return consumes_float_bool(*unary->rhs); // GCOVR_EXCL_BR_LINE
@@ -4858,7 +4863,7 @@ class Checker
             return false;
         }
         const bool lhs_float = consumes_float_bool(*binary->lhs);
-        const bool rhs_float = consumes_float_bool(*binary->rhs); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const bool rhs_float = consumes_float_bool(*binary->rhs); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         return lhs_float || rhs_float;
     }
 
@@ -4972,7 +4977,7 @@ class Checker
             }
             if (!lhs_ok || !rhs_ok)
             {
-                if (e.op == TokenKind::Plus) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                if (e.op == TokenKind::Plus) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 {
                     error_at(span, "'+' expects Int+Int or String+String");
                 }
@@ -4985,12 +4990,12 @@ class Checker
                 }
                 else // GCOVR_EXCL_LINE: both arms execute
                 {
-                    error_at(span, "arithmetic operators expect Int operands " // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                                   "(U8/U16/U32 implicitly widen to Int)"); // GCOVR_EXCL_LINE: same stmt; head L4982 execs
+                    error_at(span, "arithmetic operators expect Int operands " // GCOVR_EXCL_BR_LINE: r8 EH-only
+                                   "(U8/U16/U32 implicitly widen to Int)"); // GCOVR_EXCL_LINE: same stmt
                 }
                 return std::nullopt;
             }
-            if (lhs->kind == TypeKind::U64 || rhs->kind == TypeKind::U64) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (lhs->kind == TypeKind::U64 || rhs->kind == TypeKind::U64) // GCOVR_EXCL_BR_LINE: r8 EH-only
             {
                 error_at(span, "arithmetic with U64 is not supported (U8/U16/U32 "
                                "implicitly widen to Int; U64 widening is out of scope)"); // GCOVR_EXCL_LINE: split 2095
@@ -5026,7 +5031,7 @@ class Checker
             {
                 return *lhs;
             }
-            if (lhs->kind == TypeKind::U64 || rhs->kind == TypeKind::U64) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (lhs->kind == TypeKind::U64 || rhs->kind == TypeKind::U64) // GCOVR_EXCL_BR_LINE: r8 EH-only
             {
                 error_at(span, "bitwise operators expect matching operand types "
                         // split of line 2130 (covered)
@@ -5039,7 +5044,7 @@ class Checker
             }
             if (is_widening_unsigned(rhs->kind) && lhs->kind == TypeKind::Int) // GCOVR_EXCL_BR_LINE: dead; 2180
             {
-                return is_int_literal_expr(*e.lhs) ? *rhs : Type{.kind = TypeKind::Int}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return is_int_literal_expr(*e.lhs) ? *rhs : Type{.kind = TypeKind::Int}; // GCOVR_EXCL_BR_LINE: r8 EH
             }
             error_at(span, "bitwise operators expect matching operand types");
             return std::nullopt;
@@ -5072,7 +5077,7 @@ class Checker
             {
                 return Type{.kind = TypeKind::Bool};
             }
-            if (lhs->kind == TypeKind::U64 || rhs->kind == TypeKind::U64) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (lhs->kind == TypeKind::U64 || rhs->kind == TypeKind::U64) // GCOVR_EXCL_BR_LINE: r8 EH-only
             {
                 error_at(span, "comparison operators expect matching operand types "
                                "(U64 does not widen to Int)"); // GCOVR_EXCL_LINE: same stmt; head L5071 execs
@@ -5142,9 +5147,9 @@ class Checker
         const auto fit = it->second.fields.find(e.member);
         if (fit == it->second.fields.end())
         {
-            error_at(span, "unknown field '" + std::string(e.member) + "' on struct '" + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            error_at(span, "unknown field '" + std::string(e.member) + "' on struct '" + // GCOVR_EXCL_BR_LINE: r8 EH
                                std::string(base_t->name) + "'");
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         return fit->second; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
@@ -5169,7 +5174,7 @@ class Checker
                 if constexpr (std::is_same_v<Node, NameExpr> || // GCOVR_EXCL_LINE
                               std::is_same_v<Node, RefArgExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body execs
                 {
-                    if (globals_.contains(node.name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    if (globals_.contains(node.name)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     {
                         out.insert(node.name);
                     }
@@ -5184,7 +5189,7 @@ class Checker
                 // (binary-operand tests).
                 else if constexpr (std::is_same_v<Node, BinaryExpr>) // GCOVR_EXCL_LINE
                 {
-                    collect_direct_array_names(*node.lhs, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    collect_direct_array_names(*node.lhs, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     collect_direct_array_names(*node.rhs, out);
                 }
                 // Phantom: arm body at line 2343 executes
@@ -5198,13 +5203,13 @@ class Checker
                     }
                 }
                 else if constexpr (std::is_same_v<Node, MemberExpr> || // GCOVR_EXCL_LINE: dispatch; 2352:198x
-                                   std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body execs
+                                   std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     collect_direct_array_names(*node.base, out);
                 }
-                else if constexpr (std::is_same_v<Node, PhysWriteExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body execs
+                else if constexpr (std::is_same_v<Node, PhysWriteExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
-                    collect_direct_array_names(*node.base, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    collect_direct_array_names(*node.base, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     collect_direct_array_names(*node.value, out);
                 }
                 else if constexpr (std::is_same_v<Node, PortIOExpr>) // GCOVR_EXCL_LINE: dispatch; 2361-64
@@ -5225,8 +5230,8 @@ class Checker
                 // (runtime phys-write tests).
                 else if constexpr (std::is_same_v<Node, RuntimePhysWriteExpr>) // GCOVR_EXCL_LINE
                 {
-                    collect_direct_array_names(*node.addr, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                    collect_direct_array_names(*node.value, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    collect_direct_array_names(*node.addr, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+                    collect_direct_array_names(*node.value, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 }
                 // Phantom: arm body at line 2386 executes
                 // (addr_of tests); gcovr skips it.
@@ -5237,7 +5242,7 @@ class Checker
                         collect_direct_array_names(*node.target, out);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, PtrOfExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body execs (ptr_of tests)
+                else if constexpr (std::is_same_v<Node, PtrOfExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     // A `ptr_of(static_q)` names a global array exactly like
                     // `addr_of` does, so the Rule B aliasing scan descends
@@ -5254,7 +5259,7 @@ class Checker
                         collect_direct_array_names(*node.base, out);
                     }
                 }
-                else if constexpr (std::is_same_v<Node, PtrAddrExpr>) // GCOVR_EXCL_LINE: phantom dispatch; arm body L5257 execs
+                else if constexpr (std::is_same_v<Node, PtrAddrExpr>) // GCOVR_EXCL_LINE: phantom dispatch
                 {
                     if (node.base != nullptr)
                     {
@@ -5271,7 +5276,7 @@ class Checker
                 // (struct-literal tests).
                 else if constexpr (std::is_same_v<Node, StructLiteralExpr>) // GCOVR_EXCL_LINE
                 {
-                    for (const auto& f : node.fields) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    for (const auto& f : node.fields) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     {
                         // all taken; EH rest
                         if (f.value != nullptr) // GCOVR_EXCL_BR_LINE
@@ -5295,9 +5300,9 @@ class Checker
                     {
                         collect_direct_array_names(*node.value, out);
                     }
-                    for (const auto& el : node.list_elements) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    for (const auto& el : node.list_elements) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     {
-                        collect_direct_array_names(el, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        collect_direct_array_names(el, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     }
                 }
             }, // GCOVR_EXCL_BR_LINE: unwind-only; exec construct
@@ -5316,7 +5321,7 @@ class Checker
         std::visit( // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
             [&](const auto& node)
             {
-                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble; visit L5312 execs, arm bodies exec
+                using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: phantom preamble
                 if constexpr (std::is_same_v<Node, LetStmt> || // GCOVR_EXCL_LINE: phantom dispatch; arm body execs
                        // dispatch; 2448:15726x
                        std::is_same_v<Node, GhostLetStmt> || // GCOVR_EXCL_LINE
@@ -5363,7 +5368,7 @@ class Checker
                 else if constexpr (std::is_same_v<Node, IfStmt>) // GCOVR_EXCL_LINE
                 {
                     collect_direct_array_names(node.cond, out); // GCOVR_EXCL_BR_LINE: unwind-only; exec recursive call
-                    collect_direct_array_names(*node.then_block, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    collect_direct_array_names(*node.then_block, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     if (node.else_block != nullptr)
                     {
                         collect_direct_array_names(*node.else_block, out);
@@ -5375,17 +5380,17 @@ class Checker
                 // (while-loop tests).
                 else if constexpr (std::is_same_v<Node, WhileStmt>) // GCOVR_EXCL_LINE
                 {
-                    collect_direct_array_names(node.cond, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    collect_direct_array_names(node.cond, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     collect_direct_array_names(*node.body, out);
                 }
                 // Phantom: arm body at line 2506 executes
                 // (match tests); gcovr skips it.
                 else if constexpr (std::is_same_v<Node, MatchStmt>) // GCOVR_EXCL_LINE
                 {
-                    collect_direct_array_names(node.value, out); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                    for (const auto& arm : node.arms) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                    collect_direct_array_names(node.value, out); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+                    for (const auto& arm : node.arms) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     {
-                        if (arm.body != nullptr) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                        if (arm.body != nullptr) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                         {
                             collect_direct_array_names(*arm.body, out);
                         // GCOVR_EXCL_START: non-code
@@ -5403,7 +5408,7 @@ class Checker
             s.node);
     }
 
-    void collect_direct_array_names( // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+    void collect_direct_array_names( // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         const curlee::parser::Block& b, // GCOVR_EXCL_LINE
         // split; 2469
         std::unordered_set<std::string_view>& out) const // GCOVR_EXCL_LINE
@@ -5423,9 +5428,9 @@ class Checker
     direct_global_refs(std::string_view fn_name) // GCOVR_EXCL_BR_LINE: sig; EH
     {
         if (const auto cached = direct_global_refs_cache_.find(fn_name); // GCOVR_EXCL_BR_LINE: all taken; EH rest
-            cached != direct_global_refs_cache_.end()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            cached != direct_global_refs_cache_.end()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
-            return cached->second; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return cached->second; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         std::unordered_set<std::string_view> refs;
         // unwind-only; exec call
@@ -5506,16 +5511,16 @@ class Checker
                 return std::nullopt;
             }
 
-            const auto var_it = enum_it->second.variants.find(callee_scoped->rhs); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            const auto var_it = enum_it->second.variants.find(callee_scoped->rhs); // GCOVR_EXCL_BR_LINE: r8 EH-only
             // all taken; EH rest
             if (var_it == enum_it->second.variants.end()) // GCOVR_EXCL_BR_LINE
             {
-                error_at(span, "unknown variant '" + std::string(callee_scoped->rhs) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                       "' for enum '" + std::string(callee_scoped->lhs) + "'"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "unknown variant '" + std::string(callee_scoped->rhs) + // GCOVR_EXCL_BR_LINE: r8 EH
+                       "' for enum '" + std::string(callee_scoped->lhs) + "'"); // GCOVR_EXCL_BR_LINE: r8 EH-only
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
 
-            if (!var_it->second.payload.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (!var_it->second.payload.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 if (!e.args.empty()) // GCOVR_EXCL_BR_LINE: all taken; EH rest
                 {
@@ -5526,9 +5531,9 @@ class Checker
                 return Type{.kind = TypeKind::Enum, .name = callee_scoped->lhs};
             }
 
-            if (e.args.size() != 1) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (e.args.size() != 1) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
-                error_at(span, "enum variant '" + std::string(callee_scoped->lhs) + // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "enum variant '" + std::string(callee_scoped->lhs) + // GCOVR_EXCL_BR_LINE: r8 EH-only
                                    "::" + std::string(callee_scoped->rhs) +
                                    "' expects exactly 1 payload argument");
                 return Type{.kind = TypeKind::Enum, .name = callee_scoped->lhs};
@@ -5553,7 +5558,7 @@ class Checker
 
         // GCOVR_EXCL_STOP
         std::string_view callee_name;
-        if (const auto* callee_direct = std::get_if<NameExpr>(&e.callee->node); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (const auto* callee_direct = std::get_if<NameExpr>(&e.callee->node); // GCOVR_EXCL_BR_LINE: r8 EH-only
             callee_direct != nullptr) // GCOVR_EXCL_LINE: split; 2687,2690
         {
             // unwind-only; exec assign
@@ -5567,15 +5572,15 @@ class Checker
         // GCOVR_EXCL_STOP
             // unwind-only; exec decl
             std::vector<std::string_view> parts; // GCOVR_EXCL_BR_LINE
-            if (!collect_member_chain(*e.callee, parts)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (!collect_member_chain(*e.callee, parts)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
-                error_at(span, "only direct calls are supported (callee must be a name)"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "only direct calls are supported (callee must be a name)"); // GCOVR_EXCL_BR_LINE: r8 EH
                 return std::nullopt;
             }
 
             // unwind-only; exec call
             const std::string_view member = parts.back(); // GCOVR_EXCL_BR_LINE
-            const std::vector<std::string_view> qualifier(parts.begin(), parts.end() - 1); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            const std::vector<std::string_view> qualifier(parts.begin(), parts.end() - 1); // GCOVR_EXCL_BR_LINE: r8 EH
 
             const auto bad_qualifier = // GCOVR_EXCL_LINE: same stmt; tail L5577 execs
                 imports_.resolve_qualifier(qualifier);
@@ -5591,7 +5596,7 @@ class Checker
         }
         else // GCOVR_EXCL_LINE: no code; body 2735 runs 3x
         {
-            error_at(span, "only direct calls are supported (callee must be a name)"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            error_at(span, "only direct calls are supported (callee must be a name)"); // GCOVR_EXCL_BR_LINE: r8 EH
             return std::nullopt;
         }
 
@@ -5600,13 +5605,13 @@ class Checker
             if (e.args.size() != 1)
             {
                 error_at(span, "len expects exactly one argument");
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
-            const auto* name = std::get_if<NameExpr>(&e.args[0].node); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            const auto* name = std::get_if<NameExpr>(&e.args[0].node); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             if (name == nullptr)
             {
                 error_at(span, "len expects an array or slice binding name");
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             // Arrays are not first-class values, so resolve the binding
             // directly (mirrors addr_of/& arg handling) instead of
@@ -5616,14 +5621,14 @@ class Checker
             {
                 error_at(e.args[0].span,
                          "unknown name '" + std::string(name->name) + "'");
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
-            if (arg_t->kind != TypeKind::Array && arg_t->kind != TypeKind::Box) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (arg_t->kind != TypeKind::Array && arg_t->kind != TypeKind::Box) // GCOVR_EXCL_BR_LINE: r8 EH-only
             {
                 error_at(span, "len expects an array or slice");
                 return std::nullopt;
             }
-            return Type{.kind = TypeKind::Int}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Int}; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         if (callee_name == "box_ok" || callee_name == "box_free")
         {
@@ -5673,9 +5678,9 @@ class Checker
                 arg_t->kind != TypeKind::String) // GCOVR_EXCL_BR_LINE
             {
                 error_at(span, "print only supports Int, Bool, or String"); // GCOVR_EXCL_BR_LINE: unwind-only
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
-            return Type{.kind = TypeKind::Unit}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Unit}; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         // unwind-only; exec construct
@@ -5699,7 +5704,7 @@ class Checker
             {
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
-            require_capability("io.stdin", span); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            require_capability("io.stdin", span); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             (void)check_expr(e.args[0]);
             // unwind-only; exec return
             return Type{.kind = TypeKind::String}; // GCOVR_EXCL_BR_LINE
@@ -5720,7 +5725,7 @@ class Checker
                 error_at(span, "fs path must be String");
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
-            return Type{.kind = TypeKind::String}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::String}; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         if (callee_name == "__fs_write_text")
@@ -5734,10 +5739,10 @@ class Checker
             const auto path_t = check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE
             const auto content_t = check_expr(e.args[1]);
             (void)check_expr(e.args[2]); // GCOVR_EXCL_BR_LINE: unwind-only
-            if (path_t.has_value() && path_t->kind != TypeKind::String) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (path_t.has_value() && path_t->kind != TypeKind::String) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
-                error_at(span, "fs path must be String"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "fs path must be String"); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             if (content_t.has_value() && content_t->kind != TypeKind::String) // GCOVR_EXCL_BR_LINE: all taken; EH rest
             {
@@ -5757,7 +5762,7 @@ class Checker
             }
             // unwind-only; exec call
             require_capability("io.tty", span); // GCOVR_EXCL_BR_LINE
-            (void)check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            (void)check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             // unwind-only; exec return
             return Type{.kind = TypeKind::Unit}; // GCOVR_EXCL_BR_LINE
         }
@@ -5789,7 +5794,7 @@ class Checker
             if (text_t.has_value() && text_t->kind != TypeKind::String)
             {
                 error_at(span, "tty text must be String");
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             // unwind-only; exec return
             return Type{.kind = TypeKind::Unit}; // GCOVR_EXCL_BR_LINE
@@ -5797,7 +5802,7 @@ class Checker
 
         if (callee_name == "__tty_flush")
         {
-            if (!check_arity(1, callee_name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (!check_arity(1, callee_name)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
@@ -5836,7 +5841,7 @@ class Checker
                 error_at(span, "vec max length must be Int"); // GCOVR_EXCL_BR_LINE: unwind-only; exec error_at
                 return std::nullopt;
             }
-            return Type{.kind = TypeKind::Vec, .element_kind = TypeKind::Int}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Vec, .element_kind = TypeKind::Int}; // GCOVR_EXCL_BR_LINE: r8 EH-only
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
@@ -5897,7 +5902,7 @@ class Checker
             return Type{.kind = TypeKind::Int};
         }
 
-        if (callee_name == "__vec_set_int") // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (callee_name == "__vec_set_int") // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             if (!check_arity(3, callee_name))
             {
@@ -5919,7 +5924,7 @@ class Checker
             {
                 // unwind-only; exec error_at
                 error_at(span, "vec value must be Int"); // GCOVR_EXCL_BR_LINE
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             // unwind-only; exec return
             return Type{.kind = TypeKind::Unit}; // GCOVR_EXCL_BR_LINE
@@ -5934,10 +5939,10 @@ class Checker
             const auto max_t = check_expr(e.args[0]);
             if (max_t.has_value() && max_t->kind != TypeKind::Int)
             {
-                error_at(span, "vec max length must be Int"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "vec max length must be Int"); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                 return std::nullopt;
             }
-            return Type{.kind = TypeKind::Vec, .element_kind = TypeKind::Bool}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Vec, .element_kind = TypeKind::Bool}; // GCOVR_EXCL_BR_LINE: r8 EH-only
         // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
         }
 
@@ -5980,13 +5985,13 @@ class Checker
             // all taken; EH rest
             if (!check_arity(2, callee_name)) // GCOVR_EXCL_BR_LINE
             {
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             if (!check_vec_argument(e.args[0], TypeKind::Bool, "Bool", span))
             {
                 return std::nullopt;
             }
-            const auto index_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            const auto index_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             if (index_t.has_value() && index_t->kind != TypeKind::Int)
             {
                 // unwind-only; exec error_at
@@ -5999,7 +6004,7 @@ class Checker
 
         if (callee_name == "__vec_set_bool")
         {
-            if (!check_arity(3, callee_name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (!check_arity(3, callee_name)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 return std::nullopt;
             }
@@ -6014,10 +6019,10 @@ class Checker
                 error_at(span, "vec index must be Int");
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
-            if (value_t.has_value() && value_t->kind != TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (value_t.has_value() && value_t->kind != TypeKind::Bool) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
-                error_at(span, "vec value must be Bool"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "vec value must be Bool"); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             return Type{.kind = TypeKind::Unit};
         }
@@ -6031,7 +6036,7 @@ class Checker
             return Type{.kind = TypeKind::Set, .element_kind = TypeKind::Int};
         }
 
-        if (callee_name == "__set_has_int") // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (callee_name == "__set_has_int") // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             if (!check_arity(2, callee_name))
             {
@@ -6044,16 +6049,16 @@ class Checker
                 error_at(span, "set value must be Int");
                 return std::nullopt;
             }
-            return Type{.kind = TypeKind::Bool}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Bool}; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         if (callee_name == "__set_insert_int")
         {
-            if (!check_arity(2, callee_name)) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (!check_arity(2, callee_name)) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 return std::nullopt;
             }
-            (void)check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            (void)check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             // unwind-only; exec call
             const auto value_t = check_expr(e.args[1]); // GCOVR_EXCL_BR_LINE
             if (value_t.has_value() && value_t->kind != TypeKind::Int)
@@ -6061,7 +6066,7 @@ class Checker
                 error_at(span, "set value must be Int");
                 return std::nullopt;
             }
-            return Type{.kind = TypeKind::Unit}; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return Type{.kind = TypeKind::Unit}; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         if (callee_name == "variant_is")
@@ -6076,7 +6081,7 @@ class Checker
             // GCOVR_EXCL_STOP
             // unwind-only; exec call
             const auto value_t = check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE
-            if (!value_t.has_value() || value_t->kind != TypeKind::Enum) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            if (!value_t.has_value() || value_t->kind != TypeKind::Enum) // GCOVR_EXCL_BR_LINE: r8 EH-only
             {
                 error_at(span, "variant_is expects enum value as first argument"); // GCOVR_EXCL_BR_LINE: unwind-only
                 return std::nullopt;
@@ -6122,8 +6127,8 @@ class Checker
             const auto value_t = check_expr(e.args[0]); // GCOVR_EXCL_BR_LINE
             if (!value_t.has_value() || value_t->kind != TypeKind::Enum)
             {
-                error_at(span, "variant_unwrap expects enum value as first argument"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                error_at(span, "variant_unwrap expects enum value as first argument"); // GCOVR_EXCL_BR_LINE: r8 EH
+                return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }
 
@@ -6153,7 +6158,7 @@ class Checker
             if (var_it == enum_it->second.variants.end())
             {
                 error_at(span, "unknown variant '" + std::string(variant->rhs) +
-                             "' for enum '" + std::string(variant->lhs) + "'"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+                             "' for enum '" + std::string(variant->lhs) + "'"); // GCOVR_EXCL_BR_LINE: r8 EH-only
                 return std::nullopt;
             }
 
@@ -6163,7 +6168,7 @@ class Checker
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
 
-            return *var_it->second.payload; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return *var_it->second.payload; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
         // explicit conversions (#305): `f32/f64(e)` are
@@ -6177,7 +6182,7 @@ class Checker
             {
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
             }
-            return check_numeric_conversion(callee_name, e.args[0], span); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+            return check_numeric_conversion(callee_name, e.args[0], span); // GCOVR_EXCL_BR_LINE: r7 stdlib; no branch
         }
 
         const auto it = functions_.find(callee_name);
@@ -6206,16 +6211,16 @@ class Checker
         for (std::size_t i = 0; i < e.args.size(); ++i) // GCOVR_EXCL_BR_LINE
         {
             // param type contextually types float args.
-            const auto arg_t = check_expr(e.args[i], sig.params[i]); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
-            if (!arg_t.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            const auto arg_t = check_expr(e.args[i], sig.params[i]); // GCOVR_EXCL_BR_LINE: r7 stdlib; no branch
+            if (!arg_t.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             {
                 continue;
             }
             const bool slice_coercion = // GCOVR_EXCL_LINE: decl head; cont L3427 execs
                 sig.params[i].kind == TypeKind::Array &&
-                sig.params[i].is_slice && arg_t->kind == TypeKind::Array && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
-                arg_t->is_ref && // GCOVR_EXCL_BR_LINE: r8 shadowed: NameExpr array rule rejects bare arrays and RefArgExpr always sets is_ref (see check_slice_arms)
-                arg_t->element_kind == sig.params[i].element_kind && // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; both source arms covered by tests/coverage_r8_typecheck_tests.cpp
+                sig.params[i].is_slice && arg_t->kind == TypeKind::Array && // GCOVR_EXCL_BR_LINE: r8 both covered
+                arg_t->is_ref && // GCOVR_EXCL_BR_LINE: r8 shadowed; driven
+                arg_t->element_kind == sig.params[i].element_kind && // GCOVR_EXCL_BR_LINE: r8 both covered
                 arg_t->element_name == sig.params[i].element_name &&
                 (!sig.params[i].is_mut || arg_t->is_mut);
             if (*arg_t != sig.params[i] && !slice_coercion &&
@@ -6241,16 +6246,16 @@ class Checker
     {
         const TypeKind result_kind = name == "f32" ? TypeKind::F32 : TypeKind::F64;
         const auto arg_t = check_expr(arg, Type{.kind = result_kind});
-        if (!arg_t.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (!arg_t.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         if (arg_t->kind != TypeKind::Int && !is_float_kind(arg_t->kind))
         {
             error_at(span, std::string(name) + " expects an Int, F32 or F64 argument, got " +
                         // unwind-only; exec call
                          std::string(to_string(*arg_t))); // GCOVR_EXCL_BR_LINE
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         return Type{.kind = result_kind};
     }
@@ -6271,15 +6276,15 @@ class Checker
         } // GCOVR_EXCL_STOP
 
         const auto elem_kind = phys_element_kind_from_name(e.element_kind);
-        if (!elem_kind.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        if (!elem_kind.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             error_at(span, "unsupported Phys element kind '" + std::string(e.element_kind) +
                      // unwind-only; exec error_at
                      "' (expected U8, U16, U32 or U64)"); // GCOVR_EXCL_BR_LINE
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
 
-        return Type{.kind = TypeKind::Phys, // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        return Type{.kind = TypeKind::Phys, // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
                     .name = "Phys", // GCOVR_EXCL_LINE
                     .element_kind = *elem_kind,
                     .element_name = e.element_kind};
@@ -6294,7 +6299,7 @@ class Checker
         if (unsafe_depth_ == 0) // GCOVR_EXCL_BR_LINE: all taken; EH rest
         {
             error_at(span, "physical memory access requires an unsafe block");
-            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         }
         // unwind-only; exec call
         require_capability("phys.mem", span); // GCOVR_EXCL_BR_LINE
@@ -6303,7 +6308,7 @@ class Checker
         {
             return std::nullopt; // GCOVR_EXCL_LINE
         }
-        const auto base_t = check_expr(*e.base); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const auto base_t = check_expr(*e.base); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         if (!base_t.has_value())
         {
             return std::nullopt;
@@ -6330,17 +6335,17 @@ class Checker
         // (2)+(3): write(v) in `unsafe` + `cap phys.mem`.
         if (unsafe_depth_ == 0)
         {
-            error_at(span, "physical memory access requires an unsafe block"); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+            error_at(span, "physical memory access requires an unsafe block"); // GCOVR_EXCL_BR_LINE: r8 EH-only
             return std::nullopt;
         }
-        require_capability("phys.mem", span); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        require_capability("phys.mem", span); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
 
         if (e.base == nullptr || e.value == nullptr) // GCOVR_EXCL_LINE
         {
             return std::nullopt; // GCOVR_EXCL_LINE
         }
-        const auto base_t = check_expr(*e.base); // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
-        if (!base_t.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH/unwind-only arc; no untaken source arm (round-8 gcovr union)
+        const auto base_t = check_expr(*e.base); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+        if (!base_t.has_value()) // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
         {
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only
         }

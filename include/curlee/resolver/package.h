@@ -55,7 +55,7 @@ struct PackageManifest
         }
     }
     // A name must never look like a traversal step.
-    return name != "." && name != ".."; // GCOVR_EXCL_BR_LINE: unreachable: "." and ".." fail the leading-alnum check above, so neither false arm exists; belt-and-braces
+    return name != "." && name != ".."; // GCOVR_EXCL_BR_LINE: unreachable: dots fail alnum check above
 }
 
 /** @brief Validate a package version (strict `MAJOR.MINOR.PATCH`). */

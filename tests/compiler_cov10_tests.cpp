@@ -65,13 +65,22 @@ static void check_functions()
     emit_diag("fn main(x: Int) -> Int { return x; }", "main non-cap param");
     emit_any("fn main(c: cap io.stdout) -> Unit { return; }", "main cap");
     emit_any("fn main(a: cap io.stdout, b: cap std.fs) -> Unit { return; }", "main 2 caps");
-    emit_ok("struct P { x: Int; }\nfn f(p: P) -> Int { return p.x; }\nfn main() -> Int { return f(P { x: 3 }); }", "struct param");
-    emit_ok("enum E { A(Int); B; }\nfn f(e: E) -> Int { return 0; }\nfn main() -> Int { return f(E::A(1)); }", "enum param");
-    emit_ok("fn f(a: U8, b: U16, c: U32, d: U64, e: F32, f: F64, g: Bool) -> Int { return 0; }\nfn main() -> Int { return 0; }", "scalar params");
-    emit_ok("fn f(a: &[Int; 2]) -> Int { return a[0]; }\nfn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&m); }", "ref param");
-    emit_ok("fn f(a: &mut [Int; 2]) -> Int { return a[0]; }\nfn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&mut m); }", "mut ref param");
+    emit_ok("struct P { x: Int; }\nfn f(p: P) -> Int { return p.x; }\nfn main() -> Int { return f(P { x: 3 }); }",
+        "struct param");
+    emit_ok("enum E { A(Int); B; }\nfn f(e: E) -> Int { return 0; }\nfn main() -> Int { return f(E::A(1)); }",
+        "enum param");
+    emit_ok("fn f(a: U8, b: U16, c: U32, d: U64, e: F32, f: F64, g: Bool) -> Int { return 0; }\n"
+        "fn main() -> Int { return 0; }",
+        "scalar params");
+    emit_ok("fn f(a: &[Int; 2]) -> Int { return a[0]; }\n"
+        "fn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&m); }",
+        "ref param");
+    emit_ok("fn f(a: &mut [Int; 2]) -> Int { return a[0]; }\n"
+        "fn main() -> Int { let m: [Int; 2] = [1, 2]; return f(&mut m); }",
+        "mut ref param");
     emit_diag("fn f(a: Foo) -> Int { return 0; }\nfn main() -> Int { return 0; }", "unsupported param");
-    emit_ok("fn f(a: Int, b: Int, c: Int) -> Int { return a + b + c; }\nfn main() -> Int { return f(1, 2, 3); }", "multi param prologue");
+    emit_ok("fn f(a: Int, b: Int, c: Int) -> Int { return a + b + c; }\nfn main() -> Int { return f(1, 2, 3); }",
+        "multi param prologue");
     emit_ok("fn main() -> Int { return 1; }", "plain main");
     emit_ok("fn helper() -> Int { return 7; }\nfn main() -> Int { return helper(); }", "no param fn");
 }
@@ -84,8 +93,12 @@ static void check_arrays_stmts()
     emit_ok("fn main() -> Int { let a: [Int; 2] = [1 + 2, 3 * 4]; return a[0]; }", "list expr elems");
     emit_diag("fn main() -> Int { let a: [Int; 2] = 5; return 0; }", "array scalar init");
     emit_diag("fn main() -> Int { let a: [Int; 0] = [1; 0]; return 0; }", "zero array");
-    emit_ok("struct P { x: Int; y: Int; }\nfn main() -> Int { let a: [P; 2] = [P { x: 1, y: 2 }; 2]; a[0].x = 9; return a[0].x; }", "struct array field assign");
-    emit_ok("struct P { x: Int; }\nfn main() -> Int { let a: [P; 2] = [P { x: 1 }; 2]; a[1] = P { x: 5 }; return a[1].x; }", "struct array elem assign");
+    emit_ok("struct P { x: Int; y: Int; }\n"
+        "fn main() -> Int { let a: [P; 2] = [P { x: 1, y: 2 }; 2]; a[0].x = 9; return a[0].x; }",
+        "struct array field assign");
+    emit_ok("struct P { x: Int; }\n"
+        "fn main() -> Int { let a: [P; 2] = [P { x: 1 }; 2]; a[1] = P { x: 5 }; return a[1].x; }",
+        "struct array elem assign");
     emit_ok("fn main() -> Int { let a: [Int; 2] = [1, 2]; a[0] = 7; return a[0]; }", "index assign");
     emit_ok("static t: [Int; 2] = [1, 2];\nfn main() -> Int { return t[0]; }", "static array");
     emit_ok("fn main() -> Int { let x: Int = 1; let x: Int = 2; return x; }", "shadow let");
@@ -122,7 +135,10 @@ static void check_calls_binary()
     emit_ok("fn main() -> Int { let a: Int = 6; return (a << 2) | (a >> 1) ^ 3 & 5; }", "bitwise");
     emit_ok("fn main() -> Bool { return 1 < 2 && 3 >= 3 || false; }", "logic");
     emit_ok("fn main() -> Int { let a: Int = -5; return -a + ~a; }", "unary");
-    emit_ok("enum M { Some(Int); None; }\nfn main() -> Int { let m: M = M::Some(1); if (variant_is(m, M::Some)) { return variant_unwrap(m, M::Some); } return 0; }", "variant");
+    emit_ok("enum M { Some(Int); None; }\n"
+        "fn main() -> Int { let m: M = M::Some(1); "
+        "if (variant_is(m, M::Some)) { return variant_unwrap(m, M::Some); } return 0; }",
+        "variant");
 }
 
 static void check_retry()
@@ -132,8 +148,11 @@ static void check_retry()
     emit_any("fn main() -> Int { return __set_new_int(); }", "set_new");
     emit_any("fn main() -> Int { return __set_has_int(1, 2); }", "set_has");
     emit_any("fn main() -> Int { return __set_insert_int(1, 2); }", "set_insert");
-    emit_any("enum M { Some(Int); None; }\nfn main() -> Int { let m: M = M::Some(1); return variant_is(m); }", "variant arity");
-    emit_ok("struct P { x: Int; }\nfn main() -> Int { let a: [P; 2] = [P { x: 1 }, P { x: 2 }]; a[0].x = 4; return a[0].x + a[1].x; }", "struct list field assign");
+    emit_any("enum M { Some(Int); None; }\nfn main() -> Int { let m: M = M::Some(1); return variant_is(m); }",
+        "variant arity");
+    emit_ok("struct P { x: Int; }\n"
+        "fn main() -> Int { let a: [P; 2] = [P { x: 1 }, P { x: 2 }]; a[0].x = 4; return a[0].x + a[1].x; }",
+        "struct list field assign");
 }
 
 static void check_box_new_error_arms()

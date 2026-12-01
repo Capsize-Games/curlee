@@ -129,7 +129,7 @@ const StaticNames& StaticEffects::writes_of(std::string_view callee) const
 
 const PhysFrame& StaticEffects::phys_writes_of(std::string_view callee) const
 {
-    static const PhysFrame none; // GCOVR_EXCL_BR_LINE: static-guard duplicate (init taken once, skip taken on the second same-process call; sibling record shows both); mirrors touches_of below
+    static const PhysFrame none; // GCOVR_EXCL_BR_LINE: static-guard duplicate; both taken elsewhere
     const auto it = phys_writes.find(callee);
     return it == phys_writes.end() ? none : it->second;
 }

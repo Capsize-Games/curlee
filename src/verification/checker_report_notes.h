@@ -42,7 +42,7 @@ inline void add_goal_note(curlee::diag::Diagnostic& d,
 {
     curlee::diag::Related note; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
     note.message = "goal: " + pred_to_string(pred); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-    note.span = std::nullopt; // GCOVR_EXCL_BR_LINE: r14b inlined stdlib/z3 artifact; statement driven in coverage_r14b_b, no distinct user arm
+    note.span = std::nullopt; // GCOVR_EXCL_BR_LINE: r14b inlined
     d.notes.push_back(std::move(note));
 }
 
@@ -62,15 +62,15 @@ inline void add_opaque_read_note(curlee::diag::Diagnostic& d, bool is_port,
     curlee::diag::Related note;
     if (is_global)
     {
-        note.message = "module-level mutable state is opaque to the verifier; " // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
+        note.message = "module-level mutable state is opaque to the verifier; " // GCOVR_EXCL_LINE: r13 merge
                        "cannot prove this contract";
     }
     else
     {
-        note.message = is_port ? "port I/O read is opaque; cannot prove this contract" // GCOVR_EXCL_LINE: r13 merge artifact: min-merge across checker.cpp-including TUs; driven via verify API in coverage_r13_bottom_tests and r12 slices
+        note.message = is_port ? "port I/O read is opaque; cannot prove this contract" // GCOVR_EXCL_LINE: r13 merge
                                : "MMIO read is opaque; cannot prove this contract";
     }
-    note.span = std::nullopt; // GCOVR_EXCL_BR_LINE: r14 inlined stdlib/z3 artifact; statement driven in coverage_r14_top, no distinct user arm
+    note.span = std::nullopt; // GCOVR_EXCL_BR_LINE: r14 inlined
     d.notes.push_back(std::move(note)); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
 }
 
@@ -86,14 +86,14 @@ inline std::string opaque_contract_message(std::string_view clause,
                                            bool is_port, bool is_global,
                                            const char* noun = "value")
 {
-    if (is_global) // GCOVR_EXCL_BR_LINE: r14 shadowed arm; reachable arms driven in coverage_r14_top, other arm guarded by parser/typechecker/solver invariant
+    if (is_global) // GCOVR_EXCL_BR_LINE: r14 shadowed
     {
         return "cannot prove " + std::string(clause) + // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                " on module-level mutable state (opaque to the verifier)";
     }
-    return is_port // GCOVR_EXCL_LINE: r9 continuation/statement line; enclosing arm covered or solver-shadowed (see r9 evidence)
-               ? "cannot prove " + std::string(clause) + " on opaque port I/O read " + noun // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
-               : "cannot prove " + std::string(clause) + " on opaque MMIO read " + noun; // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
+    return is_port // GCOVR_EXCL_LINE: r9 shadowed
+               ? "cannot prove " + std::string(clause) + " on opaque port I/O read " + noun // GCOVR_EXCL_BR_LINE: inl
+               : "cannot prove " + std::string(clause) + " on opaque MMIO read " + noun; // GCOVR_EXCL_BR_LINE: inl
 }
 
 // Hard diagnostic for an array name that resolves to no known binding.
@@ -101,7 +101,7 @@ inline curlee::diag::Diagnostic
 unknown_array_error(curlee::source::Span span, std::string_view array_name)
 {
     return curlee::diag::make_error(span,
-                                    "unknown array '" + std::string(array_name) + "'"); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                                    "unknown array '" + std::string(array_name) + "'"); // GCOVR_EXCL_BR_LINE: inlined
 }
 
 // Message half of the strict-overflow diagnostic; the solver
@@ -127,7 +127,7 @@ inline std::string read_out_of_bounds_message(const ArrayRead& read,
     // (quantifier-free linear integer/real arithmetic with arrays),
     // but resource exhaustion still surfaces as
     // with the suffix rather than silently passing.
-    if (res == CheckResult::Unknown) // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+    if (res == CheckResult::Unknown) // GCOVR_EXCL_BR_LINE: r9 shadowed
     {
         message += " (solver returned unknown)";
     }
@@ -141,10 +141,10 @@ read_out_of_bounds_guard_hint(const ArrayRead& read, const ArrayMeta& meta)
 {
     return curlee::diag::Related{
         .message = meta.symbolic_len.has_value() // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            ? "guard the read with `0 <= i && i < len(" + // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
+            ? "guard the read with `0 <= i && i < len(" + // GCOVR_EXCL_BR_LINE: r9 shadowed
                   std::string(read.array) + ")" // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            : "guard the read, e.g. `0 <= i && i < " + // GCOVR_EXCL_BR_LINE: r9 shadowed arm; reachable arm driven in coverage_r9 tests, other arm guarded by parser/typechecker/lexer invariant
-                  std::to_string(meta.len) + " && " + // GCOVR_EXCL_BR_LINE: r9 inlined stdlib/z3/ostream artifact; no distinct user arm
+            : "guard the read, e.g. `0 <= i && i < " + // GCOVR_EXCL_BR_LINE: r9 shadowed
+                  std::to_string(meta.len) + " && " + // GCOVR_EXCL_BR_LINE: r9 inlined
                   std::string(read.array) + "[i] ...`", // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         .span = std::nullopt}; // GCOVR_EXCL_LINE: non-code line
 }

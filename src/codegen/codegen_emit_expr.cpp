@@ -178,7 +178,7 @@ namespace curlee::codegen
             }
             return "(" + lhs + " + " + rhs + ")";
         case TokenKind::Minus:
-            if (ptr_lhs || ptr_rhs) // GCOVR_EXCL_BR_LINE: Int-Ptr minus is rejected by the type checker (check_ptr_binary), so ptr_rhs with !ptr_lhs never reaches emission; the Plus arm drives both || outcomes (k+p, p+k, plain)
+            if (ptr_lhs || ptr_rhs) // GCOVR_EXCL_BR_LINE: Int-Ptr minus rejected upstream; Plus drives both || arms
             {
                 // `p - k` scales like `+`; `p - q` is the element-count
                 // difference (a bare `Int - Ptr` is rejected by the type

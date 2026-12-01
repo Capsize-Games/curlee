@@ -154,7 +154,7 @@ std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view input)
             {
                 continue;
             }
-            const int v = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+            const int v = // GCOVR_EXCL_LINE: execs; continuations counted elsewhere
                 decode_base64_char(static_cast<unsigned char>(input[i]));
             if (v == -1)
             {
@@ -196,7 +196,7 @@ std::optional<std::vector<std::uint8_t>> base64_decode(std::string_view input)
     return out;
 }
 
-std::string join_pairs(const std::vector<ImportPin>& imports) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+std::string join_pairs(const std::vector<ImportPin>& imports) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     std::string out;
     for (std::size_t i = 0; i < imports.size(); ++i)
@@ -212,7 +212,7 @@ std::string join_pairs(const std::vector<ImportPin>& imports) // GCOVR_EXCL_LINE
     return out;
 }
 
-std::string join_csv(const std::vector<std::string>& xs) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+std::string join_csv(const std::vector<std::string>& xs) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     std::string out;
     for (std::size_t i = 0; i < xs.size(); ++i)
@@ -231,7 +231,7 @@ std::string compute_manifest_hash(const Manifest& manifest)
     // Stable, ordered serialization of manifest fields (not the hash itself).
     // This is integrity, not cryptographic signing.
     const std::string proof = manifest.proof.value_or("");
-    const std::string material = // GCOVR_EXCL_LINE: statement executes (continuations count); gcov attributes the block elsewhere
+    const std::string material = // GCOVR_EXCL_LINE: execs; continuations counted elsewhere
         std::string("format_version=") +
         std::to_string(manifest.format_version) + "\n" +
         "bytecode_hash=" + manifest.bytecode_hash + "\n" +
@@ -250,7 +250,7 @@ std::string compute_manifest_hash(const Manifest& manifest)
 
 } // namespace
 
-std::string hash_bytes(const std::vector<std::uint8_t>& bytes) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+std::string hash_bytes(const std::vector<std::uint8_t>& bytes) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     std::uint64_t hash = 14695981039346656037ULL;
     for (auto b : bytes)
@@ -261,7 +261,7 @@ std::string hash_bytes(const std::vector<std::uint8_t>& bytes) // GCOVR_EXCL_LIN
     return to_hex(hash);
 }
 
-BundleError write_bundle(const std::string& path, const Bundle& bundle) // GCOVR_EXCL_LINE: signature line; entry counts on the body lines, never here
+BundleError write_bundle(const std::string& path, const Bundle& bundle) // GCOVR_EXCL_LINE: sig line; counted on body
 {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out)

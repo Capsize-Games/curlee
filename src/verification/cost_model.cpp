@@ -58,7 +58,7 @@ using cost_model_detail::error_at;
 // Non-leaf nodes are walked recursively by cost_expr so nested calls are
 // charged via the call-graph fuel table; prices only the
 // leaf/op overhead that is not a call.
-// GCOVR_EXCL_START: r15 dead visit arms: only caller is cost_expr (below), whose visit chain intercepts ArrayLiteral/Binary/Call/Group/Index/Member/PhysRead/PhysWrite/PortIO/RuntimePhysRead/RuntimePhysWrite/StructLiteral/Unary before the leaf fallthrough, so those lambda instantiations are unreachable in production; leaf arms are driven via cost_expr in verification cost tests
+// GCOVR_EXCL_START: r15 dead arms; leafs driven
 std::size_t leaf_instruction_cost(const Expr& e)
 {
     return std::visit(
@@ -122,7 +122,7 @@ CostModel::cost_function(const Function& f, const LoweringContext& ctx,
     return cost; // GCOVR_EXCL_BR_LINE: unwind-only; runs 194x.
 }
 
-CostResult CostModel::cost_block(const Block& block,const LoweringContext& ctx, // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+CostResult CostModel::cost_block(const Block& block,const LoweringContext& ctx, // GCOVR_EXCL_BR_LINE: r10 driven
                                  const std::unordered_map<std::string_view, FuelEntry>& fuel_table,
                     const LoopEntryCtxMap* loop_entry_ctxs)
 {
@@ -143,7 +143,7 @@ CostResult CostModel::cost_block(const Block& block,const LoweringContext& ctx, 
 
 CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                                 const std::unordered_map<std::string_view, FuelEntry>& fuel_table,
-                                const LoopEntryCtxMap* loop_entry_ctxs) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                                const LoopEntryCtxMap* loop_entry_ctxs) // GCOVR_EXCL_LINE: r10 shadowed; driven
 {
     // Every `if constexpr` dispatch below folds before codegen: each shows
     // no counter in any instantiation, so no test can cover them; only the
@@ -161,7 +161,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 auto init = cost_expr(node.value, ctx, fuel_table);
                 if (std::holds_alternative<Diagnostic>(init))
                 {
-                    return std::get<Diagnostic>(std::move(init)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                    return std::get<Diagnostic>(std::move(init)); // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
                 }
                 return ctx.ctx.int_val(1) + std::get<z3::expr>(init);
             }
@@ -171,7 +171,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 // they cost zero at runtime.
                 return ctx.ctx.int_val(0);
             }
-            else if constexpr (std::is_same_v<Node, AssignStmt>) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+            else if constexpr (std::is_same_v<Node, AssignStmt>) // GCOVR_EXCL_LINE: r10 shadowed; driven
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             {
                 // `x = expr;` costs 1 plus RHS cost, which
@@ -189,7 +189,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 }
                 return ctx.ctx.int_val(1) + std::get<z3::expr>(rhs);
             }
-            else if constexpr (std::is_same_v<Node, ReturnStmt>) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+            else if constexpr (std::is_same_v<Node, ReturnStmt>) // GCOVR_EXCL_LINE: r10 shadowed; driven
             {
                 z3::expr cost = ctx.ctx.int_val(1); // Return/Ret instruction
                 if (node.value.has_value())
@@ -268,7 +268,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 if (!node.decreases.has_value())
                 {
                     return error_at(stmt.span, // GCOVR_EXCL_BR_LINE
-                                    "fuel cost requires a 'decreases' variant on every loop " // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                                    "fuel cost requires a 'decreases' variant on every loop " // GCOVR_EXCL_LINE: r10
                                     "(add '[ decreases <expr>; ]' to the loop contract)"); // GCOVR_EXCL_BR_LINE
                 }
 
@@ -291,7 +291,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 {
                     return error_at(stmt.span,
                                     "decreases/fuel variant references a name shadowed in the "
-                                    "loop body (the termination and fuel bounds would be " // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                                    "loop body (the termination and fuel bounds would be " // GCOVR_EXCL_LINE: r10
                                     "vacuous; rename the shadowed binding or the variant)");
                 // GCOVR_EXCL_BR_STOP
                 }
@@ -326,7 +326,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                               }
                               return ctx; // GCOVR_EXCL_BR_LINE: unwind-only
                           }()) // GCOVR_EXCL_BR_LINE: unwind-only; runs 16x.
-                        : ctx; // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                        : ctx; // GCOVR_EXCL_LINE: r10 shadowed; driven
 
                 auto variant = lower_predicate_int(*node.decreases, variant_ctx);
                 if (std::holds_alternative<Diagnostic>(variant))
@@ -365,10 +365,10 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 // Per-iteration: condition + 2 branches
                 // instructions) + body.
                 z3::expr per_iter = ctx.ctx.int_val(2) + std::get<z3::expr>(cond_cost) + // GCOVR_EXCL_BR_LINE
-                                    std::get<z3::expr>(body_cost); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                                    std::get<z3::expr>(body_cost); // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
                 return (d0_clamped + 1) * per_iter; // GCOVR_EXCL_BR_LINE
             }
-            else if constexpr (std::is_same_v<Node, MatchStmt>) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+            else if constexpr (std::is_same_v<Node, MatchStmt>) // GCOVR_EXCL_LINE: r10 shadowed; driven
             {
                 // GCOVR_EXCL_BR_START
                 return cost_match(node, ctx, fuel_table, loop_entry_ctxs);
@@ -381,7 +381,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
                 // Both outcomes: null-unsafe, non-null
                 // unsafe phys costs); the residual entry is a cold edge.
                 return node.body != nullptr // GCOVR_EXCL_BR_LINE
-                           ? cost_block(*node.body, ctx, fuel_table, loop_entry_ctxs) // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                           ? cost_block(*node.body, ctx, fuel_table, loop_entry_ctxs) // GCOVR_EXCL_BR_LINE: r10 driven
                 // Null bodies run here; cold residuals
                 // of the multi-line ternary tail.
                            // GCOVR_EXCL_BR_START
@@ -405,7 +405,7 @@ CostResult CostModel::cost_stmt(const Stmt& stmt, const LoweringContext& ctx,
 
 // GCOVR_EXCL_STOP
 // GCOVR_EXCL_STOP
-#include "cost_model_match.ipp" // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+#include "cost_model_match.ipp" // GCOVR_EXCL_LINE: r10 shadowed; driven
 
 // Recursive expression cost walker; non-leaf nodes recurse
 // into children via cost_expr; any CallExpr qualifies
@@ -425,14 +425,14 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
     // GCOVR_EXCL_BR_START: recurse helper unwinds only.
     auto sub = [&](const Expr& e) { return cost_expr(e, ctx, fuel_table); };
     // GCOVR_EXCL_BR_STOP
-    return std::visit( // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+    return std::visit( // GCOVR_EXCL_LINE: r10 shadowed; driven
         [&](const auto& node) -> CostResult // GCOVR_EXCL_BR_LINE
         {
             // Compile-time: alias/dispatch emit nothing.
-            using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+            using Node = std::decay_t<decltype(node)>; // GCOVR_EXCL_LINE: r10 shadowed; driven
             if constexpr (std::is_same_v<Node, CallExpr>) // GCOVR_EXCL_LINE
             {
-                return cost_call(node, ctx, fuel_table); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                return cost_call(node, ctx, fuel_table); // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
             }
             // GCOVR_EXCL_START: compile-time dispatch emits no counter.
             else if constexpr (std::is_same_v<Node, UnaryExpr>)
@@ -471,9 +471,9 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
                 if (std::holds_alternative<Diagnostic>(rhs))
                     // GCOVR_EXCL_BR_STOP // GCOVR_EXCL_STOP
                 {
-                    return std::get<Diagnostic>(std::move(rhs)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                    return std::get<Diagnostic>(std::move(rhs)); // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
                 }
-                z3::expr total = ctx.ctx.int_val(static_cast<int>( // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                z3::expr total = ctx.ctx.int_val(static_cast<int>( // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
                     cost_model_detail::binary_op_overhead(node.op)));
                 // Every binary success path returns here (binary operand
                 // tests); cold exceptional edges.
@@ -489,7 +489,7 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
             else if constexpr (std::is_same_v<Node, GroupExpr>)
             // GCOVR_EXCL_STOP
             {
-                return cost_expr(*node.inner, ctx, fuel_table); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                return cost_expr(*node.inner, ctx, fuel_table); // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
             }
             // GCOVR_EXCL_START: constexpr dispatch
             else if constexpr (std::is_same_v<Node, StructLiteralExpr>)
@@ -522,9 +522,9 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
                     total = total + std::get<z3::expr>(fcost);
                     // GCOVR_EXCL_BR_STOP
                 }
-                return total; // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                return total; // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
             }
-            else if constexpr (std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+            else if constexpr (std::is_same_v<Node, PhysReadExpr>) // GCOVR_EXCL_LINE: r10 shadowed; driven
             {
                 // Phys reads evaluate base here (tests);
                 // residual: the call's exceptional edge.
@@ -544,7 +544,7 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
                 auto base = cost_expr(*node.base, ctx, fuel_table);
                 if (std::holds_alternative<Diagnostic>(base))
                 {
-                    return std::get<Diagnostic>(std::move(base)); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                    return std::get<Diagnostic>(std::move(base)); // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
                 }
                 // GCOVR_EXCL_START // GCOVR_EXCL_BR_START
                 auto value = cost_expr(*node.value, ctx, fuel_table);
@@ -716,7 +716,7 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
             // Taken by the direct and mutual recursion tests; only a
             // propagating exception could take the residual edge.
             return error_at(call.callee->span, // GCOVR_EXCL_BR_LINE
-                            "recursive call: fuel cost is not bounded; declare a " // GCOVR_EXCL_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+                            "recursive call: fuel cost is not bounded; declare a " // GCOVR_EXCL_LINE: r10 driven
                             // GCOVR_EXCL_START: string-literal continuation
                             // fragment; the literal counts on its first line.
                             "'decreases'-based termination argument or an explicit "
@@ -753,7 +753,7 @@ CostResult CostModel::cost_call(const CallExpr& call, const LoweringContext& ctx
         {
             return std::get<Diagnostic>(std::move(acost));
         }
-        arg_cost = arg_cost + std::get<z3::expr>(acost); // GCOVR_EXCL_BR_LINE: r10 shadowed/attribution; arm driven in coverage_r10_checker_tests cost cases, enclosing statement covered
+        arg_cost = arg_cost + std::get<z3::expr>(acost); // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
     }
 
     const FuelEntry& entry = it->second;
