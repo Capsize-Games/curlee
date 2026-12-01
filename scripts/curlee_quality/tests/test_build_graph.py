@@ -70,6 +70,8 @@ TEXTUAL_INCLUDE_TARGETS = frozenset(
         # files (e.g. ../src/verification/checker.cpp) to test internals.
         # Linking the prebuilt objects as well would duplicate symbols,
         # so they must keep compiling those sources directly.
+        "curlee_checker_cluster_cov_tests",
+        "curlee_checker_cov3b_tests",
         "curlee_coverage_r6_functions_tests",
         "curlee_coverage_r11_checker_tests",
         "curlee_coverage_r11_compiler_codegen_tests",
