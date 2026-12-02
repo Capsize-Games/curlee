@@ -9,6 +9,7 @@
 #include <curlee/bundle/registry.h>
 #include <curlee/cli/cli.h>
 #include <curlee/cli/dependency_id.h>
+#include <curlee/cli/trust_manifest.h>
 #include <curlee/codegen/codegen.h>
 #include <curlee/compiler/emitter.h>
 #include <curlee/diag/render.h>
@@ -97,8 +98,8 @@ void print_usage(std::ostream& out)
     out << "  curlee <file.curlee>\n";
     out << "  curlee lex <file.curlee>\n";
     out << "  curlee parse <file.curlee>\n";
-    out << "  curlee check [--define NAME=VALUE]... [--strict-loops] "
-           "[--strict-overflow=<warn|error>] <file.curlee>\n";
+    out << "  curlee check [--define NAME=VALUE]... [--strict-loops] [--deny-unproven] "
+           "[--strict-overflow=<warn|error>] [--strict-overflow-all] <file.curlee>\n";
     out << "    --strict-loops: additionally reject any array access or\n";
     out << "      narrowing store (into a U8/U16/U32/U64 array element) the\n";
     out << "      verifier could not prove sound for every iteration of its\n";
@@ -114,8 +115,13 @@ void print_usage(std::ostream& out)
     out << "      disproved. `warn` reports without failing; `error`\n";
     out << "      fails the check. Off by default: the plain `check` gate\n";
     out << "      is unchanged (docs/Verification-Scope.md).\n";
+    out << "    --deny-unproven: fail when any array access or narrowing\n";
+    out << "      store is not proven sound for every loop iteration (like\n";
+    out << "      --strict-loops, but also applies to `run` and `build`).\n";
+    out << "    --strict-overflow-all: shorthand for --strict-overflow=error.\n";
     out << "  curlee run [--fuel <n>] [--max-memory <n>] [--seed <n>] [--profile] "
            "[--profile-format <text|json>] [--bundle <file.bundle>] [--cap <capability>]... "
+           "[--deny-unproven] [--strict-overflow=<warn|error>] [--strict-overflow-all] "
            "<file.curlee>\n";
     out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
     out << "  curlee build [--target freestanding-c] [--link] [--arch <x86_64|i386>] "
@@ -124,6 +130,8 @@ void print_usage(std::ostream& out)
            "[--seed <n>] [-o out] <entry.curlee>\n";
     out << "  curlee build --target hosted-exe --link [--cap <capability>]... "
            "[--seed <n>] -o <exe> <entry.curlee>\n";
+    out << "  curlee build [--deny-unproven] [--strict-overflow=<warn|error>] "
+           "[--strict-overflow-all] ...\n";
     out << "    --target freestanding-c: emit freestanding C for the verified program\n";
     out << "      (no hosted builtins: no print, no String, no Vec.\n";
     out << "      The verification gate applies: no proof, no build).\n";
@@ -214,6 +222,17 @@ void print_build_usage(std::ostream& out)
     out << "                      it). `phys.mem` is freestanding-only and is "
            "rejected\n";
     out << "                      for hosted targets.\n";
+    out << "  --deny-unproven       fail the build when any array access or\n";
+    out << "                      narrowing store is not proven sound for every\n";
+    out << "                      loop iteration (issue #381), instead of emitting\n";
+    out << "                      the unconditional runtime guard (like `check`\n";
+    out << "                      --strict-loops, but for `build`).\n";
+    out << "  --strict-overflow=<warn|error> / --strict-overflow-all  check every\n";
+    out << "                      function as if marked `strict_overflow` (issue\n";
+    out << "                      #381 wires issue #355 into `build`): `warn`\n";
+    out << "                      reports without failing; `error` (and the\n";
+    out << "                      `--strict-overflow-all` shorthand) fails the\n";
+    out << "                      build. Off by default.\n";
     out << "  --define NAME=VALUE  inject a build-time integer constant (repeatable, issue\n";
     out << "                      #296): the parser resolves NAME in array-length / repeat-\n";
     out << "                      count constant expressions (`static buf: [U8; W * H] =`\n";
@@ -430,6 +449,59 @@ void emit_narrowing_strict_diagnostics(
     for (const auto& store : stores)
     {
         diags.push_back(make_narrowing_strict_diagnostic(store));
+    }
+    emit_diagnostics(out, diags, file, format);
+}
+
+// `--deny-unproven` (issue #381) rejects the same unproven-access and
+// narrowing-store lists with its own message: unlike `--strict-loops`
+// (check-only), this gate applies to `check`, `run` and `build`, and the
+// hint names this flag rather than `--strict-loops`.
+curlee::diag::Diagnostic make_deny_unproven_access_diagnostic(
+    curlee::source::Span span)
+{
+    curlee::diag::Diagnostic d;
+    d.severity = curlee::diag::Severity::Error;
+    d.message = "unproven array index access denied by --deny-unproven";
+    d.span = span;
+    curlee::diag::Related hint;
+    hint.message = "hint: add an 'invariant'/'decreases' contract to the "
+                   "enclosing loop (docs/loop-contracts.md), or drop "
+                   "--deny-unproven and accept the runtime guard 'curlee "
+                   "build' inserts here";
+    d.notes.push_back(std::move(hint));
+    return d;
+}
+
+curlee::diag::Diagnostic make_deny_unproven_store_diagnostic(
+    const curlee::verification::UnprovenNarrowingStore& store)
+{
+    curlee::diag::Diagnostic d;
+    d.severity = curlee::diag::Severity::Error;
+    d.message = "unproven narrowing store denied by --deny-unproven";
+    d.span = store.span;
+    curlee::diag::Related hint;
+    hint.message = "hint: add an 'invariant'/'decreases' contract to the "
+                   "enclosing loop (docs/loop-contracts.md), or drop "
+                   "--deny-unproven and accept the runtime guard 'curlee "
+                   "build' inserts here";
+    d.notes.push_back(std::move(hint));
+    return d;
+}
+
+void emit_deny_unproven_diagnostics(
+    std::ostream& out, const std::vector<curlee::source::Span>& accesses,
+    const std::vector<curlee::verification::UnprovenNarrowingStore>& stores,
+    const curlee::source::SourceFile& file, DiagOutputFormat format)
+{
+    std::vector<curlee::diag::Diagnostic> diags;
+    for (const auto& span : accesses)
+    {
+        diags.push_back(make_deny_unproven_access_diagnostic(span));
+    }
+    for (const auto& store : stores)
+    {
+        diags.push_back(make_deny_unproven_store_diagnostic(store));
     }
     emit_diagnostics(out, diags, file, format);
 }
@@ -1105,7 +1177,9 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   verification::StrictOverflowMode strict_overflow_mode =
                       verification::StrictOverflowMode::Off,
                   const HostedBuildRequest* hosted_build = nullptr,
-                  vm::MemoryBudget memory_budget = vm::MemoryBudget{})
+                  vm::MemoryBudget memory_budget = vm::MemoryBudget{},
+                  bool deny_unproven = false,
+                  TrustManifest* out_trust = nullptr)
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -1166,6 +1240,14 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
     // when verification otherwise succeeds; the `check` gate below
     // decides whether it warns or fails.
     std::vector<source::Span> strict_overflow_reliance;
+    // Trusted boundaries assumed without proof (issue #381): every
+    // `extern fn`/`extern static` declaration. Populated even when
+    // verification otherwise succeeds; the trust manifest lists them.
+    std::vector<verification::ExternBoundary> extern_boundaries;
+    // Bindings the verifier models as uninterpreted (issue #381).
+    // Populated even when verification otherwise succeeds; the trust
+    // manifest lists them.
+    std::vector<verification::OpaqueValue> opaque_values;
     // Scalar `let x: Int` bindings the verifier proved stay in the signed
     // 32-bit range for every value they can hold (issue #358). Collected
     // only for i386 builds, where codegen narrows them to `int32_t`.
@@ -1907,6 +1989,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         verify_notes.clear();
         unproven_array_accesses.clear();
         unproven_narrowing_stores.clear();
+        extern_boundaries.clear();
+        opaque_values.clear();
         strict_overflow_reliance.clear();
         proven_int32_lets.clear();
         proven_int32_divmods.clear();
@@ -1915,7 +1999,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             &unproven_narrowing_stores, /*enforce_interfaces=*/true,
             strict_overflow_mode, &strict_overflow_reliance,
             freestanding_i386 ? &proven_int32_lets : nullptr,
-            freestanding_i386 ? &proven_int32_divmods : nullptr);
+            freestanding_i386 ? &proven_int32_divmods : nullptr,
+            &extern_boundaries, &opaque_values);
 
         if (std::holds_alternative<std::vector<diag::Diagnostic>>(verified))
         {
@@ -2059,6 +2144,32 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             }
         }
 
+        // `--deny-unproven` (issue #381): fail when any array access or
+        // narrowing store is not proven sound for every loop iteration.
+        if (deny_unproven &&
+            (!unproven_array_accesses.empty() ||
+             !unproven_narrowing_stores.empty()))
+        {
+            emit_deny_unproven_diagnostics(std::cerr, unproven_array_accesses,
+                                           unproven_narrowing_stores, file,
+                                           diag_format);
+            return kExitError;
+        }
+
+        // Trust manifest (issue #381): list every assumed/unproven item
+        // on stdout when there is anything to report.
+        const TrustManifest check_manifest{
+            .externs = extern_boundaries,
+            .unproven_accesses = unproven_array_accesses,
+            .narrowing_stores = unproven_narrowing_stores,
+            .overflow_mode = strict_overflow_mode,
+            .overflow_reliance = strict_overflow_reliance,
+            .opaque_values = opaque_values};
+        if (!check_manifest.empty())
+        {
+            std::cout << format_trust_manifest(check_manifest);
+        }
+
         return kExitOk;
     }
 
@@ -2071,6 +2182,48 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         if (!run_checks(program))
         {
             return kExitError;
+        }
+
+        // `--strict-overflow` (issue #355, wired into `build` by issue
+        // #381): `warn` reports without failing; `error` (including
+        // `--strict-overflow-all`) fails the build.
+        if (strict_overflow_mode != verification::StrictOverflowMode::Off &&
+            !strict_overflow_reliance.empty())
+        {
+            const bool is_error = strict_overflow_mode ==
+                                  verification::StrictOverflowMode::Error;
+            emit_strict_overflow_diagnostics(std::cerr,
+                                             strict_overflow_reliance, file,
+                                             diag_format, is_error);
+            if (is_error)
+            {
+                return kExitError;
+            }
+        }
+
+        // `--deny-unproven` (issue #381): fail instead of emitting
+        // runtime-guarded code for unproven accesses/stores.
+        if (deny_unproven &&
+            (!unproven_array_accesses.empty() ||
+             !unproven_narrowing_stores.empty()))
+        {
+            emit_deny_unproven_diagnostics(std::cerr, unproven_array_accesses,
+                                           unproven_narrowing_stores, file,
+                                           diag_format);
+            return kExitError;
+        }
+
+        // Trust manifest (issue #381): `cmd_build` prints it (it owns
+        // stdout here; `-o -` streams raw C).
+        if (out_trust != nullptr)
+        {
+            *out_trust = TrustManifest{
+                .externs = extern_boundaries,
+                .unproven_accesses = unproven_array_accesses,
+                .narrowing_stores = unproven_narrowing_stores,
+                .overflow_mode = strict_overflow_mode,
+                .overflow_reliance = strict_overflow_reliance,
+                .opaque_values = opaque_values};
         }
 
         // Hosted targets validate the verified program against the baked
@@ -2195,6 +2348,53 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
+        // `--strict-overflow` (issue #355, wired into `run` by issue
+        // #381): `warn` reports without failing; `error` (including
+        // `--strict-overflow-all`) fails before executing.
+        if (strict_overflow_mode != verification::StrictOverflowMode::Off &&
+            !strict_overflow_reliance.empty())
+        {
+            const bool is_error = strict_overflow_mode ==
+                                  verification::StrictOverflowMode::Error;
+            emit_strict_overflow_diagnostics(std::cerr,
+                                             strict_overflow_reliance, file,
+                                             diag_format, is_error);
+            if (is_error)
+            {
+                return kExitError;
+            }
+        }
+
+        // `--deny-unproven` (issue #381): fail before executing when any
+        // array access or narrowing store is not proven sound for every
+        // loop iteration.
+        if (deny_unproven &&
+            (!unproven_array_accesses.empty() ||
+             !unproven_narrowing_stores.empty()))
+        {
+            emit_deny_unproven_diagnostics(std::cerr, unproven_array_accesses,
+                                           unproven_narrowing_stores, file,
+                                           diag_format);
+            return kExitError;
+        }
+
+        // Trust manifest (issue #381): list every assumed/unproven item
+        // on stdout when there is anything to report, before any program
+        // output.
+        {
+            const TrustManifest run_manifest{
+                .externs = extern_boundaries,
+                .unproven_accesses = unproven_array_accesses,
+                .narrowing_stores = unproven_narrowing_stores,
+                .overflow_mode = strict_overflow_mode,
+                .overflow_reliance = strict_overflow_reliance,
+                .opaque_values = opaque_values};
+            if (!run_manifest.empty())
+            {
+                std::cout << format_trust_manifest(run_manifest);
+            }
+        }
+
         if (granted_caps.contains("rng.seeded") && !rng_seed.has_value()) // GCOVR_EXCL_LINE
         {
             diag::Diagnostic d;
@@ -2283,6 +2483,21 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             emit_diagnostics(std::cerr, std::get<std::vector<diag::Diagnostic>>(emitted), file,
                              diag_format);
             return kExitError;
+        }
+
+        // Trust manifest (issue #381): `cmd_bundle_build` encodes it
+        // into the bundle proof so `run --bundle --deny-unproven` can
+        // enforce it without source. `bundle verify` keeps checking
+        // bundle integrity (the manifest hash covers the proof).
+        if (out_trust != nullptr)
+        {
+            *out_trust = TrustManifest{
+                .externs = extern_boundaries,
+                .unproven_accesses = unproven_array_accesses,
+                .narrowing_stores = unproven_narrowing_stores,
+                .overflow_mode = strict_overflow_mode,
+                .overflow_reliance = strict_overflow_reliance,
+                .opaque_values = opaque_values};
         }
 
         if (out_import_pins == nullptr || out_bytecode == nullptr) // GCOVR_EXCL_LINE
@@ -2505,9 +2720,12 @@ int cmd_bundle_build(const std::string& entry_path_arg, const std::string& bundl
 
     std::vector<curlee::bundle::ImportPin> import_pins;
     std::vector<std::uint8_t> bytecode;
+    TrustManifest bundle_trust;
     const int rc =
         cmd_read_only("bundle-build", entry_path.string(), empty_caps(), kDefaultFuel, std::nullopt,
-                      false, diag_format, {}, stdlib_roots, input_root, &import_pins, &bytecode);
+                      false, diag_format, {}, stdlib_roots, input_root, &import_pins, &bytecode,
+                      nullptr, {}, false, false, {}, verification::StrictOverflowMode::Off,
+                      nullptr, vm::MemoryBudget{}, false, &bundle_trust);
     if (rc != kExitOk)
     {
         return rc;
@@ -2526,7 +2744,13 @@ int cmd_bundle_build(const std::string& entry_path_arg, const std::string& bundl
     curlee::bundle::Bundle bundle;
     bundle.manifest.capabilities = std::move(capabilities);
     bundle.manifest.imports = std::move(import_pins);
-    bundle.manifest.proof = std::nullopt;
+    // Trust proof (issue #381): the encoded manifest travels with the
+    // bundle so `run --bundle --deny-unproven` can enforce the same
+    // unproven-access gate without source. Always present (even when
+    // empty) so a missing proof means a foreign bundle, which the deny
+    // gate fails closed on. The bundle manifest hash covers this field:
+    // editing it to hide unproven items invalidates the bundle.
+    bundle.manifest.proof = encode_trust_proof(bundle_trust);
     bundle.bytecode = std::move(bytecode);
 
     const auto write_err = curlee::bundle::write_bundle(bundle_path, bundle);
@@ -2973,7 +3197,10 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
               const std::vector<curlee::parser::BuildDefine>& defines,
               const std::string& opt_level, const std::string& target,
               const curlee::runtime::Capabilities& build_caps,
-              const std::optional<std::uint64_t>& build_seed)
+              const std::optional<std::uint64_t>& build_seed,
+              bool deny_unproven = false,
+              verification::StrictOverflowMode strict_overflow_mode =
+                  verification::StrictOverflowMode::Off)
 {
     const bool is_i386 = (arch == "i386");
 
@@ -3077,15 +3304,22 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     {
         const HostedBuildRequest hosted{target, build_caps, build_seed};
         std::string c_source;
+        TrustManifest build_trust;
         const int rc = cmd_read_only(
             "build", entry_path, empty_caps(), kDefaultFuel, std::nullopt,
             false, diag_format, {}, stdlib_roots, std::nullopt, nullptr,
             nullptr, &c_source, defines, /*freestanding_i386=*/false,
-            /*strict_loops=*/false, /*packages=*/{},
-            verification::StrictOverflowMode::Off, &hosted);
+            /*strict_loops=*/false, /*packages=*/{}, strict_overflow_mode,
+            &hosted, vm::MemoryBudget{}, deny_unproven, &build_trust);
         if (rc != kExitOk)
         {
             return rc;
+        }
+        // Trust manifest (issue #381): `build` owns stdout here, except
+        // `-o -`, which streams raw C and must stay clean.
+        if (!to_stdout && !build_trust.empty())
+        {
+            std::cout << format_trust_manifest(build_trust);
         }
         if (target == "hosted-c")
         {
@@ -3178,13 +3412,24 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     }
 
     std::string c_source;
-    const int rc =
-        cmd_read_only("build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
-                      diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr, &c_source,
-                      defines, /*freestanding_i386=*/is_i386);
+    TrustManifest build_trust;
+    const int rc = cmd_read_only(
+        "build", entry_path, empty_caps(), kDefaultFuel, std::nullopt, false,
+        diag_format, {}, stdlib_roots, std::nullopt, nullptr, nullptr,
+        &c_source, defines, /*freestanding_i386=*/is_i386,
+        /*strict_loops=*/false, /*packages=*/{}, strict_overflow_mode,
+        /*hosted_build=*/nullptr, vm::MemoryBudget{}, deny_unproven,
+        &build_trust);
     if (rc != kExitOk)
     {
         return rc;
+    }
+
+    // Trust manifest (issue #381): `build` owns stdout here, except
+    // `-o -`, which streams raw C and must stay clean.
+    if (!to_stdout && !build_trust.empty())
+    {
+        std::cout << format_trust_manifest(build_trust);
     }
 
     if (!link)
@@ -3941,6 +4186,9 @@ int run(int argc, char** argv)
         std::optional<std::string> path;
         std::size_t fuel = kDefaultFuel;
         vm::MemoryBudget memory_budget;
+        bool deny_unproven = false;
+        curlee::verification::StrictOverflowMode strict_overflow_mode =
+            curlee::verification::StrictOverflowMode::Off;
         std::optional<std::uint64_t> seed;
         RuntimeProfileOptions profile_options;
         bool use_window_graphics_backend = false;
@@ -4220,6 +4468,65 @@ int run(int argc, char** argv)
                 continue;
             }
 
+            // `--deny-unproven` (issue #381): fail before executing when
+            // any array access or narrowing store is not proven sound
+            // for every loop iteration.
+            if (a == "--deny-unproven")
+            {
+                deny_unproven = true;
+                ++i;
+                continue;
+            }
+
+            // `--strict-overflow-all` (issue #381) is shorthand for
+            // `--strict-overflow=error`: every function is checked as if
+            // marked `strict_overflow`, and any unprovable operation in
+            // an unmarked function fails before executing.
+            if (a == "--strict-overflow-all")
+            {
+                strict_overflow_mode =
+                    curlee::verification::StrictOverflowMode::Error;
+                ++i;
+                continue;
+            }
+
+            if (a.starts_with("--strict-overflow="))
+            {
+                const auto value =
+                    a.substr(std::string_view("--strict-overflow=").size());
+                const std::string msg = parse_strict_overflow_mode(
+                    value, strict_overflow_mode);
+                if (!msg.empty())
+                {
+                    std::cerr << "error: " << msg << "\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                ++i;
+                continue;
+            }
+
+            if (a == "--strict-overflow")
+            {
+                if (i + 1 >= args.size())
+                {
+                    std::cerr << "error: expected warn or error after "
+                                 "--strict-overflow\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                const std::string msg = parse_strict_overflow_mode(
+                    args[i + 1], strict_overflow_mode);
+                if (!msg.empty())
+                {
+                    std::cerr << "error: " << msg << "\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                i += 2;
+                continue;
+            }
+
             if (a.starts_with("--bundle="))
             {
                 const auto p = a.substr(std::string_view("--bundle=").size());
@@ -4317,6 +4624,53 @@ int run(int argc, char** argv)
 
         if (bundle.has_value())
         {
+            // `--deny-unproven` (issue #381) on a bundle enforces the
+            // embedded trust proof without source: a bundle that hides
+            // unproven accesses fails closed. A forged bundle that edits
+            // the proof to hide items fails earlier at load (the bundle
+            // manifest hash covers the proof field).
+            if (deny_unproven)
+            {
+                if (!bundle->manifest.proof.has_value() ||
+                    bundle->manifest.proof->empty())
+                {
+                    std::cerr << "error: run --bundle --deny-unproven "
+                                 "failed: bundle carries no trust "
+                                 "manifest\n";
+                    return kExitError;
+                }
+                const auto proof =
+                    decode_trust_proof(*bundle->manifest.proof);
+                if (!proof.has_value())
+                {
+                    std::cerr << "error: run --bundle --deny-unproven "
+                                 "failed: bundle trust manifest is "
+                                 "malformed\n";
+                    return kExitError;
+                }
+                if (proof->has_unproven())
+                {
+                    std::cerr << "error: run --bundle --deny-unproven "
+                                 "failed: bundle has "
+                              << proof->unproven_accesses.size()
+                              << " unproven array access(es) and "
+                              << proof->narrowing_stores.size()
+                              << " unproven narrowing store(s)\n";
+                    return kExitError;
+                }
+            }
+            else if (bundle->manifest.proof.has_value() &&
+                     !bundle->manifest.proof->empty())
+            {
+                // Trust manifest (issue #381): list the bundle's
+                // assumed/unproven items when it carries any.
+                const auto proof =
+                    decode_trust_proof(*bundle->manifest.proof);
+                if (proof.has_value() && !proof->empty())
+                {
+                    std::cout << format_trust_manifest(*proof);
+                }
+            }
             return cmd_run_bundle(*bundle, *path, caps, fuel, seed, use_window_graphics_backend,
                                   diag_format, profile_options, memory_budget);
         }
@@ -4332,8 +4686,8 @@ int run(int argc, char** argv)
         }
         return cmd_read_only(cmd, *path, caps, fuel, seed, use_window_graphics_backend, diag_format,
                              profile_options, stdlib_roots, std::nullopt, nullptr, nullptr, nullptr,
-                             {}, false, false, packages, verification::StrictOverflowMode::Off,
-                             nullptr, memory_budget);
+                             {}, false, false, packages, strict_overflow_mode,
+                             nullptr, memory_budget, deny_unproven);
     }
 
     if (cmd == "check")
@@ -4348,6 +4702,7 @@ int run(int argc, char** argv)
         std::vector<curlee::parser::BuildDefine> defines;
         std::vector<std::filesystem::path> package_dirs;
         bool strict_loops = false;
+        bool deny_unproven = false;
         curlee::verification::StrictOverflowMode strict_overflow_mode =
             curlee::verification::StrictOverflowMode::Off;
         for (std::size_t i = 0; i < args.size();)
@@ -4390,6 +4745,25 @@ int run(int argc, char** argv)
             if (a == "--strict-loops")
             {
                 strict_loops = true;
+                ++i;
+                continue;
+            }
+
+            // `--deny-unproven` (issue #381): like `--strict-loops`,
+            // but it also applies to `run` and `build`.
+            if (a == "--deny-unproven")
+            {
+                deny_unproven = true;
+                ++i;
+                continue;
+            }
+
+            // `--strict-overflow-all` (issue #381) is shorthand for
+            // `--strict-overflow=error`.
+            if (a == "--strict-overflow-all")
+            {
+                strict_overflow_mode =
+                    curlee::verification::StrictOverflowMode::Error;
                 ++i;
                 continue;
             }
@@ -4512,7 +4886,8 @@ int run(int argc, char** argv)
                              diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
                              nullptr, nullptr, defines,
                              /*freestanding_i386=*/false, strict_loops, packages,
-                             strict_overflow_mode);
+                             strict_overflow_mode, nullptr, vm::MemoryBudget{},
+                             deny_unproven);
     }
 
     if (args.size() != 1)

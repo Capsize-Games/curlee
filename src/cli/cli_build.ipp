@@ -26,6 +26,9 @@ struct BuildOptions
     std::vector<curlee::parser::BuildDefine> defines;
     curlee::runtime::Capabilities build_caps;
     std::optional<std::uint64_t> build_seed;
+    bool deny_unproven = false;
+    curlee::verification::StrictOverflowMode strict_overflow_mode =
+        curlee::verification::StrictOverflowMode::Off;
     std::vector<std::filesystem::path> stdlib_roots =
         load_stdlib_roots_from_env();
 };
@@ -389,6 +392,67 @@ int parse_build_stdlib_root(std::string_view a,
     return 0;
 }
 
+// `--deny-unproven` (issue #381): fail the build when any array
+// access or narrowing store is not proven sound for every loop
+// iteration, instead of emitting runtime-guarded code.
+int parse_build_deny_unproven(std::string_view a,
+                              const std::vector<std::string_view>&,
+                              std::size_t& i, BuildOptions& opts)
+{
+    if (a == "--deny-unproven")
+    {
+        opts.deny_unproven = true;
+        ++i;
+        return 1;
+    }
+    return 0;
+}
+
+// `--strict-overflow-all` (issue #381) is shorthand for
+// `--strict-overflow=error`: every function is checked as if marked
+// `strict_overflow`, and any unprovable operation fails the build.
+int parse_build_strict_overflow(std::string_view a,
+                                const std::vector<std::string_view>& args,
+                                std::size_t& i, BuildOptions& opts)
+{
+    if (a == "--strict-overflow-all")
+    {
+        opts.strict_overflow_mode =
+            curlee::verification::StrictOverflowMode::Error;
+        ++i;
+        return 1;
+    }
+    if (a.starts_with("--strict-overflow="))
+    {
+        const auto value =
+            a.substr(std::string_view("--strict-overflow=").size());
+        const std::string msg = parse_strict_overflow_mode(
+            value, opts.strict_overflow_mode);
+        if (!msg.empty())
+        {
+            return usage_error(msg);
+        }
+        ++i;
+        return 1;
+    }
+    if (a == "--strict-overflow")
+    {
+        if (i + 1 >= args.size())
+        {
+            return usage_error("expected warn or error after --strict-overflow");
+        }
+        const std::string msg = parse_strict_overflow_mode(
+            args[i + 1], opts.strict_overflow_mode);
+        if (!msg.empty())
+        {
+            return usage_error(msg);
+        }
+        i += 2;
+        return 1;
+    }
+    return 0;
+}
+
 using BuildFlagParser = int (*)(std::string_view,
                                 const std::vector<std::string_view>&,
                                 std::size_t&, BuildOptions&);
@@ -405,7 +469,8 @@ int dispatch_build_flag(std::string_view a,
         parse_build_opt_alias, parse_build_define,
         parse_build_cap, parse_build_seed,
         parse_build_output, parse_build_root,
-        parse_build_stdlib_root,
+        parse_build_stdlib_root, parse_build_deny_unproven,
+        parse_build_strict_overflow,
     };
     for (const auto parse : parsers)
     {
@@ -551,7 +616,8 @@ int run_build_command(const std::vector<std::string_view>& args,
     return cmd_build(entry_path, opts.output, opts.stdlib_roots,
                      opts.to_stdout, opts.link, opts.arch, diag_format,
                      opts.defines, opts.opt_level, opts.target,
-                     opts.build_caps, opts.build_seed);
+                     opts.build_caps, opts.build_seed, opts.deny_unproven,
+                     opts.strict_overflow_mode);
 }
 
 } // namespace

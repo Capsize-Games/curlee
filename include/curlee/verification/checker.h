@@ -75,6 +75,43 @@ using VerificationResult = std::variant<Verified,
      std::vector<curlee::diag::Diagnostic>>;
 
 /**
+ * @brief One trusted boundary the verifier assumed without proof (issue #381).
+ *
+ * `kind` is `"fn"` for an `extern fn` declaration or `"static"` for an
+ * `extern static` declaration. `has_contracts` is true when the declaration
+ * carries assumed contracts (requires/ensures for functions, invariants for
+ * statics). The CLI trust manifest lists every entry. `--deny-unproven`
+ * does not reject these: extern trust is declared in source (like `unsafe`),
+ * while `--deny-unproven` targets the unproven array-access and
+ * narrowing-store out-params (the soundness gap the runtime guards paper
+ * over). Extern entries are never silent: each one is an explicit row.
+ */
+struct ExternBoundary
+{
+    std::string kind;
+    std::string function;
+    curlee::source::Span span;
+    bool has_contracts = false;
+};
+
+/**
+ * @brief One value the verifier models as uninterpreted (issue #381).
+ *
+ * `kind` names the opaque source: `"phys-read"` (a `let` initialized from
+ * a Phys read, directly or transitively), `"port-read"` (from a port_in*
+ * read), `"addr-of"` (an Int binding derived from `addr_of`), `"global"`
+ * (a module-level scalar static, whose mutations no single function can
+ * bound), or `"param"` (an opaque unsigned-element parameter). The CLI
+ * trust manifest lists every entry with its introduction span.
+ */
+struct OpaqueValue
+{
+    curlee::source::Span span;
+    std::string kind;
+    std::string name;
+};
+
+/**
  * @brief Project-level strict-overflow mode (issue #355).
  *
  * `Off` (the default) preserves the per-function `strict_overflow` marker
@@ -124,6 +161,14 @@ enum class StrictOverflowMode
  * @param out_proven_int32_divmods When non-null, filled with every `/`/`%`
  *   site whose operands the same probe proved in range (see
  *   `ProvenInt32Divmod`). Tracked exactly when `out_proven_int32_lets` is.
+ * @param out_extern_boundaries When non-null, filled with every `extern fn`
+ *   and `extern static` declaration the verifier assumed without proof
+ *   (see `ExternBoundary`). Populated even when verification otherwise
+ *   succeeds; the CLI trust manifest (issue #381) lists every entry.
+ * @param out_opaque_values When non-null, filled with every binding the
+ *   verifier models as uninterpreted (see `OpaqueValue`). Populated even
+ *   when verification otherwise succeeds; the CLI trust manifest lists
+ *   every entry.
  * @param enforce_interfaces When true (the default), explicit `interface`
  *   declarations are proved against the merged implementation. Pass false
  *   when verifying a single imported module bottom-up (issue #265): its
@@ -152,6 +197,8 @@ enum class StrictOverflowMode
     std::vector<curlee::source::Span>* out_strict_overflow_reliance = nullptr,
     std::vector<ProvenInt32Let>* out_proven_int32_lets = nullptr,
     std::vector<ProvenInt32Divmod>* out_proven_int32_divmods =
-        nullptr);
+        nullptr,
+    std::vector<ExternBoundary>* out_extern_boundaries = nullptr,
+    std::vector<OpaqueValue>* out_opaque_values = nullptr);
 
 } // namespace curlee::verification
