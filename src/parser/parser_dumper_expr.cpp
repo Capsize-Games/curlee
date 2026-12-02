@@ -2,9 +2,33 @@
 #include "parser_dumper.h"
 
 #include <cstddef>
+#include <variant>
 
 namespace curlee::parser
 {
+
+namespace
+{
+
+// A parenthesized group around an already-parenthesized node would grow one
+// paren pair per format round-trip (`(a + b)` -> `((a + b))` -> ...), so the
+// canonical dump (issue #383) omits the redundant pair. Every other group
+// keeps its parens: re-parsing them reproduces the same group node.
+[[nodiscard]] bool group_parens_redundant(const Expr& inner)
+{
+    return std::holds_alternative<BinaryExpr>(inner.node) ||
+           std::holds_alternative<GroupExpr>(inner.node);
+}
+
+// Predicate twin of group_parens_redundant above: binary and grouped
+// predicates already dump parenthesized.
+[[nodiscard]] bool pred_group_parens_redundant(const Pred& inner)
+{
+    return std::holds_alternative<PredBinary>(inner.node) ||
+           std::holds_alternative<PredGroup>(inner.node);
+}
+
+} // namespace
 
 void Dumper::dump_expr(const Expr& e)
 {
@@ -78,14 +102,24 @@ void Dumper::dump_expr_node(const ArrayLiteralExpr& e)
 
 void Dumper::dump_expr_node(const GroupExpr& e)
 {
-    out_ << "(";
+    const bool redundant = group_parens_redundant(*e.inner);
+    if (!redundant)
+    {
+        out_ << "(";
+    }
     dump_expr(*e.inner);
-    out_ << ")";
+    if (!redundant)
+    {
+        out_ << ")";
+    }
 }
 
 void Dumper::dump_expr_node(const UnaryExpr& e)
 {
-    out_ << curlee::lexer::to_string(e.op) << " ";
+    // Symbolic spelling (issue #383): the word forms (`bang`, ...) only
+    // exist as diagnostic spellings and do not lex as operators, so the
+    // canonical dump must use the source spelling to stay re-parseable.
+    out_ << curlee::lexer::token_operator_spelling(e.op) << " ";
     dump_expr(*e.rhs);
 }
 
@@ -93,7 +127,7 @@ void Dumper::dump_expr_node(const BinaryExpr& e)
 {
     out_ << "(";
     dump_expr(*e.lhs);
-    out_ << " " << curlee::lexer::to_string(e.op) << " ";
+    out_ << " " << curlee::lexer::token_operator_spelling(e.op) << " ";
     dump_expr(*e.rhs);
     out_ << ")";
 }
@@ -268,14 +302,21 @@ void Dumper::dump_pred_node(const PredCall& p)
 
 void Dumper::dump_pred_node(const PredGroup& p)
 {
-    out_ << "(";
+    const bool redundant = pred_group_parens_redundant(*p.inner);
+    if (!redundant)
+    {
+        out_ << "(";
+    }
     dump_pred(*p.inner);
-    out_ << ")";
+    if (!redundant)
+    {
+        out_ << ")";
+    }
 }
 
 void Dumper::dump_pred_node(const PredUnary& p)
 {
-    out_ << curlee::lexer::to_string(p.op) << " ";
+    out_ << curlee::lexer::token_operator_spelling(p.op) << " ";
     dump_pred(*p.rhs);
 }
 
@@ -283,7 +324,7 @@ void Dumper::dump_pred_node(const PredBinary& p)
 {
     out_ << "(";
     dump_pred(*p.lhs);
-    out_ << " " << curlee::lexer::to_string(p.op) << " ";
+    out_ << " " << curlee::lexer::token_operator_spelling(p.op) << " ";
     dump_pred(*p.rhs);
     out_ << ")";
 }

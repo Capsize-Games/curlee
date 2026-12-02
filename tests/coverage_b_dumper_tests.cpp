@@ -120,7 +120,7 @@ static void check_statements()
     expect_contains(out, "let x: Int where", "let refinement");
     expect_contains(out, "ghost let snap: Int = x;", "stmt ghost typed");
     expect_contains(out, "ghost let snap2 = x;", "stmt ghost untyped");
-    expect_contains(out, "x = (x plus 1);", "assign stmt");
+    expect_contains(out, "x = (x + 1);", "assign stmt");
     expect_contains(out, "unsafe", "unsafe stmt");
     expect_contains(out, "else", "if else");
     expect_contains(out, "return x;", "return value");
