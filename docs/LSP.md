@@ -6,29 +6,29 @@ Curlee ships a deterministic Language Server Protocol (LSP) server over stdio.
 
 ## Feature commitments
 
-Curlee currently commits to these LSP features:
+Curlee currently commits to these LSP features (implemented on this
+revision and covered by in-repo tests):
 
 - `textDocument/publishDiagnostics` (parse/type/resolve diagnostics on open/change)
 - `textDocument/hover`
 - `textDocument/definition`
-- `textDocument/completion` (baseline)
-- `textDocument/rename` (baseline workspace edits)
-- `textDocument/semanticTokens/full` (baseline legend + full-document tokens)
-- `textDocument/codeAction` (baseline)
+
+The following are planned and not yet implemented: `textDocument/completion`
+(baseline), `textDocument/rename` (baseline workspace edits),
+`textDocument/semanticTokens/full` (baseline legend + full-document tokens),
+`textDocument/codeAction` (baseline). Unknown methods are silently ignored;
+known-method requests with bad parameters are dropped without a response.
 
 Capabilities advertised by `initialize` are intentionally minimal and stable for v1:
 
 - `textDocumentSync = 1` (full-document sync)
 - `hoverProvider = true`
 - `definitionProvider = true`
-- `completionProvider` present (`resolveProvider = false`)
-- `renameProvider = true`
-- `semanticTokensProvider` present (with stable legend)
-- `codeActionProvider = true`
 
-### Semantic token legend (baseline)
+### Semantic token legend (planned)
 
-Current legend order is stable and used for token type indexes:
+Reserved legend order for the planned `semanticTokens/full` endpoint
+(not published on this revision):
 
 1. `keyword`
 2. `function`
@@ -39,16 +39,15 @@ Current legend order is stable and used for token type indexes:
 
 ## Diagnostics schema and span consistency
 
-LSP diagnostics are published with stable machine-readable metadata:
+LSP diagnostics currently publish the standard LSP fields:
 
-- `source: "curlee"`
-- `code: "curlee.diagnostic"`
-- `data.schema: "curlee.diag.v1"`
-- `data.file: <source path>`
-- `data.span: {start,end}` byte offsets when available (or `null`)
+- `range` (`line`/`character`, derived from the source span)
+- `severity`
+- `message`
 
-LSP diagnostics also include the standard LSP `range` (`line`/`character`) derived from the same source span.
-CLI JSON diagnostics continue to publish byte offsets (`span.start`, `span.end`) so both surfaces are aligned on underlying span coordinates.
+Machine-readable `source`/`code`/`data` metadata (schema, file, span
+offsets) is planned, not published on this revision.
+CLI JSON diagnostics publish byte offsets (`span.start`, `span.end`).
 
 ## Formatter stability and compatibility policy (v1)
 
@@ -74,10 +73,6 @@ Validated workflow for a typical editor integration:
 4. Request language features as needed:
    - `textDocument/hover`
    - `textDocument/definition`
-   - `textDocument/completion`
-   - `textDocument/rename`
-   - `textDocument/semanticTokens/full`
-   - `textDocument/codeAction`
 5. Send `textDocument/didChange` (full-document sync mode), then consume refreshed diagnostics.
 
 This workflow is exercised by in-repo tests:
