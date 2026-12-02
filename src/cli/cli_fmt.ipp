@@ -22,7 +22,7 @@ int cmd_fmt(const std::string& path, bool check, DiagOutputFormat diag_format)
         // (`<path>: error: <message>`), without constructing a SourceFile:
         // the aggregate string copies carry libstdc++ branches no test can
         // take both ways, which would break the 100% branch gate (the
-        // sibling load path keeps its grandfathered GCOVR_EXCL_LINE).
+        // sibling load path keeps its grandfathered exclusion marker).
         std::cerr << path << ": error: " << err->message << "\n";
         return kExitError;
     }
