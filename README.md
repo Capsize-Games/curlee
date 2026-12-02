@@ -12,7 +12,7 @@ Curlee is in **production-readiness stabilization**. Expect language and toolcha
 
 ## Provenance
 
-The Curlee syntax was designed by a human. The implementation was written by automated AI coding agents working under the maintainer's direction, except for the contributions attributed to RibeiroMD in the commit history.
+The Curlee syntax was designed by a human. The implementation was written by automated AI coding agents working under the maintainer's direction, except for contributions attributed to the community.
 
 ## Who it is for
 
