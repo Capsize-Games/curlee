@@ -82,18 +82,39 @@ inline std::vector<fs::path> default_stdlib_roots()
     }
     // The /proc/self/exe and cmdline directories can spell the same
     // directory twice (absolute invocation outside a symlinked build
-    // tree). Dedupe the appended candidates so one install prefix
-    // never resolves the same module twice (which the resolver would
-    // report as ambiguous). Sorting keeps the order deterministic.
+    // tree, or bind mounts presenting one tree under two paths).
+    // Dedupe the appended candidates so one install prefix never
+    // resolves the same module twice (which the resolver would report
+    // as ambiguous). Equivalence is by device + inode so symlinked
+    // and bind-mounted duplicates collapse; lexical fallback keeps
+    // the order deterministic.
     const std::size_t env_count = roots.size();
     for (const fs::path& dir : current_exe_dirs())
     {
         roots.push_back(dir / ".." / "share" / "curlee" / "stdlib" / "v1");
     }
-    std::sort(roots.begin() + env_count, roots.end());
-    roots.erase(std::unique(roots.begin() + env_count, roots.end()),
-                roots.end());
-    return roots;
+    std::vector<fs::path> unique_roots(
+        roots.begin(), roots.begin() + static_cast<std::ptrdiff_t>(env_count));
+    for (auto it = roots.begin() + static_cast<std::ptrdiff_t>(env_count);
+         it != roots.end(); ++it)
+    {
+        bool duplicate = false;
+        std::error_code ec;
+        for (const fs::path& kept : unique_roots)
+        {
+            if (fs::equivalent(*it, kept, ec) && !ec)
+            {
+                duplicate = true;
+                break;
+            }
+            ec.clear();
+        }
+        if (!duplicate)
+        {
+            unique_roots.push_back(*it);
+        }
+    }
+    return unique_roots;
 }
 
 }  // namespace curlee::cli::detail
