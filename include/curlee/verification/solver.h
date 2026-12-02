@@ -27,19 +27,44 @@ enum class CheckResult
  *
  * True when `CURLEE_VERIFY_FP` is `1` (also accepts `true` / `on`, mirroring
  * the archived `CURLEE_VERIFY_HIGHER_POWER` convention). With the variable
- * unset the solver behaves byte-for-byte as the F3 default path: no logic and
- * no timeout are configured.
+ * unset the solver runs the default path: the issue #385 resource policy
+ * below (default timeout, no pinned logic).
  */
 [[nodiscard]] bool fp_exact_enabled();
 
 /**
  * @brief Solver timeout applied only on the opt-in exact float path.
  *
- * Milliseconds of Z3 time per `check()` while `fp_exact_enabled()`. The
- * default path configures no timeout at all, so this constant must only be
- * referenced behind that gate.
+ * Milliseconds of Z3 time per `check()` while `fp_exact_enabled()`. This
+ * constant must only be referenced behind that gate; the default path uses
+ * `kDefaultTimeoutMs` instead.
  */
 inline constexpr unsigned kFpExactTimeoutMs = 5000;
+
+/**
+ * @brief Default solver resource policy (issue #385).
+ *
+ * Milliseconds of Z3 time per `check()` on every solver, set in the
+ * constructor so no obligation can hang a `check()` unboundedly. Hot
+ * per-query paths may tighten the bound with `set_timeout_ms()` (restored
+ * afterwards with `clear_timeout()`, which falls back to this default,
+ * never to unbounded).
+ *
+ * Deliberately generous, not tight: legitimate bit-vector obligations take
+ * tens of seconds of wall clock under load (the pinned
+ * `tests/audit/joeos_05_bitwise_pack_pci.curlee` round-trip burns ~50 s
+ * wall time on a heavily loaded box, and its header documents >30 s even
+ * for a 16-bit bound), so a tight default would turn load into `Unknown`
+ * failures. Calibration: ~6x headroom over the slowest legitimate query
+ * observed; only truly pathological queries ever reach it.
+ *
+ * No Z3 logic is pinned: obligations span several theories (linear integer
+ * arithmetic, arrays, uninterpreted functions, opt-in floating point), so a
+ * single `(set-logic ...)` would reject legal queries. The bound above is
+ * the policy; a timed-out or otherwise undecided query reports `Unknown`,
+ * which the checker always treats as a hard error, never a pass.
+ */
+inline constexpr unsigned kDefaultTimeoutMs = 300000;
 
 /** @brief Single entry of a model (variable name and value as string). */
 struct ModelEntry
@@ -69,13 +94,16 @@ class Solver
          model_for(const std::vector<z3::expr>& vars) const;
     [[nodiscard]] static std::string format_model(const Model& model);
 
-    // Bound every subsequent check to `ms` milliseconds (`0` disables
-    // the bound again). Used to keep the larger relational
-    // (`QF_UF`) queries diagnosable instead of hanging a `check`.
-    // Never enabled globally: each caller restores via clear_timeout()
-    // (the Z3 default is unbounded).
+    // Tighten the bound for subsequent checks to `ms` milliseconds
+    // (`0` disables the bound again; reserved for callers that prove a
+    // query decidable without it — the checker never does this). Used to
+    // keep the larger relational queries diagnosable instead of consuming
+    // the whole default budget. Each caller restores via clear_timeout().
     void set_timeout_ms(unsigned ms);
     [[nodiscard]] unsigned timeout_ms() const;
+    // Restore the issue #385 default bound (`kDefaultTimeoutMs`), never
+    // unbounded: scoped per-query tightening always falls back to the
+    // global policy.
     void clear_timeout();
 
     // Track one named assumption for the next check_with_assumptions
@@ -114,7 +142,7 @@ class Solver
     z3::solver solver_;
     std::optional<CheckResult> last_result_;
     std::optional<z3::model> last_model_;
-    unsigned timeout_ms_ = 0;
+    unsigned timeout_ms_ = kDefaultTimeoutMs;
     std::vector<z3::expr> assumptions_;
     bool unsat_core_enabled_ = false;
     // True when the most recent check ran under tracked assumptions, so a

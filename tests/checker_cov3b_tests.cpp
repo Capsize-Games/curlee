@@ -2812,6 +2812,35 @@ static void equiv_unknown_validator_cov5a()
                    "validator unknown text");
 }
 
+// Sad (issue #385): a slow equiv query through the default solver policy
+// stays bounded and fails closed without any forcing. The pair genuinely
+// differs (x = 0 satisfies the guard with outputs 1 vs 2), so a clean
+// pass is impossible: the verdict is either a counterexample ("does not
+// hold") or a solver-unknown error — never a silent pass, never a hang.
+static void equiv_slow_query_bounded_policy()
+{
+    const std::string source = heavy_guard_source();
+    auto program = checker_test_support::parse_program_or_fail(
+        source, "equiv slow query bounded");
+    curlee::types::TypeInfo type_info;
+    V v(type_info);
+    v.collect_signatures(program);
+    v.check_equiv_decl(program.equivs.front(), program);
+    check(!v.diags_.empty(), "slow query reports instead of passing");
+    bool closed = false;
+    for (const auto& d : v.diags_)
+    {
+        if (d.message.find("does not hold") != std::string::npos ||
+            d.message.find("differ on some input") != std::string::npos ||
+            d.message.find("could not be proved") != std::string::npos ||
+            d.message.find("unknown") != std::string::npos)
+        {
+            closed = true;
+        }
+    }
+    check(closed, "slow query fails closed (counterexample or unknown)");
+}
+
 // Sad (white-box): a by-value Box argument that is not a binding name
 // cannot move the owner, so the callee view stays unbound (covers the
 // non-name Box argument arm; the type checker only admits live names,
@@ -3244,6 +3273,7 @@ int main()
     cc3b::ghost_let_unlowerable_cov5a();
     cc3b::equiv_unknown_product_cov5a();
     cc3b::equiv_unknown_validator_cov5a();
+    cc3b::equiv_slow_query_bounded_policy();
     cc3b::box_param_temp_move_cov5a();
     cc3b::untracked_state_arg_call_cov6a();
     cc3b::string_call_null_out_result_cov6a();

@@ -80,13 +80,15 @@ int main()
         }
     }
 
-    // Timeout control (issue #264): the default is disabled, setting a
-    // bound records it, and a bounded check still decides easy queries.
+    // Timeout control (issues #264, #385): the default is the #385
+    // resource-policy bound, setting a tighter bound records it, a
+    // bounded check still decides easy queries, and clear_timeout()
+    // falls back to the policy default — never to unbounded.
     {
         Solver s;
-        if (s.timeout_ms() != 0)
+        if (s.timeout_ms() != kDefaultTimeoutMs)
         {
-            fail("expected the solver timeout to default to disabled");
+            fail("expected the solver timeout to default to the policy bound");
         }
         s.set_timeout_ms(60000);
         if (s.timeout_ms() != 60000)
@@ -101,10 +103,39 @@ int main()
         {
             fail("expected a bounded check to stay decidable");
         }
+        // Bad: after tightening, clearing must restore the policy bound,
+        // not leak an unbounded solver.
+        s.set_timeout_ms(5000);
+        s.clear_timeout();
+        if (s.timeout_ms() != kDefaultTimeoutMs)
+        {
+            fail("expected clear_timeout to restore the policy bound");
+        }
         s.set_timeout_ms(0);
         if (s.timeout_ms() != 0)
         {
             fail("expected the solver timeout to disable again");
+        }
+    }
+
+    // Sad (issue #385): a heavy nonlinear query through the default
+    // policy bound terminates instead of hanging. The 200 independent
+    // quadratics are jointly unsatisfiable (most i + 1 are not perfect
+    // squares), so a bounded solver must decide Unsat rather than drift.
+    {
+        Solver s;
+        auto& ctx = s.context();
+        z3::expr goal = ctx.bool_val(true);
+        for (int i = 0; i < 200; ++i)
+        {
+            z3::expr xi =
+                ctx.int_const(("policy_n" + std::to_string(i)).c_str());
+            goal = goal && ((xi * xi) == (i + 1));
+        }
+        s.add(goal);
+        if (s.check() != CheckResult::Unsat)
+        {
+            fail("expected the heavy query to stay decidable");
         }
     }
 

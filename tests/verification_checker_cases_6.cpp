@@ -367,8 +367,8 @@ fn main() -> Int {
 
 static void added_case_509()
 {
-    // #264 M5 / #247: the solver timeout and unsat-core surface is
-    // available and inert by default (no timeout set, no core recorded).
+    // #264 M5 / #247 / #385: the solver timeout and unsat-core surface
+    // is bounded by default (the #385 policy bound, no core recorded).
     // Cores come from tracked assumptions only: Z3 4.13.3 reports no core
     // once asserted inequalities participate, so this case keeps exactly
     // one asserted equality and drives the conflict through assumptions.

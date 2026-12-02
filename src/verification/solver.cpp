@@ -3,7 +3,6 @@
 #include <cassert>
 #include <cstdlib>
 #include <curlee/verification/solver.h>
-#include <limits>
 #include <string>
 
 namespace curlee::verification
@@ -23,13 +22,19 @@ bool fp_exact_enabled()
 Solver::Solver() : solver_(ctx_)
 {
     solver_.set("unsat_core", true);
-    // Issue #309: the timeout exists only on the opt-in exact float path.
-    // The default path configures no logic and no timeout at all.
+    // Issue #385 resource policy: every solver is born bounded, so no
+    // obligation can hang a `check()` unboundedly. No logic is pinned
+    // (obligations span several theories); see kDefaultTimeoutMs.
+    z3::params defaults(ctx_);
+    defaults.set(":timeout", kDefaultTimeoutMs);
+    solver_.set(defaults);
+    // Issue #309: the opt-in exact float path tightens the bound further.
     if (fp_exact_enabled())
     {
         z3::params timeout(ctx_);
         timeout.set(":timeout", kFpExactTimeoutMs);
         solver_.set(timeout);
+        timeout_ms_ = kFpExactTimeoutMs;
     }
 }
 
@@ -161,9 +166,13 @@ std::optional<Model> Solver::model_for(const std::vector<z3::expr>& vars) const
 
 void Solver::clear_timeout()
 {
+    // Issue #385: fall back to the default policy bound, never to
+    // unbounded, so scoped per-query tightening cannot leak an
+    // unbounded solver.
     z3::params p(ctx_);
-    p.set("timeout", std::numeric_limits<unsigned>::max());
+    p.set("timeout", kDefaultTimeoutMs);
     solver_.set(p);
+    timeout_ms_ = kDefaultTimeoutMs;
 }
 
 void Solver::enable_unsat_core()
