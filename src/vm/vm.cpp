@@ -259,6 +259,9 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
     std::vector<std::size_t> call_stack;
     std::vector<std::string> command_stream; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
     std::vector<std::string> tty_buffer;
+    // Captured `print` output (issue #386): same bytes the hosted
+    // runtime writes, carried in the result so `run` matches hosted.
+    std::string stdout_text;
     std::uint64_t rng_state = 0x9e3779b97f4a7c15ULL;
     if (options.use_window_graphics_backend)
     {
@@ -678,7 +681,8 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 }
             }
             return profiled_success(*result, std::move(command_stream), // GCOVR_EXCL_BR_LINE: unwind-only branch
-                                    fuel_limit, fuel);
+                                    std::move(stdout_text), fuel_limit,
+                                    fuel);
         }
         case OpCode::Jump:
         {
@@ -820,7 +824,19 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("stack underflow", span);
             }
-            // MVP: stub effect. No ambient IO; host can later wire an output sink.
+            // Parity with the hosted runtime (issue #386): the type
+            // checker admits only Int, Bool and String here, and the
+            // hosted emitters write exactly these bytes plus newline.
+            if (value->kind != ValueKind::Int &&
+                value->kind != ValueKind::Bool &&
+                value->kind != ValueKind::String)
+            {
+                return err_result(
+                    "print only supports Int, Bool, or String",
+                    span);
+            }
+            stdout_text += to_string(*value);
+            stdout_text += '\n';
             push(Value::unit_v());
             break;
         }
@@ -1683,6 +1699,13 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
         }
         case OpCode::PythonCall:
         {
+            // Explicit embedder opt-in (issue #386): without it the
+            // opcode is unreachable even when the capability is held.
+            // The CLI never opts in, keeping `python_ffi` v1-forbidden.
+            if (!options.allow_python_call)
+            {
+                return err_result("python interop not enabled", span);
+            }
             if (!capabilities.contains("python.ffi"))
             {
                 return err_result("python capability required", span);
@@ -2128,6 +2151,12 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             push(to_f32 ? Value::f32_v(static_cast<float>(value->float_value))
                         : Value::f64_v(value->float_value));
             break;
+        }
+        default:
+        {
+            // Unknown opcode (issue #386): fail immediately with the
+            // opcode's span instead of burning fuel to `no return`.
+            return err_result("unknown opcode", span);
         }
         }
     }

@@ -39,33 +39,41 @@ using vm::OpCode;
 using vm::Value;
 using Caps = vm::VM::Capabilities;
 
-static vm::VmResult run_caps(const Chunk& c, Caps caps)
+static vm::VmRunOptions python_opts()
+{
+    vm::VmRunOptions opts;
+    opts.allow_python_call = true;
+    return opts;
+}
+static vm::VmResult run_caps(const Chunk& c, Caps caps,
+                             vm::VmRunOptions opts = {})
 {
     vm::VM m;
-    return m.run(c, 100000, caps);
+    return m.run(c, 100000, caps, opts);
 }
 static void err(const Chunk& c, const char* want, const char* what,
-                Caps caps = {})
+                Caps caps = {}, vm::VmRunOptions opts = {})
 {
-    const auto r = run_caps(c, caps);
+    const auto r = run_caps(c, caps, opts);
     if (r.ok || r.error != want)
     {
         fail(std::string("err ") + what + ": got ok=" +
              (r.ok ? "1" : "0") + " '" + r.error + "' want '" + want + "'");
     }
 }
-static void err_any(const Chunk& c, const char* what, Caps caps = {})
+static void err_any(const Chunk& c, const char* what, Caps caps = {},
+                    vm::VmRunOptions opts = {})
 {
-    const auto r = run_caps(c, caps);
+    const auto r = run_caps(c, caps, opts);
     if (r.ok || r.error.empty())
     {
         fail(std::string("err_any ") + what);
     }
 }
 static void ok_int(const Chunk& c, long long want, const char* what,
-                   Caps caps = {})
+                   Caps caps = {}, vm::VmRunOptions opts = {})
 {
-    const auto r = run_caps(c, caps);
+    const auto r = run_caps(c, caps, opts);
     if (!r.ok || r.value.int_value != want)
     {
         fail(std::string("ok_int ") + what + ": " + r.error);
@@ -492,15 +500,17 @@ static void check_io_guards()
             fail(std::string("tty happy: ") + r.error);
         }
     }
-    // PythonCall L1602-1674.
+    // PythonCall L1602-1674 (opt-in gate first, then capability).
+    err(bare(OpCode::PythonCall), "python interop not enabled",
+        "python no opt-in L1602");
     err(bare(OpCode::PythonCall), "python capability required",
-        "python nocap L1603");
+        "python nocap L1603", Caps{}, python_opts());
     (void)setenv("CURLEE_PYTHON_RUNNER", "/nonexistent-vm-cov5", 1);
     err_any(bare(OpCode::PythonCall), "python runner fail L1658",
-            Caps{"python.ffi"});
+            Caps{"python.ffi"}, python_opts());
     (void)setenv("CURLEE_BWRAP", "/nonexistent-vm-cov5", 1);
     err_any(bare(OpCode::PythonCall), "python sandbox fail L1670",
-            Caps{"python.ffi", "python.sandbox"});
+            Caps{"python.ffi", "python.sandbox"}, python_opts());
     (void)unsetenv("CURLEE_BWRAP");
     (void)unsetenv("CURLEE_PYTHON_RUNNER");
 }
@@ -1270,7 +1280,7 @@ static void check_remaining_happy()
         Chunk c;
         c.emit(OpCode::PythonCall);
         c.emit(OpCode::Return);
-        const auto r = run_caps(c, Caps{"python.ffi"});
+        const auto r = run_caps(c, Caps{"python.ffi"}, python_opts());
         if (!r.ok)
         {
             fail(std::string("python happy L1676: ") + r.error);
@@ -1287,7 +1297,7 @@ static void check_remaining_happy()
                               << "echo '{\"ok\":false,\"message\":\"boom\"}'\n";
     }
     err(bare(OpCode::PythonCall), "boom", "python error msg L1663",
-        Caps{"python.ffi"});
+        Caps{"python.ffi"}, python_opts());
     (void)unsetenv("CURLEE_PYTHON_RUNNER");
     fs::remove_all(dir);
 }
@@ -1393,14 +1403,14 @@ static void check_last_lines()
         fs::permissions(script, fs::perms::owner_all);
         (void)setenv("CURLEE_PYTHON_RUNNER", script.c_str(), 1);
         err(bare(OpCode::PythonCall), "python runner timed out",
-            "python timeout L1651", Caps{"python.ffi"});
+            "python timeout L1651", Caps{"python.ffi"}, python_opts());
         {
             std::ofstream(script)
                 << "#!/bin/sh\ncat >/dev/null\n"
                 << "head -c 1100000 /dev/zero | tr '\\0' 'x'\n";
         }
         err(bare(OpCode::PythonCall), "python runner output too large",
-            "python oversize L1655", Caps{"python.ffi"});
+            "python oversize L1655", Caps{"python.ffi"}, python_opts());
         const auto bw = dir / "bwrap.sh";
         {
             std::ofstream(bw) << "#!/bin/sh\necho garbage\n";
@@ -1409,7 +1419,7 @@ static void check_last_lines()
         (void)setenv("CURLEE_BWRAP", bw.c_str(), 1);
         err(bare(OpCode::PythonCall), "python sandbox failed",
             "python sandbox L1671",
-            Caps{"python.ffi", "python.sandbox"});
+            Caps{"python.ffi", "python.sandbox"}, python_opts());
         (void)unsetenv("CURLEE_BWRAP");
         (void)unsetenv("CURLEE_PYTHON_RUNNER");
         fs::remove_all(dir);

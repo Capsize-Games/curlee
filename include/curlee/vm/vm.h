@@ -36,6 +36,11 @@ struct VmResult
     std::optional<curlee::source::Span> error_span;
   VmProfile profile;
     std::vector<std::string> command_stream;
+    // Text produced by `print` (issue #386): each printed value plus a
+    // trailing newline, in execution order, using the same formatting as
+    // the hosted runtime (`curlee_print_int/bool/str`). The CLI writes
+    // this to stdout so `run` matches a hosted executable.
+    std::string stdout_text;
 };
 
 /**
@@ -50,6 +55,11 @@ struct VmResult
 struct VmRunOptions
 {
     bool use_window_graphics_backend = false;
+    // Explicit embedder opt-in for `PythonCall` (issue #386). The
+    // opcode stays reachable only when this is true AND the
+    // `python.ffi` capability is granted. The CLI never sets it, so
+    // `python_ffi` remains v1-forbidden on every CLI path.
+    bool allow_python_call = false;
 };
 
 /**

@@ -221,8 +221,10 @@ static void check_helpers()
     expect(vd::has_owner_read_permission(tmp), "perm real read");
     (void)vd::empty_caps();
     expect(vd::escape_tty_text("a\"b\\c") == "a\\\"b\\\\c", "escape tty");
-    vm::VmResult prof = vm::profiled_success(Value::int_v(3), {}, 10, 4);
+    vm::VmResult prof =
+        vm::profiled_success(Value::int_v(3), {}, "hi\n", 10, 4);
     expect(prof.ok && prof.profile.steps == 6, "profiled success");
+    expect(prof.stdout_text == "hi\n", "profiled stdout");
     expect(d::join_path({"a"}) == "a", "join one");
     expect(d::widens_to_int(TypeKind::U8, TypeKind::Int), "widens true");
     expect(!d::widens_to_int(TypeKind::U64, TypeKind::Int), "widens U64");
