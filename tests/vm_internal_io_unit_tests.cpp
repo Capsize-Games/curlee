@@ -4,8 +4,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <csignal>
 #include <sstream>
 #include <string>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -17,6 +19,77 @@ static void fail(const std::string& msg)
 
 // White-box include to reach internal helpers in src/vm/vm.cpp.
 #include "../src/vm/vm.cpp"
+
+// Runs FsReadText for `path` with the fs.read capability.
+static curlee::vm::VmResult run_fs_read_chunk(const std::string& path)
+{
+    using namespace curlee::vm;
+    Chunk chunk;
+    chunk.emit_constant(Value::string_v(path));
+    chunk.emit_constant(Value::unit_v());
+    chunk.emit(OpCode::FsReadText);
+    chunk.emit(OpCode::Return);
+    VM vm;
+    VM::Capabilities caps;
+    caps.insert("fs.read");
+    return vm.run(chunk, caps);
+}
+
+// Runs FsWriteText for `path`/`content` with the fs.write capability.
+static curlee::vm::VmResult run_fs_write_chunk(const std::string& path,
+                                               const std::string& content)
+{
+    using namespace curlee::vm;
+    Chunk chunk;
+    chunk.emit_constant(Value::string_v(path));
+    chunk.emit_constant(Value::string_v(content));
+    chunk.emit_constant(Value::unit_v());
+    chunk.emit(OpCode::FsWriteText);
+    chunk.emit(OpCode::Return);
+    VM vm;
+    VM::Capabilities caps;
+    caps.insert("fs.write");
+    return vm.run(chunk, caps);
+}
+
+// Creates a fresh sandbox directory, moves the process into it, and
+// records the previous working directory in `old_cwd`. Every fs sandbox
+// test restores the directory with leave_fs_sandbox before asserting.
+static std::filesystem::path enter_fs_sandbox(const std::string& tag,
+                                              std::filesystem::path& old_cwd)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path dir =
+        fs::temp_directory_path() /
+        ("curlee_vm_fs_" + tag + "_" +
+         std::to_string(static_cast<long long>(::getpid())));
+    fs::remove_all(dir, ec);
+    if (!fs::create_directories(dir, ec) || ec)
+    {
+        fail("failed to create temp directory for fs sandbox test " + tag);
+    }
+    old_cwd = fs::current_path(ec);
+    if (ec)
+    {
+        fail("failed to read current working directory");
+    }
+    fs::current_path(dir, ec);
+    if (ec)
+    {
+        fail("failed to set working directory for fs sandbox test " + tag);
+    }
+    return dir;
+}
+
+static void leave_fs_sandbox(const std::filesystem::path& dir,
+                             const std::filesystem::path& old_cwd)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    fs::current_path(old_cwd, ec);
+    fs::remove_all(dir, ec);
+}
 
 static void set_nonblocking_should_ignore_invalid_fd()
 {
@@ -148,15 +221,16 @@ static void vm_internal_helpers_should_cover_path_and_escape_branches()
         fail("expected dot path component to be invalid");
     }
 
-    // Status error-code branches should conservatively allow (helper returns true).
+    // Status error-code branches fail closed (issue #380): an unstatable
+    // path is never reported as permitted.
     const std::filesystem::path too_long(std::string(8192, 'a'));
-    if (!curlee::vm::has_owner_read_permission(too_long))
+    if (curlee::vm::has_owner_read_permission(too_long))
     {
-        fail("expected read permission helper to allow on status error");
+        fail("expected read permission helper to deny on status error");
     }
-    if (!curlee::vm::has_owner_write_permission(too_long))
+    if (curlee::vm::has_owner_write_permission(too_long))
     {
-        fail("expected write permission helper to allow on status error");
+        fail("expected write permission helper to deny on status error");
     }
 
     // Escape helper should quote backslashes and quotes only.
@@ -910,7 +984,7 @@ static void vm_fs_read_empty_file_should_succeed()
     }
 }
 
-static void vm_fs_read_should_fail_when_ifstream_open_is_denied()
+static void vm_fs_read_should_fail_when_open_is_denied()
 {
     using namespace curlee::vm;
     namespace fs = std::filesystem;
@@ -937,16 +1011,16 @@ static void vm_fs_read_should_fail_when_ifstream_open_is_denied()
         fail("failed to set working directory for fs open-denied test");
     }
 
-    fs::create_symlink("/proc/kmsg", "kmsg.txt", ec);
-    if (ec)
     {
-        fs::current_path(old_cwd, ec);
-        fs::remove_all(dir, ec);
-        fail("failed to create /proc/kmsg symlink for fs open-denied test");
+        std::ofstream out("real.txt", std::ios::binary | std::ios::trunc);
+        out << "x";
     }
 
+    // A trailing slash on a regular file passes the lexical sandbox
+    // check but fails the descriptor open with ENOTDIR, so the failure
+    // reports "fs access denied" exactly like other failed opens.
     Chunk chunk;
-    chunk.emit_constant(Value::string_v("kmsg.txt"));
+    chunk.emit_constant(Value::string_v("real.txt/"));
     chunk.emit_constant(Value::unit_v());
     chunk.emit(OpCode::FsReadText);
     chunk.emit(OpCode::Return);
@@ -961,7 +1035,7 @@ static void vm_fs_read_should_fail_when_ifstream_open_is_denied()
 
     if (res.ok || res.error != "fs access denied")
     {
-        fail("expected fs access denied when ifstream open fails for FsReadText");
+        fail("expected fs access denied when open fails for FsReadText");
     }
 }
 
@@ -992,17 +1066,36 @@ static void vm_fs_write_should_fail_when_stream_write_reports_error()
         fail("failed to set working directory for fs stream-write-error test");
     }
 
-    fs::create_symlink("/dev/full", "full.txt", ec);
-    if (ec)
+    // Cap this process's file size so the write below fails
+    // deterministically with EFBIG. /dev/full is not usable as a failure
+    // trigger: it sits outside the sandbox and is now rejected at
+    // containment. SIGXFSZ is ignored so the over-limit write reports
+    // "fs write failed" instead of killing the test process.
+    struct rlimit old_limit
+    {
+    };
+    if (::getrlimit(RLIMIT_FSIZE, &old_limit) != 0)
     {
         fs::current_path(old_cwd, ec);
         fs::remove_all(dir, ec);
-        fail("failed to create /dev/full symlink for fs stream-write-error test");
+        fail("failed to read RLIMIT_FSIZE for fs stream-write-error test");
+    }
+    struct rlimit small_limit = old_limit;
+    small_limit.rlim_cur = 4096;
+    const auto old_handler = ::signal(SIGXFSZ, SIG_IGN);
+    if (old_handler == SIG_ERR ||
+        ::setrlimit(RLIMIT_FSIZE, &small_limit) != 0)
+    {
+        (void)::signal(SIGXFSZ, old_handler);
+        (void)::setrlimit(RLIMIT_FSIZE, &old_limit);
+        fs::current_path(old_cwd, ec);
+        fs::remove_all(dir, ec);
+        fail("failed to cap file size for fs stream-write-error test");
     }
 
     Chunk chunk;
     chunk.emit_constant(Value::string_v("full.txt"));
-    chunk.emit_constant(Value::string_v(std::string(1 * 1024 * 1024, 'x')));
+    chunk.emit_constant(Value::string_v(std::string(100 * 1024, 'x')));
     chunk.emit_constant(Value::unit_v());
     chunk.emit(OpCode::FsWriteText);
     chunk.emit(OpCode::Return);
@@ -1012,6 +1105,8 @@ static void vm_fs_write_should_fail_when_stream_write_reports_error()
     caps.insert("fs.write");
     const auto res = vm.run(chunk, caps);
 
+    (void)::setrlimit(RLIMIT_FSIZE, &old_limit);
+    (void)::signal(SIGXFSZ, old_handler);
     fs::current_path(old_cwd, ec);
     fs::remove_all(dir, ec);
 
@@ -1119,7 +1214,7 @@ static void vm_fs_read_should_fail_for_fifo_file_size_error()
 
     if (res.ok || res.error != "fs read failed")
     {
-        fail("expected fs read failed when file_size() errors on FIFO");
+        fail("expected fs read failed when FsReadText targets a FIFO");
     }
 }
 
@@ -1237,7 +1332,7 @@ static void vm_fs_read_should_fail_with_access_denied()
     }
 }
 
-static void vm_fs_read_should_fail_when_exists_sets_error_code()
+static void vm_fs_read_should_report_missing_behind_execute_only_directory()
 {
     using namespace curlee::vm;
     namespace fs = std::filesystem;
@@ -1271,7 +1366,10 @@ static void vm_fs_read_should_fail_when_exists_sets_error_code()
         fail("failed to create locked directory for fs exists-ec test");
     }
 
-    if (::chmod("locked", 0000) != 0)
+    // Execute-only: traversable for the sandbox resolution (which needs
+    // no directory listing) but the file itself is still missing, so the
+    // diagnostic stays the precise "fs file not found".
+    if (::chmod("locked", 0111) != 0)
     {
         fs::current_path(old_cwd, ec);
         fs::remove_all(dir, ec);
@@ -1293,9 +1391,321 @@ static void vm_fs_read_should_fail_when_exists_sets_error_code()
     fs::current_path(old_cwd, ec);
     fs::remove_all(dir, ec);
 
-    if (res.ok || res.error != "fs read failed")
+    if (res.ok || res.error != "fs file not found")
     {
-        fail("expected fs read failed when exists() reports error");
+        fail("expected fs file not found behind an execute-only directory");
+    }
+}
+
+// Reads back a test fixture file with plain C++ I/O (never through the
+// VM) to prove a rejected sandbox probe left the outside world alone.
+static std::string read_raw_file(const std::filesystem::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return std::string(
+        (std::istreambuf_iterator<char>(in)),
+        std::istreambuf_iterator<char>());
+}
+
+static void vm_fs_read_should_reject_escaping_symlink()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("escape_read", old_cwd);
+    std::error_code ec;
+    const fs::path outside = fs::temp_directory_path() /
+                             "curlee_vm_fs_outside_escape_read.txt";
+    {
+        std::ofstream secret(outside, std::ios::binary | std::ios::trunc);
+        secret << "top-secret";
+    }
+    fs::create_symlink(outside, dir / "escape.txt", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fs::remove(outside, ec);
+        fail("failed to create escaping symlink for fs bad-read test");
+    }
+
+    const auto res = run_fs_read_chunk("escape.txt");
+    const std::string secret_back = read_raw_file(outside);
+    leave_fs_sandbox(dir, old_cwd);
+    fs::remove(outside, ec);
+
+    if (res.ok || res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsReadText follows an escaping symlink");
+    }
+    if (secret_back != "top-secret")
+    {
+        fail("escaping symlink read must not touch the outside file");
+    }
+}
+
+static void vm_fs_write_should_reject_escaping_symlink()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("escape_write", old_cwd);
+    std::error_code ec;
+    const fs::path outside = fs::temp_directory_path() /
+                             "curlee_vm_fs_outside_escape_write.txt";
+    {
+        std::ofstream secret(outside, std::ios::binary | std::ios::trunc);
+        secret << "top-secret";
+    }
+    fs::create_symlink(outside, dir / "escape.txt", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fs::remove(outside, ec);
+        fail("failed to create escaping symlink for fs bad-write test");
+    }
+
+    const auto res = run_fs_write_chunk("escape.txt", "pwned");
+    const std::string secret_back = read_raw_file(outside);
+    leave_fs_sandbox(dir, old_cwd);
+    fs::remove(outside, ec);
+
+    if (res.ok || res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsWriteText follows an escaping symlink");
+    }
+    if (secret_back != "top-secret")
+    {
+        fail("escaping symlink write must not touch the outside file");
+    }
+}
+
+static void vm_fs_should_reject_in_tree_symlinks()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("in_tree_link", old_cwd);
+    std::error_code ec;
+    {
+        std::ofstream real(dir / "real.txt", std::ios::binary | std::ios::trunc);
+        real << "real-content";
+    }
+    fs::create_symlink("real.txt", dir / "link.txt", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fail("failed to create in-tree symlink for fs sad-link test");
+    }
+
+    // No-follow policy: even a symlink that stays inside the sandbox is
+    // rejected, for reads and writes alike.
+    const auto read_res = run_fs_read_chunk("link.txt");
+    const auto write_res = run_fs_write_chunk("link.txt", "pwned");
+    const std::string real_back = read_raw_file(dir / "real.txt");
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (read_res.ok || read_res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsReadText follows an in-tree symlink");
+    }
+    if (write_res.ok || write_res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsWriteText follows an in-tree symlink");
+    }
+    if (real_back != "real-content")
+    {
+        fail("in-tree symlink write must not touch the link target");
+    }
+}
+
+static void vm_fs_read_should_reject_dangling_symlink()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("dangling_link", old_cwd);
+    std::error_code ec;
+    fs::create_symlink("missing-target.txt", dir / "dangle.txt", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fail("failed to create dangling symlink for fs sad-link test");
+    }
+
+    const auto res = run_fs_read_chunk("dangle.txt");
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (res.ok || res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsReadText follows a dangling symlink");
+    }
+}
+
+static void vm_fs_read_should_reject_symlink_loop()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("link_loop", old_cwd);
+    std::error_code ec;
+    fs::create_symlink("loopb", dir / "loopa", ec);
+    fs::create_symlink("loopa", dir / "loopb", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fail("failed to create symlink loop for fs sad-link test");
+    }
+
+    const auto res = run_fs_read_chunk("loopa");
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (res.ok || res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsReadText resolves a symlink loop");
+    }
+}
+
+static void vm_fs_read_should_reject_symlink_to_root()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("link_root", old_cwd);
+    std::error_code ec;
+    fs::create_symlink("/", dir / "tolink", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fail("failed to create root symlink for fs sad-link test");
+    }
+
+    const auto res = run_fs_read_chunk("tolink");
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (res.ok || res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsReadText resolves above the sandbox");
+    }
+}
+
+static void vm_fs_read_should_reject_escape_through_subdirectory_symlink()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("dir_link", old_cwd);
+    std::error_code ec;
+    const fs::path outside_dir = fs::temp_directory_path() /
+                                 "curlee_vm_fs_outside_dir_link";
+    fs::remove_all(outside_dir, ec);
+    if (!fs::create_directories(outside_dir, ec) || ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fail("failed to create outside directory for fs sad-link test");
+    }
+    {
+        std::ofstream secret(outside_dir / "secret.txt",
+                             std::ios::binary | std::ios::trunc);
+        secret << "top-secret";
+    }
+    fs::create_symlink(outside_dir, dir / "dirlink", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fs::remove_all(outside_dir, ec);
+        fail("failed to create directory symlink for fs sad-link test");
+    }
+
+    const auto res = run_fs_read_chunk("dirlink/secret.txt");
+    leave_fs_sandbox(dir, old_cwd);
+    fs::remove_all(outside_dir, ec);
+
+    if (res.ok || res.error != "invalid fs path")
+    {
+        fail("expected invalid fs path when FsReadText crosses an escaping directory symlink");
+    }
+}
+
+static void vm_fs_read_should_deny_non_directory_suffix()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("notdir_suffix", old_cwd);
+    {
+        std::ofstream base(dir / "base.txt", std::ios::binary | std::ios::trunc);
+        base << "x";
+    }
+
+    // Canonical resolution appends the missing tail lexically, so this
+    // clears containment; the descriptor open then fails with ENOTDIR and
+    // reports the generic open failure.
+    const auto res = run_fs_read_chunk("base.txt/sub");
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (res.ok || res.error != "fs access denied")
+    {
+        fail("expected fs access denied when FsReadText descends into a regular file");
+    }
+}
+
+static void vm_fs_write_should_fail_for_missing_parent()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("missing_parent", old_cwd);
+
+    const auto res = run_fs_write_chunk("nodir/file.txt", "x");
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (res.ok || res.error != "fs access denied")
+    {
+        fail("expected fs access denied when FsWriteText targets a missing parent");
+    }
+}
+
+static void vm_fs_write_should_fail_for_read_only_parent()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("readonly_parent", old_cwd);
+    std::error_code ec;
+    fs::create_directory(dir / "ro", ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fail("failed to create read-only parent for fs sad-write test");
+    }
+    // Mode-bit denial (no owner-write): deterministic for every runner,
+    // including root, because the sandbox consults bits, not access().
+    fs::permissions(dir / "ro",
+                    fs::perms::owner_read | fs::perms::owner_exec, ec);
+    if (ec)
+    {
+        leave_fs_sandbox(dir, old_cwd);
+        fail("failed to chmod read-only parent for fs sad-write test");
+    }
+
+    const auto res = run_fs_write_chunk("ro/file.txt", "x");
+    fs::permissions(dir / "ro", fs::perms::owner_all, ec);
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (res.ok || res.error != "fs access denied")
+    {
+        fail("expected fs access denied when FsWriteText targets a read-only parent");
+    }
+}
+
+static void vm_fs_write_empty_content_should_succeed()
+{
+    namespace fs = std::filesystem;
+    fs::path old_cwd;
+    const fs::path dir = enter_fs_sandbox("empty_write", old_cwd);
+
+    const auto res = run_fs_write_chunk("empty.txt", "");
+    const std::string back =
+        res.ok ? read_raw_file(dir / "empty.txt") : std::string("unreadable");
+    leave_fs_sandbox(dir, old_cwd);
+
+    if (!res.ok)
+    {
+        fail("expected empty FsWriteText to succeed");
+    }
+    if (!back.empty())
+    {
+        fail("expected empty FsWriteText to create an empty file");
     }
 }
 
@@ -2871,13 +3281,24 @@ int main()
     vm_fs_read_should_fail_for_directory_path();
     vm_fs_roundtrip_should_succeed();
     vm_fs_read_empty_file_should_succeed();
-    vm_fs_read_should_fail_when_ifstream_open_is_denied();
+    vm_fs_read_should_fail_when_open_is_denied();
     vm_fs_write_should_fail_when_stream_write_reports_error();
     vm_fs_write_should_succeed_with_existing_writable_parent();
     vm_fs_read_should_fail_for_fifo_file_size_error();
     vm_fs_write_should_fail_with_access_denied();
     vm_fs_read_should_fail_with_access_denied();
-    vm_fs_read_should_fail_when_exists_sets_error_code();
+    vm_fs_read_should_report_missing_behind_execute_only_directory();
+    vm_fs_read_should_reject_escaping_symlink();
+    vm_fs_write_should_reject_escaping_symlink();
+    vm_fs_should_reject_in_tree_symlinks();
+    vm_fs_read_should_reject_dangling_symlink();
+    vm_fs_read_should_reject_symlink_loop();
+    vm_fs_read_should_reject_symlink_to_root();
+    vm_fs_read_should_reject_escape_through_subdirectory_symlink();
+    vm_fs_read_should_deny_non_directory_suffix();
+    vm_fs_write_should_fail_for_missing_parent();
+    vm_fs_write_should_fail_for_read_only_parent();
+    vm_fs_write_empty_content_should_succeed();
     vm_fs_write_should_fail_on_stack_underflow_and_non_string_values();
     vm_should_fail_tty_missing_capability();
     vm_tty_should_enforce_coordinate_bounds();

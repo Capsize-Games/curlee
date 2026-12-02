@@ -10,12 +10,21 @@
 // LCG constants for `rng.seeded`. The VM buffers tty output and prints
 // it on flush; so does this runtime.
 
+// The hosted link compiles this file with strict `-std=c11`, which hides
+// `O_NOFOLLOW`/`O_CLOEXEC` and friends; request the GNU declarations
+// explicitly. This must precede every include.
+#define _GNU_SOURCE
+
 #include "rt_hosted.h"
 
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 // Bounds shared with the VM (src/vm/vm_helpers.h).
 #define CURLEE_HOSTED_MAX_FS_BYTES ((unsigned long long)1048576)
@@ -265,14 +274,14 @@ curlee_str curlee_read_line(void)
     return out;
 }
 
+// Fail closed: an unstatable path is not permitted. Callers keep the
+// missing-file diagnostic by only treating an existing file as denied.
 static int has_owner_read(const char* path)
 {
     struct stat st;
     if (stat(path, &st) != 0)
     {
-        // Mirror the VM: an unstatable path reads as permitted here so
-        // the open below reports the failure instead.
-        return 1;
+        return 0;
     }
     return (st.st_mode & S_IRUSR) != 0;
 }
@@ -282,9 +291,87 @@ static int has_owner_write(const char* path)
     struct stat st;
     if (stat(path, &st) != 0)
     {
-        return 1;
+        return 0;
     }
     return (st.st_mode & S_IWUSR) != 0;
+}
+
+// True when canonical `full` is `root` or lies beneath it. The prefix
+// comparison is component-aware so `/a/bc` is not inside `/a/b`; a root
+// of `/` contains every absolute path.
+static int fs_within_root(const char* full, const char* root)
+{
+    const size_t n = strlen(root);
+    if (n == 1 && root[0] == '/')
+    {
+        return full[0] == '/';
+    }
+    if (strncmp(full, root, n) != 0)
+    {
+        return 0;
+    }
+    return full[n] == '\0' || full[n] == '/';
+}
+
+// Canonical containment for the fs sandbox (mirrors the VM's
+// `resolve_fs_path_within_cwd`): resolve the CWD-joined path —
+// following every symlink, including intermediate directories — and
+// require it to stay inside the canonical working directory. A missing
+// tail (a file being created, or a dangling link) cannot hide a
+// symlink, so resolution walks up to the nearest existing ancestor and
+// re-appends the missing tail. Writes `abs_out` (a `PATH_MAX` buffer)
+// and returns 1 on containment, 0 to fail closed otherwise.
+static int fs_resolve_within_cwd(const char* rel, char* abs_out)
+{
+    char cwd[PATH_MAX];
+    char root[PATH_MAX];
+    char joined[PATH_MAX + 514];
+    char probe[PATH_MAX + 514];
+    char canon[PATH_MAX];
+    if (getcwd(cwd, sizeof(cwd)) == NULL)
+    {
+        return 0;
+    }
+    if (realpath(cwd, root) == NULL)
+    {
+        return 0;
+    }
+    if (snprintf(joined, sizeof(joined), "%s/%s", cwd, rel) >=
+        (int)sizeof(joined))
+    {
+        return 0;
+    }
+    size_t probe_len = strlen(joined) + 1;
+    if (probe_len > sizeof(probe))
+    {
+        return 0;
+    }
+    memcpy(probe, joined, probe_len);
+    for (;;)
+    {
+        if (realpath(probe, canon) != NULL)
+        {
+            break;
+        }
+        char* slash = strrchr(probe, '/');
+        if (slash == NULL)
+        {
+            return 0;
+        }
+        *slash = '\0';
+    }
+    if (!fs_within_root(canon, root))
+    {
+        return 0;
+    }
+    // `probe` is the deepest existing prefix of `joined`; the remainder
+    // is missing and therefore holds no symlink to resolve.
+    const char* tail = joined + strlen(probe);
+    if (snprintf(abs_out, PATH_MAX, "%s%s", canon, tail) >= PATH_MAX)
+    {
+        return 0;
+    }
+    return fs_within_root(abs_out, root);
 }
 
 curlee_str curlee_fs_read_text(curlee_str path)
@@ -294,36 +381,76 @@ curlee_str curlee_fs_read_text(curlee_str path)
     {
         curlee_panic("invalid fs path");
     }
-    struct stat st;
-    if (stat(path.data, &st) != 0)
+    char resolved[PATH_MAX];
+    if (!fs_resolve_within_cwd(path.data, resolved))
     {
-        curlee_panic("fs file not found");
+        curlee_panic("invalid fs path");
     }
-    if (S_ISDIR(st.st_mode))
+    // Fail closed on unreadable files without moving the missing-file
+    // diagnostic: only an existing file can be access-denied.
+    struct stat prest;
+    if (stat(resolved, &prest) == 0 && !has_owner_read(resolved))
     {
+        curlee_panic("fs access denied");
+    }
+    // Open the requested name (not the resolved one) with O_NOFOLLOW:
+    // any symlink — in-tree or escaping — fails closed here.
+    const int fd = open(path.data, O_RDONLY | O_CLOEXEC | O_NOFOLLOW |
+                                       O_NONBLOCK);
+    if (fd < 0)
+    {
+        if (errno == ELOOP)
+        {
+            curlee_panic("invalid fs path");
+        }
+        if (errno == ENOENT)
+        {
+            curlee_panic("fs file not found");
+        }
+        curlee_panic("fs access denied");
+    }
+    // The size check and the byte read share this one descriptor, so a
+    // concurrent replacement cannot smuggle in a larger file.
+    struct stat st;
+    if (fstat(fd, &st) != 0)
+    {
+        close(fd);
         curlee_panic("fs read failed");
     }
-    if (!has_owner_read(path.data))
+    if (st.st_size < 0 ||
+        (unsigned long long)st.st_size > CURLEE_HOSTED_MAX_FS_BYTES)
     {
-        curlee_panic("fs access denied");
-    }
-    if ((unsigned long long)st.st_size > CURLEE_HOSTED_MAX_FS_BYTES)
-    {
+        close(fd);
         curlee_panic("fs file too large");
-    }
-    FILE* in = fopen(path.data, "rb");
-    if (in == NULL)
-    {
-        curlee_panic("fs access denied");
     }
     const unsigned long long size = (unsigned long long)st.st_size;
     char* buf = (char*)checked_malloc(size + 1);
-    if (size > 0 && fread(buf, 1, (size_t)size, in) != (size_t)size)
+    unsigned long long done = 0;
+    while (done < size)
     {
-        fclose(in);
+        const ssize_t n =
+            read(fd, buf + done, (size_t)(size - done));
+        if (n < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            close(fd);
+            curlee_panic("fs read failed");
+        }
+        if (n == 0)
+        {
+            close(fd);
+            curlee_panic("fs read failed");
+        }
+        done += (unsigned long long)n;
+    }
+    close(fd);
+    if (!S_ISREG(st.st_mode))
+    {
         curlee_panic("fs read failed");
     }
-    fclose(in);
     buf[size] = '\0';
     curlee_str out;
     out.data = buf;
@@ -338,6 +465,11 @@ void curlee_fs_write_text(curlee_str path, curlee_str content)
     {
         curlee_panic("invalid fs path");
     }
+    char resolved[PATH_MAX];
+    if (!fs_resolve_within_cwd(path.data, resolved))
+    {
+        curlee_panic("invalid fs path");
+    }
     if ((unsigned long long)content.len > CURLEE_HOSTED_MAX_FS_BYTES)
     {
         curlee_panic("fs content too large");
@@ -349,24 +481,42 @@ void curlee_fs_write_text(curlee_str path, curlee_str content)
     if (slash != NULL)
     {
         *slash = '\0';
-        if (*parent != '\0' && !has_owner_write(parent))
+        struct stat pst;
+        if (*parent != '\0' && stat(parent, &pst) == 0 &&
+            !has_owner_write(parent))
         {
             curlee_panic("fs access denied");
         }
     }
-    FILE* out = fopen(path.data, "wb");
-    if (out == NULL)
+    const int fd = open(path.data, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC |
+                                       O_NOFOLLOW,
+                        0666);
+    if (fd < 0)
     {
+        if (errno == ELOOP)
+        {
+            curlee_panic("invalid fs path");
+        }
         curlee_panic("fs access denied");
     }
-    if (content.len > 0 &&
-        fwrite(content.data, 1, (size_t)content.len, out) !=
-            (size_t)content.len)
+    unsigned long long done = 0;
+    const unsigned long long total = (unsigned long long)content.len;
+    while (done < total)
     {
-        fclose(out);
-        curlee_panic("fs write failed");
+        const ssize_t n =
+            write(fd, content.data + done, (size_t)(total - done));
+        if (n < 0)
+        {
+            if (errno == EINTR)
+            {
+                continue;
+            }
+            close(fd);
+            curlee_panic("fs write failed");
+        }
+        done += (unsigned long long)n;
     }
-    if (fclose(out) != 0)
+    if (close(fd) != 0)
     {
         curlee_panic("fs write failed");
     }
