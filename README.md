@@ -6,7 +6,7 @@
 [![last commit](https://img.shields.io/github/last-commit/Capsize-Games/curlee)](https://github.com/Capsize-Games/curlee/commits/master)
 [![release](https://img.shields.io/github/v/release/Capsize-Games/curlee)](https://github.com/Capsize-Games/curlee/releases)
 
-Curlee is a C++23 implementation of a verification-first programming language. It checks contracts with Z3 before `run` or `build` proceeds. **No proof, no run.** The current language and target limits are documented in the [supported fragment](docs/Stability-and-Supported-Fragment.md) and [verification scope](docs/Verification-Scope.md).
+Curlee is a C++23 implementation of a verification-first programming language. It checks contracts with Z3 before `run` or `build` proceeds. **No proof, no run.**
 
 Curlee limits what it accepts on purpose. The verifier must prove every contract before `run` or `build` proceeds, and proof is only possible inside a bounded fragment — so instead of silently compiling what it cannot prove, Curlee rejects it with a diagnostic that names the exact limitation. What this buys you: every program that compiles has had its stated properties proven; array and arithmetic failures become explicit errors (proven bounds or runtime guards), never undefined behavior; and the boundary never moves silently — the table below is the contract. The v1.12.0 production-readiness sweep closed the exit-alpha gate; the measured results are in the [exit-alpha record](docs/Exit-Alpha-v1.12.0.md).
 
@@ -48,9 +48,9 @@ The Curlee syntax was designed by a human. The implementation was written by aut
 
 ## Who it is for
 
-- Developers of small freestanding kernel and driver functions who want function contracts (`requires`/`ensures`, refinements, array-bounds and loop/fuel obligations) checked before code runs or is emitted as C.
-- Language and verification researchers who want a bounded, fail-closed fragment — bounded `forall`, fixed-size arrays, loop invariants and variants, and static fuel bounds — rather than unrestricted quantification, general heap reasoning, or arbitrary nonlinear arithmetic.
-- Downstream integrators evaluating Curlee on a named, reproducible workload. The first documented case is the JOE OS kernel/driver port; see the [adoption roadmap](docs/adoption-roadmap.md) for what the in-repository evidence does and does not establish.
+- Developers of small freestanding kernel and driver functions whose contracts are checked before code runs or is emitted as C.
+- Language and verification researchers who want a bounded, fail-closed fragment instead of unrestricted quantification and general heap reasoning.
+- Integrators evaluating Curlee on a named, reproducible workload — first documented case is the JOE OS kernel/driver port ([adoption roadmap](docs/adoption-roadmap.md)).
 
 If the table above covers what you need, the [Getting Started](docs/Getting-Started.md) guide gets you running in minutes.
 
@@ -92,7 +92,7 @@ These files exist under [`examples/`](examples/) today:
 | [`examples/linear_capability.curlee`](examples/linear_capability.curlee) | Linear capability flow sketch; its own header comment marks it not executable yet |
 | [`examples/linear_ownership.curlee`](examples/linear_ownership.curlee) | Ownership-transfer sketch; not presented as a runnable VM example |
 
-Do not infer support for a construct from an example sketch alone; the [supported fragment](docs/Stability-and-Supported-Fragment.md) is the support boundary.
+Sketches marked non-executable are design notes, not runnable examples; the support boundary is the table above.
 
 ## Supported workflows
 
@@ -107,13 +107,13 @@ The compiler resolves imports, checks types and sends proof obligations to Z3 be
 
 The current workflows and known limits are described in the [supported fragment](docs/Stability-and-Supported-Fragment.md). Verification covers only the implemented model; hardware, external function bodies, the host, and toolchain remain outside a Curlee proof. The [verification roadmap](docs/verification-roadmap.md) records a concrete use case and rules for deciding scope, and the [adoption roadmap](docs/adoption-roadmap.md) records how the fragment, external validation, and downstream integration are intended to grow.
 
-The **Production support matrix** and **Exit-alpha criteria** in the [release checklist](docs/Release-Checklist-and-Versioning.md) are policy targets, not claims that those criteria have been met. Current work is tracked in the [JOE OS Driver-Port Language Support milestone](https://github.com/Capsize-Games/curlee/milestone/1) and [Performance milestone](https://github.com/Capsize-Games/curlee/milestone/2).
+The **Production support matrix** and **Exit-alpha criteria** in the [release checklist](docs/Release-Checklist-and-Versioning.md) define the policy targets; exit-alpha was measured for v1.12.0 in the [exit-alpha record](docs/Exit-Alpha-v1.12.0.md). Current work is tracked in the [JOE OS Driver-Port Language Support milestone](https://github.com/Capsize-Games/curlee/milestone/1) and [Performance milestone](https://github.com/Capsize-Games/curlee/milestone/2).
 
 ## Documentation and contributing
 
 Maintained documentation is in [`docs/README.md`](docs/README.md). It includes the syntax, verification, execution, bundle, and platform references. The GitHub Wiki has been migrated; its page-level provenance is in [`docs/wiki-migration-history.md`](docs/wiki-migration-history.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards, and [SECURITY.md](SECURITY.md) for vulnerability reporting — do not open a public issue for a security vulnerability. Bounded contribution tasks are filed with the in-repository bounded-task issue form described in the [governance plan](docs/governance-plan.md). There is no Discord, forum, or chat channel to link here; community discussion happens through the repository's own issues, pull requests, and the documents above until a maintainer publishes another channel in this repository.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance (including the bounded-task process), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards, and [SECURITY.md](SECURITY.md) for vulnerability reporting — do not open a public issue for a security vulnerability.
 
 ## License
 
