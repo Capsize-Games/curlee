@@ -12,6 +12,59 @@ using the tag messages and commit history in this repository. Earlier tags
 (`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
 "no changes".
 
+## [1.11.0] - 2026-12-01
+
+Minor release: the supported surface grew with hosted execution targets.
+
+### Added
+
+- `curlee build --target hosted-c` / `--target hosted-exe`: hosted C
+  emission with a libc-backed runtime, build-time `--cap` / `--seed`
+  baking under the same gates as `run`, and a native `--link` step that
+  produces standalone Linux executables runnable without `curlee`.
+  Verification-first is unchanged (no proof, no artifact); the
+  freestanding kernel path is behavior-identical.
+
+### Docs
+
+- Documented the hosted build targets and capability baking.
+- Recorded owner-directed agent delivery in `AGENTS.md` /
+  `CONTRIBUTING.md`: owner delivery orders authorize the listed
+  commit/push/tag/release writes; no PR or review gates.
+
+## [1.10.5] - 2026-12-01
+
+Patch release: quality-gate and style housekeeping. No language changes
+since v1.10.4.
+
+### Fixed
+
+- Allow the quality gate to shift soft/size findings when hard errors
+  fall, so already-clean files stay green.
+- Wrapped overlong lines and shortened coverage-exclusion reasons;
+  exempted textual-include checker coverage targets from the
+  build-graph rule.
+
+## [1.10.4] - 2026-11-30
+
+Patch release: closed the remaining CI-only coverage branches with
+toolchain-proof tests (issue #327). No language changes since v1.10.3.
+
+## [1.10.3] - 2026-11-30
+
+Patch release: bulk coverage remainder for issue #327 (checker,
+type-checker, parser and small-file clusters) plus a comment-only
+resolver cleanup for issue #359 (shortened overlong
+coverage-exclusion reasons; no behavior change). No language changes
+since v1.10.2.
+
+## [1.10.2] - 2026-11-30
+
+Patch release: reasoned the `GCOVR_EXCL_*` markers, added
+coverage-gap tests, and extracted checker diagnostic helpers into
+`checker_diag.h` (refactor, no behavior change). No language changes
+since v1.10.1.
+
 ## [1.10.1] - 2026-11-29
 
 Patch release: fixes the debug-suite hang on older Z3 solvers and a

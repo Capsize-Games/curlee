@@ -916,6 +916,17 @@ curlee_add_build_info(curlee_cli_version_tests)
 
 add_test(NAME curlee_cli_version_tests COMMAND curlee_cli_version_tests)
 
+add_executable(curlee_release_version_tests
+  tests/release_version_tests.cpp
+)
+
+add_test(
+  NAME curlee_release_version_tests
+  COMMAND curlee_release_version_tests ${CMAKE_SOURCE_DIR}
+)
+set_tests_properties(curlee_release_version_tests
+  PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 add_executable(curlee_cli_bad_args_tests
   tests/cli_bad_args_tests.cpp
   tests/cli_bad_args_added_tests.cpp
