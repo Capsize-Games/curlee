@@ -10,6 +10,10 @@ Curlee is a C++23 implementation of a verification-first programming language. I
 
 Curlee is in **production-readiness stabilization**. Expect language and toolchain changes. It is not yet a general-purpose production language: only the documented supported fragment is verified, and everything outside that fragment either fails with a diagnostic or is explicitly outside a proof.
 
+## Provenance
+
+The Curlee syntax was designed by a human. The implementation was written by automated AI coding agents working under the maintainer's direction, except for the contributions attributed to RibeiroMD in the commit history.
+
 ## Who it is for
 
 - Developers of small freestanding kernel and driver functions who want function contracts (`requires`/`ensures`, refinements, array-bounds and loop/fuel obligations) checked before code runs or is emitted as C.
