@@ -12,6 +12,71 @@ using the tag messages and commit history in this repository. Earlier tags
 (`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
 "no changes".
 
+## [1.12.0] - 2026-12-02
+
+Minor release: production-readiness sweep (issues #378-#392). The
+language surface grows with error handling and collections; the
+toolchain gains a formatter, a full LSP server, a complete installer
+and run-path benchmarks; the verifier and runtime close the P0
+safety gaps with a trust manifest, memory budgets and a symlink-safe
+sandbox.
+
+### Added
+
+- Error handling and collections (issue #390): `Result`/`Option`/`?`,
+  `Map`, general `Vec<T>` with builtins and `std` wrappers
+  (`std/option`, `std/result`, `std/map`, `std/vec`); the generics
+  non-goal is resolved in `docs/Structured-Data-(Future).md`.
+- `curlee fmt` (issue #383): real formatter on the AST/Dumper,
+  idempotent with `parse(fmt(x)) == parse(x)` over the stdlib and
+  examples corpus; malformed input errors without clang-format.
+- Full LSP server (issue #384): completion, rename, semantic tokens,
+  code actions, verification diagnostics and schema metadata, with the
+  VS Code extension wired to start `curlee_lsp`; unknown methods get a
+  JSON-RPC error.
+- Trust manifest (issue #381): `check`/`run`/`build` list every
+  assumed or unproven item; `--deny-unproven` fails affected commands
+  and `--strict-overflow-all` now gates `run` and `build` too.
+- Complete installer (issue #388): runtime, versioned stdlib, public
+  headers and licenses install with a fail-loud verifier; clean-container
+  install runs `check`/`run`/`build`; Linux-only is explicit.
+- Run-path benchmarks (issue #389): `scripts/benchmark.py --mode run`
+  with a regression gate, CI job and `docs/Run-Performance.md`.
+- Solver resource policy (issue #385): every solver is born with a
+  default 300 s bound (scoped tightening falls back to it, never to
+  unbounded); `Unknown` stays a hard error.
+- Sanitizer coverage in CI (issue #382): ASan/UBSan main-suite job and
+  PR fuzz smoke alongside the weekly long fuzz run.
+- Exit-alpha measurement (issue #387): version-drift guard test pins
+  newest-CHANGELOG to the CMake project version.
+- Provenance note in `README.md`: syntax designed by a human, agent-written
+  implementation.
+
+### Fixed
+
+- VM RNG seed honored so distinct `--seed` values diverge (#378).
+- MemoryBudget bounds allocation bytes, stack and call depth (#379).
+- Symlink-safe canonical FS resolution with fail-closed stat (#380).
+- Unknown opcodes fail immediately; `Print` matches hosted bytes;
+  `PythonCall` needs explicit embedder opt-in (#386).
+- Checker monolith: trust-boundary recorder extracted with
+  byte-identical diagnostics (#391); interface arity guard and
+  per-run struct-map rebuild (#393).
+- LeakSanitizer leaks in hosted tests and cost-model tests (#393).
+- Parser/verification heap-use-after-free and buffer-overflow defects
+  found by the new sanitizer coverage (#393).
+- Install stdlib roots deduped by device and inode so double-mounted
+  trees cannot report ambiguous imports (#388 follow-up).
+- Strict-overflow per-obligation budget 5 s to 15 s: the shift
+  round-trip costs ~4.8 s on Z3 4.13.3 and the old bound left no
+  headroom under load (#393).
+
+### Docs
+
+- Reconciled `docs/LSP.md` with the implemented server surface.
+- `docs/Run-Performance.md` publishes the interpreter envelope and
+  fuel-to-workload sizing guidance.
+
 ## [1.11.0] - 2026-12-01
 
 Minor release: the supported surface grew with hosted execution targets.
