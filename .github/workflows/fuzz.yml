@@ -1,6 +1,9 @@
 name: Fuzz (bounded)
 
 on:
+  # Issue #382: bounded seeded smoke on PRs (failures block); the weekly
+  # long run below stays schedule/dispatch-only.
+  pull_request:
   workflow_dispatch:
   schedule:
     # Weekly, opt-in/scheduled to avoid PR flakiness.
@@ -24,6 +27,8 @@ defaults:
 jobs:
   fuzz-linux:
     name: Bounded fuzz (linux-debug)
+    # Weekly long run only; PRs use the seeded smoke below.
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
 
     steps:
@@ -99,3 +104,62 @@ jobs:
             -seed=1 -max_total_time=30 -max_len=4096 \
             -rss_limit_mb=512 -malloc_limit_mb=128 \
             -artifact_prefix="$ARTIFACT_DIR/emitter/"
+
+  fuzz-pr-smoke:
+    # Issue #382: fast deterministic smoke for PRs. Fixed seed, fixed run
+    # count, no retries — a crash fails the PR instead of flaking.
+    name: Fuzz smoke (PR, seeded)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build clang pkg-config libz3-dev
+
+      - name: Verify build tools
+        run: |
+          set -euo pipefail
+          for tool in cmake ninja clang clang++ pkg-config; do
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
+
+      - name: Configure (Clang + fuzz targets)
+        env:
+          CC: clang
+          CXX: clang++
+        run: cmake --preset linux-debug -DCURLEE_ENABLE_FUZZING=ON
+
+      - name: Build fuzz targets
+        run: cmake --build --preset linux-debug --target curlee_lexer_fuzz curlee_parser_fuzz curlee_bundle_fuzz curlee_chunk_codec_fuzz curlee_vm_fuzz curlee_emitter_fuzz
+
+      - name: Run seeded fuzz smoke
+        env:
+          ARTIFACT_DIR: ${{ runner.temp }}/curlee-fuzz-smoke/
+        run: |
+          set -euo pipefail
+          mkdir -p "$ARTIFACT_DIR"/lexer "$ARTIFACT_DIR"/parser "$ARTIFACT_DIR"/bundle \
+            "$ARTIFACT_DIR"/chunk_codec "$ARTIFACT_DIR"/vm "$ARTIFACT_DIR"/emitter
+          # Fixed seed + fixed run count + fixed input size: deterministic PR
+          # gate (same shape as the curlee_*_fuzz_smoke ctest entries).
+          # No retries: a crash fails the step and blocks the PR.
+          for target in lexer parser bundle chunk_codec vm emitter; do
+            "./build/linux-debug/curlee_${target}_fuzz" \
+              -seed=1 -runs=200 -max_len=4096 \
+              -rss_limit_mb=512 -malloc_limit_mb=128 \
+              "-artifact_prefix=$ARTIFACT_DIR/$target/"
+          done
+
+      - name: Upload crash artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: fuzz-pr-smoke-artifacts
+          path: ${{ runner.temp }}/curlee-fuzz-smoke/

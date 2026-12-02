@@ -132,6 +132,57 @@ jobs:
       - name: Freestanding CI flow (shared script)
         run: bash scripts/freestanding_ci.sh --preset linux-debug
 
+  sanitizer:
+    # Issue #382: the main test suite must run under ASan/UBSan on PRs so
+    # memory-safety regressions fail the PR instead of reaching master.
+    # Fixed toolchain/flags plus halt-on-error keeps failures blockers, not flakes.
+    name: Sanitizers (ASan+UBSan, full ctest)
+    runs-on: ubuntu-24.04
+    env:
+      ASAN_OPTIONS: "halt_on_error=1:strict_string_checks=1"
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build clang pkg-config libz3-dev
+
+      - name: Verify build tools
+        run: |
+          set -euo pipefail
+          for tool in cmake ninja clang clang++ pkg-config; do
+            command -v "$tool" >/dev/null || { echo "missing build tool: $tool" >&2; exit 1; }
+          done
+          test -r /usr/include/z3.h
+          pkg-config --exists z3
+
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force 2>/dev/null || true
+          df -h /
+      - name: Configure (Clang + ASan/UBSan)
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          cmake --preset linux-debug \
+            -DCMAKE_C_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-omit-frame-pointer" \
+            -DCMAKE_EXE_LINKER_FLAGS="-fsanitize=address,undefined" \
+            -DCMAKE_SHARED_LINKER_FLAGS="-fsanitize=address,undefined"
+
+      - name: Build
+        run: cmake --build --preset linux-debug
+
+      - name: Test (full suite under sanitizers)
+        run: ctest --preset linux-debug --output-on-failure
+
   vendored-z3-build:
     name: Vendored Z3 build (no system Z3)
     runs-on: ubuntu-24.04
