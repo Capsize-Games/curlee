@@ -9,26 +9,34 @@ Curlee ships a deterministic Language Server Protocol (LSP) server over stdio.
 Curlee currently commits to these LSP features (implemented on this
 revision and covered by in-repo tests):
 
-- `textDocument/publishDiagnostics` (parse/type/resolve diagnostics on open/change)
+- `textDocument/publishDiagnostics` (parse/type/resolve diagnostics on open/change, plus verification diagnostics for contract-violating documents)
 - `textDocument/hover`
 - `textDocument/definition`
+- `textDocument/completion` (baseline; no resolve support)
+- `textDocument/rename` (baseline workspace edits)
+- `textDocument/semanticTokens/full` (baseline legend + full-document tokens)
+- `textDocument/codeAction` (baseline)
 
-The following are planned and not yet implemented: `textDocument/completion`
-(baseline), `textDocument/rename` (baseline workspace edits),
-`textDocument/semanticTokens/full` (baseline legend + full-document tokens),
-`textDocument/codeAction` (baseline). Unknown methods are silently ignored;
-known-method requests with bad parameters are dropped without a response.
+An unknown method with a request id gets a JSON-RPC method-not-found
+error; an unknown notification is silently ignored. Known-method
+requests with bad parameters are dropped without a response.
 
-Capabilities advertised by `initialize` are intentionally minimal and stable for v1:
+Capabilities advertised by `initialize` (exact golden:
+`tests/lsp_hover/initialize_capabilities.expected`):
 
 - `textDocumentSync = 1` (full-document sync)
 - `hoverProvider = true`
 - `definitionProvider = true`
+- `completionProvider` present (`resolveProvider = false`)
+- `renameProvider = true`
+- `codeActionProvider = true`
+- `semanticTokensProvider` present, legend
+  `keyword,function,variable,type,number,string`, `full = true`
 
-### Semantic token legend (planned)
+### Semantic token legend
 
-Reserved legend order for the planned `semanticTokens/full` endpoint
-(not published on this revision):
+Published legend order for the `semanticTokens/full` endpoint
+(matches the initialize golden):
 
 1. `keyword`
 2. `function`
@@ -45,8 +53,8 @@ LSP diagnostics currently publish the standard LSP fields:
 - `severity`
 - `message`
 
-Machine-readable `source`/`code`/`data` metadata (schema, file, span
-offsets) is planned, not published on this revision.
+LSP diagnostics carry machine-readable `source`/`code`/`data` metadata
+(schema `curlee.diag.v1`, file, span offsets with byte-offset spans).
 CLI JSON diagnostics publish byte offsets (`span.start`, `span.end`).
 
 ## Formatter stability and compatibility policy (v1)
