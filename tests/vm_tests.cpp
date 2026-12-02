@@ -3282,7 +3282,8 @@ int main(int argc, char** argv)
         }
     }
 
-    // Unknown opcode value falls through switch without executing any case.
+    // Unknown opcode value fails immediately (issue #386) instead of
+    // falling through to `no return`.
     {
         const curlee::source::Span span{.start = 84, .end = 85};
         Chunk chunk;
@@ -3293,9 +3294,20 @@ int main(int argc, char** argv)
 
         VM vm;
         const auto res = vm.run(chunk);
-        if (!res.ok || res.value.kind != ValueKind::Int || res.value.int_value != 5)
+        if (res.ok || res.error != "unknown opcode")
         {
-            fail("expected unknown opcode to be skipped and return 5");
+            fail("expected unknown opcode error");
+        }
+        if (!res.error_span.has_value() ||
+            res.error_span->start != span.start ||
+            res.error_span->end != span.end)
+        {
+            fail("expected unknown opcode error span");
+        }
+        // An unknown opcode first still fails fast with full fuel left.
+        if (!res.stdout_text.empty())
+        {
+            fail("expected no stdout on unknown opcode");
         }
     }
 
@@ -3403,6 +3415,61 @@ int main(int argc, char** argv)
         if (!res.ok || res.value.kind != ValueKind::Unit)
         {
             fail("expected Print to succeed and return Unit");
+        }
+        if (res.stdout_text != "1\n")
+        {
+            fail("expected Print to capture '1\\n'");
+        }
+    }
+
+    // Print parity with hosted (issue #386): Int, Bool and String
+    // format exactly like curlee_print_int/bool/str, in order.
+    {
+        const curlee::source::Span span{.start = 156, .end = 157};
+        Chunk chunk;
+        chunk.emit_constant(Value::int_v(-42), span);
+        chunk.emit(OpCode::Print, span);
+        chunk.emit_constant(Value::bool_v(true), span);
+        chunk.emit(OpCode::Print, span);
+        chunk.emit_constant(Value::bool_v(false), span);
+        chunk.emit(OpCode::Print, span);
+        chunk.emit_constant(Value::string_v("hi"), span);
+        chunk.emit(OpCode::Print, span);
+        chunk.emit_constant(Value::string_v(""), span);
+        chunk.emit(OpCode::Print, span);
+        chunk.emit_constant(Value::int_v(0), span);
+        chunk.emit(OpCode::Return, span);
+
+        VM vm;
+        VM::Capabilities caps;
+        caps.insert("io.stdout");
+        const auto res = vm.run(chunk, caps);
+        if (!res.ok)
+        {
+            fail("expected parity prints to succeed");
+        }
+        if (res.stdout_text != "-42\ntrue\nfalse\nhi\n\n")
+        {
+            fail("expected hosted-parity print bytes");
+        }
+    }
+
+    // Print rejects non-scalar values like the type checker does.
+    {
+        const curlee::source::Span span{.start = 158, .end = 159};
+        Chunk chunk;
+        chunk.emit_constant(Value::unit_v(), span);
+        chunk.emit(OpCode::Print, span);
+        chunk.emit(OpCode::Return, span);
+
+        VM vm;
+        VM::Capabilities caps;
+        caps.insert("io.stdout");
+        const auto res = vm.run(chunk, caps);
+        if (res.ok ||
+            res.error != "print only supports Int, Bool, or String")
+        {
+            fail("expected print type error");
         }
     }
 
@@ -3764,7 +3831,8 @@ int main(int argc, char** argv)
         }
     }
 
-    // PythonCall capability checks and runner failures.
+    // PythonCall stays unreachable without the explicit embedder
+    // opt-in (issue #386), even when the capability is granted.
     {
         const curlee::source::Span span{.start = 90, .end = 91};
         Chunk chunk;
@@ -3773,7 +3841,31 @@ int main(int argc, char** argv)
 
         VM vm;
         const auto res = vm.run(chunk);
-        if (res.ok || res.error != "python capability required")
+        if (res.ok || res.error != "python interop not enabled")
+        {
+            fail("expected python interop not enabled error");
+        }
+        if (!res.error_span.has_value() ||
+            res.error_span->start != span.start ||
+            res.error_span->end != span.end)
+        {
+            fail("expected python opt-in error span");
+        }
+
+        VM::Capabilities held;
+        held.insert("python.ffi");
+        const auto held_res = vm.run(chunk, held);
+        if (held_res.ok ||
+            held_res.error != "python interop not enabled")
+        {
+            fail("expected capability alone not to unlock python");
+        }
+
+        vm::VmRunOptions python_opts;
+        python_opts.allow_python_call = true;
+        const auto gated =
+            vm.run(chunk, VM::Capabilities{}, python_opts);
+        if (gated.ok || gated.error != "python capability required")
         {
             fail("expected python capability required error");
         }
@@ -3796,6 +3888,8 @@ int main(int argc, char** argv)
         VM vm;
         VM::Capabilities caps;
         caps.insert("python.ffi");
+        vm::VmRunOptions python_opts;
+        python_opts.allow_python_call = true;
 
         runner.set("/bin/true");
 
@@ -3806,7 +3900,7 @@ int main(int argc, char** argv)
         ubsan_options.set("print_stacktrace=1");
         lsan_options.set("verbosity=1");
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected /bin/true python runner to fail handshake");
@@ -3820,7 +3914,7 @@ int main(int argc, char** argv)
         ubsan_options.unset();
         lsan_options.unset();
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected /bin/true python runner to fail handshake with env vars unset");
@@ -3860,11 +3954,13 @@ int main(int argc, char** argv)
         VM vm;
         VM::Capabilities caps;
         caps.insert("python.ffi");
+        vm::VmRunOptions python_opts;
+        python_opts.allow_python_call = true;
 
         // Non-sandbox exec failure path.
         (void)setenv("CURLEE_PYTHON_RUNNER", "/no/such/curlee_python_runner_missing", 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner exec failed")
             {
                 fail("expected python runner exec failed error");
@@ -3880,7 +3976,7 @@ int main(int argc, char** argv)
             (void)unsetenv("CURLEE_BWRAP");
             (void)setenv("CURLEE_PYTHON_RUNNER", runner_plain_fail.c_str(), 1);
 
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (res.ok || res.error != "python sandbox exec failed")
             {
                 fail("expected sandbox exec failure when CURLEE_BWRAP is unset");
@@ -3896,7 +3992,7 @@ int main(int argc, char** argv)
             (void)setenv("CURLEE_BWRAP", "", 1);
             (void)setenv("CURLEE_PYTHON_RUNNER", runner_plain_fail.c_str(), 1);
 
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (res.ok || res.error != "python sandbox exec failed")
             {
                 fail("expected sandbox exec failure when CURLEE_BWRAP is empty");
@@ -3912,7 +4008,7 @@ int main(int argc, char** argv)
             (void)unsetenv("CURLEE_PYTHON_RUNNER");
             (void)unsetenv("CURLEE_BWRAP");
 
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (res.ok || res.error != "python sandbox exec failed")
             {
                 fail("expected sandbox exec failure with CURLEE_PYTHON_RUNNER unset");
@@ -3928,7 +4024,7 @@ int main(int argc, char** argv)
             (void)setenv("CURLEE_PYTHON_RUNNER", "", 1);
             (void)unsetenv("CURLEE_BWRAP");
 
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (res.ok || res.error != "python sandbox exec failed")
             {
                 fail("expected sandbox exec failure with CURLEE_PYTHON_RUNNER empty");
@@ -3984,7 +4080,7 @@ int main(int argc, char** argv)
             (void)unsetenv("CURLEE_PYTHON_RUNNER");
             (void)unsetenv("CURLEE_BWRAP");
 
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (res.ok || res.error != "python sandbox exec failed")
             {
                 fail("expected sandbox exec failure with runner binary temporarily missing");
@@ -3994,7 +4090,7 @@ int main(int argc, char** argv)
         // Exercise stdout/stderr EOF interleavings in run_process_argv.
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_close_stdout.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected close-stdout python runner to fail handshake");
@@ -4003,7 +4099,7 @@ int main(int argc, char** argv)
 
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_close_stderr.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected close-stderr python runner to fail handshake");
@@ -4013,7 +4109,7 @@ int main(int argc, char** argv)
         // Force a parent-side write() error (n < 0) by running a runner that closes stdin.
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_close_stdin.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected close-stdin python runner to fail handshake");
@@ -4023,7 +4119,7 @@ int main(int argc, char** argv)
         // Exercise extract_error_message() falling off the end of input with a trailing '\\'.
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_error_unterminated.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected unterminated-message python runner to fail with default message");
@@ -4033,7 +4129,7 @@ int main(int argc, char** argv)
         // Exercise extract_error_message() with a single trailing backslash (i == json.size()).
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_error_trailing_backslash.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected trailing-backslash python runner to fail with default message");
@@ -4096,7 +4192,7 @@ int main(int argc, char** argv)
                 }
 
                 (void)setenv("CURLEE_PYTHON_RUNNER", "/bin/true", 1);
-                const auto res = vm.run(chunk, caps);
+                const auto res = vm.run(chunk, caps, python_opts);
 
                 for (const int fd : fds)
                 {
@@ -4124,7 +4220,7 @@ int main(int argc, char** argv)
         // Non-sandbox default failure (non-JSON, exit_code != 127).
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_plain_fail.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner failed")
             {
                 fail("expected python runner failed default error");
@@ -4133,7 +4229,7 @@ int main(int argc, char** argv)
 
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_hang.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner timed out")
             {
                 fail("expected python runner timed out error");
@@ -4142,7 +4238,7 @@ int main(int argc, char** argv)
 
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_spam.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "python runner output too large")
             {
                 fail("expected python runner output too large error");
@@ -4151,7 +4247,7 @@ int main(int argc, char** argv)
 
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_error.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             if (res.ok || res.error != "forced runner error")
             {
                 fail("expected python runner structured error message");
@@ -4161,7 +4257,7 @@ int main(int argc, char** argv)
         // Structured error with common escape sequences should be decoded.
         (void)setenv("CURLEE_PYTHON_RUNNER", runner_error_escapes.c_str(), 1);
         {
-            const auto res = vm.run(chunk, caps);
+            const auto res = vm.run(chunk, caps, python_opts);
             const std::string expected = "forced \"runner\nerror\twith\rcarriage\\slash and escape";
             if (res.ok || res.error != expected)
             {
@@ -4176,7 +4272,7 @@ int main(int argc, char** argv)
             VM::Capabilities sandbox_caps;
             sandbox_caps.insert("python.ffi");
             sandbox_caps.insert("python.sandbox");
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (!res.ok || !(res.value == Value::unit_v()))
             {
                 fail("expected sandboxed python call to succeed");
@@ -4190,7 +4286,7 @@ int main(int argc, char** argv)
             VM::Capabilities sandbox_caps;
             sandbox_caps.insert("python.ffi");
             sandbox_caps.insert("python.sandbox");
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (res.ok || res.error != "python sandbox failed")
             {
                 fail("expected python sandbox failed error");
@@ -4204,7 +4300,7 @@ int main(int argc, char** argv)
             VM::Capabilities sandbox_caps;
             sandbox_caps.insert("python.ffi");
             sandbox_caps.insert("python.sandbox");
-            const auto res = vm.run(chunk, sandbox_caps);
+            const auto res = vm.run(chunk, sandbox_caps, python_opts);
             if (res.ok || res.error != "python sandbox exec failed")
             {
                 fail("expected python sandbox exec failed error");

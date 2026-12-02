@@ -628,10 +628,29 @@ void check_float_ops()
 
 void check_python_capability()
 {
+    // Without the embedder opt-in the opcode is unreachable even
+    // with the capability held (issue #386).
     Chunk c;
     c.emit(OpCode::PythonCall);
     c.emit(OpCode::Return);
-    expect_err(c, "python capability required", "python needs capability");
+    expect_err(c, "python interop not enabled", "python needs opt-in");
+    vm::VM m;
+    vm::VmRunOptions opts;
+    opts.allow_python_call = true;
+    const auto r = m.run(c, 100000, {}, opts);
+    if (r.ok || r.error != "python capability required")
+    {
+        fail(std::string("python needs capability: got '") + r.error +
+             "'");
+    }
+    // The capability alone does not unlock the opcode.
+    const auto held =
+        m.run(c, 100000, vm::VM::Capabilities{"python.ffi"});
+    if (held.ok || held.error != "python interop not enabled")
+    {
+        fail(std::string("python cap without opt-in: got '") +
+             held.error + "'");
+    }
 }
 
 } // namespace

@@ -5,6 +5,7 @@
 // result runs with the expected exit status. Scratch-file cleanup and
 // failure paths (missing runtime, failing compiler) are covered here;
 // emitted-C checks live in cli_build_hosted_tests.
+#include <cstdio>
 #include <cstdlib>
 #include <curlee/cli/cli.h>
 #include <filesystem>
@@ -31,6 +32,33 @@ int run_exe(const fs::path& exe)
     if (!WIFEXITED(status))
     {
         fail("executable did not exit normally: " + exe.string());
+    }
+    return WEXITSTATUS(status);
+}
+
+// Runs a built executable, captures its stdout, and returns its exit.
+int run_exe_capture(const fs::path& exe, std::string& captured)
+{
+    const std::string cmd = exe.string() + " 2>/dev/null";
+    FILE* pipe = popen(cmd.c_str(), "r");
+    if (pipe == nullptr)
+    {
+        fail("failed to capture: " + exe.string());
+    }
+    char buf[256];
+    while (std::fgets(buf, sizeof(buf), pipe) != nullptr)
+    {
+        captured += buf;
+    }
+    const int status = pclose(pipe);
+    if (status == -1)
+    {
+        fail("failed to wait for: " + exe.string());
+    }
+    if (!WIFEXITED(status))
+    {
+        fail("captured executable did not exit normally: " +
+             exe.string());
     }
     return WEXITSTATUS(status);
 }
@@ -388,6 +416,58 @@ void check_hosted_exe_fs_sandbox()
     }
 }
 
+void check_print_parity_run_vs_hosted()
+{
+    // Print parity (issue #386): `r.curlee` prints "x" and returns 0,
+    // so the VM run and the linked hosted executable must emit the
+    // same stdout bytes.
+    const fs::path dir = temp_path("curlee_cli_hosted_print_parity");
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path exe = dir / "prog";
+    std::string out;
+    std::string err;
+    const int rc = run_cli_capture({"curlee", "build", "--target=hosted-exe",
+                                    "--link", "--cap", "io.stdout", "-o",
+                                    exe.string(),
+                                    "tests/fixtures/r.curlee"},
+                                   out, err);
+    if (rc != 0)
+    {
+        fail("expected print-parity hosted-exe build to succeed:\n" +
+             err);
+    }
+    std::string hosted_out;
+    const int exit_code = run_exe_capture(exe, hosted_out);
+    fs::remove_all(dir);
+    if (exit_code != 0)
+    {
+        fail("expected print-parity hosted-exe to exit 0");
+    }
+    if (hosted_out != "x\n")
+    {
+        fail("expected hosted stdout 'x\\n', got:\n" + hosted_out);
+    }
+    std::string run_out;
+    std::string run_err;
+    const int run_rc =
+        run_cli_capture({"curlee", "run", "--cap", "io.stdout",
+                         "tests/fixtures/r.curlee"},
+                        run_out, run_err);
+    if (run_rc != 0)
+    {
+        fail("expected print-parity run to succeed:\n" + run_err);
+    }
+    if (run_out != "x\ncurlee run: result 0\n")
+    {
+        fail("expected parity run stdout, got:\n" + run_out);
+    }
+    if (run_out.substr(0, hosted_out.size()) != hosted_out)
+    {
+        fail("run print bytes differ from hosted stdout");
+    }
+}
+
 
 } // namespace
 
@@ -404,6 +484,7 @@ int main()
     check_hosted_exe_scratch_open_failure();
     check_hosted_exe_link_failure();
     check_hosted_exe_fs_sandbox();
+    check_print_parity_run_vs_hosted();
 
     std::cout << "OK\n";
     return 0;

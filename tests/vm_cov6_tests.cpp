@@ -40,24 +40,31 @@ using vm::OpCode;
 using vm::Value;
 using Caps = vm::VM::Capabilities;
 
-static vm::VmResult run_caps(const Chunk& c, Caps caps = {})
+static vm::VmRunOptions python_opts()
+{
+    vm::VmRunOptions opts;
+    opts.allow_python_call = true;
+    return opts;
+}
+static vm::VmResult run_caps(const Chunk& c, Caps caps = {},
+                             vm::VmRunOptions opts = {})
 {
     vm::VM m;
-    return m.run(c, 100000, caps);
+    return m.run(c, 100000, caps, opts);
 }
 static void err(const Chunk& c, const char* want, const char* what,
-                Caps caps = {})
+                Caps caps = {}, vm::VmRunOptions opts = {})
 {
-    const auto r = run_caps(c, caps);
+    const auto r = run_caps(c, caps, opts);
     if (r.ok || r.error != want)
     {
         fail(std::string("err ") + what + ": '" + r.error + "'");
     }
 }
 static void ok_int(const Chunk& c, long long want, const char* what,
-                   Caps caps = {})
+                   Caps caps = {}, vm::VmRunOptions opts = {})
 {
-    const auto r = run_caps(c, caps);
+    const auto r = run_caps(c, caps, opts);
     if (!r.ok || r.value.int_value != want)
     {
         fail(std::string("ok_int ") + what + ": " + r.error);
@@ -476,7 +483,8 @@ static void check_float_happy()
         c.emit(OpCode::PythonCall);
         c.emit_constant(Value::int_v(42));
         c.emit(OpCode::Return);
-        ok_int(c, 42, "python happy L1643", Caps{"python.ffi"});
+        ok_int(c, 42, "python happy L1643", Caps{"python.ffi"},
+               python_opts());
         (void)unsetenv("CURLEE_PYTHON_RUNNER");
         fs::remove_all(dir);
     }

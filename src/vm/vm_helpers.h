@@ -62,6 +62,7 @@ inline void record_success_fuel_profile(VmResult& result,
 }
 inline VmResult profiled_success(Value value,
                                  std::vector<std::string> command_stream,
+                                 std::string stdout_text,
                                  std::size_t fuel_limit,
                                  std::size_t fuel_remaining)
 {
@@ -69,6 +70,7 @@ inline VmResult profiled_success(Value value,
     result.ok = true;
     result.value = value;
     result.command_stream = std::move(command_stream);
+    result.stdout_text = std::move(stdout_text);
     record_success_fuel_profile(result, fuel_limit, fuel_remaining);
     return result;
 }

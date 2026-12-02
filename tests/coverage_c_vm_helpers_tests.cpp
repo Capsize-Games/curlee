@@ -57,9 +57,11 @@ static void check_profile()
     expect(result.profile.fuel_limit == 100, "profile limit");
     expect(result.profile.fuel_used == 63, "profile used");
     expect(result.profile.fuel_remaining == 37, "profile remaining");
-    auto ok = vm::profiled_success(vm::Value::int_v(7), {"a", "b"}, 10, 4);
+    auto ok =
+        vm::profiled_success(vm::Value::int_v(7), {"a", "b"}, "hi\n", 10, 4);
     expect(ok.ok && ok.value.int_value == 7, "profiled success value");
     expect(ok.command_stream.size() == 2, "profiled command stream");
+    expect(ok.stdout_text == "hi\n", "profiled stdout text");
     expect(ok.profile.steps == 6, "profiled steps");
 }
 

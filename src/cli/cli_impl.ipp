@@ -2254,6 +2254,10 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
             return kExitError;
         }
 
+        // Print parity (issue #386): the VM captures `print` bytes in
+        // result.stdout_text using hosted formatting; replay them here
+        // so `run` stdout matches a hosted executable.
+        std::cout << result.stdout_text;
         std::cout << "curlee run: result " << vm::to_string(result.value) << "\n";
         if (profile_options.enabled)
         {
@@ -2476,6 +2480,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle, const std::string& entr
         return kExitError;
     }
 
+    std::cout << result.stdout_text;
     std::cout << "curlee run: result " << vm::to_string(result.value) << "\n";
     if (profile_options.enabled)
     {
