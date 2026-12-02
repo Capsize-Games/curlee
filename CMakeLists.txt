@@ -197,6 +197,7 @@ set(CURLEE_COMPILER_SOURCES
   src/source/source_file.cpp
   src/types/type_check.cpp
   src/verification/checker.cpp
+  src/verification/trust_boundary.cpp
   src/verification/cost_model.cpp
   src/verification/ghost_unfold.cpp
   src/verification/total_expr_pred.cpp
@@ -1056,6 +1057,15 @@ curlee_add_build_info(curlee_trust_manifest_codec_tests)
 
 add_test(NAME curlee_trust_manifest_codec_tests COMMAND curlee_trust_manifest_codec_tests)
 
+add_executable(curlee_verification_trust_boundary_tests
+  tests/verification_trust_boundary_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_verification_trust_boundary_tests PRIVATE include)
+target_link_libraries(curlee_verification_trust_boundary_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_verification_trust_boundary_tests)
+add_test(NAME curlee_verification_trust_boundary_tests COMMAND curlee_verification_trust_boundary_tests)
+
 add_executable(curlee_cli_check_strict_loops_condition_tests
   tests/cli_check_strict_loops_condition_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -1646,6 +1656,7 @@ add_executable(curlee_coverage_r6_functions_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_coverage_r6_functions_tests PRIVATE include)
 curlee_add_build_info(curlee_coverage_r6_functions_tests)
@@ -1756,6 +1767,7 @@ add_executable(curlee_verification_checker_internal_tests
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/types/type_check.cpp
+  src/verification/trust_boundary.cpp
   src/verification/cost_model.cpp
   src/verification/ghost_unfold.cpp
   src/verification/total_expr_pred.cpp
@@ -3136,6 +3148,7 @@ add_executable(curlee_coverage_r11_compiler_codegen_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
   src/vm/vm.cpp
   src/vm/chunk_codec.cpp
 )
@@ -3169,6 +3182,7 @@ add_executable(curlee_coverage_r11_checker_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_coverage_r11_checker_tests PRIVATE include)
 curlee_add_build_info(curlee_coverage_r11_checker_tests)
@@ -3192,6 +3206,7 @@ add_executable(curlee_coverage_r12_checker_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_coverage_r12_checker_tests PRIVATE include)
 curlee_add_build_info(curlee_coverage_r12_checker_tests)
@@ -3215,6 +3230,7 @@ add_executable(curlee_checker_cluster_cov_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_checker_cluster_cov_tests PRIVATE include)
 curlee_add_build_info(curlee_checker_cluster_cov_tests)
@@ -3238,6 +3254,7 @@ add_executable(curlee_checker_cov3b_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_checker_cov3b_tests PRIVATE include)
 curlee_add_build_info(curlee_checker_cov3b_tests)
@@ -3261,6 +3278,7 @@ add_executable(curlee_coverage_r12_bottom_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_compile_options(curlee_coverage_r12_bottom_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r12_bottom_tests PRIVATE include)
@@ -3285,6 +3303,7 @@ add_executable(curlee_coverage_r13_bottom_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_compile_options(curlee_coverage_r13_bottom_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r13_bottom_tests PRIVATE include)
@@ -3309,6 +3328,7 @@ add_executable(curlee_coverage_r13_top_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_compile_options(curlee_coverage_r13_top_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r13_top_tests PRIVATE include)
@@ -3333,6 +3353,7 @@ add_executable(curlee_coverage_r13_middle_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_compile_options(curlee_coverage_r13_middle_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r13_middle_tests PRIVATE include)
@@ -3357,6 +3378,7 @@ add_executable(curlee_coverage_r14_top_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_compile_options(curlee_coverage_r14_top_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r14_top_tests PRIVATE include)
@@ -3381,6 +3403,7 @@ add_executable(curlee_coverage_r14b_b_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_compile_options(curlee_coverage_r14b_b_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r14b_b_tests PRIVATE include)
@@ -3417,6 +3440,7 @@ add_executable(curlee_coverage_r15_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_compile_options(curlee_coverage_r15_tests PRIVATE -g1)
 target_include_directories(curlee_coverage_r15_tests PRIVATE include)
@@ -3451,6 +3475,7 @@ add_executable(curlee_verification_checker_internal_cov2_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov2_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov2_tests PRIVATE Z3::Z3)
@@ -3473,6 +3498,7 @@ add_executable(curlee_verification_checker_internal_cov3_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov3_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov3_tests PRIVATE Z3::Z3)
@@ -3495,6 +3521,7 @@ add_executable(curlee_verification_checker_internal_cov4_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov4_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov4_tests PRIVATE Z3::Z3)
@@ -3517,6 +3544,7 @@ add_executable(curlee_verification_checker_internal_cov5_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov5_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov5_tests PRIVATE Z3::Z3)
@@ -3539,6 +3567,7 @@ add_executable(curlee_verification_checker_internal_cov6_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov6_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov6_tests PRIVATE Z3::Z3)
@@ -3561,6 +3590,7 @@ add_executable(curlee_verification_checker_internal_cov7_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov7_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov7_tests PRIVATE Z3::Z3)
@@ -3583,6 +3613,7 @@ add_executable(curlee_verification_checker_internal_cov8_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov8_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov8_tests PRIVATE Z3::Z3)
@@ -3605,6 +3636,7 @@ add_executable(curlee_verification_checker_internal_cov9_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov9_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov9_tests PRIVATE Z3::Z3)
@@ -3627,6 +3659,7 @@ add_executable(curlee_verification_checker_internal_cov10_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov10_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov10_tests PRIVATE Z3::Z3)
@@ -3649,6 +3682,7 @@ add_executable(curlee_verification_checker_internal_cov11_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov11_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov11_tests PRIVATE Z3::Z3)
@@ -3671,6 +3705,7 @@ add_executable(curlee_verification_checker_internal_cov12_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov12_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov12_tests PRIVATE Z3::Z3)
@@ -3693,6 +3728,7 @@ add_executable(curlee_verification_checker_internal_cov13_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_cov13_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_cov13_tests PRIVATE Z3::Z3)
@@ -3715,6 +3751,7 @@ add_executable(curlee_verification_checker_internal_covm1_tests
   src/verification/body_effects.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/solver.cpp
+  src/verification/trust_boundary.cpp
 )
 target_include_directories(curlee_verification_checker_internal_covm1_tests PRIVATE include)
 target_link_libraries(curlee_verification_checker_internal_covm1_tests PRIVATE Z3::Z3)

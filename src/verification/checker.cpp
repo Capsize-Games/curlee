@@ -392,12 +392,12 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
 
     [[nodiscard]] const std::vector<ExternBoundary>& extern_boundaries() const
     {
-        return extern_boundaries_;
+        return trust_boundary_.extern_boundaries();
     }
 
     [[nodiscard]] const std::vector<OpaqueValue>& opaque_values() const
     {
-        return opaque_values_;
+        return trust_boundary_.opaque_values();
     }
 
     void set_int32_tracking(bool enabled)
@@ -667,9 +667,7 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
         if (auto prov = addr_provenance_of(rhs); prov.has_value())
         {
             addr_provenance_.insert_or_assign(name, std::move(*prov));
-            opaque_values_.push_back(OpaqueValue{
-                .span = at, .kind = "addr-of",
-                .name = std::string(name)});
+            trust_boundary_.record_addr_of(name, at);
         }
         else
         {
@@ -1231,19 +1229,14 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     // (check_narrowing_store) instead of the array-bounds obligation.
     std::vector<UnprovenNarrowingStore> unproven_narrowing_stores_;
 
-    // Trusted boundaries assumed without proof (issue #381): every
-    // `extern fn` (recorded in check_function) and every `extern static`
-    // (recorded once in collect_globals). Append-only across the program;
-    // surfaced through verify()'s out-parameter for the CLI trust
-    // manifest. Never cleared per function: declarations are program
-    // scope, so a per-function reset would drop them.
-    std::vector<ExternBoundary> extern_boundaries_;
-
-    // Bindings modeled as uninterpreted (issue #381): opaque `let`
-    // initializers, addr_of-derived Ints, opaque params, and scalar
-    // globals (recorded once in collect_globals). Append-only like the
-    // boundary list above; surfaced through verify()'s out-parameter.
-    std::vector<OpaqueValue> opaque_values_;
+    // Trusted boundaries assumed without proof and bindings modeled as
+    // uninterpreted (issues #381, #391): owned by the trust_boundary
+    // module, which fixes the recorded kinds and the append-only,
+    // program-scope, recording-order contract. Surfaced through
+    // verify()'s out-parameters for the CLI trust manifest. Never
+    // cleared per function: declarations are program scope, so a
+    // per-function reset would drop them.
+    TrustBoundaryRecorder trust_boundary_;
 
     // Int32 narrowing (issue #358): scalar `let x: Int` bindings currently
     // believed to stay in [INT32_MIN, INT32_MAX] for every stored value,
@@ -2176,11 +2169,8 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
             // per function like the solver seeding below.
             if (g.is_extern)
             {
-                extern_boundaries_.push_back(ExternBoundary{
-                    .kind = "static",
-                    .function = std::string(g.name),
-                    .span = g.span,
-                    .has_contracts = !g.invariants.empty()});
+                trust_boundary_.record_extern_static(
+                    g.name, g.span, !g.invariants.empty());
             }
             if (g.type.is_array())
             {
@@ -2253,9 +2243,7 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
             // so it is not listed again here.
             if (!g.is_extern)
             {
-                opaque_values_.push_back(OpaqueValue{
-                    .span = g.span, .kind = "global",
-                    .name = std::string(g.name)});
+                trust_boundary_.record_global(g.name, g.span);
             }
             globals_.emplace(g.name, GlobalMeta{.kind = t->kind}); // GCOVR_EXCL_BR_LINE: r8 stdlib
         }
@@ -9911,18 +9899,14 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 if (!is_port_read)
                 {
                     // Issue #381: record the opaque introduction.
-                    opaque_values_.push_back(OpaqueValue{
-                        .span = at, .kind = "phys-read",
-                        .name = std::string(s.name)});
+                    trust_boundary_.record_phys_read(s.name, at);
                 }
             }
             if (is_port_read)
             {
                 opaque_port_read_vars_.insert(s.name); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                 // Issue #381: record the opaque introduction for the manifest.
-                opaque_values_.push_back(OpaqueValue{
-                    .span = at, .kind = "port-read",
-                    .name = std::string(s.name)});
+                trust_boundary_.record_port_read(s.name, at);
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }
             // A refinement on an opaque read value cannot
@@ -12687,12 +12671,9 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         {
             // Issue #381: record the trusted boundary for the trust
             // manifest even though checking stops here.
-            extern_boundaries_.push_back(ExternBoundary{
-                .kind = "fn",
-                .function = std::string(f.name),
-                .span = f.span,
-                .has_contracts =
-                    !f.requires_clauses.empty() || !f.ensures.empty()});
+            trust_boundary_.record_extern_fn(
+                f.name, f.span,
+                !f.requires_clauses.empty() || !f.ensures.empty());
             Diagnostic d = note_at(f.span, "extern boundary: contract assumed, not verified");
             if (!f.requires_clauses.empty() || !f.ensures.empty()) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
@@ -12883,9 +12864,7 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             {
                 opaque_read_vars_.insert(param.name);
                 // Issue #381: record the opaque parameter for the manifest.
-                opaque_values_.push_back(OpaqueValue{
-                    .span = param.span, .kind = "param",
-                    .name = std::string(param.name)});
+                trust_boundary_.record_opaque_param(param.name, param.span);
             }
 
             // Struct parameters bind one Z3 symbol per scalar field (see
