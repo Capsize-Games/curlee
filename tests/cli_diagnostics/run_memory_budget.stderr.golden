@@ -1,0 +1,4 @@
+tests/fixtures/run_memory_budget.curlee:10:3: error: out of memory
+  |
+  |   let q: [Int; 8] = [0; 8];
+  |   ^^^^^^^^^^^^^^^^^^^^^^^^^

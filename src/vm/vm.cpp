@@ -54,6 +54,38 @@ namespace
     return result;
 }
 
+// Memory-budget accounting (issue #379): fuel bounds steps, not memory, so
+// every heap admission charges estimated bytes against one monotonic budget
+// and both stacks have depth caps. Estimates are simple and deterministic —
+// 8 bytes per stored element, exact bytes for strings and admitted host
+// payloads — because the budget is a host-protection bound, not a precise
+// heap measurement. All checks run BEFORE the allocation they guard, so a
+// crafted chunk fails with a VmResult error instead of OOMing the host.
+constexpr std::size_t kBytesPerElement = 8;
+
+[[nodiscard]] bool charge_bytes(std::size_t& used, std::size_t max,
+                                std::size_t bytes)
+{
+    if (bytes > max - used)
+    {
+        return false;
+    }
+    used += bytes;
+    return true;
+}
+
+[[nodiscard]] bool charge_elements(std::size_t& used, std::size_t max,
+                                   std::uint64_t elements)
+{
+    if (elements >
+        static_cast<std::uint64_t>(max - used) / kBytesPerElement)
+    {
+        return false;
+    }
+    used += static_cast<std::size_t>(elements) * kBytesPerElement;
+    return true;
+}
+
 // Whether a value fits an array's declared unsigned element kind
 // (ArrayValue::element_name — "U8"/"U16"/"U32"/"U64"; anything else,
 // including "Int", has no narrower range to check). Mirrors the
@@ -254,6 +286,18 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                  const VmRunOptions& options)
 {
     const std::size_t fuel_limit = fuel; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
+    const MemoryBudget budget = options.memory;
+    std::size_t used_bytes = 0;
+    // A crafted chunk can name absurd locals; cap the frame before the
+    // vector allocation and charge the slots against the byte budget.
+    if (chunk.max_locals > budget.max_stack)
+    {
+        return err_result("out of memory", std::nullopt);
+    }
+    if (!charge_elements(used_bytes, budget.max_bytes, chunk.max_locals))
+    {
+        return err_result("out of memory", std::nullopt);
+    }
     stack_.clear();
     std::vector<Value> locals(chunk.max_locals, Value::unit_v()); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
     std::vector<std::size_t> call_stack;
@@ -278,6 +322,13 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
     std::size_t ip = 0; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
     while (ip < chunk.code.size())
     {
+        // Operand-stack depth cap (issue #379): push() itself is infallible
+        // and its call sites ignore the depth, so enforce it once per step
+        // before the next instruction runs.
+        if (stack_.size() > budget.max_stack)
+        {
+            return err_result("operand stack overflow", std::nullopt);
+        }
         if (fuel == 0)
         {
             return err_result("out of fuel", std::nullopt);
@@ -358,6 +409,14 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             }
             if (lhs->kind == ValueKind::String && rhs->kind == ValueKind::String)
             {
+                // String concat grows the heap: charge the joined bytes
+                // before allocating (issue #379).
+                const std::size_t grown =
+                    lhs->string_value.size() + rhs->string_value.size();
+                if (!charge_bytes(used_bytes, budget.max_bytes, grown))
+                {
+                    return err_result("out of memory", span);
+                }
                 push(Value::string_v(lhs->string_value + rhs->string_value));
                 break; // GCOVR_EXCL_BR_LINE: unwind artifact
             }
@@ -738,6 +797,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("call target out of range", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
+            if (call_stack.size() >= budget.max_call_depth)
+            {
+                return err_result("call stack overflow", span);
+            }
             call_stack.push_back(ip); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             ip = static_cast<std::size_t>(target);
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
@@ -795,6 +858,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("call target out of range", span);
             }
+            if (call_stack.size() >= budget.max_call_depth)
+            {
+                return err_result("call stack overflow", span);
+            }
             call_stack.push_back(ip); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             ip = static_cast<std::size_t>(target);
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
@@ -846,6 +913,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             if (line.size() > 4096)
             {
                 return err_result("stdin line too long", span);
+            }
+            if (!charge_bytes(used_bytes, budget.max_bytes, line.size()))
+            {
+                return err_result("out of memory", span);
             }
 
             push(Value::string_v(std::move(line))); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
@@ -927,6 +998,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 // GCOVR_EXCL_STOP
             }
 
+            if (!charge_bytes(used_bytes, budget.max_bytes, content.size()))
+            {
+                return err_result("out of memory", span);
+            }
             push(Value::string_v(std::move(content))); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
         }
@@ -1003,7 +1078,12 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("stack underflow", span);
             }
 
-            tty_buffer.push_back("[tty.clear]");
+            const std::string clear_entry = "[tty.clear]";
+            if (!charge_bytes(used_bytes, budget.max_bytes, clear_entry.size()))
+            {
+                return err_result("out of memory", span);
+            }
+            tty_buffer.push_back(clear_entry);
             push(Value::unit_v()); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             break;
         }
@@ -1051,9 +1131,15 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("tty coordinates out of bounds (max 999)", span);
             }
 
-            tty_buffer.push_back("[tty.write_at row=" + std::to_string(row->int_value) + // GCOVR_EXCL_BR_LINE: unwind
-                                 " col=" + std::to_string(col->int_value) + " text=\"" +
-                                 escape_tty_text(text->string_value) + "\"]"); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
+            std::string write_entry =
+                "[tty.write_at row=" + std::to_string(row->int_value) + // GCOVR_EXCL_BR_LINE: unwind
+                " col=" + std::to_string(col->int_value) + " text=\"" +
+                escape_tty_text(text->string_value) + "\"]"; // GCOVR_EXCL_BR_LINE: r11 shadow; driven
+            if (!charge_bytes(used_bytes, budget.max_bytes, write_entry.size()))
+            {
+                return err_result("out of memory", span);
+            }
+            tty_buffer.push_back(std::move(write_entry));
             push(Value::unit_v());
             break;
         }
@@ -1170,6 +1256,12 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             if (vec->vec_value->items.size() >= vec->vec_value->max_len)
             {
                 return err_result("vec capacity exceeded", span);
+            }
+            // VecNew declares capacity without allocating; each stored
+            // element is charged here (issue #379).
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
             }
             vec->vec_value->items.push_back(*value);
             push(Value::unit_v());
@@ -1291,6 +1383,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("vec capacity exceeded", span);
             }
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
+            }
             vec->vec_value->items.push_back(*value);
             push(Value::unit_v());
             break; // GCOVR_EXCL_BR_LINE: unwind artifact
@@ -1403,6 +1499,13 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("array element must be Int or Struct", span);
             }
 
+            // Fail BEFORE allocating: a crafted count must yield a VmResult
+            // error, never a host OOM (issue #379).
+            if (!charge_elements(used_bytes, budget.max_bytes,
+                                 static_cast<std::uint64_t>(count->int_value)))
+            {
+                return err_result("out of memory", span);
+            }
             std::vector<Value> items; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             items.assign(static_cast<std::size_t>(count->int_value), *repeat); // GCOVR_EXCL_BR_LINE: unwind artifact
             push(Value::array_v(elem_name, std::move(items)));
@@ -1443,6 +1546,11 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             if (packed.size() % sizeof(std::int64_t) != 0)
             {
                 return err_result("packed array data has invalid length", span);
+            }
+            if (!charge_elements(used_bytes, budget.max_bytes,
+                                 packed.size() / sizeof(std::int64_t)))
+            {
+                return err_result("out of memory", span);
             }
             std::vector<Value> items; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
             items.reserve(packed.size() / sizeof(std::int64_t)); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
@@ -1533,6 +1641,15 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             constexpr std::int64_t kMaxBoxElements = 131072;
             Value owner = Value::array_v(elem_name, {});
             if (length->int_value < 0 || length->int_value > kMaxBoxElements)
+            {
+                owner.array_value->box_ok = false;
+                push(std::move(owner));
+                break;
+            }
+            // An over-budget Box keeps the fallible-owner contract (a failed
+            // owner, never an error): the budget only shrinks what fits.
+            if (!charge_elements(used_bytes, budget.max_bytes,
+                                 static_cast<std::uint64_t>(length->int_value)))
             {
                 owner.array_value->box_ok = false;
                 push(std::move(owner));
@@ -1676,6 +1793,10 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             if (value->kind != ValueKind::Int)
             {
                 return err_result("set value must be Int", span);
+            }
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
             }
             set->set_value->items.insert(value->int_value);
             push(Value::unit_v());
