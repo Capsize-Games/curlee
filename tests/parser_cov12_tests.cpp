@@ -40,9 +40,11 @@ void expect_fails_with(const std::string& src, const std::string& needle,
 // `box_new::<Int>(length, initial)` call keeps its three parts.
 void box_happy_paths()
 {
-    const Program prog = parse_ok(
-        in_main("  let b: Box<[Int]> = box_new::<Int>(2, 5);\n"),
-        "box type with box_new value");
+    // The returned Program borrows its views from the source text, so the
+    // source must outlive every use of the Program (issue #393).
+    const std::string src =
+        in_main("  let b: Box<[Int]> = box_new::<Int>(2, 5);\n");
+    const Program prog = parse_ok(src, "box type with box_new value");
     if (prog.functions.size() != 1 || prog.functions[0].body.stmts.empty())
         fail("box happy path lost the function body");
     const auto* let = std::get_if<LetStmt>(
@@ -67,9 +69,10 @@ void box_happy_paths()
 // boundaries must not swallow neighboring syntax.
 void box_dispatch_boundaries()
 {
-    parse_ok(in_main("  let b: Box = 1;\n"), "bare Box stays a plain type");
-    const Program prog = parse_ok(
-        in_main("  let b: Int = box_new(1);\n"), "bare box_new stays a call");
+    const std::string discarded_src = in_main("  let b: Box = 1;\n");
+    parse_ok(discarded_src, "bare Box stays a plain type");
+    const std::string src = in_main("  let b: Int = box_new(1);\n");
+    const Program prog = parse_ok(src, "bare box_new stays a call");
     const auto* let = std::get_if<LetStmt>(
         &prog.functions[0].body.stmts[0].node);
     if (let == nullptr ||

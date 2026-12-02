@@ -82,8 +82,10 @@ static void check_bad_type_rejected()
 // Several typed variables parse, each keeping its annotation.
 static void check_typed_vars_parse()
 {
-    const auto prog = parse_ok("equiv a == b forall v: Int, w: Bool;\n",
-                               "typed vars");
+    // The returned Program borrows its views from the source text, so the
+    // source must outlive every use of the Program (issue #393).
+    const std::string src = "equiv a == b forall v: Int, w: Bool;\n";
+    const auto prog = parse_ok(src, "typed vars");
     if (prog.equivs.size() != 1)
     {
         fail("expected one equiv declaration");
@@ -103,8 +105,8 @@ static void check_typed_vars_parse()
 // One typed variable parses with its annotation attached.
 static void check_single_typed_var()
 {
-    const auto prog =
-        parse_ok("equiv a == b forall v: Int;\n", "typed var");
+    const std::string src = "equiv a == b forall v: Int;\n";
+    const auto prog = parse_ok(src, "typed var");
     const auto& bound = prog.equivs[0].bound_vars;
     if (bound.size() != 1 || bound[0].name != "v")
     {
@@ -120,7 +122,8 @@ static void check_single_typed_var()
 // A forall-free declaration parses for nullary functions.
 static void check_nullary_parse()
 {
-    const auto prog = parse_ok("equiv a == b;\n", "nullary");
+    const std::string src = "equiv a == b;\n";
+    const auto prog = parse_ok(src, "nullary");
     if (prog.equivs.size() != 1)
     {
         fail("expected one equiv declaration");
@@ -134,8 +137,8 @@ static void check_nullary_parse()
 // Several bare variables parse without annotations.
 static void check_bare_vars_parse()
 {
-    const auto prog =
-        parse_ok("equiv a == b forall v, w;\n", "bare vars");
+    const std::string src = "equiv a == b forall v, w;\n";
+    const auto prog = parse_ok(src, "bare vars");
     const auto& bound = prog.equivs[0].bound_vars;
     if (bound.size() != 2 || bound[0].name != "v" ||
         bound[1].name != "w")

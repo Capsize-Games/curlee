@@ -170,9 +170,11 @@ static void walk_io_and_literals()
 
 static void check_parse_dump_walk()
 {
-    const auto prog = parse_ok(
-        "fn main() -> Int { let s: String = \"hi\"; return (1 + 2); }\n",
-        "grouped string program");
+    // The returned Program borrows its views from the source text, so the
+    // source must outlive every use of the Program (issue #393).
+    const std::string src =
+        "fn main() -> Int { let s: String = \"hi\"; return (1 + 2); }\n";
+    const auto prog = parse_ok(src, "grouped string program");
     if (curlee::parser::dump(prog).empty())
         fail("empty dump for grouped string program");
     int visits = 0;

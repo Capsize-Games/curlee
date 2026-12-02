@@ -17,6 +17,10 @@ inline void fail(const std::string& msg)
     std::exit(1);
 }
 using TokenVec = std::vector<curlee::lexer::Token>;
+// Lifetime contract (issue #393): tokens borrow their lexemes from `src`
+// and Programs borrow their views from the tokens, so the caller must keep
+// the source string alive as long as the tokens or Program are used. Never
+// pass a temporary: bind the source to a named local first.
 inline TokenVec lex_ok(const std::string& src, const char* what)
 {
     auto lexed = curlee::lexer::lex(src);
