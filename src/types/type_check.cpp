@@ -1962,6 +1962,14 @@ class Checker
         {
             return;
         }
+        // Arity and type mismatches against the merged implementation are
+        // the verifier's diagnostic (check_interfaces); indexing the stored
+        // signature with the entry's parameter count would read out of
+        // bounds when they differ, so there is nothing to declare here.
+        if (it->second.params.size() != m.params.size())
+        {
+            return;
+        }
         push_scope();
         for (std::size_t i = 0; i < m.params.size(); ++i)
         {

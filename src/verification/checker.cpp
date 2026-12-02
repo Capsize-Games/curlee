@@ -2076,6 +2076,13 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     // not re-validates).
     void collect_structs(const curlee::parser::Program& program)
     {
+        // Rebuilt per run like the sibling collectors (collect_states,
+        // collect_state_decls, collect_globals): entries hold views and
+        // pointers into the given program, so stale entries from an earlier
+        // program must go before any hashing compares keys. Clearing reads
+        // no key bytes, so it is safe even when the old program is gone.
+        struct_decls_.clear();
+        enums_.clear();
         for (const auto& s : program.structs)
         {
             struct_decls_.emplace(s.name, &s);
