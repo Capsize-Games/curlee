@@ -77,10 +77,13 @@ class VM
     /** @brief Run with fuel and explicit capabilities. */
     [[nodiscard]] VmResult run(const Chunk& chunk, std::size_t fuel,
                                const Capabilities& capabilities);
-    /** @brief Run with fuel, explicit capabilities, and runtime options. */
+    /** @brief Run with fuel, explicit capabilities, and runtime options.
+     * The RNG starts from @p rng_seed when set, otherwise from the fixed
+     * default seed, so unseeded runs stay byte-identical. */
     [[nodiscard]] VmResult run(const Chunk& chunk, std::size_t fuel,
                                const Capabilities& capabilities,
-                               const VmRunOptions& options);
+                               const VmRunOptions& options,
+                               std::optional<std::uint64_t> rng_seed = std::nullopt);
 
     /** @brief Run with fuel, capabilities, and deterministic seeded RNG
      * state. */

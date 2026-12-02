@@ -253,6 +253,68 @@ int main()
         expect_contains(out_a, "\"rng_seed\":123", "stdout");
     }
 
+    // Distinct seeds diverge (issue #378 regression: the seed was recorded
+    // in the profile but never reached VM RNG state).
+    {
+        std::string out_a;
+        std::string err_a;
+        std::string out_b;
+        std::string err_b;
+
+        const int rc_a = run_cli_capture({"curlee", "run", "--cap", "rng.seeded", "--seed", "1",
+                                          "--profile-format", "json", rng_seeded.string()},
+                                         out_a, err_a);
+        if (rc_a != 0)
+        {
+            fail("expected seeded rng run to succeed; stderr=" + err_a);
+        }
+
+        const int rc_b = run_cli_capture({"curlee", "run", "--cap", "rng.seeded", "--seed", "999",
+                                          "--profile-format", "json", rng_seeded.string()},
+                                         out_b, err_b);
+        if (rc_b != 0)
+        {
+            fail("expected differently-seeded rng run to succeed; stderr=" + err_b);
+        }
+
+        if (out_a == out_b)
+        {
+            fail("expected distinct --seed values to produce distinct RNG output");
+        }
+        expect_contains(out_a, "\"rng_seed\":1", "stdout");
+        expect_contains(out_b, "\"rng_seed\":999", "stdout");
+    }
+
+    // Zero seed is a valid deterministic seed, not a missing seed.
+    {
+        std::string out_a;
+        std::string err_a;
+        std::string out_b;
+        std::string err_b;
+
+        const int rc_a = run_cli_capture({"curlee", "run", "--cap", "rng.seeded", "--seed", "0",
+                                          "--profile-format", "json", rng_seeded.string()},
+                                         out_a, err_a);
+        if (rc_a != 0)
+        {
+            fail("expected zero-seed rng run to succeed; stderr=" + err_a);
+        }
+
+        const int rc_b = run_cli_capture({"curlee", "run", "--cap", "rng.seeded", "--seed", "0",
+                                          "--profile-format", "json", rng_seeded.string()},
+                                         out_b, err_b);
+        if (rc_b != 0)
+        {
+            fail("expected repeated zero-seed rng run to succeed; stderr=" + err_b);
+        }
+
+        if (out_a != out_b)
+        {
+            fail("expected deterministic run/profile output for zero seed");
+        }
+        expect_contains(out_a, "\"rng_seed\":0", "stdout");
+    }
+
     // Missing seed produces deterministic diagnostic when rng capability is granted.
     {
         std::string out;

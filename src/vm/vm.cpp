@@ -251,7 +251,7 @@ VmResult VM::run(const Chunk& chunk, const Capabilities& capabilities, const VmR
     return run(chunk, std::numeric_limits<std::size_t>::max(), capabilities, options); // GCOVR_EXCL_BR_LINE: r11 driven
 }
 VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capabilities,
-                 const VmRunOptions& options)
+                 const VmRunOptions& options, std::optional<std::uint64_t> rng_seed)
 {
     const std::size_t fuel_limit = fuel; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
     stack_.clear();
@@ -259,7 +259,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
     std::vector<std::size_t> call_stack;
     std::vector<std::string> command_stream; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
     std::vector<std::string> tty_buffer;
-    std::uint64_t rng_state = 0x9e3779b97f4a7c15ULL;
+    std::uint64_t rng_state = rng_seed.value_or(0x9e3779b97f4a7c15ULL);
     if (options.use_window_graphics_backend)
     {
         if (!capabilities.contains("gfx.window"))
@@ -2144,7 +2144,7 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
 VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capabilities,
                  std::optional<std::uint64_t> rng_seed, const VmRunOptions& options)
 {
-    VmResult result = run(chunk, fuel, capabilities, options);
+    VmResult result = run(chunk, fuel, capabilities, options, rng_seed);
     result.profile.fuel_limit = fuel;
     if (!result.ok && result.error == "out of fuel")
     {
