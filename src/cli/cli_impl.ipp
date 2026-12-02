@@ -148,7 +148,7 @@ void print_usage(std::ostream& out)
     out << "    and the x86 port I/O builtins\n";
     out << "    (port_inb/port_outb/port_inw/port_outw/port_inl/port_outl). Port\n";
     out << "    programs are rejected by the VM (freestanding-only); use `curlee build`.\n";
-    out << "  curlee fmt [--check] <file.curlee>\n";
+    out << "  curlee fmt [--check] <file>\n";
     out << "  curlee bundle build [--root <dir>] [--stdlib-root <dir>] [--cap <capability>]... "
            "<entry.curlee> <out.bundle>\n";
     out << "  curlee bundle verify <file.bundle>\n";
@@ -2913,70 +2913,6 @@ std::string add_build_define(std::vector<curlee::parser::BuildDefine>& defines,
     return "";
 }
 
-// `curlee fmt [--check] <file.curlee>` (issue #383): canonical formatter for
-// Curlee sources. Parses the file and rewrites it with the AST dump, so the
-// result is idempotent and re-parses to the same program. Never shells out:
-// malformed input is a parse diagnostic, not a `clang-format` failure.
-int cmd_fmt(const std::string& path, bool check, DiagOutputFormat diag_format)
-{
-    auto loaded = source::load_source_file(path);
-    if (auto* err = std::get_if<source::LoadError>(&loaded))
-    {
-        // Same text `render` produces for a spanless diagnostic
-        // (`<path>: error: <message>`), without constructing a SourceFile:
-        // the aggregate string copies carry libstdc++ branches no test can
-        // take both ways, which would break the 100% branch gate (the
-        // sibling load path keeps its grandfathered GCOVR_EXCL_LINE).
-        std::cerr << path << ": error: " << err->message << "\n";
-        return kExitError;
-    }
-
-    const auto& file = std::get<source::SourceFile>(loaded);
-
-    const auto lexed = lexer::lex(file.contents);
-    if (std::holds_alternative<diag::Diagnostic>(lexed))
-    {
-        emit_diagnostic(std::cerr, std::get<diag::Diagnostic>(lexed), file,
-                        diag_format);
-        return kExitError;
-    }
-
-    const auto& tokens = std::get<std::vector<lexer::Token>>(lexed);
-    const auto parsed = parser::parse(tokens);
-    if (std::holds_alternative<std::vector<diag::Diagnostic>>(parsed))
-    {
-        emit_diagnostics(std::cerr,
-                         std::get<std::vector<diag::Diagnostic>>(parsed), file,
-                         diag_format);
-        return kExitError;
-    }
-
-    std::string formatted = parser::dump(std::get<parser::Program>(parsed));
-    if (!formatted.empty() && formatted.back() != '\n')
-    {
-        formatted += '\n';
-    }
-
-    if (file.contents == formatted)
-    {
-        return kExitOk;
-    }
-    if (check)
-    {
-        std::cerr << "error: file is not formatted: " << path << "\n";
-        return kExitError;
-    }
-
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-    {
-        std::cerr << "error: cannot write file: " << path << "\n";
-        return kExitError;
-    }
-    out << formatted;
-    return kExitOk;
-}
-
 // `curlee build [--target freestanding-c] [--link] [-o out] <entry.curlee>`
 //
 // Runs the full check pipeline (including verification) and either emits
@@ -3485,6 +3421,10 @@ namespace
 // included below in cli.cpp).
 int run_build_command(const std::vector<std::string_view>& args,
                       cli_detail::DiagOutputFormat diag_format);
+// `curlee fmt` canonical formatting (defined in cli_fmt.ipp, included below
+// in cli.cpp).
+int cmd_fmt(const std::string& path, bool check,
+            cli_detail::DiagOutputFormat diag_format);
 } // namespace
 
 int run(int argc, char** argv)
@@ -3587,8 +3527,7 @@ int run(int argc, char** argv)
 
         if (args.size() != 1)
         {
-            std::cerr << "error: expected curlee fmt [--check] "
-                         "<file.curlee>\n\n";
+            std::cerr << "error: expected curlee fmt [--check] <file>\n\n";
             print_usage(std::cerr);
             return kExitUsage;
         }
