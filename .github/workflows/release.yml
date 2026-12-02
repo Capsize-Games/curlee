@@ -169,7 +169,7 @@ jobs:
           chmod +x dist/curlee
 
           tarball="${staged}.tar.gz"
-          tar -C dist -czf "dist/${tarball}" "${staged}" curlee LICENSE NOTICE THIRD_PARTY_NOTICES.md
+          tar -C dist -czf "dist/${tarball}" "${staged}" curlee
 
           (cd dist && sha256sum "${tarball}" curlee > SHA256SUMS.txt)
 

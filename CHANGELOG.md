@@ -12,6 +12,13 @@ using the tag messages and commit history in this repository. Earlier tags
 (`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
 "no changes".
 
+## [1.12.1] - 2026-12-02
+
+Patch release: fixes the v1.12.0 release packaging (the tarball step
+named license files at the wrong directory level, so no v1.12.0
+artifacts were published). No language or toolchain behavior changes
+since v1.12.0.
+
 ## [1.12.0] - 2026-12-02
 
 Minor release: production-readiness sweep (issues #378-#392). The
