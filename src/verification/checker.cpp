@@ -390,6 +390,16 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
         return overflow_reliance_;
     }
 
+    [[nodiscard]] const std::vector<ExternBoundary>& extern_boundaries() const
+    {
+        return extern_boundaries_;
+    }
+
+    [[nodiscard]] const std::vector<OpaqueValue>& opaque_values() const
+    {
+        return opaque_values_;
+    }
+
     void set_int32_tracking(bool enabled)
     {
         int32_tracking_enabled_ = enabled;
@@ -643,12 +653,23 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
 
     // Refresh `addr_of` provenance for an Int-sort (re)binding from its
     // source expression: `addr_of`-derived shapes keep the object's (base,
-    // size); anything else erases (trusted, as before).
+    // size); anything else erases (trusted, as before). An `addr_of`-derived
+    // binding is opaque (its base is an uninterpreted constant), so keeping
+    // provenance also records the introduction for the issue #381 manifest.
+    // The two-argument form keeps the historical call shape (white-box
+    // coverage tests): the RHS span is the introduction site.
     void track_addr_assignment(std::string_view name, const Expr& rhs)
+    {
+        track_addr_assignment(name, rhs, rhs.span);
+    }
+    void track_addr_assignment(std::string_view name, const Expr& rhs, Span at)
     {
         if (auto prov = addr_provenance_of(rhs); prov.has_value())
         {
             addr_provenance_.insert_or_assign(name, std::move(*prov));
+            opaque_values_.push_back(OpaqueValue{
+                .span = at, .kind = "addr-of",
+                .name = std::string(name)});
         }
         else
         {
@@ -1209,6 +1230,20 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     // above, for the narrowing-store obligation `0 <= v <= 2^k - 1`
     // (check_narrowing_store) instead of the array-bounds obligation.
     std::vector<UnprovenNarrowingStore> unproven_narrowing_stores_;
+
+    // Trusted boundaries assumed without proof (issue #381): every
+    // `extern fn` (recorded in check_function) and every `extern static`
+    // (recorded once in collect_globals). Append-only across the program;
+    // surfaced through verify()'s out-parameter for the CLI trust
+    // manifest. Never cleared per function: declarations are program
+    // scope, so a per-function reset would drop them.
+    std::vector<ExternBoundary> extern_boundaries_;
+
+    // Bindings modeled as uninterpreted (issue #381): opaque `let`
+    // initializers, addr_of-derived Ints, opaque params, and scalar
+    // globals (recorded once in collect_globals). Append-only like the
+    // boundary list above; surfaced through verify()'s out-parameter.
+    std::vector<OpaqueValue> opaque_values_;
 
     // Int32 narrowing (issue #358): scalar `let x: Int` bindings currently
     // believed to stay in [INT32_MIN, INT32_MAX] for every stored value,
@@ -2135,6 +2170,18 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
         globals_.clear();
         for (const auto& g : program.statics)
         {
+            // Issue #381: an `extern static` is a trusted boundary even
+            // when it carries no invariant (the host fills it in before
+            // Curlee reads it). Recorded once here (program scope), not
+            // per function like the solver seeding below.
+            if (g.is_extern)
+            {
+                extern_boundaries_.push_back(ExternBoundary{
+                    .kind = "static",
+                    .function = std::string(g.name),
+                    .span = g.span,
+                    .has_contracts = !g.invariants.empty()});
+            }
             if (g.type.is_array())
             {
                 const auto elem = curlee::types::core_type_from_name(g.type.name);
@@ -2197,6 +2244,18 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
                 !is_phys_element_kind(t->kind))
             {
                 continue;
+            }
+            // Issue #381: a plain scalar static is opaque to every
+            // function. Recorded here, exactly where the binding is
+            // seeded, so the manifest lists precisely the tracked
+            // globals — no mirrored kind filter to drift. An `extern
+            // static` is already listed as a trusted boundary above,
+            // so it is not listed again here.
+            if (!g.is_extern)
+            {
+                opaque_values_.push_back(OpaqueValue{
+                    .span = g.span, .kind = "global",
+                    .name = std::string(g.name)});
             }
             globals_.emplace(g.name, GlobalMeta{.kind = t->kind}); // GCOVR_EXCL_BR_LINE: r8 stdlib
         }
@@ -9840,14 +9899,30 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         // GCOVR_EXCL_STOP
             // Phys read() or port_in* read (directly or
             // opaque and must not be contractable.
+            // A port read is also an opaque read (see
+            // expr_is_opaque_read), so a port-derived binding lands in
+            // both tables exactly as before; the manifest records it once
+            // under its most specific kind.
+            const bool is_port_read = expr_is_port_opaque_read(s.value);
             if (std::holds_alternative<curlee::parser::PhysReadExpr>(s.value.node) ||
                 expr_is_opaque_read(s.value))
             {
                 opaque_read_vars_.insert(s.name); // GCOVR_EXCL_BR_LINE: r13 stdlib
+                if (!is_port_read)
+                {
+                    // Issue #381: record the opaque introduction.
+                    opaque_values_.push_back(OpaqueValue{
+                        .span = at, .kind = "phys-read",
+                        .name = std::string(s.name)});
+                }
             }
-            if (expr_is_port_opaque_read(s.value))
+            if (is_port_read)
             {
                 opaque_port_read_vars_.insert(s.name); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+                // Issue #381: record the opaque introduction for the manifest.
+                opaque_values_.push_back(OpaqueValue{
+                    .span = at, .kind = "port-read",
+                    .name = std::string(s.name)});
             // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
             }
             // A refinement on an opaque read value cannot
@@ -9916,7 +9991,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                             // (issue #340, slice 1): `let x: U64 = addr_of(q)`
                             // keeps the object's provenance, while any other
                             // shape erases it.
-                            track_addr_assignment(s.name, s.value);
+                            track_addr_assignment(s.name, s.value, at);
                         }
                     }
                 }
@@ -10003,7 +10078,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     // An Int `let` from an `addr_of`-derived shape keeps the
                     // addressed object (issue #340, slice 1); anything else
                     // erases (trusted, as before).
-                    track_addr_assignment(s.name, s.value);
+                    track_addr_assignment(s.name, s.value, at);
                 }
                 if (value.kind == core_t->kind) // GCOVR_EXCL_BR_LINE: r9 shadowed
                 {
@@ -10131,7 +10206,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             {
                 // Reassignment refreshes provenance from the new right-hand
                 // side (issue #340, slice 1); non-derived shapes erase.
-                track_addr_assignment(name, rhs);
+                // The RHS span is the opaque value's introduction site.
+                track_addr_assignment(name, rhs, rhs.span);
             }
         }
         else if (rhs_has_float_call)
@@ -12609,6 +12685,14 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
         // GCOVR_EXCL_STOP
         if (f.is_extern)
         {
+            // Issue #381: record the trusted boundary for the trust
+            // manifest even though checking stops here.
+            extern_boundaries_.push_back(ExternBoundary{
+                .kind = "fn",
+                .function = std::string(f.name),
+                .span = f.span,
+                .has_contracts =
+                    !f.requires_clauses.empty() || !f.ensures.empty()});
             Diagnostic d = note_at(f.span, "extern boundary: contract assumed, not verified");
             if (!f.requires_clauses.empty() || !f.ensures.empty()) // GCOVR_EXCL_BR_LINE: r9 shadowed
             {
@@ -12798,6 +12882,10 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             if (is_phys_element_kind(param_kind))
             {
                 opaque_read_vars_.insert(param.name);
+                // Issue #381: record the opaque parameter for the manifest.
+                opaque_values_.push_back(OpaqueValue{
+                    .span = param.span, .kind = "param",
+                    .name = std::string(param.name)});
             }
 
             // Struct parameters bind one Z3 symbol per scalar field (see
@@ -14190,7 +14278,9 @@ VerificationResult verify(const curlee::parser::Program& program,
                               out_strict_overflow_reliance,
                           std::vector<ProvenInt32Let>* out_proven_int32_lets,
                           std::vector<ProvenInt32Divmod>*
-                              out_proven_int32_divmods)
+                              out_proven_int32_divmods,
+                          std::vector<ExternBoundary>* out_extern_boundaries,
+                          std::vector<OpaqueValue>* out_opaque_values)
 {
     Verifier verifier(type_info, strict_overflow_mode);
     verifier.set_int32_tracking(out_proven_int32_lets != nullptr);
@@ -14220,6 +14310,14 @@ VerificationResult verify(const curlee::parser::Program& program,
     if (out_proven_int32_divmods != nullptr)
     {
         *out_proven_int32_divmods = verifier.proven_int32_divmods();
+    }
+    if (out_extern_boundaries != nullptr)
+    {
+        *out_extern_boundaries = verifier.extern_boundaries();
+    }
+    if (out_opaque_values != nullptr)
+    {
+        *out_opaque_values = verifier.opaque_values();
     }
     return result;
 }
