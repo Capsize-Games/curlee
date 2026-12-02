@@ -18,7 +18,23 @@ CMAKE_BUILD_PARALLEL_LEVEL=1 cmake --build --preset linux-debug
 
 ## Install from source
 
-Curlee supports installation via CMake.
+Curlee is Linux-only and installs via CMake. A complete install holds
+the binaries, the runtime sources, the versioned standard library, the
+public headers and the licenses:
+
+- `bin/curlee`, `bin/curlee_lsp`
+- `share/curlee/runtime/` (`rt.c`, `rt.h`, `rt_hosted.c`, `rt_hosted.h`,
+  `crt0.S`, `crt0_i386.S`, `linker.ld`, `libgcc32_helpers.c`)
+- `share/curlee/stdlib/v1/std/*.curlee`
+- `include/curlee/` (public headers)
+- `share/doc/curlee/` (`LICENSE`, `NOTICE`, `THIRD_PARTY_NOTICES.md`)
+
+The installed binaries resolve `share/curlee` relative to their own
+location, so `check`, `run` and `build` work with no extra setup. An
+incomplete prefix fails `cmake --install` loudly instead of installing
+silently. `CURLEE_RUNTIME_DIR` (runtime directory) and
+`CURLEE_STDLIB_ROOT` (colon-separated stdlib roots) override the
+installed defaults; `--stdlib-root` appends further roots.
 
 Default install prefixes (per preset):
 
@@ -39,6 +55,18 @@ cmake --install build/linux-release
 
 The preset sets a default install prefix (see `installDir` in `CMakePresets.json`).
 You can override it at install time with `cmake --install build/linux-release --prefix <your-prefix>`.
+
+Release tarballs (`curlee-<tag>-linux-<arch>.tar.gz`) contain the same
+complete prefix under `curlee-<tag>-linux-<arch>/` plus a convenience
+`curlee` binary. Extract anywhere and run the `bin/curlee` inside; it
+needs no source checkout:
+
+```bash
+tar -xzf curlee-<tag>-linux-$(uname -m).tar.gz
+./curlee-<tag>-linux-$(uname -m)/bin/curlee --help
+```
+
+There is no Windows or macOS installer; see [platform support](platform-support.md).
 
 If you want to force vendored Z3 (instead of system Z3):
 

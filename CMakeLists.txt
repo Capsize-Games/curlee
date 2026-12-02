@@ -58,9 +58,11 @@ function(curlee_add_build_info target)
   endif()
 endfunction()
 
-# Curlee is Linux-first for now.
+# Curlee is Linux-only (issue #388). The presets, CI matrix, release
+# artifacts and install layout all assume Linux, so configuring anywhere
+# else fails loudly instead of producing an untested, unsupported tree.
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
-  message(WARNING "Curlee currently targets Linux as the primary platform. Your platform is: ${CMAKE_SYSTEM_NAME}")
+  message(FATAL_ERROR "Curlee supports Linux only; host system is: ${CMAKE_SYSTEM_NAME}")
 endif()
 
 set(CMAKE_CXX_STANDARD 23)
@@ -280,6 +282,32 @@ install(TARGETS curlee_lsp
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
+# Complete install layout (issue #388): the binaries alone are not
+# enough to run check/run/build outside the source tree. Ship the
+# runtime sources, the versioned standard library and the public
+# headers, then fail the install loudly when any piece is missing.
+install(
+  DIRECTORY "${CMAKE_SOURCE_DIR}/runtime/"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/curlee/runtime"
+)
+install(
+  DIRECTORY "${CMAKE_SOURCE_DIR}/stdlib/"
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/curlee/stdlib"
+)
+install(
+  DIRECTORY "${CMAKE_SOURCE_DIR}/include/"
+  DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
+  FILES_MATCHING PATTERN "*.h"
+)
+install(
+  FILES
+    "${CMAKE_SOURCE_DIR}/LICENSE"
+    "${CMAKE_SOURCE_DIR}/NOTICE"
+    "${CMAKE_SOURCE_DIR}/THIRD_PARTY_NOTICES.md"
+  DESTINATION "${CMAKE_INSTALL_DOCDIR}/curlee"
+)
+install(SCRIPT "${CMAKE_SOURCE_DIR}/cmake/curlee_install_verify.cmake")
+
 enable_testing()
 
 add_test(
@@ -288,8 +316,19 @@ add_test(
     -Dcurlee_build_dir=${CMAKE_BINARY_DIR}
     -Dcurlee_bindir=${CMAKE_INSTALL_BINDIR}
     -Dcurlee_config=${CMAKE_BUILD_TYPE}
+    -Dcurlee_source_dir=${CMAKE_SOURCE_DIR}
     -P ${CMAKE_SOURCE_DIR}/cmake/install_smoke.cmake
 )
+
+# Sad path: the install verifier must fail loudly on an incomplete
+# prefix (here: a prefix that was never installed to).
+add_test(
+  NAME curlee_install_verify_negative
+  COMMAND ${CMAKE_COMMAND}
+    -DCURLEE_VERIFY_PREFIX=${CMAKE_BINARY_DIR}/install-verify-negative-prefix
+    -P ${CMAKE_SOURCE_DIR}/cmake/curlee_install_verify.cmake
+)
+set_tests_properties(curlee_install_verify_negative PROPERTIES WILL_FAIL TRUE)
 
 add_test(NAME curlee_help COMMAND curlee --help)
 
@@ -363,6 +402,19 @@ add_executable(curlee_readme_claims_tests
 add_test(
   NAME curlee_readme_claims_tests
   COMMAND curlee_readme_claims_tests ${CMAKE_SOURCE_DIR}/README.md
+)
+
+add_executable(curlee_install_layout_tests
+  tests/install_layout_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_install_layout_tests PRIVATE include src/cli)
+target_link_libraries(curlee_install_layout_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_install_layout_tests)
+
+add_test(
+  NAME curlee_install_layout_tests
+  COMMAND curlee_install_layout_tests ${CMAKE_SOURCE_DIR}
 )
 
 add_executable(curlee_roadmap_claims_tests
@@ -4543,3 +4595,15 @@ target_link_libraries(curlee_vm_cov7_tests
   PRIVATE curlee_compiler_objects Z3::Z3)
 curlee_add_build_info(curlee_vm_cov7_tests)
 add_test(NAME curlee_vm_cov7_tests COMMAND curlee_vm_cov7_tests)
+
+# Release tarballs (issue #388): one TGZ of the complete install layout,
+# explicitly Linux-only in file name, system name and description.
+set(CPACK_PACKAGE_NAME "curlee")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_VENDOR "Capsize LLC")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Curlee verification-first programming language (Linux-only)")
+set(CPACK_SYSTEM_NAME "Linux")
+set(CPACK_PACKAGE_FILE_NAME "curlee-${PROJECT_VERSION}-linux-${CMAKE_SYSTEM_PROCESSOR}")
+set(CPACK_GENERATOR "TGZ")
+set(CPACK_ARCHIVE_COMPONENT_INSTALL OFF)
+include(CPack)
