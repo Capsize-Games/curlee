@@ -16,6 +16,21 @@ static void fail(const std::string& msg)
     std::exit(1);
 }
 
+// Diagnostics carry the stable machine-readable schema from
+// docs/LSP.md (source/code/data with byte-offset spans).
+static void check_diagnostics_schema_metadata(const std::string& json)
+{
+    if (json.find("\"source\":\"curlee\"") == std::string::npos ||
+        json.find("\"code\":\"curlee.diagnostic\"") == std::string::npos ||
+        json.find("\"schema\":\"curlee.diag.v1\"") == std::string::npos ||
+        json.find("\"file\":\"schema.curlee\"") == std::string::npos ||
+        json.find("\"span\":null") == std::string::npos ||
+        json.find("\"span\":{\"start\":0,\"end\":1}") == std::string::npos)
+    {
+        fail("expected diagnostics_to_json to include schema metadata");
+    }
+}
+
 // Include the LSP implementation directly so we can unit-test internal helpers
 // (JsonParser/json_serialize/pred_to_string/etc.) deterministically.
 #define main curlee_lsp_main
@@ -27,6 +42,29 @@ static std::string lsp_frame(const std::string& payload)
     std::ostringstream oss;
     oss << "Content-Length: " << payload.size() << "\r\n\r\n" << payload;
     return oss.str();
+}
+
+// diagnostics_to_json: cover diagnostic span present/absent (runs after
+// the lsp.cpp include above, since it exercises production helpers).
+static void check_diagnostics_json_encoding()
+{
+    curlee::source::LineMap map("abc\n");
+    std::vector<curlee::diag::Diagnostic> diags;
+    diags.push_back(curlee::diag::Diagnostic{.severity = curlee::diag::Severity::Error,
+                                             .message = "no span",
+                                             .span = std::nullopt,
+                                             .notes = {}});
+    diags.push_back(curlee::diag::Diagnostic{.severity = curlee::diag::Severity::Warning,
+                                             .message = "with span",
+                                             .span = curlee::source::Span{.start = 0, .end = 1},
+                                             .notes = {}});
+    const auto json = diagnostics_to_json(diags, map, "schema.curlee");
+    if (json.find("no span") == std::string::npos ||
+        json.find("with span") == std::string::npos)
+    {
+        fail("expected diagnostics_to_json to include messages");
+    }
+    check_diagnostics_schema_metadata(json);
 }
 
 int main()
@@ -465,25 +503,7 @@ int main()
         }
     }
 
-    {
-        // diagnostics_to_json: cover diagnostic span present/absent.
-        curlee::source::LineMap map("abc\n");
-        std::vector<curlee::diag::Diagnostic> diags;
-        diags.push_back(curlee::diag::Diagnostic{.severity = curlee::diag::Severity::Error,
-                                                 .message = "no span",
-                                                 .span = std::nullopt,
-                                                 .notes = {}});
-        diags.push_back(curlee::diag::Diagnostic{.severity = curlee::diag::Severity::Warning,
-                                                 .message = "with span",
-                                                 .span = curlee::source::Span{.start = 0, .end = 1},
-                                                 .notes = {}});
-        const auto json = diagnostics_to_json(diags, map);
-        if (json.find("no span") == std::string::npos ||
-            json.find("with span") == std::string::npos)
-        {
-            fail("expected diagnostics_to_json to include messages");
-        }
-    }
+    check_diagnostics_json_encoding();
 
     {
         // function_signature_to_string and find_function_by_name.

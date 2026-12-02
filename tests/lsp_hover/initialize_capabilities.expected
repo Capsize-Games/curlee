@@ -1,5 +1,7 @@
 textDocumentSync=1
 definitionProvider=true
 hoverProvider=true
-completionProvider=absent
-renameProvider=absent
+completionProvider=present;resolveProvider=false
+renameProvider=true
+codeActionProvider=true
+semanticTokensProvider=present;legend=keyword,function,variable,type,number,string;full=true

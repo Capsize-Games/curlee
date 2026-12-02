@@ -20,6 +20,29 @@ void handle_initialize(const Json::Object& root,
     capabilities["definitionProvider"] = Json{true};
     capabilities["hoverProvider"] = Json{true};
 
+    // Baseline language features promised by docs/LSP.md. The legend order
+    // below is the stable baseline (keyword, function, variable, type,
+    // number, string) that semanticTokens/full token indexes refer to.
+    Json::Object completion_provider;
+    completion_provider["resolveProvider"] = Json{false};
+    capabilities["completionProvider"] = Json{completion_provider};
+    capabilities["renameProvider"] = Json{true};
+    capabilities["codeActionProvider"] = Json{true};
+
+    Json::Array token_types;
+    for (const char* name :
+         {"keyword", "function", "variable", "type", "number", "string"})
+    {
+        token_types.push_back(Json{std::string(name)});
+    }
+    Json::Object legend;
+    legend["tokenTypes"] = Json{token_types};
+    legend["tokenModifiers"] = Json{Json::Array{}};
+    Json::Object semantic_tokens;
+    semantic_tokens["legend"] = Json{legend};
+    semantic_tokens["full"] = Json{true};
+    capabilities["semanticTokensProvider"] = Json{semantic_tokens};
+
     Json::Object result;
     result["capabilities"] = Json{capabilities};
 
@@ -110,7 +133,8 @@ void handle_document_sync(const Json::Object& root, const std::string& method,
     oss << "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/"
            "publishDiagnostics\",";
     oss << "\"params\":{\"uri\":\"" << json_escape(uri) << "\",";
-    oss << "\"diagnostics\":" << diagnostics_to_json(diagnostics, map) << "}}";
+    oss << "\"diagnostics\":"
+        << diagnostics_to_json(diagnostics, map, file.path) << "}}";
     write_lsp_message(oss.str());
 }
 

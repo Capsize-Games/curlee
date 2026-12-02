@@ -230,6 +230,18 @@ set(CURLEE_LSP_FRONTEND_SOURCES
   src/source/line_map.cpp
   src/source/source_file.cpp
   src/types/type_check.cpp
+  src/verification/body_effects.cpp
+  src/verification/checker.cpp
+  src/verification/contract_static_mentions.cpp
+  src/verification/cost_model.cpp
+  src/verification/ghost_unfold.cpp
+  src/verification/total_expr_pred.cpp
+  src/verification/predicate_lowering.cpp
+  src/verification/static_effects.cpp
+  src/verification/static_frames.cpp
+  src/verification/static_phys_frames.cpp
+  src/verification/static_touches.cpp
+  src/verification/solver.cpp
 )
 add_library(curlee_lsp_json_objects OBJECT ${CURLEE_LSP_JSON_SOURCES})
 target_include_directories(curlee_lsp_json_objects PRIVATE include)
@@ -259,6 +271,7 @@ add_executable(curlee_lsp
   ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp PRIVATE include)
+target_link_libraries(curlee_lsp PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_lsp)
 
 install(TARGETS curlee_lsp
@@ -666,6 +679,7 @@ add_executable(curlee_lsp_internal_tests
   ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_tests PRIVATE include)
+target_link_libraries(curlee_lsp_internal_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_lsp_internal_tests)
 
 add_test(NAME curlee_lsp_internal_tests COMMAND curlee_lsp_internal_tests)
@@ -676,6 +690,7 @@ add_executable(curlee_lsp_internal_added_tests
   ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_added_tests PRIVATE include)
+target_link_libraries(curlee_lsp_internal_added_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_lsp_internal_added_tests)
 add_test(NAME curlee_lsp_internal_added_tests COMMAND curlee_lsp_internal_added_tests)
 
@@ -4209,6 +4224,7 @@ add_executable(curlee_lsp_internal_cov2_tests
   ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_cov2_tests PRIVATE include)
+target_link_libraries(curlee_lsp_internal_cov2_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_lsp_internal_cov2_tests)
 
 add_test(NAME curlee_lsp_internal_cov2_tests COMMAND curlee_lsp_internal_cov2_tests)
@@ -4219,6 +4235,7 @@ add_executable(curlee_lsp_internal_cov3_tests
   ${CURLEE_LSP_FRONTEND_OBJECTS}
 )
 target_include_directories(curlee_lsp_internal_cov3_tests PRIVATE include)
+target_link_libraries(curlee_lsp_internal_cov3_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_lsp_internal_cov3_tests)
 
 add_test(NAME curlee_lsp_internal_cov3_tests COMMAND curlee_lsp_internal_cov3_tests)

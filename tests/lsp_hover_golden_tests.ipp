@@ -73,6 +73,38 @@ static std::string lsp_frame(const std::string& payload)
     return oss.str();
 }
 
+// Shared framing for newer cases (issue #384): one-liner literals keep
+// each case under the line-length budget without repeating the full
+// JSON envelope in every test.
+static std::string lsp_init_frame(const std::string& id)
+{
+    return lsp_frame("{\"jsonrpc\":\"2.0\",\"id\":" + id +
+                     ",\"method\":\"initialize\","
+                     "\"params\":{\"capabilities\":{}}}");
+}
+
+static std::string lsp_shutdown_frame(const std::string& id)
+{
+    return lsp_frame("{\"jsonrpc\":\"2.0\",\"id\":" + id +
+                     ",\"method\":\"shutdown\",\"params\":{}}");
+}
+
+static std::string lsp_exit_frame()
+{
+    return lsp_frame("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+}
+
+static std::string lsp_did_open_frame(const std::string& uri,
+                                      const std::string& text)
+{
+    return lsp_frame(
+        "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\","
+        "\"params\":{\"textDocument\":{\"uri\":\"" +
+        json_escape(uri) + "\",\"languageId\":\"curlee\",\"version\":1,"
+                           "\"text\":\"" +
+        json_escape(text) + "\"}}}");
+}
+
 struct ProcResult
 {
     int exit_code = -1;
@@ -518,10 +550,41 @@ static bool run_initialize_capabilities_golden_case(const fs::path& data_dir,
 
     got += "completionProvider=";
     got += (init_response->find("\"completionProvider\"") != std::string::npos) ? "present" : "absent";
+    if (init_response->find("\"resolveProvider\":false") != std::string::npos)
+    {
+        got += ";resolveProvider=false";
+    }
     got += "\n";
 
     got += "renameProvider=";
-    got += (init_response->find("\"renameProvider\"") != std::string::npos) ? "present" : "absent";
+    const bool saw_rename =
+        init_response->find("\"renameProvider\":true") != std::string::npos;
+    got += saw_rename ? "true" : "<missing>";
+    got += "\n";
+
+    got += "codeActionProvider=";
+    const bool saw_action =
+        init_response->find("\"codeActionProvider\":true") !=
+        std::string::npos;
+    got += saw_action ? "true" : "<missing>";
+    got += "\n";
+
+    got += "semanticTokensProvider=";
+    const bool saw_tokens =
+        init_response->find("\"semanticTokensProvider\"") !=
+        std::string::npos;
+    got += saw_tokens ? "present" : "absent";
+    const std::string legend =
+        "\"tokenTypes\":[\"keyword\",\"function\",\"variable\","
+        "\"type\",\"number\",\"string\"]";
+    if (init_response->find(legend) != std::string::npos)
+    {
+        got += ";legend=keyword,function,variable,type,number,string";
+    }
+    if (init_response->find("\"full\":true") != std::string::npos)
+    {
+        got += ";full=true";
+    }
     got += "\n";
 
     if (got != expected)
@@ -1998,6 +2061,288 @@ static bool run_lsp_uri_no_prefix_case(const std::string& lsp_exe)
     return true;
 }
 
+static bool run_verification_diagnostic_case(const std::string& lsp_exe)
+{
+    // Happy path for issue #384: a contract-violating document (a call
+    // that breaks `requires`) must publish a verification diagnostic with
+    // the stable docs/LSP.md schema metadata, not an empty array.
+    const std::string text =
+        "fn divide(numerator: Int, denominator: Int) -> Int [\n"
+        "  requires denominator != 0;\n"
+        "] {\n"
+        "  return numerator / denominator;\n"
+        "}\n"
+        "\n"
+        "fn main() -> Int {\n"
+        "  let x: Int = divide(10, 0);\n"
+        "  return 0;\n"
+        "}\n";
+    const fs::path fixture_base =
+        fs::current_path() / "tests" / "fixtures";
+    const std::string uri =
+        "file://" + (fixture_base / "verify_requires.curlee").string();
+
+    std::string stdin_data;
+    stdin_data += lsp_init_frame("1");
+    stdin_data += lsp_did_open_frame(uri, text);
+    stdin_data += lsp_shutdown_frame("2");
+    stdin_data += lsp_exit_frame();
+
+    const ProcResult result = run_proc(lsp_exe, stdin_data);
+    if (result.exit_code != 0)
+    {
+        std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
+    }
+
+    const auto payloads = split_lsp_frames(result.out);
+    bool saw_verification_diag = false;
+    const std::string diag_method =
+        "\"method\":\"textDocument/publishDiagnostics\"";
+    for (const auto& p : payloads)
+    {
+        if (p.find(diag_method) == std::string::npos)
+        {
+            continue;
+        }
+        if (p.find("\"diagnostics\":[]") != std::string::npos)
+        {
+            continue;
+        }
+        if (p.find("requires") != std::string::npos &&
+            p.find("\"source\":\"curlee\"") != std::string::npos &&
+            p.find("\"code\":\"curlee.diagnostic\"") != std::string::npos &&
+            p.find("\"schema\":\"curlee.diag.v1\"") != std::string::npos)
+        {
+            saw_verification_diag = true;
+        }
+    }
+
+    if (!saw_verification_diag)
+    {
+        std::cerr << "LSP stdout:\n" << result.out << "\n";
+        fail("expected a verification diagnostic for the requires violation");
+    }
+
+    return true;
+}
+
+static bool run_unknown_method_error_case(const std::string& lsp_exe)
+{
+    // Sad path for issue #384: an unknown method with a request id gets a
+    // JSON-RPC Method-not-found error; an unknown notification stays
+    // silent.
+    const std::string unknown =
+        "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"nope/unknown\","
+        "\"params\":{}}";
+    const std::string unknown_notification =
+        "{\"jsonrpc\":\"2.0\",\"method\":\"nope/notification\"}";
+
+    std::string stdin_data;
+    stdin_data += lsp_init_frame("1");
+    stdin_data += lsp_frame(unknown);
+    stdin_data += lsp_frame(unknown_notification);
+    stdin_data += lsp_shutdown_frame("7");
+    stdin_data += lsp_exit_frame();
+
+    const ProcResult result = run_proc(lsp_exe, stdin_data);
+    if (result.exit_code != 0)
+    {
+        std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
+    }
+
+    const auto payloads = split_lsp_frames(result.out);
+    bool saw_error = false;
+    for (const auto& p : payloads)
+    {
+        if (p.find("\"method\":\"nope/notification\"") != std::string::npos)
+        {
+            std::cerr << "LSP stdout:\n" << result.out << "\n";
+            fail("unknown notification must stay silent");
+        }
+        if (p.find("\"id\":2") != std::string::npos)
+        {
+            if (p.find("\"error\"") != std::string::npos &&
+                p.find("-32601") != std::string::npos &&
+                p.find("Method not found") != std::string::npos)
+            {
+                saw_error = true;
+            }
+            else
+            {
+                std::cerr << "LSP stdout:\n" << result.out << "\n";
+                fail("expected a Method-not-found error for id=2");
+            }
+        }
+    }
+
+    if (!saw_error)
+    {
+        std::cerr << "LSP stdout:\n" << result.out << "\n";
+        fail("expected a JSON-RPC error for the unknown method (id=2)");
+    }
+
+    return true;
+}
+
+static bool run_feature_requests_case(const std::string& lsp_exe)
+{
+    // Happy paths for issue #384: one open document drives completion
+    // (keywords plus declared functions), rename (declaration plus use),
+    // semanticTokens/full (quintuple data starting with the `fn`
+    // keyword), and codeAction (empty baseline list). Bad paths: each
+    // request against an unopened document, and a rename without newName,
+    // stays silent.
+    const std::string text =
+        "fn add(a: Int, b: Int) -> Int { return a + b; }\n"
+        "fn main() -> Int { return add(1, 2); }\n";
+    const fs::path fixture_base =
+        fs::current_path() / "tests" / "fixtures";
+    const std::string uri =
+        "file://" + (fixture_base / "features.curlee").string();
+    const std::string missing_uri =
+        "file://" + (fixture_base / "missing.curlee").string();
+
+    const auto request_for = [&](const std::string& id,
+                                 const std::string& method,
+                                 const std::string& target_uri,
+                                 const std::string& extra)
+    {
+        return "{\"jsonrpc\":\"2.0\",\"id\":" + id + ",\"method\":\"" +
+               method + "\",\"params\":{\"textDocument\":{\"uri\":\"" +
+               json_escape(target_uri) + "\"}" + extra + "}}";
+    };
+    // `add` call on line 1 ("fn main() -> Int { return add(1, 2); }"):
+    // the callee starts at character 26.
+    const std::string position = ",\"position\":{\"line\":1,\"character\":27}";
+
+    const std::string empty_range =
+        ",\"range\":{\"start\":{\"line\":0,\"character\":0},"
+        "\"end\":{\"line\":0,\"character\":0}},"
+        "\"context\":{\"diagnostics\":[]}";
+    const std::string rename_extra = position + ",\"newName\":\"plus\"";
+
+    std::string stdin_data;
+    stdin_data += lsp_init_frame("1");
+    stdin_data += lsp_did_open_frame(uri, text);
+    stdin_data +=
+        lsp_frame(request_for("2", "textDocument/completion", uri,
+                              position));
+    stdin_data += lsp_frame(
+        request_for("3", "textDocument/rename", uri, rename_extra));
+    stdin_data += lsp_frame(request_for("4", "textDocument/semanticTokens/full",
+                                        uri, ""));
+    stdin_data += lsp_frame(request_for("5", "textDocument/codeAction", uri,
+                                        empty_range));
+    stdin_data += lsp_frame(request_for("6", "textDocument/completion",
+                                        missing_uri, position));
+    stdin_data += lsp_frame(
+        request_for("7", "textDocument/rename", uri, position));
+    stdin_data += lsp_frame(request_for("8", "textDocument/semanticTokens/full",
+                                        missing_uri, ""));
+    stdin_data += lsp_frame(request_for("9", "textDocument/codeAction",
+                                        missing_uri, empty_range));
+    stdin_data += lsp_shutdown_frame("20");
+    stdin_data += lsp_exit_frame();
+
+    const ProcResult result = run_proc(lsp_exe, stdin_data);
+    if (result.exit_code != 0)
+    {
+        std::cerr << "curlee_lsp stderr:\n" << result.err << "\n";
+        fail("curlee_lsp exited non-zero: " + std::to_string(result.exit_code));
+    }
+
+    const auto payloads = split_lsp_frames(result.out);
+    bool saw_completion = false;
+    bool saw_rename = false;
+    bool saw_tokens = false;
+    bool saw_action = false;
+    for (const auto& p : payloads)
+    {
+        for (const char* bad_id :
+             {"\"id\":6", "\"id\":7", "\"id\":8", "\"id\":9"})
+        {
+            if (p.find(bad_id) != std::string::npos)
+            {
+                std::cerr << "LSP stdout:\n" << result.out << "\n";
+                fail(std::string("unexpected response for bad request (") +
+                     bad_id + ")");
+            }
+        }
+        if (p.find("\"id\":2") != std::string::npos)
+        {
+            if (p.find("\"isIncomplete\":false") != std::string::npos &&
+                p.find("\"label\":\"fn\"") != std::string::npos &&
+                p.find("\"label\":\"add\"") != std::string::npos)
+            {
+                saw_completion = true;
+            }
+        }
+        if (p.find("\"id\":3") != std::string::npos)
+        {
+            if (p.find("\"changes\"") != std::string::npos &&
+                count_substring(p, "\"newText\":\"plus\"") == 2)
+            {
+                saw_rename = true;
+            }
+        }
+        if (p.find("\"id\":4") != std::string::npos)
+        {
+            // The first token is the `fn` keyword at (0,0) with length 2;
+            // the data array must decode as quintuples.
+            if (p.find("\"data\":[0,0,2,0,0") == std::string::npos)
+            {
+                std::cerr << "LSP stdout:\n" << result.out << "\n";
+                fail("expected tokens to start with the fn keyword (id=4)");
+            }
+            const std::string marker = "\"data\":[";
+            const std::size_t arr_start = p.find(marker) + marker.size();
+            const std::size_t arr_end = p.find(']', arr_start);
+            if (arr_end == std::string::npos)
+            {
+                std::cerr << "LSP stdout:\n" << result.out << "\n";
+                fail("tokens data array is not closed (id=4)");
+            }
+            const std::string data = p.substr(arr_start, arr_end - arr_start);
+            if (data.empty() || (count_substring(data, ",") + 1) % 5 != 0)
+            {
+                std::cerr << "LSP stdout:\n" << result.out << "\n";
+                fail("tokens data must decode as quintuples (id=4)");
+            }
+            saw_tokens = true;
+        }
+        if (p.find("\"id\":5") != std::string::npos &&
+            p.find("\"result\":[]") != std::string::npos)
+        {
+            saw_action = true;
+        }
+    }
+
+    if (!saw_completion)
+    {
+        std::cerr << "LSP stdout:\n" << result.out << "\n";
+        fail("expected keyword and function completion items (id=2)");
+    }
+    if (!saw_rename)
+    {
+        std::cerr << "LSP stdout:\n" << result.out << "\n";
+        fail("expected two rename edits for declaration and use (id=3)");
+    }
+    if (!saw_tokens)
+    {
+        std::cerr << "LSP stdout:\n" << result.out << "\n";
+        fail("expected semantic tokens for the open document (id=4)");
+    }
+    if (!saw_action)
+    {
+        std::cerr << "LSP stdout:\n" << result.out << "\n";
+        fail("expected an empty codeAction list (id=5)");
+    }
+
+    return true;
+}
+
 static bool run_lsp_robustness_cases(const std::string& lsp_exe)
 {
     const fs::path fixture_path = fs::path("tests/fixtures/lsp_hover_call.curlee");
@@ -2245,6 +2590,9 @@ static bool run_lsp_robustness_cases(const std::string& lsp_exe)
     return true;
 }
 
+using LspDataCase = bool (*)(const fs::path&, const std::string&);
+using LspPlainCase = bool (*)(const std::string&);
+
 int main(int argc, char** argv)
 {
     if (argc != 3)
@@ -2256,124 +2604,53 @@ int main(int argc, char** argv)
     const fs::path data_dir = fs::path(argv[1]);
     const std::string lsp_exe = argv[2];
 
-    if (!run_hover_call_case(data_dir, lsp_exe))
-    {
-        return 1;
-    }
+    // Table-driven (issue #384): one row per case keeps this driver's
+    // size and complexity flat as cases are added.
+    static constexpr LspDataCase kDataCases[] = {
+        run_hover_call_case,
+        run_initialize_capabilities_golden_case,
+        run_definition_call_case,
+        run_hover_expr_case,
+        run_publish_diagnostics_message_golden_case,
+    };
+    static constexpr LspPlainCase kPlainCases[] = {
+        run_hover_member_expr_type_case,
+        run_publish_diagnostics_nonempty_case,
+        run_publish_diagnostics_escape_uri_and_multi_diags_case,
+        run_hover_without_open_case,
+        run_definition_without_open_case,
+        run_hover_negative_line_case,
+        run_hover_out_of_range_line_no_response_case,
+        run_hover_invalid_document_no_response_case,
+        run_hover_call_dedup_obligations_case,
+        run_hover_call_pred_bool_unary_and_missing_refinement_case,
+        run_hover_call_operator_rendering_case,
+        run_hover_call_more_operator_rendering_case,
+        run_initialize_without_id_case,
+        run_shutdown_without_id_case,
+        run_lsp_missing_content_length_case,
+        run_lsp_truncated_payload_case,
+        run_lsp_uri_percent_decoding_case,
+        run_lsp_uri_no_prefix_case,
+        run_verification_diagnostic_case,
+        run_unknown_method_error_case,
+        run_feature_requests_case,
+        run_lsp_robustness_cases,
+    };
 
-    if (!run_initialize_capabilities_golden_case(data_dir, lsp_exe))
+    for (const auto run : kDataCases)
     {
-        return 1;
+        if (!run(data_dir, lsp_exe))
+        {
+            return 1;
+        }
     }
-
-    if (!run_definition_call_case(data_dir, lsp_exe))
+    for (const auto run : kPlainCases)
     {
-        return 1;
-    }
-
-    if (!run_hover_expr_case(data_dir, lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_member_expr_type_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_publish_diagnostics_nonempty_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_publish_diagnostics_message_golden_case(data_dir, lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_publish_diagnostics_escape_uri_and_multi_diags_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_without_open_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_definition_without_open_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_negative_line_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_out_of_range_line_no_response_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_invalid_document_no_response_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_call_dedup_obligations_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_call_pred_bool_unary_and_missing_refinement_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_call_operator_rendering_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_hover_call_more_operator_rendering_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_initialize_without_id_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_shutdown_without_id_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_lsp_missing_content_length_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_lsp_truncated_payload_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_lsp_uri_percent_decoding_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_lsp_uri_no_prefix_case(lsp_exe))
-    {
-        return 1;
-    }
-
-    if (!run_lsp_robustness_cases(lsp_exe))
-    {
-        return 1;
+        if (!run(lsp_exe))
+        {
+            return 1;
+        }
     }
 
     return 0;

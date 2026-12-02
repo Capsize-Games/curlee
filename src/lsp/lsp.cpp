@@ -14,6 +14,7 @@
 #include <curlee/source/source_file.h>
 #include <curlee/types/type.h>
 #include <curlee/types/type_check.h>
+#include <curlee/verification/checker.h>
 #include <iostream>
 #include <optional>
 #include <sstream>
@@ -473,7 +474,29 @@ std::vector<curlee::diag::Diagnostic> collect_diagnostics(const curlee::source::
         return std::get<std::vector<curlee::diag::Diagnostic>>(typed);
     }
 
-    return {};
+    // Verification diagnostics (issue #384): a contract-violating document
+    // must surface a diagnostic, mirroring `curlee check` (same verify call
+    // and the same unsupported-type tolerance as the CLI's merged check).
+    const auto& type_info = std::get<curlee::types::TypeInfo>(typed);
+    std::vector<curlee::diag::Diagnostic> verified_diags;
+    const auto verified =
+        curlee::verification::verify(program, type_info);
+    if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+            verified))
+    {
+        for (const auto& d :
+             std::get<std::vector<curlee::diag::Diagnostic>>(verified))
+        {
+            if (d.message.rfind("verification does not support type '", 0) ==
+                0)
+            {
+                continue;
+            }
+            verified_diags.push_back(d);
+        }
+    }
+
+    return verified_diags;
 }
 
 struct Analysis
@@ -1066,7 +1089,8 @@ void find_exprs_in_stmt(const curlee::parser::Stmt& stmt, std::size_t offset,
 }
 
 std::string diagnostics_to_json(const std::vector<curlee::diag::Diagnostic>& diags,
-                                const curlee::source::LineMap& map)
+                                const curlee::source::LineMap& map,
+                                std::string_view file)
 {
     std::string out = "[";
     for (std::size_t i = 0; i < diags.size(); ++i)
@@ -1085,6 +1109,21 @@ std::string diagnostics_to_json(const std::vector<curlee::diag::Diagnostic>& dia
         out += "\"range\":" + lsp_range_to_json(range);
         out += ",\"severity\":" + std::to_string(lsp_severity(d.severity));
         out += ",\"message\":\"" + json_escape(d.message) + "\"";
+        // Stable machine-readable metadata promised by docs/LSP.md.
+        out += ",\"source\":\"curlee\"";
+        out += ",\"code\":\"curlee.diagnostic\"";
+        out += ",\"data\":{\"schema\":\"curlee.diag.v1\",\"file\":\"" +
+               json_escape(std::string(file)) + "\",\"span\":";
+        if (d.span)
+        {
+            out += "{\"start\":" + std::to_string(d.span->start) +
+                   ",\"end\":" + std::to_string(d.span->end) + "}";
+        }
+        else
+        {
+            out += "null";
+        }
+        out += "}";
         out += "}";
     }
     out += "]";
@@ -1092,6 +1131,7 @@ std::string diagnostics_to_json(const std::vector<curlee::diag::Diagnostic>& dia
 }
 
 #include "lsp_handlers.ipp"
+#include "lsp_features.ipp"
 
 } // namespace
 
@@ -1128,15 +1168,14 @@ int main()
         {
             return 0;
         }
-        else if (*method == "textDocument/didOpen" ||
-                 *method == "textDocument/didChange")
+        else if (dispatch_text_document_request(*method, root, id_it,
+                                              documents))
         {
-            handle_document_sync(root, *method, documents);
+            continue;
         }
-        else if (*method == "textDocument/definition" ||
-                 *method == "textDocument/hover")
+        else if (id_it != root.end())
         {
-            handle_definition_or_hover(root, *method, id_it, documents);
+            write_method_not_found_error(root, id_it, *method);
         }
     }
 

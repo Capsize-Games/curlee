@@ -109,6 +109,14 @@ This keeps the current baseline comfortably within budget.
 - Hovering an expression shows its inferred type.
 - Hovering a function call shows the callee signature, its `requires` clauses, parameter refinements, and a short obligations summary (instantiated at the call site when possible).
 
+## Protocol errors
+
+An unknown method sent as a request (with an `id`) receives a JSON-RPC
+`Method not found` error (`code: -32601`); an unknown notification (no
+`id`) is silently dropped. A request that names an unknown document or
+carries unusable params also produces no response, matching the existing
+hover/definition behavior.
+
 ## Build
 
 ```bash
