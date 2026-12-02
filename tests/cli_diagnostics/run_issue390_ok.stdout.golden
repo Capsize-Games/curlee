@@ -1,1 +1,10 @@
+curlee trust manifest:
+opaque param value @1873-1882: value is uninterpreted
+opaque param value @2073-2082: value is uninterpreted
+opaque param value @2359-2369: value is uninterpreted
+opaque param value @2567-2577: value is uninterpreted
+opaque param value @2855-2865: value is uninterpreted
+opaque param value @3063-3073: value is uninterpreted
+opaque param value @3351-3361: value is uninterpreted
+opaque param value @3559-3569: value is uninterpreted
 curlee run: result 42
