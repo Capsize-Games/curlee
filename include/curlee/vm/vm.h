@@ -27,6 +27,30 @@ struct VmProfile
   std::optional<std::uint64_t> rng_seed;
 };
 
+/** @brief Memory budget bounding a single VM run (issue #379).
+ *
+ * Fuel bounds steps, not memory: a crafted chunk can otherwise OOM the host
+ * despite a small fuel limit. Every run enforces one budget covering
+ * allocation bytes (arrays, vecs, sets, string growth, admitted host
+ * payloads) plus the operand-stack depth and the call-stack depth. The
+ * default budget is generous for verified programs (language-level arrays
+ * are capped far below it) while stopping crafted-chunk OOMs before any
+ * large allocation is attempted.
+ */
+struct MemoryBudget
+{
+    static constexpr std::size_t kDefaultMaxBytes = 16 * 1024 * 1024;
+    static constexpr std::size_t kDefaultMaxStack = 16384;
+    static constexpr std::size_t kDefaultMaxCallDepth = 1024;
+
+    /** @brief Total allocation bytes one run may consume. */
+    std::size_t max_bytes = kDefaultMaxBytes;
+    /** @brief Maximum operand-stack depth (Value slots). */
+    std::size_t max_stack = kDefaultMaxStack;
+    /** @brief Maximum call-stack depth (Call frames). */
+    std::size_t max_call_depth = kDefaultMaxCallDepth;
+};
+
 /** @brief Result of executing a chunk in the VM. */
 struct VmResult
 {
@@ -50,6 +74,9 @@ struct VmResult
 struct VmRunOptions
 {
     bool use_window_graphics_backend = false;
+    /** @brief Memory budget for the run; bounded by default so library
+     * callers are never silently unbounded. */
+    MemoryBudget memory{};
 };
 
 /**

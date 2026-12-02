@@ -1038,6 +1038,10 @@ int main(int argc, char** argv)
     // Fixed-size arrays run in the VM (issue #300): the local and static array
     // fixtures below are positive `curlee run` cases.
     const fs::path rel_run_array_vm = fs::path("tests/fixtures/run_array_vm.curlee");
+    // Memory-budget fixture (issue #379): the same 8-element array shape
+    // fails with `out of memory` under `--max-memory 16` (see below).
+    const fs::path rel_run_memory_budget =
+        fs::path("tests/fixtures/run_memory_budget.curlee");
     // Module-level mutable state (issue #287) diagnostics.
     const fs::path rel_static_state = fs::path("tests/fixtures/check_static_state.curlee");
     const fs::path rel_static_contract_global =
@@ -2112,6 +2116,25 @@ int main(int argc, char** argv)
                             {"curlee", "run", rel_run_static_array_vm.string()},
                             dir / "run_static_array_vm.stdout.golden",
                             dir / "run_static_array_vm.stderr.golden", true))
+        {
+            return 1;
+        }
+        // Memory budget (issue #379): a tiny `--max-memory` stops the
+        // 8-element array allocation with `out of memory` (exit 1), while
+        // the default budget runs the same fixture cleanly (result 42).
+        if (!run_stdio_case("run-memory-budget",
+                            {"curlee", "run", "--max-memory", "16",
+                             rel_run_memory_budget.string()},
+                            dir / "run_memory_budget.stdout.golden",
+                            dir / "run_memory_budget.stderr.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stdio_case("run-memory-budget-ok",
+                            {"curlee", "run",
+                             rel_run_memory_budget.string()},
+                            dir / "run_memory_budget_ok.stdout.golden",
+                            dir / "run_memory_budget_ok.stderr.golden", true))
         {
             return 1;
         }

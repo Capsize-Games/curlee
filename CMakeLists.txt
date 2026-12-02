@@ -1333,6 +1333,16 @@ curlee_add_build_info(curlee_cli_fuel_tests)
 
 add_test(NAME curlee_cli_fuel_tests COMMAND curlee_cli_fuel_tests)
 
+add_executable(curlee_cli_run_memory_tests
+  tests/cli_run_memory_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_run_memory_tests PRIVATE include)
+target_link_libraries(curlee_cli_run_memory_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_run_memory_tests)
+
+add_test(NAME curlee_cli_run_memory_tests COMMAND curlee_cli_run_memory_tests)
+
 add_executable(curlee_cli_profile_tests
   tests/cli_profile_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -1346,7 +1356,7 @@ add_test(NAME curlee_cli_profile_tests COMMAND curlee_cli_profile_tests)
 # discovery valid when build/ is on another volume.
 set_tests_properties(
   curlee_cli_fmt_tests curlee_cli_bad_args_tests
-  curlee_cli_fuel_tests curlee_cli_profile_tests
+  curlee_cli_fuel_tests curlee_cli_run_memory_tests curlee_cli_profile_tests
   PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
 )
 
@@ -1361,6 +1371,16 @@ target_link_libraries(curlee_vm_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_vm_tests)
 
 add_test(NAME curlee_vm_tests COMMAND curlee_vm_tests)
+
+add_executable(curlee_vm_memory_budget_tests
+  tests/vm_memory_budget_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_vm_memory_budget_tests PRIVATE include)
+target_link_libraries(curlee_vm_memory_budget_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_memory_budget_tests)
+
+add_test(NAME curlee_vm_memory_budget_tests COMMAND curlee_vm_memory_budget_tests)
 
 add_executable(curlee_vm_runner_gap_tests
   tests/vm_runner_gap_tests.cpp

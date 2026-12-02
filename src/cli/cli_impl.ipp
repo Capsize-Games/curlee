@@ -114,8 +114,9 @@ void print_usage(std::ostream& out)
     out << "      disproved. `warn` reports without failing; `error`\n";
     out << "      fails the check. Off by default: the plain `check` gate\n";
     out << "      is unchanged (docs/Verification-Scope.md).\n";
-    out << "  curlee run [--fuel <n>] [--seed <n>] [--profile] [--profile-format <text|json>] "
-           "[--bundle <file.bundle>] [--cap <capability>]... <file.curlee>\n";
+    out << "  curlee run [--fuel <n>] [--max-memory <n>] [--seed <n>] [--profile] "
+           "[--profile-format <text|json>] [--bundle <file.bundle>] [--cap <capability>]... "
+           "<file.curlee>\n";
     out << "  curlee <lex|parse|check|run|build> [--diag-format <text|json>] ...\n";
     out << "  curlee build [--target freestanding-c] [--link] [--arch <x86_64|i386>] "
            "[--opt-level <0|1|2|3|s|z>] [--define NAME=VALUE]... [-o out] <entry.curlee>\n";
@@ -1103,7 +1104,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
                   const std::vector<resolver::PackageRoot>& packages = {},
                   verification::StrictOverflowMode strict_overflow_mode =
                       verification::StrictOverflowMode::Off,
-                  const HostedBuildRequest* hosted_build = nullptr)
+                  const HostedBuildRequest* hosted_build = nullptr,
+                  vm::MemoryBudget memory_budget = vm::MemoryBudget{})
 {
     auto loaded = source::load_source_file(path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -2235,6 +2237,7 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         vm::VM machine;
         vm::VmRunOptions run_options;
         run_options.use_window_graphics_backend = use_window_graphics_backend;
+        run_options.memory = memory_budget;
         const auto result = machine.run(chunk, fuel, granted_caps, rng_seed, run_options);
         if (!result.ok)
         {
@@ -2334,7 +2337,8 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 int cmd_run_bundle(const curlee::bundle::Bundle& bundle, const std::string& entry_path,
                    const curlee::runtime::Capabilities& granted_caps, std::size_t fuel,
                    std::optional<std::uint64_t> rng_seed, bool use_window_graphics_backend,
-                   DiagOutputFormat diag_format, RuntimeProfileOptions profile_options)
+                   DiagOutputFormat diag_format, RuntimeProfileOptions profile_options,
+                   vm::MemoryBudget memory_budget = vm::MemoryBudget{})
 {
     auto loaded = source::load_source_file(entry_path);
     if (auto* err = std::get_if<source::LoadError>(&loaded))
@@ -2456,6 +2460,7 @@ int cmd_run_bundle(const curlee::bundle::Bundle& bundle, const std::string& entr
 
     vm::VmRunOptions run_options;
     run_options.use_window_graphics_backend = use_window_graphics_backend;
+    run_options.memory = memory_budget;
     const auto result = machine.run(chunk, fuel, effective_caps, rng_seed, run_options);
     if (!result.ok)
     {
@@ -3930,6 +3935,7 @@ int run(int argc, char** argv)
         std::optional<curlee::bundle::Bundle> bundle;
         std::optional<std::string> path;
         std::size_t fuel = kDefaultFuel;
+        vm::MemoryBudget memory_budget;
         std::optional<std::uint64_t> seed;
         RuntimeProfileOptions profile_options;
         bool use_window_graphics_backend = false;
@@ -4099,6 +4105,26 @@ int run(int argc, char** argv)
                 continue;
             }
 
+            if (a == "--max-memory")
+            {
+                if (i + 1 >= args.size())
+                {
+                    std::cerr << "error: expected integer after --max-memory\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                const auto parsed = parse_size(args[i + 1]);
+                if (!parsed.has_value())
+                {
+                    std::cerr << "error: expected non-negative integer for --max-memory\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                memory_budget.max_bytes = *parsed;
+                i += 2;
+                continue;
+            }
+
             if (a == "--profile")
             {
                 profile_options.enabled = true;
@@ -4170,6 +4196,21 @@ int run(int argc, char** argv)
                     return kExitUsage;
                 }
                 seed = *parsed;
+                ++i;
+                continue;
+            }
+
+            if (a.starts_with("--max-memory="))
+            {
+                const auto raw = a.substr(std::string_view("--max-memory=").size());
+                const auto parsed = parse_size(raw);
+                if (!parsed.has_value())
+                {
+                    std::cerr << "error: expected non-negative integer for --max-memory=\n\n";
+                    print_usage(std::cerr);
+                    return kExitUsage;
+                }
+                memory_budget.max_bytes = *parsed;
                 ++i;
                 continue;
             }
@@ -4272,7 +4313,7 @@ int run(int argc, char** argv)
         if (bundle.has_value())
         {
             return cmd_run_bundle(*bundle, *path, caps, fuel, seed, use_window_graphics_backend,
-                                  diag_format, profile_options);
+                                  diag_format, profile_options, memory_budget);
         }
 
         std::vector<resolver::PackageRoot> packages;
@@ -4286,7 +4327,8 @@ int run(int argc, char** argv)
         }
         return cmd_read_only(cmd, *path, caps, fuel, seed, use_window_graphics_backend, diag_format,
                              profile_options, stdlib_roots, std::nullopt, nullptr, nullptr, nullptr,
-                             {}, false, false, packages);
+                             {}, false, false, packages, verification::StrictOverflowMode::Off,
+                             nullptr, memory_budget);
     }
 
     if (cmd == "check")

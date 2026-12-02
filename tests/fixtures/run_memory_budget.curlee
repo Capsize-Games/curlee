@@ -1,0 +1,13 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Issue #379: the VM memory budget stops a large allocation before it can
+// OOM the host. This fixture allocates an 8-element Int array (8 elements
+// at 8 budget bytes each, plus frame slots), so `curlee run
+// --max-memory 16` must fail with `out of memory` while the default budget
+// runs it cleanly (result 42).
+
+fn main() -> Int {
+  let q: [Int; 8] = [0; 8];
+  q[0] = 42;
+  return q[0];
+}
