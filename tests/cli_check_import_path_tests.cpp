@@ -353,7 +353,11 @@ int main()
         {
             die("expected check to succeed when stdlib vec value is provided:\n" + ok.err);
         }
-        expect_empty(ok.out, "stdout");
+        // The U8..U64 vec wrappers carry opaque unsigned-element
+        // parameters (issues #381, #390), so the trust manifest lists
+        // them even though the check succeeds.
+        expect_contains(ok.out, "curlee trust manifest:");
+        expect_contains(ok.out, "opaque param value @");
         expect_empty(ok.err, "stderr");
 
         // The same program must also run: a checked Vec program that the
