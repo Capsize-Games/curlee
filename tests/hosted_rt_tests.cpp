@@ -99,6 +99,18 @@ static void check_str_ops()
     {
         fail("expected concat to yield 'abcde'");
     }
+    // check_str_ops owns every buffer curlee_str_concat returns (the
+    // hosted executable itself never frees: bounded, short-lived). Free
+    // here so the test binary stays LeakSanitizer-clean.
+    std::free(const_cast<char*>(both.data));
+    const curlee_str empty =
+        curlee_str_concat(curlee_str_from_cstr(""),
+                          curlee_str_from_cstr(""));
+    if (empty.len != 0 || empty.data[0] != '\0')
+    {
+        fail("expected concat of empty strings to yield ''");
+    }
+    std::free(const_cast<char*>(empty.data));
     if (curlee_str_equal(curlee_str_from_cstr("ab"),
                          curlee_str_from_cstr("ab")) != 1)
     {

@@ -28,9 +28,13 @@ namespace
 
 curlee::parser::Program parse_typed(std::string source)
 {
-    // AST string_views alias the source text; keep it alive for the
-    // whole test run (leaked deliberately, process is short-lived).
-    const std::string& src = *new std::string(std::move(source));
+    // AST string_views alias the source text; own every fixture source
+    // in process-lifetime (static) storage so the views stay valid for
+    // the whole test run without leaking per LeakSanitizer.
+    static std::vector<std::unique_ptr<std::string>> owned_sources;
+    auto fixture = std::make_unique<std::string>(std::move(source));
+    const std::string& src = *fixture;
+    owned_sources.push_back(std::move(fixture));
     const auto lexed = curlee::lexer::lex(src);
     if (!std::holds_alternative<std::vector<curlee::lexer::Token>>(
             lexed))
