@@ -4147,7 +4147,9 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
         // Bound the query like other per-obligation checks: combined
         // shift/div/mod facts can stall older solvers, and a timeout
         // reports Unknown, which fails closed as a hard error below.
-        solver_.set_timeout_ms(5000);
+        // Calibrated at kStrictOverflowTimeoutMs (issue #393): the
+        // shift round-trip costs ~4.8 s, so 5000 ms left no headroom.
+        solver_.set_timeout_ms(kStrictOverflowTimeoutMs);
         const ScopeExit clear_timeout([this] { solver_.clear_timeout(); }); // GCOVR_EXCL_LINE: r3b non-code cont
         solver_.push(); // GCOVR_EXCL_BR_LINE: r14 stdlib
         for (const auto& fact : facts_)

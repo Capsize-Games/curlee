@@ -66,6 +66,18 @@ inline constexpr unsigned kFpExactTimeoutMs = 5000;
  */
 inline constexpr unsigned kDefaultTimeoutMs = 300000;
 
+/**
+ * @brief Per-obligation budget for strict-overflow proofs (issue #393).
+ *
+ * The shift/div/mod round-trip query behind `ok_shift_left_bounded`
+ * costs ~4.4-4.8 s of Z3 time (measured on system Z3 4.13.3), so the
+ * historical 5000 ms bound left ~160 ms of headroom and any CPU
+ * contention flipped the proof to `Unknown` (which fails closed).
+ * 15000 ms keeps ~3x headroom while staying far below the default
+ * policy bound; a timeout still fails closed as a hard error.
+ */
+inline constexpr unsigned kStrictOverflowTimeoutMs = 15000;
+
 /** @brief Single entry of a model (variable name and value as string). */
 struct ModelEntry
 {
