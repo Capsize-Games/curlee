@@ -1,0 +1,6 @@
+tests/fixtures/check_issue390_fuel_low.curlee:1:4: error: fuel bound may be exceeded: worst-case cost exceeds the declared fuel '10'
+  |
+  | fn bump(o: Option<Int>) -> Option<Int>
+  |    ^
+note: goal: total_cost <= 10
+note: hint: raise the fuel bound or reduce the worst-case cost (e.g. add a 'decreases' variant to loops, or a lower declared bound on callees)

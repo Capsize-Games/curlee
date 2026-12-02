@@ -996,6 +996,27 @@ int main(int argc, char** argv)
     const fs::path rel_assign_loop_poststate =
         fs::path("tests/fixtures/check_assign_loop_poststate.curlee");
     const fs::path rel_run_assign = fs::path("tests/fixtures/run_assign.curlee");
+    // Error handling and collections (issue #390).
+    const fs::path rel_issue390_ok =
+        fs::path("tests/fixtures/check_issue390_ok.curlee");
+    const fs::path rel_issue390_fuel_ok =
+        fs::path("tests/fixtures/check_issue390_fuel_ok.curlee");
+    const fs::path rel_issue390_try_position =
+        fs::path("tests/fixtures/check_issue390_try_position.curlee");
+    const fs::path rel_issue390_option_contract =
+        fs::path("tests/fixtures/check_issue390_option_contract.curlee");
+    const fs::path rel_issue390_ghost_try =
+        fs::path("tests/fixtures/check_issue390_ghost_try.curlee");
+    const fs::path rel_issue390_fuel_low =
+        fs::path("tests/fixtures/check_issue390_fuel_low.curlee");
+    const fs::path rel_issue390_fuel_unknown =
+        fs::path("tests/fixtures/check_issue390_fuel_unknown.curlee");
+    const fs::path rel_issue390_run_ok =
+        fs::path("tests/fixtures/run_issue390_ok.curlee");
+    const fs::path rel_issue390_unwrap_none =
+        fs::path("tests/fixtures/run_issue390_unwrap_none.curlee");
+    const fs::path rel_issue390_map_missing =
+        fs::path("tests/fixtures/run_issue390_map_missing.curlee");
     // Fixed-size arrays (issue #278) diagnostics.
     const fs::path rel_array_ring = fs::path("tests/fixtures/check_array_ring.curlee");
     const fs::path rel_equiv_ok =
@@ -1754,6 +1775,71 @@ int main(int argc, char** argv)
         if (!run_stdio_case("run-global-state", {"curlee", "run", rel_run_global_state.string()},
                             dir / "run_global_state.stdout.golden",
                             dir / "run_global_state.stderr.golden", true))
+        {
+            return 1;
+        }
+
+        // Error handling and collections (issue #390): the happy path
+        // verifies cleanly (empty stderr), `?` in a lowered position and
+        // contracts mentioning a container fail closed, ghost `?` is
+        // rejected, and the fuel bound accounts the `?` lowering.
+        if (!run_stderr_case("check-issue390-ok", {"curlee", "check", rel_issue390_ok.string()},
+                             dir / "check_issue390_ok.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-issue390-fuel-ok", {"curlee", "check", rel_issue390_fuel_ok.string()},
+                             dir / "check_issue390_fuel_ok.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-issue390-try-position",
+                             {"curlee", "check", rel_issue390_try_position.string()},
+                             dir / "check_issue390_try_position.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-issue390-option-contract",
+                             {"curlee", "check", rel_issue390_option_contract.string()},
+                             dir / "check_issue390_option_contract.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-issue390-ghost-try",
+                             {"curlee", "check", rel_issue390_ghost_try.string()},
+                             dir / "check_issue390_ghost_try.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-issue390-fuel-low",
+                             {"curlee", "check", rel_issue390_fuel_low.string()},
+                             dir / "check_issue390_fuel_low.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("check-issue390-fuel-unknown",
+                             {"curlee", "check", rel_issue390_fuel_unknown.string()},
+                             dir / "check_issue390_fuel_unknown.golden", false))
+        {
+            return 1;
+        }
+        // The happy path runs: map lookup doubled plus the bumped option
+        // plus the string vec length yield 38 + 3 + 1 = 42.
+        if (!run_stdio_case("run-issue390-ok", {"curlee", "run", rel_issue390_run_ok.string()},
+                            dir / "run_issue390_ok.stdout.golden",
+                            dir / "run_issue390_ok.stderr.golden", true))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("run-issue390-unwrap-none",
+                             {"curlee", "run", rel_issue390_unwrap_none.string()},
+                             dir / "run_issue390_unwrap_none.stderr.golden", false))
+        {
+            return 1;
+        }
+        if (!run_stderr_case("run-issue390-map-missing",
+                             {"curlee", "run", rel_issue390_map_missing.string()},
+                             dir / "run_issue390_map_missing.stderr.golden", false))
         {
             return 1;
         }

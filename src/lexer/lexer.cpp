@@ -195,7 +195,7 @@ class Lexer
             {'<', TokenKind::Less},      {'>', TokenKind::Greater},
             {'&', TokenKind::Amp},       {'|', TokenKind::Pipe},
             {'^', TokenKind::Caret},     {'~', TokenKind::Tilde},
-            {'%', TokenKind::Percent},
+            {'%', TokenKind::Percent},   {'?', TokenKind::Question},
         }; // GCOVR_EXCL_LINE: lone brace missed by the non-code filter; no executable code
         for (const auto& op : kSingle)
         {

@@ -1,0 +1,76 @@
+// Curlee `Option<T>` helpers (issue #390): `Some(T)`/`None` with explicit
+// per-kind constructors (mirroring the `__vec_*` families). The wrapped
+// values stay opaque to verification; only the unwrapped scalars lower.
+// Other element kinds use the `__option_*` builtins directly.
+fn some_int(value: Int) -> Option<Int>
+{
+  return __option_some_int(value);
+}
+
+fn none_int() -> Option<Int>
+{
+  return __option_none_int();
+}
+
+fn is_some_int(v: Option<Int>) -> Bool
+{
+  return __option_is_some(v);
+}
+
+fn is_none_int(v: Option<Int>) -> Bool
+{
+  return __option_is_none(v);
+}
+
+fn option_unwrap_int(v: Option<Int>) -> Int
+{
+  return __option_unwrap(v);
+}
+
+fn some_bool(value: Bool) -> Option<Bool>
+{
+  return __option_some_bool(value);
+}
+
+fn none_bool() -> Option<Bool>
+{
+  return __option_none_bool();
+}
+
+fn is_some_bool(v: Option<Bool>) -> Bool
+{
+  return __option_is_some(v);
+}
+
+fn is_none_bool(v: Option<Bool>) -> Bool
+{
+  return __option_is_none(v);
+}
+
+fn option_unwrap_bool(v: Option<Bool>) -> Bool
+{
+  return __option_unwrap(v);
+}
+
+// No some_string wrapper: a String value parameter is not runnable;
+// callers use `__option_some_string` directly.
+
+fn none_string() -> Option<String>
+{
+  return __option_none_string();
+}
+
+fn is_some_string(v: Option<String>) -> Bool
+{
+  return __option_is_some(v);
+}
+
+fn is_none_string(v: Option<String>) -> Bool
+{
+  return __option_is_none(v);
+}
+
+fn option_unwrap_string(v: Option<String>) -> String
+{
+  return __option_unwrap(v);
+}

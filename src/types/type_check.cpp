@@ -63,6 +63,7 @@ using curlee::parser::PtrAddrExpr;
 using curlee::parser::PtrOfExpr;
 using curlee::parser::PtrReadExpr;
 using curlee::parser::RefArgExpr;
+using curlee::parser::TryExpr;
 using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
 using curlee::parser::WhileStmt;
@@ -293,6 +294,11 @@ class Checker
     // Interface method names (issue #265 M6), for duplicate detection with
     // a seam-specific diagnostic.
     std::unordered_set<std::string_view> interface_method_names_;
+    // Issue #390: enclosing return type and ghost context for the `?`
+    // operator. Set while one function body is checked; functions never
+    // nest, so no stack is needed.
+    std::optional<Type> current_return_;
+    bool in_ghost_function_ = false;
     // Flow-pass working state (issue #263 M4): current tracked state per
     // binding, consumption counts for linear bindings, and the set of
     // bindings currently treated as linear (with a declaration-order vector
@@ -806,6 +812,633 @@ class Checker
         return true;
     }
 
+    // Issue #390: element kind named by the suffix of a per-kind
+    // hosted-container builtin (`__vec_new_string`, `__option_none_u8`,
+    // `__map_get_f32`, ...). The suffix is the canonical lowercase
+    // spelling of one of the general container element kinds.
+    [[nodiscard]] static std::optional<TypeKind> container_kind_from_builtin_suffix(
+        std::string_view suffix)
+    {
+        if (suffix == "int")
+        {
+            return TypeKind::Int;
+        }
+        if (suffix == "bool")
+        {
+            return TypeKind::Bool;
+        }
+        if (suffix == "string")
+        {
+            return TypeKind::String;
+        }
+        if (suffix == "u8")
+        {
+            return TypeKind::U8;
+        }
+        if (suffix == "u16")
+        {
+            return TypeKind::U16;
+        }
+        if (suffix == "u32")
+        {
+            return TypeKind::U32;
+        }
+        if (suffix == "u64")
+        {
+            return TypeKind::U64;
+        }
+        if (suffix == "f32")
+        {
+            return TypeKind::F32;
+        }
+        if (suffix == "f64")
+        {
+            return TypeKind::F64;
+        }
+        return std::nullopt;
+    }
+
+    // Issue #390: canonical `Vec<T>`-style spelling of a general container
+    // element kind, for diagnostics (`Int`, `Bool`, `String`, `U8`, ...).
+    // Every caller validates the kind first (suffix parse or
+    // is_general_container_element_kind), so the final else is the last
+    // valid kind, not an unreachable fallback.
+    [[nodiscard]] static std::string_view container_kind_spelling(TypeKind kind)
+    {
+        if (kind == TypeKind::Int)
+        {
+            return "Int";
+        }
+        if (kind == TypeKind::Bool)
+        {
+            return "Bool";
+        }
+        if (kind == TypeKind::String)
+        {
+            return "String";
+        }
+        if (kind == TypeKind::U8)
+        {
+            return "U8";
+        }
+        if (kind == TypeKind::U16)
+        {
+            return "U16";
+        }
+        if (kind == TypeKind::U32)
+        {
+            return "U32";
+        }
+        if (kind == TypeKind::U64)
+        {
+            return "U64";
+        }
+        if (kind == TypeKind::F32)
+        {
+            return "F32";
+        }
+        return "F64";
+    }
+
+    // Issue #390: arity check for the new hosted-container builtins.
+    // Same wording as the neighbouring `check_arity` lambda.
+    [[nodiscard]] bool check_container_arity(const CallExpr& e, Span span,
+                                            std::string_view name, std::size_t arity)
+    {
+        if (e.args.size() != arity)
+        {
+            error_at(span, std::string(name) + " expects exactly " + std::to_string(arity) +
+                               " argument(s)");
+            return false;
+        }
+        return true;
+    }
+
+    // Issue #390: the element kind when `name` is `prefix` plus a known
+    // kind suffix, or nullopt when the name is outside this family.
+    [[nodiscard]] static std::optional<TypeKind> match_container_builtin(
+        std::string_view name, std::string_view prefix)
+    {
+        if (!name.starts_with(prefix))
+        {
+            return std::nullopt;
+        }
+        return container_kind_from_builtin_suffix(name.substr(prefix.size()));
+    }
+
+    // Issue #390: require the argument to be a `Vec<K>` handle and return
+    // its (already validated) kind match. Mirrors check_vec_argument but
+    // reports the general spelling.
+    [[nodiscard]] bool check_general_vec_argument(const Expr& arg, TypeKind elem, Span span)
+    {
+        const auto vec_t = check_expr(arg);
+        if (vec_t.has_value() &&
+            (vec_t->kind != TypeKind::Vec || vec_t->element_kind != elem))
+        {
+            error_at(span, "vec argument must be Vec<" +
+                               std::string(container_kind_spelling(elem)) + ">");
+            return false;
+        }
+        return true;
+    }
+
+    // Issue #390: require the argument to be an `Option<K>` value.
+    [[nodiscard]] bool check_option_argument(const Expr& arg, Span span)
+    {
+        const auto opt_t = check_expr(arg);
+        if (opt_t.has_value() && opt_t->kind != TypeKind::Option)
+        {
+            error_at(span, "option argument must be Option<T>, got " +
+                               to_display_string(*opt_t));
+            return false;
+        }
+        return true;
+    }
+
+    // Issue #390: require the argument to be a `Result<K>` value.
+    [[nodiscard]] bool check_result_argument(const Expr& arg, Span span)
+    {
+        const auto res_t = check_expr(arg);
+        if (res_t.has_value() && res_t->kind != TypeKind::Result)
+        {
+            error_at(span, "result argument must be Result<T>, got " +
+                               to_display_string(*res_t));
+            return false;
+        }
+        return true;
+    }
+
+    // Issue #390: require the argument to be a `Map<V>` handle with the
+    // expected value kind.
+    [[nodiscard]] bool check_map_argument(const Expr& arg, TypeKind elem, Span span)
+    {
+        const auto map_t = check_expr(arg);
+        if (map_t.has_value() &&
+            (map_t->kind != TypeKind::Map || map_t->element_kind != elem))
+        {
+            error_at(span, "map argument must be Map<" +
+                               std::string(container_kind_spelling(elem)) + ">");
+            return false;
+        }
+        return true;
+    }
+
+    // Issue #390: require the argument to be any `Map<V>` handle.
+    [[nodiscard]] bool check_any_map_argument(const Expr& arg, Span span)
+    {
+        const auto map_t = check_expr(arg);
+        if (map_t.has_value() && map_t->kind != TypeKind::Map)
+        {
+            error_at(span, "map argument must be Map<V>, got " +
+                               to_display_string(*map_t));
+            return false;
+        }
+        return true;
+    }
+
+    // Issue #390: require the argument to be a String key.
+    [[nodiscard]] bool check_map_key_argument(const Expr& arg, Span span)
+    {
+        const auto key_t = check_expr(arg);
+        if (key_t.has_value() && key_t->kind != TypeKind::String)
+        {
+            error_at(span, "map key must be String");
+            return false;
+        }
+        return true;
+    }
+
+    // Issue #390: require the argument to be a value of the expected
+    // container element kind. Exact match, plus the established
+    // Int-literal -> unsigned element adaptation (mirrors the `box_new`
+    // initial rule, issue #351): a literal that fits the width is
+    // accepted, so `__vec_push_u8(v, 5)` works without an unsigned
+    // source. Anything else is a hard error.
+    [[nodiscard]] bool check_container_value_argument(const Expr& arg, TypeKind elem,
+                                                     std::string_view what, Span span)
+    {
+        const auto value_t = check_expr(arg);
+        if (!value_t.has_value())
+        {
+            return true;
+        }
+        if (value_t->kind == elem)
+        {
+            return true;
+        }
+        if (value_t->kind == TypeKind::Int && is_phys_element_kind(elem))
+        {
+            if (elem == TypeKind::U64)
+            {
+                if (u64_widening_from_int(Type{.kind = elem}, *value_t, arg).ok)
+                {
+                    return true;
+                }
+            }
+            else if (const auto* lit = plain_int_literal(arg); lit != nullptr)
+            {
+                // U64 is handled above, so only U8/U16/U32 arrive here.
+                const auto magnitude = parse_int_literal_value(lit->lexeme);
+                const std::uint64_t max = elem == TypeKind::U8    ? 255ULL
+                                          : elem == TypeKind::U16 ? 65535ULL
+                                                                 : 4294967295ULL;
+                if (magnitude.has_value() && *magnitude <= max)
+                {
+                    return true;
+                }
+            }
+        }
+        error_at(span, std::string(what) + " must be " +
+                           std::string(container_kind_spelling(elem)));
+        return false;
+    }
+
+    // Issue #390: `Option<T>` payload type just produced by a constructor
+    // or observer, for building the result type.
+    [[nodiscard]] static Type option_type_for(TypeKind elem, std::string_view spelling)
+    {
+        return Type{.kind = TypeKind::Option, .element_kind = elem, .element_name = spelling};
+    }
+
+    // Issue #390: `Result<T>` type just produced by a constructor.
+    [[nodiscard]] static Type result_type_for(TypeKind elem, std::string_view spelling)
+    {
+        return Type{.kind = TypeKind::Result, .element_kind = elem, .element_name = spelling};
+    }
+
+    // Issue #390: `Map<V>` type just produced by `__map_new_<suffix>`.
+    [[nodiscard]] static Type map_type_for(TypeKind elem, std::string_view spelling)
+    {
+        return Type{.kind = TypeKind::Map, .element_kind = elem, .element_name = spelling};
+    }
+
+    // Issue #390: check one general-`Vec<T>` builtin call.
+    // Returns the result type on success, an empty optional when the call
+    // was handled but failed (diagnostic already recorded), or nullopt
+    // when `callee_name` is outside this family.
+    [[nodiscard]] std::optional<std::optional<Type>> check_general_vec_builtin(
+        std::string_view callee_name, const CallExpr& e, Span span)
+    {
+        if (!callee_name.starts_with("__vec_"))
+        {
+            return std::nullopt;
+        }
+        // Every registered `__vec_*` name carries `<op>_<suffix>`, so the
+        // separator is always present; an unknown suffix (or op) falls
+        // through to the unknown-function diagnostic below.
+        const std::string_view rest = callee_name.substr(6);
+        const std::size_t sep = rest.find('_');
+        const auto kind = container_kind_from_builtin_suffix(rest.substr(sep + 1));
+        if (!kind.has_value())
+        {
+            return std::nullopt;
+        }
+        const std::string_view op = rest.substr(0, sep);
+        if (op == "new")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto max_t = check_expr(e.args[0]);
+            if (max_t.has_value() && max_t->kind != TypeKind::Int)
+            {
+                error_at(span, "vec max length must be Int");
+                return std::optional<Type>{std::nullopt};
+            }
+            // Kind-only like the legacy `__vec_*` arms (no
+            // element_name): the declared `Vec<T>` resolves the same way.
+            return std::optional<Type>{
+                Type{.kind = TypeKind::Vec, .element_kind = *kind}};
+        }
+        if (op == "len")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_general_vec_argument(e.args[0], *kind, span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Int}};
+        }
+        if (op == "push")
+        {
+            if (!check_container_arity(e, span, callee_name, 2))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_general_vec_argument(e.args[0], *kind, span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_container_value_argument(e.args[1], *kind, "vec value", span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Unit}};
+        }
+        if (op == "get")
+        {
+            if (!check_container_arity(e, span, callee_name, 2))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_general_vec_argument(e.args[0], *kind, span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto index_t = check_expr(e.args[1]);
+            if (index_t.has_value() && index_t->kind != TypeKind::Int)
+            {
+                error_at(span, "vec index must be Int");
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = *kind}};
+        }
+        if (op == "set")
+        {
+            if (!check_container_arity(e, span, callee_name, 3))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_general_vec_argument(e.args[0], *kind, span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto index_t = check_expr(e.args[1]);
+            const auto value_ok =
+                check_container_value_argument(e.args[2], *kind, "vec value", span);
+            if (index_t.has_value() && index_t->kind != TypeKind::Int)
+            {
+                error_at(span, "vec index must be Int");
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!value_ok)
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Unit}};
+        }
+        return std::nullopt;
+    }
+
+    // Issue #390: check one `Option<T>` builtin call. Same return
+    // convention as check_general_vec_builtin.
+    [[nodiscard]] std::optional<std::optional<Type>> check_option_builtin(
+        std::string_view callee_name, const CallExpr& e, Span span)
+    {
+        if (const auto kind = match_container_builtin(callee_name, "__option_some_");
+            kind.has_value())
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_container_value_argument(e.args[0], *kind, "option value", span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{
+                option_type_for(*kind, container_kind_spelling(*kind))};
+        }
+        if (const auto kind = match_container_builtin(callee_name, "__option_none_");
+            kind.has_value())
+        {
+            if (!check_container_arity(e, span, callee_name, 0))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{
+                option_type_for(*kind, container_kind_spelling(*kind))};
+        }
+        if (callee_name == "__option_is_some" || callee_name == "__option_is_none")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_option_argument(e.args[0], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Bool}};
+        }
+        if (callee_name == "__option_unwrap")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto opt_t = check_expr(e.args[0]);
+            if (!opt_t.has_value())
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (opt_t->kind != TypeKind::Option)
+            {
+                error_at(span, "option argument must be Option<T>, got " +
+                                   to_display_string(*opt_t));
+                return std::optional<Type>{std::nullopt};
+            }
+            // Option values always carry their element kind (set by every
+            // construction path); value_or defaults defensively to Int.
+            return std::optional<Type>{
+                Type{.kind = opt_t->element_kind.value_or(TypeKind::Int)}};
+        }
+        return std::nullopt;
+    }
+
+    // Issue #390: check one `Result<T>` builtin call. Same return
+    // convention as check_general_vec_builtin.
+    [[nodiscard]] std::optional<std::optional<Type>> check_result_builtin(
+        std::string_view callee_name, const CallExpr& e, Span span)
+    {
+        if (const auto kind = match_container_builtin(callee_name, "__result_ok_");
+            kind.has_value())
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_container_value_argument(e.args[0], *kind, "result value", span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{
+                result_type_for(*kind, container_kind_spelling(*kind))};
+        }
+        if (const auto kind = match_container_builtin(callee_name, "__result_err_");
+            kind.has_value())
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto msg_t = check_expr(e.args[0]);
+            if (msg_t.has_value() && msg_t->kind != TypeKind::String)
+            {
+                error_at(span, "result error must be String");
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{
+                result_type_for(*kind, container_kind_spelling(*kind))};
+        }
+        if (callee_name == "__result_is_ok" || callee_name == "__result_is_err")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_result_argument(e.args[0], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Bool}};
+        }
+        if (callee_name == "__result_unwrap")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto res_t = check_expr(e.args[0]);
+            if (!res_t.has_value())
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (res_t->kind != TypeKind::Result)
+            {
+                error_at(span, "result argument must be Result<T>, got " +
+                                   to_display_string(*res_t));
+                return std::optional<Type>{std::nullopt};
+            }
+            // Result values always carry their element kind (set by every
+            // construction path); value_or defaults defensively to Int.
+            return std::optional<Type>{
+                Type{.kind = res_t->element_kind.value_or(TypeKind::Int)}};
+        }
+        if (callee_name == "__result_unwrap_err")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_result_argument(e.args[0], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::String}};
+        }
+        return std::nullopt;
+    }
+
+    // Issue #390: check one string-keyed `Map<V>` builtin call. Same
+    // return convention as check_general_vec_builtin.
+    [[nodiscard]] std::optional<std::optional<Type>> check_map_builtin(
+        std::string_view callee_name, const CallExpr& e, Span span)
+    {
+        if (const auto kind = match_container_builtin(callee_name, "__map_new_");
+            kind.has_value())
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto max_t = check_expr(e.args[0]);
+            if (max_t.has_value() && max_t->kind != TypeKind::Int)
+            {
+                error_at(span, "map max size must be Int");
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{
+                map_type_for(*kind, container_kind_spelling(*kind))};
+        }
+        if (callee_name == "__map_len")
+        {
+            if (!check_container_arity(e, span, callee_name, 1))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_any_map_argument(e.args[0], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Int}};
+        }
+        if (callee_name == "__map_has")
+        {
+            if (!check_container_arity(e, span, callee_name, 2))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_any_map_argument(e.args[0], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_map_key_argument(e.args[1], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Bool}};
+        }
+        if (const auto kind = match_container_builtin(callee_name, "__map_get_");
+            kind.has_value())
+        {
+            if (!check_container_arity(e, span, callee_name, 2))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_map_argument(e.args[0], *kind, span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_map_key_argument(e.args[1], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = *kind}};
+        }
+        if (const auto kind = match_container_builtin(callee_name, "__map_set_");
+            kind.has_value())
+        {
+            if (!check_container_arity(e, span, callee_name, 3))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_map_argument(e.args[0], *kind, span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            const auto key_ok = check_map_key_argument(e.args[1], span);
+            const auto value_ok =
+                check_container_value_argument(e.args[2], *kind, "map value", span);
+            if (!key_ok || !value_ok)
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Unit}};
+        }
+        if (callee_name == "__map_remove")
+        {
+            if (!check_container_arity(e, span, callee_name, 2))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_any_map_argument(e.args[0], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            if (!check_map_key_argument(e.args[1], span))
+            {
+                return std::optional<Type>{std::nullopt};
+            }
+            return std::optional<Type>{Type{.kind = TypeKind::Bool}};
+        }
+        return std::nullopt;
+    }
+
     [[nodiscard]] bool has_capability_value(std::string_view cap_name) const // GCOVR_EXCL_BR_LINE: r7 stdlib; no branch
     {
         for (auto it = scopes_.rbegin(); it != scopes_.rend(); ++it)
@@ -1021,11 +1654,12 @@ class Checker
                         .element_name = elem};
         }
 
-        // Hosted vector handle: `Vec` / `Vec<T>`. The `__vec_*` builtins
-        // produce and consume this type, and the stdlib wrappers name it in
-        // signatures, so it must resolve here like `Phys<T>` does. A bare
-        // `Vec` is the Int vector (the only element kind with stdlib
-        // wrappers); an explicit argument must name Int or Bool.
+        // Hosted vector handle: `Vec` / `Vec<T>` (issue #390: general `T`).
+        // The `__vec_*` builtins produce and consume this type, and the
+        // stdlib wrappers name it in signatures, so it must resolve here
+        // like `Phys<T>` does. A bare `Vec` is the Int vector (the
+        // historical spelling); an explicit argument names any hosted
+        // container element kind.
         if (name.name == "Vec")
         {
             if (!name.type_arg.has_value())
@@ -1035,13 +1669,48 @@ class Checker
             const std::string_view elem = *name.type_arg;
             const auto elem_type = core_type_from_name(elem);
             if (!elem_type.has_value() ||
-                (elem_type->kind != TypeKind::Int && elem_type->kind != TypeKind::Bool))
+                !is_general_container_element_kind(elem_type->kind))
             {
                 error_at(name.span, "unsupported Vec element type '" + std::string(elem) +
-                                        "' (expected Int or Bool)");
+                                        "' (expected Int, Bool, String, U8, U16, U32, U64, F32 or F64)");
                 return std::nullopt;
             }
+            // Vec carries the element kind only (no element_name): the
+            // `__vec_*` builtins build kind-only handles, so a named
+            // spelling here would mismatch them.
             return Type{.kind = TypeKind::Vec, .element_kind = elem_type->kind};
+        }
+
+        // Error-handling and collection builtins (issue #390): `Option<T>`
+        // (`Some(T)`/`None`), `Result<T>` (`Ok(T)`/`Err(String)`), and the
+        // string-keyed `Map<V>`. Each takes exactly one type argument (the
+        // single-`type_arg` generics rule is unchanged: multi-parameter
+        // generics such as `Result<T, E>` or `Map<K, V>` stay out of scope,
+        // see docs/Structured-Data-(Future).md).
+        if (name.name == "Option" || name.name == "Result" || name.name == "Map")
+        {
+            const TypeKind kind = name.name == "Option" ? TypeKind::Option
+                                  : name.name == "Result" ? TypeKind::Result
+                                                          : TypeKind::Map;
+            if (!name.type_arg.has_value())
+            {
+                error_at(name.span, std::string(name.name) +
+                                        " requires an element type argument (" +
+                                        std::string(name.name) + "<T>)");
+                return std::nullopt;
+            }
+            const std::string_view elem = *name.type_arg;
+            const auto elem_type = core_type_from_name(elem);
+            if (!elem_type.has_value() ||
+                !is_general_container_element_kind(elem_type->kind))
+            {
+                error_at(name.span, "unsupported " + std::string(name.name) +
+                                        " element type '" + std::string(elem) +
+                                        "' (expected Int, Bool, String, U8, U16, U32, U64, F32 or F64)");
+                return std::nullopt;
+            }
+            return Type{.kind = kind, .element_kind = elem_type->kind,
+                        .element_name = elem};
         }
 
         // State-tracked nominal types (issue #263 M4): `File<Open>` resolves
@@ -1219,6 +1888,12 @@ class Checker
             return;
         }
 
+        // Issue #390: the `?` operator checks the enclosing return type,
+        // so it is recorded while this body is checked (restored
+        // afterwards; functions never nest).
+        current_return_ = it->second.result;
+        in_ghost_function_ = f.is_ghost;
+
         // Declared types of this function's bindings (issue #263 M4): the
         // flow-sensitive typestate/linearity pass below reads them without
         // re-resolving (which would duplicate diagnostics for bad types).
@@ -1264,6 +1939,11 @@ class Checker
         }
 
         pop_scope();
+
+        // Issue #390: clear the `?` context (functions never nest, but a
+        // later static or interface check must not see a stale return).
+        current_return_.reset();
+        in_ghost_function_ = false;
 
         // Flow-sensitive typestate + exactly-once linearity pass (issue #263
         // M4). Runs after the main check so it can reuse the recorded
@@ -2962,6 +3642,15 @@ class Checker
                 {
                     if (node.base != nullptr) box_walk_expr(*node.base, false, false);
                 }
+                else if constexpr (std::is_same_v<Node, TryExpr>)
+                {
+                    // Issue #390: `?` is transparent to the ownership walk —
+                    // a Box-consuming call in the operand must still consume
+                    // (the operand's type only restricts the *result* to
+                    // Option/Result, never the calls inside it). The parser
+                    // always sets the operand.
+                    box_walk_expr(*node.operand, false, false);
+                }
             },
             cur->node);
     }
@@ -4561,6 +5250,48 @@ class Checker
                     .element_kind = elem->kind,
                     .element_name = e.element_name};
     }
+
+    // Issue #390: postfix `operand?` — unwrap an `Option<T>`/`Result<T>`
+    // or early-return the `None`/`Err` payload. The enclosing function
+    // must return the same container kind (payload types may differ: a
+    // propagated `None`/`Err(String)` inhabits every payload).
+    [[nodiscard]] std::optional<Type> check_expr_node(const TryExpr& e, Span span)
+    {
+        if (in_ghost_function_)
+        {
+            error_at(span, "`?` is not supported in ghost functions");
+            return std::nullopt;
+        }
+        const auto operand_t = check_expr(*e.operand);
+        if (!operand_t.has_value())
+        {
+            return std::nullopt;
+        }
+        if (operand_t->kind != TypeKind::Option && operand_t->kind != TypeKind::Result)
+        {
+            error_at(span, "`?` requires an Option<T> or Result<T> operand, got " +
+                               to_display_string(*operand_t));
+            return std::nullopt;
+        }
+        const std::string_view want =
+            operand_t->kind == TypeKind::Option ? "Option<T>" : "Result<T>";
+        if (!current_return_.has_value())
+        {
+            error_at(span, std::string("`?` on ") + std::string(want) +
+                               " used outside of a function body");
+            return std::nullopt;
+        }
+        if (current_return_->kind != operand_t->kind)
+        {
+            error_at(span, std::string("`?` on ") + std::string(want) +
+                               " requires the enclosing function to return " + std::string(want) +
+                               ", got " + to_display_string(*current_return_));
+            return std::nullopt;
+        }
+        // Option/Result values always carry their element kind (set by
+        // every construction path); value_or defaults defensively to Int.
+        return Type{.kind = operand_t->element_kind.value_or(TypeKind::Int)};
+    }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
     // One element of a list literal `[e0, e1, ..., eN]`: type-checked on
@@ -6025,6 +6756,31 @@ class Checker
                 return std::nullopt; // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
             }
             return Type{.kind = TypeKind::Unit};
+        }
+
+        // Issue #390: general `Vec<T>`, `Option<T>`, `Result<T>` and
+        // string-keyed `Map<V>` builtins. Each helper returns nullopt when
+        // the callee is outside its family; an engaged optional carries
+        // the result type (empty when the call was rejected).
+        if (const auto vec_t = check_general_vec_builtin(callee_name, e, span);
+            vec_t.has_value())
+        {
+            return *vec_t;
+        }
+        if (const auto opt_t = check_option_builtin(callee_name, e, span);
+            opt_t.has_value())
+        {
+            return *opt_t;
+        }
+        if (const auto res_t = check_result_builtin(callee_name, e, span);
+            res_t.has_value())
+        {
+            return *res_t;
+        }
+        if (const auto map_t = check_map_builtin(callee_name, e, span);
+            map_t.has_value())
+        {
+            return *map_t;
         }
 
         if (callee_name == "__set_new_int")

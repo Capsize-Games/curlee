@@ -1,0 +1,7 @@
+ghost fn g(o: Option<Int>) -> Option<Int> {
+  let x: Int = o?;
+  return __option_some_int(x);
+}
+fn main() -> Int {
+  return 0;
+}

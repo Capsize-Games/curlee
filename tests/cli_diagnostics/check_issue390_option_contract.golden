@@ -1,0 +1,4 @@
+tests/fixtures/check_issue390_option_contract.curlee:2:23: error: unknown predicate name 'o'
+  |
+  |   [ ensures result == o; ]
+  |                       ^

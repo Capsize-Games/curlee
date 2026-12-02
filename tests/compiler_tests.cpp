@@ -125,6 +125,30 @@ static std::vector<curlee::vm::OpCode> decode_ops(const curlee::vm::Chunk& chunk
         case OpCode::SetHasInt:
         case OpCode::SetInsertInt:
         case OpCode::PythonCall:
+        case OpCode::OptionIsSome:
+        case OpCode::OptionIsNone:
+        case OpCode::OptionUnwrap:
+        case OpCode::ResultIsOk:
+        case OpCode::ResultIsErr:
+        case OpCode::ResultUnwrap:
+        case OpCode::ResultUnwrapErr:
+        case OpCode::MapLen:
+        case OpCode::MapHas:
+        case OpCode::MapRemove:
+            break;
+        case OpCode::VecNewT:
+        case OpCode::VecLenT:
+        case OpCode::VecPushT:
+        case OpCode::VecGetT:
+        case OpCode::VecSetT:
+        case OpCode::OptionSome:
+        case OpCode::OptionNone:
+        case OpCode::ResultOk:
+        case OpCode::ResultErr:
+        case OpCode::MapNew:
+        case OpCode::MapGet:
+        case OpCode::MapSet:
+            ip += 2;
             break;
         case OpCode::MakeEnum:
             ip += 5;
@@ -2318,6 +2342,60 @@ fn main() -> Int {
         if (!res.ok || !(res.value == curlee::vm::Value::int_v(1)))
         {
             fail("expected bool vec + int set program to evaluate to 1");
+        }
+    }
+
+    {
+        // General containers (issue #390) emit the kind-parameterized
+        // opcodes; the decoder skips their u16 operands exactly. (`?`
+        // needs type information, so it is covered through the full
+        // pipeline elsewhere.)
+        const std::string source =
+            "fn main() -> Int {"
+            "  let v: Vec<String> = __vec_new_string(2);"
+            "  __vec_push_string(v, \"hi\");"
+            "  __vec_set_string(v, 0, __vec_get_string(v, 0));"
+            "  let m: Map<Int> = __map_new_int(4);"
+            "  __map_set_int(m, \"k\", 7);"
+            "  let r: Result<Int> = __result_ok_int(__map_get_int(m, \"k\"));"
+            "  let e: Result<Int> = __result_err_int(\"bad\");"
+            "  let o: Option<Int> = __option_some_int(1);"
+            "  let n: Option<Int> = __option_none_int();"
+            "  if (__option_is_some(o)) {"
+            "    if (__option_is_none(n)) {"
+            "      if (__result_is_ok(r)) {"
+            "        if (__result_is_err(e)) {"
+            "          if (__map_has(m, \"k\")) {"
+            "            if (__map_remove(m, \"k\")) {"
+            "              return __option_unwrap(o) + __result_unwrap(r) + __result_unwrap_err(e) + __vec_len_string(v) + __map_len(m);"
+            "            }"
+            "          }"
+            "        }"
+            "      }"
+            "    }"
+            "  }"
+            "  return 0;"
+            "}";
+
+        const auto chunk = compile_to_chunk(source);
+        const auto ops = decode_ops(chunk);
+        for (const auto want :
+             {curlee::vm::OpCode::VecNewT, curlee::vm::OpCode::VecPushT,
+              curlee::vm::OpCode::VecGetT, curlee::vm::OpCode::VecSetT,
+              curlee::vm::OpCode::VecLenT, curlee::vm::OpCode::MapNew,
+              curlee::vm::OpCode::MapSet, curlee::vm::OpCode::MapGet,
+              curlee::vm::OpCode::MapHas, curlee::vm::OpCode::MapRemove,
+              curlee::vm::OpCode::MapLen, curlee::vm::OpCode::OptionSome,
+              curlee::vm::OpCode::OptionNone, curlee::vm::OpCode::OptionIsSome,
+              curlee::vm::OpCode::OptionIsNone, curlee::vm::OpCode::OptionUnwrap,
+              curlee::vm::OpCode::ResultOk, curlee::vm::OpCode::ResultErr,
+              curlee::vm::OpCode::ResultIsOk, curlee::vm::OpCode::ResultIsErr,
+              curlee::vm::OpCode::ResultUnwrap, curlee::vm::OpCode::ResultUnwrapErr})
+        {
+            if (!contains_op(ops, want))
+            {
+                fail("expected issue-390 opcode in decoded chunk");
+            }
         }
     }
 

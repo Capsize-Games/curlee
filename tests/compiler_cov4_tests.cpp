@@ -98,6 +98,18 @@ static std::size_t fixed_op_skip(curlee::vm::OpCode op)
     case OpCode::Constant:
     case OpCode::LoadLocal:
     case OpCode::StoreLocal:
+    case OpCode::VecNewT:
+    case OpCode::VecLenT:
+    case OpCode::VecPushT:
+    case OpCode::VecGetT:
+    case OpCode::VecSetT:
+    case OpCode::OptionSome:
+    case OpCode::OptionNone:
+    case OpCode::ResultOk:
+    case OpCode::ResultErr:
+    case OpCode::MapNew:
+    case OpCode::MapGet:
+    case OpCode::MapSet:
     case OpCode::Jump:
     case OpCode::JumpIfFalse:
     case OpCode::Call:

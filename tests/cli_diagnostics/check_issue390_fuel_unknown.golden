@@ -1,0 +1,4 @@
+tests/fixtures/check_issue390_fuel_unknown.curlee:7:16: error: fuel cost: no fuel cost computable for callee 'mk' (declare a '[ fuel <bound>; ]' contract on the callee)
+  |
+  |   let x: Int = mk()?;
+  |                ^^

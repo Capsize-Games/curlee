@@ -38,6 +38,35 @@ namespace curlee::compiler
         chunk_.emit(op, span); // GCOVR_EXCL_BR_LINE: unwind-only
         return true; // GCOVR_EXCL_BR_LINE: unwind-only; runs 46x.
     }
+    bool Emitter::emit_container_intrinsic_call(OpCode op, std::size_t arity,
+        const char* display_name, const CallExpr& expr, Span span,
+        std::string_view elem_spelling)
+    {
+        if (expr.args.size() != arity)
+        {
+            diags_.push_back(error_at(span, std::string(display_name) +
+                " expects exactly " + std::to_string(arity) + " argument(s)"));
+            return true;
+        }
+        for (const auto& arg : expr.args)
+        {
+            emit_expr(arg);
+            if (!diags_.empty())
+            {
+                return true;
+            }
+        }
+        chunk_.emit(op, span);
+        if (!elem_spelling.empty())
+        {
+            // Overflow pushes a diagnostic and returns 0; the chunk is
+            // discarded downstream, so no local check is needed.
+            const auto idx = emit_string_constant(elem_spelling, span,
+                "container element type");
+            chunk_.emit_u16(idx, span);
+        }
+        return true;
+    }
     bool Emitter::emit_variant_predicate_args(OpCode op,
         const char* display_name,
                                              const CallExpr& expr, Span span)
@@ -273,6 +302,218 @@ namespace curlee::compiler
         }
         return false;
     }
+    namespace
+    {
+        // Issue #390: canonical element spelling per kind suffix. `int`
+        // and `bool` are included for the `Option`/`Result`/`Map`
+        // families; the legacy `__vec_*_int`/`__vec_*_bool` names are
+        // claimed by try_emit_vec_intrinsic earlier in the chain, so they
+        // never reach this table through the pipeline.
+        struct Issue390Suffix
+        {
+            std::string_view suffix;
+            std::string_view spelling;
+        };
+        constexpr Issue390Suffix kIssue390Suffixes[] = {
+            {"int", "Int"},
+            {"bool", "Bool"},
+            {"string", "String"},
+            {"u8", "U8"},
+            {"u16", "U16"},
+            {"u32", "U32"},
+            {"u64", "U64"},
+            {"f32", "F32"},
+            {"f64", "F64"},
+        };
+        std::optional<std::string_view> issue390_spelling(
+            std::string_view suffix)
+        {
+            for (const auto& entry : kIssue390Suffixes)
+            {
+                if (entry.suffix == suffix)
+                {
+                    return entry.spelling;
+                }
+            }
+            return std::nullopt;
+        }
+        // Issue #390: general-`Vec<T>` postfix operation per opcode stem.
+        struct Issue390VecOp
+        {
+            std::string_view op;
+            OpCode code;
+            std::size_t arity;
+        };
+        constexpr Issue390VecOp kIssue390VecOps[] = {
+            {"new", OpCode::VecNewT, 1},
+            {"len", OpCode::VecLenT, 1},
+            {"push", OpCode::VecPushT, 2},
+            {"get", OpCode::VecGetT, 2},
+            {"set", OpCode::VecSetT, 3},
+        };
+    } // namespace
+
+    bool Emitter::try_emit_issue390_call(std::string_view callee,
+        const CallExpr& expr, Span span)
+    {
+        // General `Vec<T>`: `__vec_<op>_<suffix>`.
+        if (callee.starts_with("__vec_"))
+        {
+            const std::string_view rest = callee.substr(6);
+            const std::size_t sep = rest.find('_');
+            if (sep == std::string_view::npos)
+            {
+                return false;
+            }
+            const auto spelling = issue390_spelling(rest.substr(sep + 1));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string_view op = rest.substr(0, sep);
+            for (const auto& entry : kIssue390VecOps)
+            {
+                if (entry.op == op)
+                {
+                    const std::string name(callee);
+                    return emit_container_intrinsic_call(entry.code,
+                        entry.arity, name.c_str(), expr, span, *spelling);
+                }
+            }
+            return false;
+        }
+        // `Option<T>` constructors and observers.
+        if (callee.starts_with("__option_some_"))
+        {
+            const auto spelling = issue390_spelling(callee.substr(14));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string name(callee);
+            return emit_container_intrinsic_call(OpCode::OptionSome, 1,
+                name.c_str(), expr, span, *spelling);
+        }
+        if (callee.starts_with("__option_none_"))
+        {
+            const auto spelling = issue390_spelling(callee.substr(14));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string name(callee);
+            return emit_container_intrinsic_call(OpCode::OptionNone, 0,
+                name.c_str(), expr, span, *spelling);
+        }
+        if (callee == "__option_is_some")
+        {
+            return emit_container_intrinsic_call(OpCode::OptionIsSome, 1,
+                "__option_is_some", expr, span, {});
+        }
+        if (callee == "__option_is_none")
+        {
+            return emit_container_intrinsic_call(OpCode::OptionIsNone, 1,
+                "__option_is_none", expr, span, {});
+        }
+        if (callee == "__option_unwrap")
+        {
+            return emit_container_intrinsic_call(OpCode::OptionUnwrap, 1,
+                "__option_unwrap", expr, span, {});
+        }
+        // `Result<T>` constructors and observers.
+        if (callee.starts_with("__result_ok_"))
+        {
+            const auto spelling = issue390_spelling(callee.substr(12));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string name(callee);
+            return emit_container_intrinsic_call(OpCode::ResultOk, 1,
+                name.c_str(), expr, span, *spelling);
+        }
+        if (callee.starts_with("__result_err_"))
+        {
+            const auto spelling = issue390_spelling(callee.substr(13));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string name(callee);
+            return emit_container_intrinsic_call(OpCode::ResultErr, 1,
+                name.c_str(), expr, span, *spelling);
+        }
+        if (callee == "__result_is_ok")
+        {
+            return emit_container_intrinsic_call(OpCode::ResultIsOk, 1,
+                "__result_is_ok", expr, span, {});
+        }
+        if (callee == "__result_is_err")
+        {
+            return emit_container_intrinsic_call(OpCode::ResultIsErr, 1,
+                "__result_is_err", expr, span, {});
+        }
+        if (callee == "__result_unwrap")
+        {
+            return emit_container_intrinsic_call(OpCode::ResultUnwrap, 1,
+                "__result_unwrap", expr, span, {});
+        }
+        if (callee == "__result_unwrap_err")
+        {
+            return emit_container_intrinsic_call(OpCode::ResultUnwrapErr, 1,
+                "__result_unwrap_err", expr, span, {});
+        }
+        // String-keyed `Map<V>`.
+        if (callee.starts_with("__map_new_"))
+        {
+            const auto spelling = issue390_spelling(callee.substr(10));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string name(callee);
+            return emit_container_intrinsic_call(OpCode::MapNew, 1,
+                name.c_str(), expr, span, *spelling);
+        }
+        if (callee == "__map_len")
+        {
+            return emit_container_intrinsic_call(OpCode::MapLen, 1,
+                "__map_len", expr, span, {});
+        }
+        if (callee == "__map_has")
+        {
+            return emit_container_intrinsic_call(OpCode::MapHas, 2,
+                "__map_has", expr, span, {});
+        }
+        if (callee.starts_with("__map_get_"))
+        {
+            const auto spelling = issue390_spelling(callee.substr(10));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string name(callee);
+            return emit_container_intrinsic_call(OpCode::MapGet, 2,
+                name.c_str(), expr, span, *spelling);
+        }
+        if (callee.starts_with("__map_set_"))
+        {
+            const auto spelling = issue390_spelling(callee.substr(10));
+            if (!spelling.has_value())
+            {
+                return false;
+            }
+            const std::string name(callee);
+            return emit_container_intrinsic_call(OpCode::MapSet, 3,
+                name.c_str(), expr, span, *spelling);
+        }
+        if (callee == "__map_remove")
+        {
+            return emit_container_intrinsic_call(OpCode::MapRemove, 2,
+                "__map_remove", expr, span, {});
+        }
+        return false;
+    }
     bool Emitter::try_emit_set_intrinsic(std::string_view callee,
         const CallExpr& expr, Span span)
     {
@@ -389,6 +630,12 @@ namespace curlee::compiler
             return true;
         }
         if (try_emit_set_intrinsic(callee, expr, span))
+        {
+            return true;
+        }
+        // Issue #390: general containers and error handling. Placed after
+        // the legacy Int/Bool vec arms so those keep their opcodes.
+        if (try_emit_issue390_call(callee, expr, span))
         {
             return true;
         }

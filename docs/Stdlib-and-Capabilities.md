@@ -38,6 +38,26 @@ Minimal v1 modules (defined):
   - `fn sub1(x: Int) -> Int`
 - `std.io`
   - `fn identity_int(value: Int, out: cap io.stdout) -> Int`
+- `std.vec` (issue #390): `new_<kind>` / `len_<kind>` / `push_<kind>` /
+  `get_<kind>` / `set_<kind>` for `Int`, `Bool`, `U8`, `U16`, `U32`,
+  `U64`, `F32`, `F64`, plus `new_string` / `len_string` / `get_string`
+- `std.option` (issue #390): `some_<kind>` / `none_<kind>` /
+  `is_some_<kind>` / `is_none_<kind>` for `Int`, `Bool`, plus
+  `option_unwrap_<kind>` for `Int`, `Bool`, `String`
+- `std.result` (issue #390): `ok_<kind>` / `is_ok_<kind>` /
+  `is_err_<kind>` for `Int`, `Bool`, plus `result_unwrap_<kind>` /
+  `result_unwrap_err_<kind>` for `Int`, `Bool`, `String`
+- `std.map` (issue #390): `map_new_<kind>` / `map_len_<kind>` for every
+  element kind
+
+Wrappers that would take a `String` value, message, or key are
+deliberately absent: a `String` parameter is not runnable today (like
+every `String` parameter), and an unrunnable wrapper would poison every
+importer, so callers use the `__vec_*` / `__option_*` / `__result_*` /
+`__map_*` builtins directly for those (`__vec_push_string`,
+`__option_some_string`, `__result_err_int("msg")`, `__map_get_int(m,
+"k")`). None of these APIs bears a capability: they are pure compute
+over caller-provided bounded memory.
 
 Reference implementation lives under `stdlib/v1/std/` in the repository.
 

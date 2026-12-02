@@ -1,0 +1,9 @@
+fn id(x: Int) -> Int {
+  return x;
+}
+fn f(o: Option<Int>) -> Option<Int> {
+  return __option_some_int(id(o?));
+}
+fn main() -> Int {
+  return 0;
+}

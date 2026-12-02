@@ -1,0 +1,4 @@
+fn main() -> Int {
+  let o: Option<Int> = __option_none_int();
+  return __option_unwrap(o);
+}

@@ -82,6 +82,7 @@ using curlee::parser::Stmt;
 using curlee::parser::StaticVarDecl;
 using curlee::parser::StringExpr;
 using curlee::parser::StructDecl;
+using curlee::parser::TryExpr;
 using curlee::parser::StructLiteralExpr;
 using curlee::parser::UnaryExpr;
 using curlee::parser::UnsafeStmt;
@@ -1001,6 +1002,10 @@ class CEmitter
     std::string emit_expr_node(const BoxNewExpr& expr, Span span);
 
     std::string emit_expr_node(const RefArgExpr& expr, Span);
+
+    // Issue #390: `operand?` is VM-only (like the hosted containers it
+    // unwraps). Both C targets reject it with a precise diagnostic.
+    std::string emit_expr_node(const TryExpr& expr, Span span);
 };
 
 // Hosted bake preconditions, checked before emission (see

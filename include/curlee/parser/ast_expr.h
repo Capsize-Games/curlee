@@ -472,6 +472,19 @@ struct BoxNewExpr
     std::unique_ptr<Expr> initial;
 };
 
+/** @brief Postfix error propagation: `operand?` (issue #390).
+ *
+ * Unwraps an `Option<T>`/`Result<T>` operand to `T`, early-returning the
+ * `None`/`Err` payload from the enclosing function (which must return a
+ * compatible `Option`/`Result`). Parsed as the tightest postfix operator in
+ * `parse_call`, so `f(x)?` and chains like `v?` work but `a + b?` groups as
+ * `a + (b?)`.
+ */
+struct TryExpr
+{
+    std::unique_ptr<Expr> operand;
+};
+
 struct Expr
 {
     std::size_t id = 0;
@@ -481,7 +494,8 @@ struct Expr
                  ScopedNameExpr, StructLiteralExpr, PhysExpr,
                  PhysReadExpr, PhysWriteExpr, PortIOExpr, RuntimePhysReadExpr,
                  RuntimePhysWriteExpr, AddrOfExpr, IndexExpr, ArrayLiteralExpr,
-                 RefArgExpr, BoxNewExpr, PtrOfExpr, PtrReadExpr, PtrAddrExpr>
+                 RefArgExpr, BoxNewExpr, PtrOfExpr, PtrReadExpr, PtrAddrExpr,
+                 TryExpr>
         node;
 };
 

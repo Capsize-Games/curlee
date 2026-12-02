@@ -36,11 +36,25 @@ struct Value;
 struct VecValue;
 struct SetValue;
 struct ArrayValue;
+struct OptionValue;
+struct ResultValue;
+struct MapValue;
 
 enum class VecElementKind
 {
     Int,
     Bool,
+    // General `Vec<T>` element kinds (issue #390): the remaining hosted
+    // container value kinds. Unsigned integers are Int-carried at runtime
+    // (the VM re-checks the range on every store, mirroring the
+    // array-narrowing defense in depth); floats keep their width tag.
+    String,
+    U8,
+    U16,
+    U32,
+    U64,
+    F32,
+    F64,
 };
 
 /** @brief Kind of a runtime value. */
@@ -60,6 +74,11 @@ enum class ValueKind
     // "a double that happens to hold an F32" — the kind is the width tag.
     F32,
     F64,
+    // Error-handling and collection builtins (issue #390). Appended to
+    // preserve the numeric values of the existing kinds.
+    Option,
+    Result,
+    Map,
 };
 
 /**
@@ -86,6 +105,9 @@ struct Value
     std::shared_ptr<VecValue> vec_value;
     std::shared_ptr<SetValue> set_value;
     std::shared_ptr<ArrayValue> array_value;
+    std::shared_ptr<OptionValue> option_value;
+    std::shared_ptr<ResultValue> result_value;
+    std::shared_ptr<MapValue> map_value;
 
     static Value int_v(std::int64_t v)
     {
@@ -102,6 +124,9 @@ struct Value
             .vec_value = nullptr,
             .set_value = nullptr,
             .array_value = nullptr,
+            .option_value = nullptr,
+            .result_value = nullptr,
+            .map_value = nullptr,
         };
     }
 
@@ -120,6 +145,9 @@ struct Value
             .vec_value = nullptr, // GCOVR_EXCL_LINE: r9 shadow
             .set_value = nullptr, // GCOVR_EXCL_LINE: r9 shadow
             .array_value = nullptr,
+            .option_value = nullptr,
+            .result_value = nullptr,
+            .map_value = nullptr,
         };
     }
     /**
@@ -196,6 +224,28 @@ struct Value
     }
 
     /**
+     * @brief An `Option<T>` value (issue #390): `is_some` with a payload,
+     * or `None` without one. The element type name is carried for
+     * diagnostics (the VM enforces the payload kind at unwrap).
+     */
+    static Value option_v(bool is_some, std::string value_type,
+                          std::optional<Value> payload = std::nullopt);
+
+    /**
+     * @brief A `Result<T>` value (issue #390): `is_ok` with a payload of
+     * type `value_type`, or `Err` carrying the message in `error`.
+     */
+    static Value result_v(bool is_ok, std::string value_type, Value payload_or_unit,
+                          std::string error = {});
+
+    /**
+     * @brief A string-keyed `Map<V>` value (issue #390): insertion-ordered
+     * entries (a vector, so iteration — if ever exposed — is deterministic)
+     * with a declared capacity enforced on insert.
+     */
+    static Value map_v(std::string value_type, std::size_t max_len);
+
+    /**
      * @brief A fixed-size array value (`[T; N]`, issue #278) as interpreted by
      * the VM (issue #300): a normal in-memory buffer of element values. The
      * element type name ("Int"/"U8"/"U16"/"U32"/"U64", and since issue #310
@@ -228,6 +278,32 @@ struct ArrayValue // GCOVR_EXCL_LINE: non-code
     // for a failed Box allocation, which has no accessible elements.
     bool box_ok = true;
 };
+// `Option<T>` runtime value (issue #390): Some carries `payload`,
+// None leaves it null. `value_type` is the canonical element spelling.
+struct OptionValue
+{
+    bool is_some = false;
+    std::string value_type;
+    std::shared_ptr<Value> payload;
+};
+// `Result<T>` runtime value (issue #390): Ok carries a `payload` of type
+// `value_type`; Err carries the message in `error` with a Unit payload.
+struct ResultValue
+{
+    bool is_ok = false;
+    std::string value_type;
+    std::shared_ptr<Value> payload;
+    std::string error;
+};
+// String-keyed `Map<V>` runtime value (issue #390): insertion-ordered
+// entries with a declared capacity. A vector (not a hash map) keeps the
+// stored order deterministic.
+struct MapValue
+{
+    std::string value_type;
+    std::size_t max_len = 0;
+    std::vector<std::pair<std::string, Value>> items;
+};
 inline Value Value::array_v( // GCOVR_EXCL_BR_LINE: r11 shadow
     std::string element_name, std::vector<Value> items)
 {
@@ -245,6 +321,41 @@ inline Value Value::vec_v(std::size_t max_len, VecElementKind element_kind)
     out.vec_value = std::make_shared<VecValue>();
     out.vec_value->max_len = max_len;
     out.vec_value->element_kind = element_kind;
+    return out;
+}
+inline Value Value::option_v(bool is_some, std::string value_type,
+                             std::optional<Value> payload)
+{
+    Value out;
+    out.kind = ValueKind::Option;
+    out.option_value = std::make_shared<OptionValue>();
+    out.option_value->is_some = is_some;
+    out.option_value->value_type = std::move(value_type);
+    if (payload.has_value())
+    {
+        out.option_value->payload = std::make_shared<Value>(std::move(*payload));
+    }
+    return out;
+}
+inline Value Value::result_v(bool is_ok, std::string value_type,
+                             Value payload_or_unit, std::string error)
+{
+    Value out;
+    out.kind = ValueKind::Result;
+    out.result_value = std::make_shared<ResultValue>();
+    out.result_value->is_ok = is_ok;
+    out.result_value->value_type = std::move(value_type);
+    out.result_value->payload = std::make_shared<Value>(std::move(payload_or_unit));
+    out.result_value->error = std::move(error);
+    return out;
+}
+inline Value Value::map_v(std::string value_type, std::size_t max_len)
+{
+    Value out;
+    out.kind = ValueKind::Map;
+    out.map_value = std::make_shared<MapValue>();
+    out.map_value->value_type = std::move(value_type);
+    out.map_value->max_len = max_len;
     return out;
 }
 inline bool operator==(const Value& a, const Value& b);
@@ -311,6 +422,60 @@ inline bool vec_values_equal(const Value& a, const Value& b)
     return same_shape && a.vec_value->items == b.vec_value->items;
 }
 
+// Issue #390: `Option<T>` equality — same presence, same element spelling,
+// and equal payloads when present.
+inline bool option_values_equal(const Value& a, const Value& b)
+{
+    if (a.option_value == nullptr || b.option_value == nullptr)
+    {
+        return a.option_value == nullptr && b.option_value == nullptr;
+    }
+    if (a.option_value->is_some != b.option_value->is_some ||
+        a.option_value->value_type != b.option_value->value_type)
+    {
+        return false;
+    }
+    if (a.option_value->payload == nullptr || b.option_value->payload == nullptr)
+    {
+        return a.option_value->payload == nullptr && b.option_value->payload == nullptr;
+    }
+    return *a.option_value->payload == *b.option_value->payload;
+}
+
+// Issue #390: `Result<T>` equality — same status, same element spelling,
+// same message when `Err`, and equal payloads when `Ok`.
+inline bool result_values_equal(const Value& a, const Value& b)
+{
+    if (a.result_value == nullptr || b.result_value == nullptr)
+    {
+        return a.result_value == nullptr && b.result_value == nullptr;
+    }
+    if (a.result_value->is_ok != b.result_value->is_ok ||
+        a.result_value->value_type != b.result_value->value_type ||
+        a.result_value->error != b.result_value->error)
+    {
+        return false;
+    }
+    if (a.result_value->payload == nullptr || b.result_value->payload == nullptr)
+    {
+        return a.result_value->payload == nullptr && b.result_value->payload == nullptr;
+    }
+    return *a.result_value->payload == *b.result_value->payload;
+}
+
+// Issue #390: `Map<V>` equality — same value spelling, same capacity and
+// same entries in insertion order.
+inline bool map_values_equal(const Value& a, const Value& b)
+{
+    if (a.map_value == nullptr || b.map_value == nullptr)
+    {
+        return a.map_value == nullptr && b.map_value == nullptr;
+    }
+    return a.map_value->value_type == b.map_value->value_type &&
+           a.map_value->max_len == b.map_value->max_len &&
+           a.map_value->items == b.map_value->items;
+}
+
 } // namespace detail
 
 /** @brief Equality comparison for values. */
@@ -357,6 +522,12 @@ inline bool operator==(const Value& a, const Value& b)
         // semantics; both operands share a width because the type checker
         // forbids mixing F32/F64).
         return a.float_value == b.float_value;
+    case ValueKind::Option:
+        return detail::option_values_equal(a, b);
+    case ValueKind::Result:
+        return detail::result_values_equal(a, b);
+    case ValueKind::Map:
+        return detail::map_values_equal(a, b);
     }
     return false;
 }
@@ -391,14 +562,92 @@ inline std::string struct_value_to_string(const Value& v)
     return out;
 }
 
+inline std::string_view vec_kind_spelling(VecElementKind kind)
+{
+    if (kind == VecElementKind::Int)
+    {
+        return "Int";
+    }
+    if (kind == VecElementKind::Bool)
+    {
+        return "Bool";
+    }
+    if (kind == VecElementKind::String)
+    {
+        return "String";
+    }
+    if (kind == VecElementKind::U8)
+    {
+        return "U8";
+    }
+    if (kind == VecElementKind::U16)
+    {
+        return "U16";
+    }
+    if (kind == VecElementKind::U32)
+    {
+        return "U32";
+    }
+    if (kind == VecElementKind::U64)
+    {
+        return "U64";
+    }
+    if (kind == VecElementKind::F32)
+    {
+        return "F32";
+    }
+    return "F64";
+}
+
 inline std::string vec_value_to_string(const Value& v)
 {
-    const char* kind_name =
-        v.vec_value->element_kind == VecElementKind::Bool ? "Vec<Bool>"
-                                                          : "Vec<Int>";
-    return std::string(kind_name) + "(len=" +
+    const std::string_view kind_name = vec_kind_spelling(v.vec_value->element_kind);
+    return "Vec<" + std::string(kind_name) + ">(len=" +
            std::to_string(v.vec_value->items.size()) + "/" +
            std::to_string(v.vec_value->max_len) + ")";
+}
+
+inline std::string option_value_to_string(const Value& v)
+{
+    if (v.option_value == nullptr)
+    {
+        return "Option<?>(null)";
+    }
+    const std::string head = "Option<" + v.option_value->value_type + ">";
+    if (!v.option_value->is_some || v.option_value->payload == nullptr)
+    {
+        return head + "(none)";
+    }
+    return head + "(some=" + to_string(*v.option_value->payload) + ")";
+}
+
+inline std::string result_value_to_string(const Value& v)
+{
+    if (v.result_value == nullptr)
+    {
+        return "Result<?>(null)";
+    }
+    const std::string head = "Result<" + v.result_value->value_type + ">";
+    if (!v.result_value->is_ok)
+    {
+        return head + "(err=" + v.result_value->error + ")";
+    }
+    if (v.result_value->payload == nullptr)
+    {
+        return head + "(ok=<null>)";
+    }
+    return head + "(ok=" + to_string(*v.result_value->payload) + ")";
+}
+
+inline std::string map_value_to_string(const Value& v)
+{
+    if (v.map_value == nullptr)
+    {
+        return "Map<?>(null)";
+    }
+    return "Map<" + v.map_value->value_type + ">(len=" +
+           std::to_string(v.map_value->items.size()) + "/" +
+           std::to_string(v.map_value->max_len) + ")";
 }
 
 } // namespace detail
@@ -449,6 +698,12 @@ inline std::string to_string(const Value& v)
         return curlee::base::f32_text(v.float_value);
     case ValueKind::F64:
         return curlee::base::f64_text(v.float_value);
+    case ValueKind::Option:
+        return detail::option_value_to_string(v);
+    case ValueKind::Result:
+        return detail::result_value_to_string(v);
+    case ValueKind::Map:
+        return detail::map_value_to_string(v);
     }
     return "<unknown>";
 }

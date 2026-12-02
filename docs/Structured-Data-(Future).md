@@ -15,7 +15,9 @@ Goals:
 
 Non-goals (initial implementation):
 
-- No generics / type parameters.
+- No generics / type parameters (but see §6: issue #390 resolves this
+  non-goal explicitly for the builtin containers, which keep the
+  single-`type_arg` rule).
 - No methods / `impl` blocks.
 - No inheritance / subtyping.
 - No structural typing (types are nominal).
@@ -280,3 +282,58 @@ Out-of-scope (first implementation):
 - Nested patterns.
 - Match guards.
 - Using field projection in verification predicates.
+
+---
+
+## 6) Issue #390: error handling and collections (the generics resolution)
+
+Issue #390 ("Design, then implement error handling and collections:
+`Result`/`Option`/`?`, `Map`, general `Vec<T>`") is the explicit
+resolution of the generics non-goal above. It does **not** introduce
+general generics. Instead it fixes one closed, single-argument
+parameterization for the builtin hosted containers:
+
+- `Vec<T>` with `T` in `Int, Bool, String, U8, U16, U32, U64, F32, F64`
+  (generalized from the old `Int`/`Bool`-only rule; bare `Vec` still
+  means `Vec<Int>`).
+- `Option<T>` (`Some(T)`/`None`) with `T` in the same set.
+- `Result<T>` (`Ok(T)`/`Err(String)`) with `T` in the same set. The
+  error payload is fixed to `String`: `Result<T, E>` stays out of
+  scope.
+- `Map<V>` with `V` in the same set, keyed by `String`: `Map<K, V>`
+  stays out of scope.
+- Postfix `e?` unwraps `Option<T>`/`Result<T>` to `T`, early-returning
+  the `None`/`Err` payload from an enclosing function that returns the
+  same container kind.
+- Like the existing `Vec`/`Box`/`Phys`/`Ptr` names, `Option`, `Result`
+  and `Map` are reserved type names: a user `struct`/`enum` of the same
+  name still declares, but a bare type reference resolves to the builtin
+  (so user enums use suffixed names such as `OptionInt`, as in §1).
+
+Surface rules:
+
+- Every constructor/observer is a double-underscore builtin with an
+  explicit kind suffix (`__vec_new_string`, `__option_some_u8`,
+  `__result_err_f64`, `__map_get_bool`, ...); there is no inference of
+  the element type. `stdlib/v1/std/` wraps the headline kinds
+  (`std.vec`, `std.option`, `std.result`, `std.map`).
+- The containers are hosted (VM-only), like the existing `Vec`/`Set`:
+  both C targets reject the builtins and `?` with a precise
+  diagnostic. `match` stays user-`enum`-only. Comparisons follow the
+  existing rule (only `Int`/unsigned operands compare), so there is no
+  `==` on containers, options, or results — compare unwrapped payloads
+  instead.
+- Verification keeps every container opaque: no predicate may mention
+  a handle or a wrapped value (fail-closed diagnostics, never silent
+  `Verified` paths). `?` lowers only as a `let`/`=` binding with a
+  fresh unconstrained symbol; any other lowered position is a hard
+  error telling the user to bind with `let` first. `?` contributes its
+  operand cost plus 7 instructions to `fuel` bounds.
+
+Still out of scope (unchanged by #390):
+
+- Multi-parameter generics (`Result<T, E>`, `Map<K, V>`, generic
+  `struct`/`enum` declarations, generic functions).
+- User-declared types with type arguments of any kind.
+- Methods, nested patterns, match guards, and container/option values
+  inside verification predicates.

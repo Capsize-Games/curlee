@@ -204,6 +204,14 @@ void assign_expr_ids(curlee::parser::Expr& expr, std::size_t& next_id)
             {
                 assign_expr_ids(*node.inner, next_id);
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::TryExpr>)
+            {
+                // Issue #390: the operand is an ordinary expression and
+                // needs its own id — without this every `?` operand keeps
+                // id 0 and TypeInfo lookups collide. The parser always sets
+                // the operand (see the GroupExpr arm above).
+                assign_expr_ids(*node.operand, next_id);
+            }
             else if constexpr (std::is_same_v<Node, curlee::parser::StructLiteralExpr>)
             {
                 for (auto& f : node.fields)
@@ -4997,6 +5005,22 @@ class Parser // GCOVR_EXCL_LINE: non-code line
                     .base = std::make_unique<Expr>(std::move(expr)),
                     .index = std::make_unique<Expr>(std::get<Expr>(std::move(index_res)))};
                 expr = std::move(access);
+                continue;
+            }
+
+            // Error propagation: `operand?` (issue #390). Postfix and
+            // tightest-binding, so `f(x)?` unwraps the call result and
+            // `a + b?` groups as `a + (b?)`. The type checker requires an
+            // `Option<T>`/`Result<T>` operand and a compatible enclosing
+            // return type; the verifier keeps the values opaque.
+            if (match(TokenKind::Question))
+            {
+                const Token question = previous();
+                Expr narrowed;
+                narrowed.span = span_cover(expr.span, question.span);
+                narrowed.node = TryExpr{
+                    .operand = std::make_unique<Expr>(std::move(expr))};
+                expr = std::move(narrowed);
                 continue;
             }
 

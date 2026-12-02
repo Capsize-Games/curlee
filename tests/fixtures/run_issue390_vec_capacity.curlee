@@ -1,0 +1,6 @@
+fn main() -> Int {
+  let v: Vec<Int> = __vec_new_int(1);
+  __vec_push_int(v, 1);
+  __vec_push_int(v, 2);
+  return 0;
+}

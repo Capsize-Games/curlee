@@ -1061,6 +1061,16 @@ class Resolver
         }
     }
 
+    void resolve_expr_node(const curlee::parser::TryExpr& e, Span)
+    {
+        // `operand?` (issue #390): the operand is an executed expression
+        // whose names resolve normally.
+        if (e.operand != nullptr)
+        {
+            resolve_expr(*e.operand);
+        }
+    }
+
     void resolve_expr_node(const ScopedNameExpr&, Span) // GCOVR_EXCL_LINE: sig; counted on body
     {
         // `Enum::Variant` is not a variable reference; do not call use_name().
@@ -1338,6 +1348,54 @@ bool is_builtin_call_name(std::string_view name)
         "phys_write_u32",  "phys_write_u64",
         "addr_of",         "f32",             "f64",
         "box_new",         "box_ok",          "box_free",
+        // General `Vec<T>` element kinds (issue #390): String, unsigned
+        // integers and floats mirror the Int/Bool families above. Each
+        // family lowers to the kind-parameterized VecT opcode set.
+        "__vec_new_string",  "__vec_len_string",  "__vec_push_string",
+        "__vec_get_string",  "__vec_set_string",  "__vec_new_u8",
+        "__vec_len_u8",      "__vec_push_u8",     "__vec_get_u8",
+        "__vec_set_u8",      "__vec_new_u16",     "__vec_len_u16",
+        "__vec_push_u16",    "__vec_get_u16",     "__vec_set_u16",
+        "__vec_new_u32",     "__vec_len_u32",     "__vec_push_u32",
+        "__vec_get_u32",     "__vec_set_u32",     "__vec_new_u64",
+        "__vec_len_u64",     "__vec_push_u64",    "__vec_get_u64",
+        "__vec_set_u64",     "__vec_new_f32",     "__vec_len_f32",
+        "__vec_push_f32",    "__vec_get_f32",     "__vec_set_f32",
+        "__vec_new_f64",     "__vec_len_f64",     "__vec_push_f64",
+        "__vec_get_f64",     "__vec_set_f64",
+        // `Option<T>` constructors and observers (issue #390). Per-kind
+        // spellings throughout, so the element type is always explicit at
+        // the call site (mirroring the `__vec_*` families).
+        "__option_some_int",   "__option_some_bool",   "__option_some_string",
+        "__option_some_u8",    "__option_some_u16",    "__option_some_u32",
+        "__option_some_u64",   "__option_some_f32",    "__option_some_f64",
+        "__option_none_int",   "__option_none_bool",
+        "__option_none_string", "__option_none_u8", "__option_none_u16",
+        "__option_none_u32", "__option_none_u64",   "__option_none_f32",
+        "__option_none_f64", "__option_is_some",    "__option_is_none",
+        "__option_unwrap",
+        // `Result<T>` (`Ok(T)`/`Err(String)`) constructors and observers
+        // (issue #390). Same per-kind rule as `Option<T>`.
+        "__result_ok_int",   "__result_ok_bool",   "__result_ok_string",
+        "__result_ok_u8",    "__result_ok_u16",    "__result_ok_u32",
+        "__result_ok_u64",   "__result_ok_f32",    "__result_ok_f64",
+        "__result_err_int",   "__result_err_bool",
+        "__result_err_string", "__result_err_u8", "__result_err_u16",
+        "__result_err_u32", "__result_err_u64",   "__result_err_f32",
+        "__result_err_f64", "__result_is_ok",    "__result_is_err",
+        "__result_unwrap", "__result_unwrap_err",
+        // String-keyed `Map<V>` (issue #390). `new`/`get`/`set` carry the
+        // value kind; `len`/`has`/`remove` are kind-agnostic.
+        "__map_new_int",   "__map_new_bool",   "__map_new_string",
+        "__map_new_u8",    "__map_new_u16",    "__map_new_u32",
+        "__map_new_u64",   "__map_new_f32",    "__map_new_f64",
+        "__map_len",       "__map_has",        "__map_get_int",
+        "__map_get_bool",  "__map_get_string", "__map_get_u8",
+        "__map_get_u16",   "__map_get_u32",    "__map_get_u64",
+        "__map_get_f32",   "__map_get_f64",    "__map_set_int",
+        "__map_set_bool",  "__map_set_string", "__map_set_u8",
+        "__map_set_u16",   "__map_set_u32",    "__map_set_u64",
+        "__map_set_f32",   "__map_set_f64",    "__map_remove",
     }; // GCOVR_EXCL_BR_LINE: static-init guard
     return builtins.contains(name);
 }

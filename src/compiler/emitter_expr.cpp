@@ -550,6 +550,64 @@ namespace curlee::compiler
         chunk_.emit_u16(elem_idx, span);
     }
 
+    void Emitter::emit_expr_node(const curlee::parser::TryExpr& expr,
+        Span span)
+    {
+        // `operand?` (issue #390): stash the Option/Result in a scratch
+        // slot, then branch — Some/Ok unwraps to the payload, None/Err
+        // returns the stored value from the enclosing function (the same
+        // shape `return <expr>;` lowers to, so propagation needs no
+        // conversion).
+        if (expr.operand == nullptr)
+        {
+            diags_.push_back(error_at(span, "invalid try expression"));
+            return;
+        }
+        // Option vs Result selects the check/unwrap opcodes. The type
+        // checker guarantees a valid operand on CLI paths; without type
+        // information (direct emitter unit tests) there is nothing sound
+        // to emit.
+        if (type_info_ == nullptr)
+        {
+            diags_.push_back(error_at(span, "`?` requires type information"));
+            return;
+        }
+        const auto operand_t = type_info_->type_of(expr.operand->id);
+        if (!operand_t.has_value() ||
+            (operand_t->kind != types::TypeKind::Option &&
+             operand_t->kind != types::TypeKind::Result))
+        {
+            diags_.push_back(error_at(span,
+                "`?` requires an Option<T> or Result<T> operand"));
+            return;
+        }
+        const OpCode check_op = operand_t->kind == types::TypeKind::Result
+                                    ? OpCode::ResultIsOk
+                                    : OpCode::OptionIsSome;
+        const OpCode unwrap_op = operand_t->kind == types::TypeKind::Result
+                                     ? OpCode::ResultUnwrap
+                                     : OpCode::OptionUnwrap;
+        emit_expr(*expr.operand);
+        if (!diags_.empty())
+        {
+            return;
+        }
+        const auto tmp = allocate_slot();
+        chunk_.emit_local(OpCode::StoreLocal, tmp, span);
+        chunk_.emit_local(OpCode::LoadLocal, tmp, span);
+        chunk_.emit(check_op, span);
+        chunk_.emit(OpCode::JumpIfFalseLong, span);
+        const auto early_patch = emit_u32_placeholder(span);
+        chunk_.emit_local(OpCode::LoadLocal, tmp, span);
+        chunk_.emit(unwrap_op, span);
+        chunk_.emit(OpCode::JumpLong, span);
+        const auto end_patch = emit_u32_placeholder(span);
+        patch_u32(early_patch, static_cast<std::uint32_t>(ip()));
+        chunk_.emit_local(OpCode::LoadLocal, tmp, span);
+        chunk_.emit(current_is_main_ ? OpCode::Return : OpCode::Ret, span);
+        patch_u32(end_patch, static_cast<std::uint32_t>(ip()));
+    }
+
     void Emitter::emit_expr_node(const curlee::parser::IndexExpr& expr,
         Span span)
     {

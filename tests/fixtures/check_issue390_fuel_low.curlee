@@ -1,0 +1,9 @@
+fn bump(o: Option<Int>) -> Option<Int>
+  [ fuel 10; ]
+{
+  let x: Int = o?;
+  return o;
+}
+fn main() -> Int {
+  return 0;
+}

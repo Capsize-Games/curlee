@@ -1,0 +1,12 @@
+fn mk() -> Option<Int> {
+  return __option_some_int(1);
+}
+fn use_mk() -> Option<Int>
+  [ fuel 100; ]
+{
+  let x: Int = mk()?;
+  return __option_some_int(x);
+}
+fn main() -> Int {
+  return 0;
+}

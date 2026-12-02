@@ -209,6 +209,14 @@ template <class F> void subexprs_of(const BoxNewExpr& n, F& visit)
     }
 }
 
+template <class F> void subexprs_of(const TryExpr& n, F& visit)
+{
+    if (n.operand != nullptr)
+    {
+        for_each_subexpr(*n.operand, visit);
+    }
+}
+
 template <class F>
     void subexprs_of(const ArrayLiteralExpr& n, F& visit) // GCOVR_EXCL_LINE: non-code split line
 {

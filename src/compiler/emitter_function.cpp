@@ -85,14 +85,17 @@ namespace curlee::compiler
         // no VM change was needed beyond accepting the type name here.
         // Vec values are likewise one Value in one slot (a shared
         // handle), so hosted stdlib vec wrappers can run, not only
-        // check. String parameters stay rejected (see compiler_tests:
+        // check. `Option<T>`, `Result<T>` and `Map<V>` (issue #390) are
+        // the same shape (a shared payload/handle), so they run too.
+        // String parameters stay rejected (see compiler_tests:
         // only the listed types are runnable parameters).
         const bool scalar_param = // GCOVR_EXCL_LINE: decl head
             type.name == "Int" || type.name == "Bool" ||
             type.name == "F32" || type.name == "F64" ||
             type.name == "U8" || type.name == "U16" ||
             type.name == "U32" || type.name == "U64" || // GCOVR_EXCL_BR_LINE
-            type.name == "Vec" ||
+            type.name == "Vec" || type.name == "Option" ||
+            type.name == "Result" || type.name == "Map" ||
             structs_.contains(type.name) || // GCOVR_EXCL_BR_LINE
             enum_names_.contains(type.name);
         return scalar_param;

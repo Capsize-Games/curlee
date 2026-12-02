@@ -675,6 +675,22 @@ CostResult CostModel::cost_expr(const Expr& expr, const LoweringContext& ctx,
                 // base's own. A failing base propagates unchanged.
                 return cost_expr(*node.base, ctx, fuel_table);
             }
+            else if constexpr (std::is_same_v<Node, curlee::parser::TryExpr>)
+            {
+                // Issue #390: `operand?` evaluates the operand, then the
+                // check/branch/unwrap sequence the emitter lowers
+                // (StoreLocal, LoadLocal, check, JumpIfFalse, LoadLocal,
+                // Unwrap, Jump on the taken path; StoreLocal, LoadLocal,
+                // check, JumpIfFalse, LoadLocal, return on the early path).
+                // The worst case is the 7-instruction unwrap path.
+                auto operand = cost_expr(*node.operand, ctx, fuel_table);
+                if (std::holds_alternative<Diagnostic>(operand))
+                {
+                    return std::get<Diagnostic>(std::move(operand));
+                }
+                return CostResult{ctx.ctx.int_val(7) +
+                                  std::get<z3::expr>(operand)};
+            }
             // Leaf nodes: flat instruction cost.
             return CostResult{ctx.ctx.int_val(static_cast<int>(leaf_instruction_cost(expr)))};
         },

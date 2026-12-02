@@ -1,0 +1,30 @@
+import std.option as opt;
+import std.result as res;
+import std.map as map;
+import std.vec as vec;
+
+fn bump(o: Option<Int>) -> Option<Int> {
+  let x: Int = o? + 1;
+  return opt.some_int(x);
+}
+
+fn use_lookup(m: Map<Int>) -> Result<Int> {
+  if (__map_has(m, "k")) {
+    let v: Int = __map_get_int(m, "k");
+    return res.ok_int(v * 2);
+  }
+  return __result_err_int("missing");
+}
+
+fn main() -> Int {
+  let v: Vec<String> = vec.new_string(4);
+  __vec_push_string(v, "hi");
+  let m: Map<Int> = map.map_new_int(8);
+  __map_set_int(m, "k", 19);
+  let r: Result<Int> = use_lookup(m);
+  let one: Option<Int> = opt.some_int(2);
+  let b: Option<Int> = bump(one);
+  let ru: Int = __result_unwrap(r);
+  let bu: Int = __option_unwrap(b);
+  return ru + bu + vec.len_string(v);
+}
