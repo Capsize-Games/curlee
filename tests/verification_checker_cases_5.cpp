@@ -1534,6 +1534,38 @@ fn main() -> Int {
     }
 }
 
+static void added_case_446()
+{
+    // An entry declaring fewer parameters than the implementation is
+    // rejected on the arity mismatch. Mirror of added_case_425: the
+    // checker must not index the wider stored signature either way.
+    {
+        const std::string source = R"(
+fn get(x: Int, y: Int) -> Int {
+  return x + y;
+}
+interface m {
+  fn get(x: Int) -> Int;
+}
+fn main() -> Int {
+  return 0;
+}
+)";
+        const auto verified = verify_program(source, "short entry interface");
+        if (!std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+                verified))
+        {
+            fail("expected short entry interface to fail");
+        }
+        if (!has_message_substr(
+                std::get<std::vector<curlee::diag::Diagnostic>>(verified),
+                "declares a different number of parameters"))
+        {
+            fail("expected arity diagnostic for short entry");
+        }
+    }
+}
+
 void run_added_verification_checker_cases_5()
 {
     added_case_401();
@@ -1582,6 +1614,7 @@ void run_added_verification_checker_cases_5()
     added_case_443b();
     added_case_444();
     added_case_445();
+    added_case_446();
 }
 
 int run_added_verification_checker_cases()

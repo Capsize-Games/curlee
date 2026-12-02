@@ -234,6 +234,59 @@ static void check_checker_internal_case_022(curlee::verification::Verifier& v)
     }
 }
 
+static void check_checker_internal_case_036(curlee::verification::Verifier& v)
+{
+    // Regression (issue #393): collect_structs entries hold views into
+    // the collected program, so collecting a second program after the
+    // first one died must rebuild instead of comparing against stale
+    // keys (heap-use-after-free on reuse).
+    {
+        const std::string src = "struct Stale { x: Int; }\n";
+        const auto lexed = curlee::lexer::lex(src);
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
+        {
+            fail("lex failed");
+        }
+        const auto parsed = curlee::parser::parse(
+            std::get<std::vector<curlee::lexer::Token>>(lexed));
+        if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+                parsed))
+        {
+            fail("parse failed");
+        }
+        v.collect_structs(std::get<curlee::parser::Program>(parsed));
+        if (!v.struct_field_kind("Stale", "x").has_value())
+        {
+            fail("expected collected struct field to resolve");
+        }
+    }
+    {
+        const std::string src =
+            "struct Stale { x: Int; }\nstruct Fresh { y: Bool; }\n";
+        const auto lexed = curlee::lexer::lex(src);
+        if (std::holds_alternative<curlee::diag::Diagnostic>(lexed))
+        {
+            fail("lex failed");
+        }
+        const auto parsed = curlee::parser::parse(
+            std::get<std::vector<curlee::lexer::Token>>(lexed));
+        if (std::holds_alternative<std::vector<curlee::diag::Diagnostic>>(
+                parsed))
+        {
+            fail("parse failed");
+        }
+        v.collect_structs(std::get<curlee::parser::Program>(parsed));
+        if (!v.struct_field_kind("Fresh", "y").has_value())
+        {
+            fail("expected recollected struct field to resolve");
+        }
+        if (v.struct_field_kind("Fresh", "zzz").has_value())
+        {
+            fail("expected unknown field to stay unresolvable");
+        }
+    }
+}
+
 static void
 run_checker_internal_case_group_5(curlee::verification::Verifier& v)
 {
@@ -242,6 +295,7 @@ run_checker_internal_case_group_5(curlee::verification::Verifier& v)
     check_checker_internal_case_020(v);
     check_checker_internal_case_021(v);
     check_checker_internal_case_022(v);
+    check_checker_internal_case_036(v);
 }
 
 static void run_checker_internal_case_group_6(
