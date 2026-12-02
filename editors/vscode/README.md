@@ -10,9 +10,20 @@ Declarative Visual Studio Code language support for Curlee.
 
 The grammar is based on Curlee's lexer and documented language syntax. It intentionally provides lexical highlighting only; compiler diagnostics and semantic features remain the responsibility of Curlee's LSP/toolchain.
 
+## Language server (curlee_lsp)
+
+The extension starts `curlee_lsp` over stdio for open `.curlee` files and exposes hover, go to definition, completion, rename, semantic tokens, and code actions, plus parse/type/verification diagnostics on open and change. Build the server from the repository root:
+
+```bash
+cmake --preset linux-debug
+cmake --build --preset linux-debug --target curlee_lsp
+```
+
+Then either put `build/linux-debug/curlee_lsp` on your `PATH` or set `curlee.server.path` to its absolute path (extra arguments via `curlee.server.args`).
+
 ## Test in VS Code
 
-Open this directory (`editors/vscode`) in VS Code and press **F5** to launch an Extension Development Host. Open any `.curlee` file there to test the grammar.
+Open this directory (`editors/vscode`) in VS Code, run `npm install`, and press **F5** to launch an Extension Development Host. Open any `.curlee` file there to test the grammar and the language server.
 
 ## Build and install a VSIX locally
 

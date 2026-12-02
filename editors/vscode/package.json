@@ -1,7 +1,7 @@
 {
   "name": "curlee-language-support",
   "displayName": "Curlee Language Support",
-  "description": "Syntax highlighting and editor configuration for the Curlee programming language.",
+  "description": "Syntax highlighting, LSP editing features, and editor configuration for the Curlee programming language.",
   "version": "0.1.0",
   "publisher": "w4ffl35",
   "license": "Apache-2.0",
@@ -23,6 +23,10 @@
     "url": "https://github.com/w4ffl35/curlee.git",
     "directory": "editors/vscode"
   },
+  "main": "./client/extension.js",
+  "activationEvents": [
+    "onLanguage:curlee"
+  ],
   "contributes": {
     "languages": [
       {
@@ -43,6 +47,27 @@
         "scopeName": "source.curlee",
         "path": "./syntaxes/curlee.tmLanguage.json"
       }
-    ]
+    ],
+    "configuration": {
+      "title": "Curlee",
+      "properties": {
+        "curlee.server.path": {
+          "type": "string",
+          "default": "curlee_lsp",
+          "description": "Path to the curlee_lsp executable (absolute path or a name on PATH)."
+        },
+        "curlee.server.args": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Extra command-line arguments passed to curlee_lsp."
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
   }
 }
