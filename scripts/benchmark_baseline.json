@@ -1,0 +1,41 @@
+{
+  "mode": "run",
+  "runs": 2,
+  "fuel_limit": 10000,
+  "fixtures": {
+    "addition.curlee": {
+      "seconds_avg": 0.0742764549995627,
+      "fuel_used": 4,
+      "fuel_per_sec": 53.85286629556499
+    },
+    "array_vm.curlee": {
+      "seconds_avg": 0.08026677399902837,
+      "fuel_used": 26,
+      "fuel_per_sec": 323.9198326360385
+    },
+    "break_loop.curlee": {
+      "seconds_avg": 0.07803304399931221,
+      "fuel_used": 185,
+      "fuel_per_sec": 2370.7905076935176
+    },
+    "call_return.curlee": {
+      "seconds_avg": 0.07651172500118264,
+      "fuel_used": 6,
+      "fuel_per_sec": 78.4193533724048
+    },
+    "continue_loop.curlee": {
+      "seconds_avg": 0.08671181349745893,
+      "fuel_used": 193,
+      "fuel_per_sec": 2225.7636210740284
+    },
+    "float_arithmetic.curlee": {
+      "seconds_avg": 0.0844964775005792,
+      "fuel_used": 33,
+      "fuel_per_sec": 390.54882494685995
+    }
+  },
+  "total_seconds_avg": 0.48029628899712407,
+  "total_fuel_used": 447,
+  "total_fuel_per_sec": 930.6755230887835,
+  "peak_child_rss_kb": 161928
+}
