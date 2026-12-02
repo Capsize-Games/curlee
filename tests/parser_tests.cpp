@@ -1262,18 +1262,12 @@ fn g() -> Unit { return; }
         }
 
         const std::string dumped = parser::dump(std::get<parser::Program>(parsed));
-        if (dumped.find("(true || false)") == std::string::npos ||
-            dumped.find("&& true") == std::string::npos ||
-            dumped.find("(1 == 2)") == std::string::npos ||
-            dumped.find("(1 != 2)") == std::string::npos ||
-            dumped.find("(1 < 2)") == std::string::npos ||
-            dumped.find("(1 <= 2)") == std::string::npos ||
-            dumped.find("(1 > 2)") == std::string::npos ||
-            dumped.find("(1 >= 2)") == std::string::npos ||
-            dumped.find("(1 + 2)") == std::string::npos ||
-            dumped.find("(1 - 2)") == std::string::npos ||
-            dumped.find("(1 * 2)") == std::string::npos ||
-            dumped.find("(1 / 2)") == std::string::npos)
+        if (dumped.find("((true || false) && true);") == std::string::npos ||
+            dumped.find("(1 == 2); (1 != 2);") == std::string::npos ||
+            dumped.find("(1 < 2); (1 <= 2); (1 > 2); (1 >= 2);") ==
+                std::string::npos ||
+            dumped.find("(1 + 2); (1 - 2); (1 * 2); (1 / 2);") ==
+                std::string::npos)
         {
             fail("dump missing expression operator(s)");
         }
@@ -1530,9 +1524,7 @@ enum E { V; }
         {
             fail("dump missing requires/ensures");
         }
-        if (dumped.find("denominator") == std::string::npos ||
-            dumped.find("!=") == std::string::npos ||
-            dumped.find("0") == std::string::npos)
+        if (dumped.find("(denominator != 0)") == std::string::npos)
         {
             fail("dump missing requires predicate");
         }
