@@ -56,7 +56,7 @@ int main(int argc, char** argv)
     expect_contains(readme, "No proof, no run.", "core motto");
     expect_contains(readme, "docs/README.md", "in-repo docs link");
     expect_contains(readme, "Stability-and-Supported-Fragment", "supported fragment link");
-    expect_contains(readme, "production-readiness stabilization", "status positioning");
+    expect_contains(readme, "production-readiness sweep", "status positioning");
     expect_contains(readme, "Production support matrix", "support policy anchor");
     expect_contains(readme, "Exit-alpha criteria", "exit-alpha policy anchor");
     expect_contains(readme, "curlee deps lock", "deps lock workflow");
