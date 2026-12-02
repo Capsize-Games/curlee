@@ -236,6 +236,7 @@ set(CURLEE_LSP_FRONTEND_SOURCES
   src/types/type_check.cpp
   src/verification/body_effects.cpp
   src/verification/checker.cpp
+  src/verification/trust_boundary.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/cost_model.cpp
   src/verification/ghost_unfold.cpp
