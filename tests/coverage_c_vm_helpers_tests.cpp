@@ -97,8 +97,8 @@ static void check_fs_and_text()
     expect(vmd::is_valid_fs_path("a/b.txt"), "path valid");
     expect(vmd::is_valid_fs_path("file.txt"), "path file valid");
     const auto missing = std::filesystem::path("/tmp/curlee-no-such-c-xyz");
-    expect(vmd::has_owner_read_permission(missing), "missing read true");
-    expect(vmd::has_owner_write_permission(missing), "missing write true");
+    expect(!vmd::has_owner_read_permission(missing), "missing read false");
+    expect(!vmd::has_owner_write_permission(missing), "missing write false");
     const auto tmp = std::filesystem::temp_directory_path() /
                      "curlee_cov_c_perm.txt";
     { std::ofstream out(tmp); out << "x"; }

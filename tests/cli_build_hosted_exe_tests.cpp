@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <curlee/cli/cli.h>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <sys/wait.h>
@@ -177,6 +178,32 @@ void check_hosted_exe_scratch_open_failure()
     expect_contains(err, "cannot open scratch file", "stderr");
 }
 
+// Runs a built executable with stdout/stderr redirected into files and
+// returns its exit status.
+int run_exe_redirect(const fs::path& exe, const fs::path& out,
+                     const fs::path& err)
+{
+    const std::string cmd =
+        exe.string() + " >" + out.string() + " 2>" + err.string();
+    const int status = std::system(cmd.c_str());
+    if (status == -1)
+    {
+        fail("failed to execute: " + exe.string());
+    }
+    if (!WIFEXITED(status))
+    {
+        fail("executable did not exit normally: " + exe.string());
+    }
+    return WEXITSTATUS(status);
+}
+
+std::string read_file_text(const fs::path& path)
+{
+    std::ifstream in(path, std::ios::binary);
+    return std::string((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+}
+
 void check_hosted_exe_link_failure()
 {
     // A failing C compiler fails the link with no executable left behind.
@@ -208,6 +235,159 @@ void check_hosted_exe_link_failure()
     fs::remove_all(dir);
 }
 
+void build_fs_exe(const fs::path& src, const fs::path& exe,
+                  const std::vector<std::string>& caps)
+{
+    std::vector<std::string> argv = {"curlee", "build",
+                                     "--target=hosted-exe", "--link"};
+    for (const auto& c : caps)
+    {
+        argv.push_back("--cap");
+        argv.push_back(c);
+    }
+    argv.push_back("-o");
+    argv.push_back(exe.string());
+    argv.push_back(src.string());
+    std::string out;
+    std::string err;
+    const int rc = run_cli_capture(argv, out, err);
+    if (rc != 0)
+    {
+        fail("expected hosted-exe fs build to succeed:\n" + err);
+    }
+    if (!fs::exists(exe))
+    {
+        fail("expected hosted-exe fs output to exist: " + exe.string());
+    }
+}
+
+void check_hosted_exe_fs_sandbox()
+{
+    // VM/hosted parity for the fs sandbox (issue #380): an ordinary
+    // read/write round trip behaves identically in both runtimes, while
+    // symlink escapes and in-tree symlinks fail closed with
+    // "invalid fs path" in both.
+    unsetenv("CURLEE_CAPS");
+    unsetenv("CURLEE_SEED");
+    const fs::path dir = temp_path("curlee_cli_build_hosted_fsbox");
+    fs::remove_all(dir);
+    fs::create_directories(dir);
+    const fs::path sandbox = dir / "sandbox";
+    fs::create_directories(sandbox);
+
+    write_text_file(dir / "ok.curlee",
+                    "fn main(r: cap fs.read, w: cap fs.write, "
+                    "out: cap io.stdout) -> Int {\n"
+                    "  __fs_write_text(\"data.txt\", \"payload-123\", w);\n"
+                    "  let back: String = __fs_read_text(\"data.txt\", r);\n"
+                    "  print(back);\n"
+                    "  return 42;\n"
+                    "}\n");
+    write_text_file(dir / "escape_read.curlee",
+                    "fn main(r: cap fs.read, out: cap io.stdout) -> Int {\n"
+                    "  let back: String = __fs_read_text(\"escape.txt\", r);\n"
+                    "  print(back);\n"
+                    "  return 1;\n"
+                    "}\n");
+    write_text_file(dir / "escape_write.curlee",
+                    "fn main(w: cap fs.write) -> Int {\n"
+                    "  __fs_write_text(\"escape.txt\", \"pwned\", w);\n"
+                    "  return 1;\n"
+                    "}\n");
+    write_text_file(dir / "inlink_read.curlee",
+                    "fn main(r: cap fs.read, out: cap io.stdout) -> Int {\n"
+                    "  let back: String = __fs_read_text(\"link.txt\", r);\n"
+                    "  print(back);\n"
+                    "  return 1;\n"
+                    "}\n");
+    const fs::path ok_exe = dir / "ok_exe";
+    const fs::path escape_read_exe = dir / "escape_read_exe";
+    const fs::path escape_write_exe = dir / "escape_write_exe";
+    const fs::path inlink_exe = dir / "inlink_exe";
+    build_fs_exe(dir / "ok.curlee", ok_exe,
+                 {"fs.read", "fs.write", "io.stdout"});
+    build_fs_exe(dir / "escape_read.curlee", escape_read_exe,
+                 {"fs.read", "io.stdout"});
+    build_fs_exe(dir / "escape_write.curlee", escape_write_exe,
+                 {"fs.write"});
+    build_fs_exe(dir / "inlink_read.curlee", inlink_exe,
+                 {"fs.read", "io.stdout"});
+
+    write_text_file(dir / "secret.txt", "top-secret");
+    std::error_code ec;
+    fs::create_symlink(dir / "secret.txt", sandbox / "escape.txt", ec);
+    if (ec)
+    {
+        fail("failed to create escaping symlink for hosted fs test");
+    }
+    write_text_file(sandbox / "real.txt", "real-content");
+    fs::create_symlink("real.txt", sandbox / "link.txt", ec);
+    if (ec)
+    {
+        fail("failed to create in-tree symlink for hosted fs test");
+    }
+
+    const fs::path old_cwd = fs::current_path(ec);
+    if (ec)
+    {
+        fail("failed to read current working directory");
+    }
+    fs::current_path(sandbox, ec);
+    if (ec)
+    {
+        fail("failed to enter hosted fs sandbox");
+    }
+
+    const int ok_code =
+        run_exe_redirect(ok_exe, dir / "ok.out", dir / "ok.err");
+    const std::string data_back = read_file_text(sandbox / "data.txt");
+    const std::string ok_out = read_file_text(dir / "ok.out");
+    const int escape_read_code = run_exe_redirect(
+        escape_read_exe, dir / "escape_read.out", dir / "escape_read.err");
+    const std::string escape_read_err =
+        read_file_text(dir / "escape_read.err");
+    const int escape_write_code = run_exe_redirect(
+        escape_write_exe, dir / "escape_write.out",
+        dir / "escape_write.err");
+    const std::string escape_write_err =
+        read_file_text(dir / "escape_write.err");
+    const int inlink_code = run_exe_redirect(inlink_exe, dir / "inlink.out",
+                                             dir / "inlink.err");
+    const std::string inlink_err = read_file_text(dir / "inlink.err");
+    const std::string secret_back = read_file_text(dir / "secret.txt");
+
+    fs::current_path(old_cwd, ec);
+    fs::remove_all(dir, ec);
+
+    if (ok_code != 42)
+    {
+        fail("expected hosted fs roundtrip to exit 42");
+    }
+    if (data_back != "payload-123" || ok_out != "payload-123\n")
+    {
+        fail("expected hosted fs roundtrip to write and print the payload");
+    }
+    if (escape_read_code == 0 ||
+        escape_read_err.find("invalid fs path") == std::string::npos)
+    {
+        fail("expected hosted escape read to fail with invalid fs path");
+    }
+    if (escape_write_code == 0 ||
+        escape_write_err.find("invalid fs path") == std::string::npos)
+    {
+        fail("expected hosted escape write to fail with invalid fs path");
+    }
+    if (inlink_code == 0 ||
+        inlink_err.find("invalid fs path") == std::string::npos)
+    {
+        fail("expected hosted in-tree symlink read to fail with invalid fs path");
+    }
+    if (secret_back != "top-secret")
+    {
+        fail("hosted symlink probes must not touch the outside file");
+    }
+}
+
 
 } // namespace
 
@@ -223,6 +403,7 @@ int main()
     check_hosted_exe_empty_runtime_dir();
     check_hosted_exe_scratch_open_failure();
     check_hosted_exe_link_failure();
+    check_hosted_exe_fs_sandbox();
 
     std::cout << "OK\n";
     return 0;

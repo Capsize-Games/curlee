@@ -158,7 +158,7 @@ inline bool has_owner_read_permission(const std::filesystem::path& p)
     const auto st = std::filesystem::status(p, ec);
     if (ec)
     {
-        return true;
+        return false;
     }
     return (st.permissions() & std::filesystem::perms::owner_read) !=
            std::filesystem::perms::none;
@@ -170,10 +170,62 @@ inline bool has_owner_write_permission(const std::filesystem::path& p)
     const auto st = std::filesystem::status(p, ec);
     if (ec)
     {
-        return true;
+        return false;
     }
     return (st.permissions() & std::filesystem::perms::owner_write) !=
            std::filesystem::perms::none; // GCOVR_EXCL_BR_LINE: r11 shadow
+}
+
+// True when canonical path `child` is `root` or lies beneath it, comparing
+// components (so `/a/bc` is not treated as inside `/a/b`). Both paths must
+// already be canonical/absolute.
+inline bool path_within(const std::filesystem::path& child,
+                         const std::filesystem::path& root)
+{
+    auto c = child.begin();
+    auto p = root.begin();
+    for (; p != root.end(); ++p)
+    {
+        if (c == child.end())
+        {
+            return false;
+        }
+        if (*c != *p)
+        {
+            return false;
+        }
+        ++c;
+    }
+    return true;
+}
+
+// Filesystem half of the fs sandbox rule (issue #380): canonicalise the
+// CWD-joined path — resolving every symlink, including intermediate
+// directories — and require it to stay inside the canonical working
+// directory. The lexical `is_valid_fs_path` check is not enough: a
+// lexically clean `data.txt` may be a symlink whose target escapes the
+// sandbox. Writes to not-yet-existing files resolve the existing prefix
+// and check that; the final component is still opened with `O_NOFOLLOW`
+// so a symlink swap at open time fails closed. Returns false (fail
+// closed) when any resolution step errors, including symlink loops.
+inline bool resolve_fs_path_within_cwd(const std::string& rel,
+                                       std::filesystem::path& resolved)
+{
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path cwd = fs::current_path(ec);
+    const fs::path root = fs::weakly_canonical(cwd, ec);
+    const fs::path full = fs::weakly_canonical(cwd / fs::path(rel), ec);
+    if (ec)
+    {
+        return false;
+    }
+    if (!path_within(full, root))
+    {
+        return false;
+    }
+    resolved = full;
+    return true;
 }
 inline std::string escape_tty_text(std::string_view text)
 {

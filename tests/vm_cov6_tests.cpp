@@ -484,11 +484,12 @@ static void check_float_happy()
 
 static void check_fs_retry_lines()
 {
-    // Retry lines from the scoped gcovr union: L916 (file_size error
-    // on a FIFO, which exists and is not a directory but has no size)
-    // and L1007 (write failure via a symlink to /dev/full). L926
-    // (ifstream open failure after size succeeds) has no deterministic
-    // local trigger and remains uncovered.
+    // The fd-based fs implementation (issue #380) reads FIFOs through a
+    // non-blocking descriptor: the fstat regularity check is what reports
+    // "fs read failed" for them. /dev/full is no longer a usable write
+    // trigger — it sits outside the sandbox and is rejected at
+    // containment — so descriptor write failures are covered in
+    // vm_internal_io_unit_tests via an RLIMIT_FSIZE-capped write instead.
     namespace fs = std::filesystem;
     const auto tmp = fs::temp_directory_path() / "vm_cov6_fs";
     fs::remove_all(tmp);
@@ -497,23 +498,14 @@ static void check_fs_retry_lines()
     fs::current_path(tmp);
     if (::mkfifo("pipe", 0600) != 0)
     {
-        fail("mkfifo for L916");
+        fail("mkfifo for fifo read");
     }
     Chunk rd;
     rd.emit_constant(Value::string_v("pipe"));
     rd.emit_constant(Value::unit_v());
     rd.emit(OpCode::FsReadText);
     rd.emit(OpCode::Return);
-    err(rd, "fs read failed", "fs fifo size L916", Caps{"fs.read"});
-    fs::create_symlink("/dev/full", "full_link");
-    Chunk wr;
-    wr.emit_constant(Value::string_v("full_link"));
-    wr.emit_constant(Value::string_v(std::string(100000, 'x')));
-    wr.emit_constant(Value::unit_v());
-    wr.emit(OpCode::FsWriteText);
-    wr.emit(OpCode::Return);
-    err(wr, "fs write failed", "fs devfull write L1007",
-        Caps{"fs.write"});
+    err(rd, "fs read failed", "fs fifo read", Caps{"fs.read"});
     fs::current_path(old_cwd);
     fs::remove_all(tmp);
 }

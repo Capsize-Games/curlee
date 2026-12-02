@@ -15,6 +15,7 @@
 #include <poll.h>
 #include <sstream>
 #include <string>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -37,6 +38,7 @@ using vm_detail::has_owner_read_permission;
 using vm_detail::has_owner_write_permission;
 using vm_detail::is_valid_fs_path;
 using vm_detail::kMaxFsBytes;
+using vm_detail::resolve_fs_path_within_cwd;
 using vm_detail::kMaxFsPathBytes;
 using vm_detail::response_ok_true;
 
@@ -947,55 +949,78 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("invalid fs path", span);
             }
-            const std::filesystem::path path(path_value->string_value); // GCOVR_EXCL_BR_LINE: r11 shadow; driven
-            std::error_code ec;
-            const bool exists = std::filesystem::exists(path, ec); // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
-            if (ec)
+            // Canonical containment: a lexically clean name may still be
+            // (or pass through) a symlink whose target escapes the working
+            // directory. Fail closed, including on symlink loops.
+            std::filesystem::path resolved;
+            if (!resolve_fs_path_within_cwd(path_value->string_value,
+                                            resolved))
             {
-                return err_result("fs read failed", span);
+                return err_result("invalid fs path", span);
             }
-            if (!exists)
+            // Fail closed on unreadable files without moving the
+            // missing-file diagnostic: only an existing file can be
+            // access-denied (a stat failure falls through to the open
+            // below for its precise error).
+            if (!has_owner_read_permission(resolved) &&
+                std::filesystem::exists(resolved))
             {
-                return err_result("fs file not found", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
+                return err_result("fs access denied", span);
             }
-            if (std::filesystem::is_directory(path, ec))
+            // Open the requested name (not the resolved one) with
+            // O_NOFOLLOW: any symlink — in-tree or escaping — fails with
+            // ELOOP instead of silently redirecting the read.
+            const int fd = ::open(path_value->string_value.c_str(),
+                                  O_RDONLY | O_CLOEXEC | O_NOFOLLOW |
+                                      O_NONBLOCK);
+            if (fd < 0)
             {
-                return err_result("fs read failed", span);
+                if (errno == ELOOP)
+                {
+                    return err_result("invalid fs path", span);
+                }
+                if (errno == ENOENT)
+                {
+                    return err_result("fs file not found", span);
+                }
+                return err_result("fs access denied", span);
             }
-            if (!has_owner_read_permission(path))
+            // The size check and the byte read share this one descriptor,
+            // closing the TOCTOU between the old `file_size` stat and the
+            // `ifstream` open. `fstat` cannot fail on a live descriptor.
+            struct stat fd_stat
             {
-                return err_result("fs access denied", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
-            }
-            const auto size = std::filesystem::file_size(path, ec);
-            if (ec)
-            {
-                return err_result("fs read failed", span);
-            }
+            };
+            ::fstat(fd, &fd_stat);
+            const auto size = static_cast<std::size_t>(fd_stat.st_size);
             if (size > kMaxFsBytes)
             {
+                ::close(fd);
                 return err_result("fs file too large", span);
             }
-
-            std::ifstream in(path, std::ios::binary);
-            if (!in.is_open()) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
+            std::string content;
+            content.resize(size);
+            std::size_t done = 0;
+            bool read_ok = true;
+            while (done < size)
             {
-                return err_result("fs access denied", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
-            }
-
-            std::string content; // GCOVR_EXCL_BR_LINE: inlined/unwind artifact
-            content.resize(static_cast<std::size_t>(size));
-            if (size > 0) // GCOVR_EXCL_BR_LINE: r11 shadow; driven
-            {
-                in.read(content.data(), static_cast<std::streamsize>(size));
-                // Platform-dependent low-level stream I/O failure path.
-                // EOF short-reads are covered separately; this branch requires
-                // non-EOF stream errors that are not deterministic across CI hosts.
-                // GCOVR_EXCL_START
-                if (!in.good() && !in.eof())
+                const ssize_t n =
+                    ::read(fd, content.data() + done, size - done);
+                if (n <= 0)
                 {
-                    return err_result("fs read failed", span);
+                    read_ok = false;
+                    break;
                 }
-                // GCOVR_EXCL_STOP
+                done += static_cast<std::size_t>(n);
+            }
+            ::close(fd);
+            if (!read_ok)
+            {
+                return err_result("fs read failed", span);
+            }
+            if (!S_ISREG(fd_stat.st_mode))
+            {
+                return err_result("fs read failed", span);
             }
 
             if (!charge_bytes(used_bytes, budget.max_bytes, content.size()))
@@ -1045,6 +1070,15 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("fs content too large", span);
             }
 
+            // Canonical containment, as for reads: the final component may
+            // not yet exist, so resolution covers the existing prefix and
+            // the open below still uses O_NOFOLLOW.
+            std::filesystem::path resolved;
+            if (!resolve_fs_path_within_cwd(path_value->string_value,
+                                            resolved))
+            {
+                return err_result("invalid fs path", span);
+            }
             const std::filesystem::path path(path_value->string_value);
             const auto parent = path.parent_path();
             if (!parent.empty() && std::filesystem::exists(parent) && // GCOVR_EXCL_BR_LINE: r11 shadow; driven
@@ -1052,14 +1086,34 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
             {
                 return err_result("fs access denied", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
             }
-            std::ofstream out(path, std::ios::binary | std::ios::trunc);
-            if (!out.is_open())
+            const int fd = ::open(path.c_str(),
+                                  O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC |
+                                      O_NOFOLLOW,
+                                  0666);
+            if (fd < 0)
             {
-                return err_result("fs access denied", span); // GCOVR_EXCL_BR_LINE: unwind-only branch
+                if (errno == ELOOP)
+                {
+                    return err_result("invalid fs path", span);
+                }
+                return err_result("fs access denied", span);
             }
-            out.write(content_value->string_value.data(),
-                      static_cast<std::streamsize>(content_value->string_value.size()));
-            if (!out.good())
+            const std::string& bytes = content_value->string_value;
+            std::size_t done = 0;
+            bool write_ok = true;
+            while (done < bytes.size())
+            {
+                const ssize_t n =
+                    ::write(fd, bytes.data() + done, bytes.size() - done);
+                if (n < 0)
+                {
+                    write_ok = false;
+                    break;
+                }
+                done += static_cast<std::size_t>(n);
+            }
+            ::close(fd);
+            if (!write_ok)
             {
                 return err_result("fs write failed", span);
             }

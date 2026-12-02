@@ -213,8 +213,8 @@ static void check_helpers()
     expect(!vd::is_valid_fs_path("a/./b"), "fs dot part");
     expect(!vd::is_valid_fs_path("a/../b"), "fs dotdot part");
     expect(vd::is_valid_fs_path("a/b.txt"), "fs ok");
-    expect(vd::has_owner_read_permission("/no/such/r10/path"), "perm ec read");
-    expect(vd::has_owner_write_permission("/no/such/r10/path"),
+    expect(!vd::has_owner_read_permission("/no/such/r10/path"), "perm ec read");
+    expect(!vd::has_owner_write_permission("/no/such/r10/path"),
            "perm ec write");
     const auto tmp = std::filesystem::temp_directory_path() / "r10_perm.txt";
     { std::ofstream(tmp) << "x"; }
