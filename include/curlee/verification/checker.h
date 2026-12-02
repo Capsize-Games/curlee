@@ -5,6 +5,7 @@
 #include <curlee/parser/ast.h>
 #include <curlee/source/span.h>
 #include <curlee/types/type_check.h>
+#include <curlee/verification/trust_boundary.h>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -73,43 +74,6 @@ struct ProvenInt32Divmod
 /** @brief Result of verification: success marker or diagnostics. */
 using VerificationResult = std::variant<Verified,
      std::vector<curlee::diag::Diagnostic>>;
-
-/**
- * @brief One trusted boundary the verifier assumed without proof (issue #381).
- *
- * `kind` is `"fn"` for an `extern fn` declaration or `"static"` for an
- * `extern static` declaration. `has_contracts` is true when the declaration
- * carries assumed contracts (requires/ensures for functions, invariants for
- * statics). The CLI trust manifest lists every entry. `--deny-unproven`
- * does not reject these: extern trust is declared in source (like `unsafe`),
- * while `--deny-unproven` targets the unproven array-access and
- * narrowing-store out-params (the soundness gap the runtime guards paper
- * over). Extern entries are never silent: each one is an explicit row.
- */
-struct ExternBoundary
-{
-    std::string kind;
-    std::string function;
-    curlee::source::Span span;
-    bool has_contracts = false;
-};
-
-/**
- * @brief One value the verifier models as uninterpreted (issue #381).
- *
- * `kind` names the opaque source: `"phys-read"` (a `let` initialized from
- * a Phys read, directly or transitively), `"port-read"` (from a port_in*
- * read), `"addr-of"` (an Int binding derived from `addr_of`), `"global"`
- * (a module-level scalar static, whose mutations no single function can
- * bound), or `"param"` (an opaque unsigned-element parameter). The CLI
- * trust manifest lists every entry with its introduction span.
- */
-struct OpaqueValue
-{
-    curlee::source::Span span;
-    std::string kind;
-    std::string name;
-};
 
 /**
  * @brief Project-level strict-overflow mode (issue #355).

@@ -147,6 +147,7 @@ nav:
       - Loop Contracts: loop-contracts.md
       - Fuel Contracts: fuel-contracts.md
       - Address-of (addr_of): addr-of.md
+      - Verification Modules: verification-modules.md
       - Assurance Registry: Assurance-Registry.md
   - Bundles & Platform:
       - Bundles: Bundles.md
