@@ -1,0 +1,29 @@
+name: benchmark
+
+on:
+  pull_request:
+  push:
+    branches: [develop, master]
+  schedule:
+    - cron: "0 6 * * 1"
+
+jobs:
+  run-benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ libz3-dev
+      - name: Configure
+        run: cmake --preset linux-debug
+      - name: Build
+        run: cmake --build --preset linux-debug
+      - name: Run interpreter benchmark with regression gate
+        run: |
+          python3 scripts/benchmark.py --mode run --runs 2 \
+            --check-baseline scripts/benchmark_baseline.json
+      - name: Benchmark script tests
+        run: python3 tests/benchmark_tests.py
