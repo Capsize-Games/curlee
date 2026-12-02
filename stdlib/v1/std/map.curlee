@@ -1,0 +1,107 @@
+// Curlee string-keyed `Map<V>` helpers (issue #390). Keys are always
+// String (the single-`type_arg` generics rule: `Map<K, V>` stays out of
+// scope). Only the constructors and length queries are wrapped here: the
+// keyed operations (`has`/`get`/`set`/`remove`) take a String key, and a
+// String parameter is not runnable today (like every String parameter),
+// so callers use `__map_has_<kind>` / `__map_get_<kind>` /
+// `__map_set_<kind>` / `__map_remove` directly. Missing keys and
+// over-capacity inserts are runtime errors, and `set` replaces the value
+// when the key exists.
+fn map_new_int(max_size: Int) -> Map<Int>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_int(max_size);
+}
+
+fn map_len_int(m: Map<Int>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_bool(max_size: Int) -> Map<Bool>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_bool(max_size);
+}
+
+fn map_len_bool(m: Map<Bool>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_string(max_size: Int) -> Map<String>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_string(max_size);
+}
+
+fn map_len_string(m: Map<String>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_u8(max_size: Int) -> Map<U8>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_u8(max_size);
+}
+
+fn map_len_u8(m: Map<U8>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_u16(max_size: Int) -> Map<U16>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_u16(max_size);
+}
+
+fn map_len_u16(m: Map<U16>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_u32(max_size: Int) -> Map<U32>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_u32(max_size);
+}
+
+fn map_len_u32(m: Map<U32>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_u64(max_size: Int) -> Map<U64>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_u64(max_size);
+}
+
+fn map_len_u64(m: Map<U64>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_f32(max_size: Int) -> Map<F32>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_f32(max_size);
+}
+
+fn map_len_f32(m: Map<F32>) -> Int
+{
+  return __map_len(m);
+}
+
+fn map_new_f64(max_size: Int) -> Map<F64>
+  [ requires max_size >= 0; ]
+{
+  return __map_new_f64(max_size);
+}
+
+fn map_len_f64(m: Map<F64>) -> Int
+{
+  return __map_len(m);
+}

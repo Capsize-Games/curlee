@@ -267,6 +267,17 @@ class Emitter
         Span span);
     bool try_emit_set_intrinsic(std::string_view callee, const CallExpr& expr,
         Span span);
+    // Issue #390: general `Vec<T>`, `Option<T>`, `Result<T>` and
+    // string-keyed `Map<V>` builtins. Returns true when `callee` is one of
+    // them (emitted, or a diagnostic was recorded).
+    bool try_emit_issue390_call(std::string_view callee, const CallExpr& expr,
+        Span span);
+    // Issue #390: emit `args`, then `op`, then (unless `elem_spelling` is
+    // empty) a u16 string-constant operand naming the element type.
+    bool emit_container_intrinsic_call(OpCode op, std::size_t arity,
+        const char* display_name, const CallExpr& expr, Span span,
+        std::string_view elem_spelling);
+    void emit_expr_node(const curlee::parser::TryExpr& expr, Span span);
     bool try_emit_float_conversion(std::string_view callee,
         const CallExpr& expr, Span span);
     bool try_emit_variant_predicate(std::string_view callee,

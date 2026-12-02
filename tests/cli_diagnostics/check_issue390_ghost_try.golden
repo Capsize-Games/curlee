@@ -1,0 +1,4 @@
+tests/fixtures/check_issue390_ghost_try.curlee:2:16: error: `?` is not supported in ghost functions
+  |
+  |   let x: Int = o?;
+  |                ^^

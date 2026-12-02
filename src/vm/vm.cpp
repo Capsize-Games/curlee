@@ -120,6 +120,98 @@ constexpr std::size_t kBytesPerElement = 8;
     return true;
 }
 
+// General hosted containers (issue #390): element spelling ("Int"/"Bool"/
+// "String"/"U8"/"U16"/"U32"/"U64"/"F32"/"F64") to the runtime kind.
+// Unsigned integers are Int-carried; floats keep their width tag.
+[[nodiscard]] std::optional<VecElementKind> vec_kind_of(std::string_view name)
+{
+    if (name == "Int")
+    {
+        return VecElementKind::Int;
+    }
+    if (name == "Bool")
+    {
+        return VecElementKind::Bool;
+    }
+    if (name == "String")
+    {
+        return VecElementKind::String;
+    }
+    if (name == "U8")
+    {
+        return VecElementKind::U8;
+    }
+    if (name == "U16")
+    {
+        return VecElementKind::U16;
+    }
+    if (name == "U32")
+    {
+        return VecElementKind::U32;
+    }
+    if (name == "U64")
+    {
+        return VecElementKind::U64;
+    }
+    if (name == "F32")
+    {
+        return VecElementKind::F32;
+    }
+    if (name == "F64")
+    {
+        return VecElementKind::F64;
+    }
+    return std::nullopt;
+}
+
+// Reads the u16 string-constant operand of a general-container opcode
+// (issue #390) and maps it to the runtime element kind, advancing ip past
+// the operand. Returns nullopt when the chunk is truncated, the constant
+// is missing or not a string, or the spelling names no known kind — the
+// caller reports its own diagnostic.
+[[nodiscard]] std::optional<VecElementKind> read_container_kind_operand(
+    const Chunk& chunk, std::size_t& ip)
+{
+    if (ip + 1 >= chunk.code.size())
+    {
+        return std::nullopt;
+    }
+    const std::uint16_t lo = chunk.code[ip++];
+    const std::uint16_t hi = chunk.code[ip++];
+    const std::uint16_t elem_idx = static_cast<std::uint16_t>(lo | (hi << 8));
+    if (elem_idx >= chunk.constants.size() ||
+        chunk.constants[elem_idx].kind != ValueKind::String)
+    {
+        return std::nullopt;
+    }
+    return vec_kind_of(chunk.constants[elem_idx].string_value);
+}
+
+// Whether a runtime value matches a general container element kind:
+// unsigned integers accept any Int-carried value (the width is re-checked
+// by fits_unsigned_element at the store), every other kind requires its
+// own ValueKind. Int and the unsigned kinds share the final line.
+[[nodiscard]] bool container_value_matches(VecElementKind kind, const Value& value)
+{
+    if (kind == VecElementKind::Bool)
+    {
+        return value.kind == ValueKind::Bool;
+    }
+    if (kind == VecElementKind::String)
+    {
+        return value.kind == ValueKind::String;
+    }
+    if (kind == VecElementKind::F32)
+    {
+        return value.kind == ValueKind::F32;
+    }
+    if (kind == VecElementKind::F64)
+    {
+        return value.kind == ValueKind::F64;
+    }
+    return value.kind == ValueKind::Int;
+}
+
 // --- Floating point (issue #305 phase F2) ---------------------------------
 //
 // Determinism contract: the VM computes F32/F64 values with the host's
@@ -1758,6 +1850,655 @@ VmResult VM::run(const Chunk& chunk, std::size_t fuel, const Capabilities& capab
                 return err_result("box value must be a Box", span);
             }
             push(Value::unit_v());
+            break;
+        }
+        // General hosted containers (issue #390). Every `T` opcode reads
+        // its u16 element-type operand through read_container_kind_operand;
+        // the observer opcodes (OptionIsSome/OptionIsNone/OptionUnwrap,
+        // ResultIsOk/ResultIsErr/ResultUnwrap/ResultUnwrapErr,
+        // MapLen/MapHas/MapRemove) dispatch on the runtime value instead.
+        // Every kind mismatch, missing key, empty unwrap, over-capacity
+        // store and budget exhaustion is a runtime error, never silent.
+        case OpCode::VecNewT:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid vec element type", span);
+            }
+            auto max_len = pop();
+            if (!max_len.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (max_len->kind != ValueKind::Int)
+            {
+                return err_result("vec max length must be Int", span);
+            }
+            if (max_len->int_value < 0)
+            {
+                return err_result("vec max length must be >= 0", span);
+            }
+            push(Value::vec_v(static_cast<std::size_t>(max_len->int_value),
+                              *kind));
+            break;
+        }
+        case OpCode::VecLenT:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid vec element type", span);
+            }
+            auto vec = pop();
+            if (!vec.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr)
+            {
+                return err_result("vec value must be Vec", span);
+            }
+            if (vec->vec_value->element_kind != *kind)
+            {
+                return err_result(
+                    "vec value must be Vec<" +
+                        std::string(detail::vec_kind_spelling(*kind)) + ">",
+                    span);
+            }
+            push(Value::int_v(static_cast<std::int64_t>(
+                vec->vec_value->items.size())));
+            break;
+        }
+        case OpCode::VecPushT:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid vec element type", span);
+            }
+            auto value = pop();
+            auto vec = pop();
+            if (!value.has_value() || !vec.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr)
+            {
+                return err_result("vec value must be Vec", span);
+            }
+            if (vec->vec_value->element_kind != *kind)
+            {
+                return err_result(
+                    "vec value must be Vec<" +
+                        std::string(detail::vec_kind_spelling(*kind)) + ">",
+                    span);
+            }
+            if (!container_value_matches(*kind, *value))
+            {
+                return err_result(
+                    "vec element must be " +
+                        std::string(detail::vec_kind_spelling(*kind)),
+                    span);
+            }
+            if ((kind == VecElementKind::U8 ||
+                 kind == VecElementKind::U16 ||
+                 kind == VecElementKind::U32 || kind == VecElementKind::U64) &&
+                !fits_unsigned_element(value->int_value,
+                                       detail::vec_kind_spelling(*kind)))
+            {
+                return err_result(
+                    "vec element out of range for " +
+                        std::string(detail::vec_kind_spelling(*kind)),
+                    span);
+            }
+            if (vec->vec_value->items.size() >= vec->vec_value->max_len)
+            {
+                return err_result("vec capacity exceeded", span);
+            }
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
+            }
+            vec->vec_value->items.push_back(*value);
+            push(Value::unit_v());
+            break;
+        }
+        case OpCode::VecGetT:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid vec element type", span);
+            }
+            auto index = pop();
+            auto vec = pop();
+            if (!index.has_value() || !vec.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr)
+            {
+                return err_result("vec value must be Vec", span);
+            }
+            if (vec->vec_value->element_kind != *kind)
+            {
+                return err_result(
+                    "vec value must be Vec<" +
+                        std::string(detail::vec_kind_spelling(*kind)) + ">",
+                    span);
+            }
+            if (index->kind != ValueKind::Int || index->int_value < 0 ||
+                static_cast<std::size_t>(index->int_value) >=
+                    vec->vec_value->items.size())
+            {
+                return err_result("vec index out of bounds", span);
+            }
+            push(vec->vec_value
+                     ->items[static_cast<std::size_t>(index->int_value)]);
+            break;
+        }
+        case OpCode::VecSetT:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid vec element type", span);
+            }
+            auto value = pop();
+            auto index = pop();
+            auto vec = pop();
+            if (!value.has_value() || !index.has_value() || !vec.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (vec->kind != ValueKind::Vec || vec->vec_value == nullptr)
+            {
+                return err_result("vec value must be Vec", span);
+            }
+            if (vec->vec_value->element_kind != *kind)
+            {
+                return err_result(
+                    "vec value must be Vec<" +
+                        std::string(detail::vec_kind_spelling(*kind)) + ">",
+                    span);
+            }
+            if (!container_value_matches(*kind, *value))
+            {
+                return err_result("vec value must be " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            if ((kind == VecElementKind::U8 ||
+                 kind == VecElementKind::U16 ||
+                 kind == VecElementKind::U32 || kind == VecElementKind::U64) &&
+                !fits_unsigned_element(value->int_value,
+                                       detail::vec_kind_spelling(*kind)))
+            {
+                return err_result("vec value out of range for " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            if (index->kind != ValueKind::Int || index->int_value < 0 ||
+                static_cast<std::size_t>(index->int_value) >=
+                    vec->vec_value->items.size())
+            {
+                return err_result("vec index out of bounds", span);
+            }
+            vec->vec_value->items[static_cast<std::size_t>(index->int_value)] =
+                *value;
+            push(Value::unit_v());
+            break;
+        }
+        case OpCode::OptionSome:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid option element type", span);
+            }
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (!container_value_matches(*kind, *value))
+            {
+                return err_result("option value must be " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            if ((kind == VecElementKind::U8 ||
+                 kind == VecElementKind::U16 ||
+                 kind == VecElementKind::U32 || kind == VecElementKind::U64) &&
+                !fits_unsigned_element(value->int_value,
+                                       detail::vec_kind_spelling(*kind)))
+            {
+                return err_result("option value out of range for " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
+            }
+            push(Value::option_v(true, std::string(detail::vec_kind_spelling(*kind)),
+                                 *value));
+            break;
+        }
+        case OpCode::OptionNone:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid option element type", span);
+            }
+            push(Value::option_v(false, std::string(detail::vec_kind_spelling(*kind))));
+            break;
+        }
+        case OpCode::OptionIsSome:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (value->kind != ValueKind::Option ||
+                value->option_value == nullptr)
+            {
+                return err_result("option value must be Option<T>", span);
+            }
+            push(Value::bool_v(value->option_value->is_some));
+            break;
+        }
+        case OpCode::OptionIsNone:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (value->kind != ValueKind::Option ||
+                value->option_value == nullptr)
+            {
+                return err_result("option value must be Option<T>", span);
+            }
+            push(Value::bool_v(!value->option_value->is_some));
+            break;
+        }
+        case OpCode::OptionUnwrap:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (value->kind != ValueKind::Option ||
+                value->option_value == nullptr)
+            {
+                return err_result("option value must be Option<T>", span);
+            }
+            if (!value->option_value->is_some)
+            {
+                return err_result("option unwrap on None", span);
+            }
+            if (value->option_value->payload == nullptr)
+            {
+                return err_result("option value is corrupt", span);
+            }
+            push(*value->option_value->payload);
+            break;
+        }
+        case OpCode::ResultOk:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid result element type", span);
+            }
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (!container_value_matches(*kind, *value))
+            {
+                return err_result("result value must be " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            if ((kind == VecElementKind::U8 ||
+                 kind == VecElementKind::U16 ||
+                 kind == VecElementKind::U32 || kind == VecElementKind::U64) &&
+                !fits_unsigned_element(value->int_value,
+                                       detail::vec_kind_spelling(*kind)))
+            {
+                return err_result("result value out of range for " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
+            }
+            push(Value::result_v(true, std::string(detail::vec_kind_spelling(*kind)),
+                                 *value));
+            break;
+        }
+        case OpCode::ResultErr:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid result element type", span);
+            }
+            auto message = pop();
+            if (!message.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (message->kind != ValueKind::String)
+            {
+                return err_result("result error must be String", span);
+            }
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
+            }
+            push(Value::result_v(false, std::string(detail::vec_kind_spelling(*kind)),
+                                 Value::unit_v(), message->string_value));
+            break;
+        }
+        case OpCode::ResultIsOk:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (value->kind != ValueKind::Result ||
+                value->result_value == nullptr)
+            {
+                return err_result("result value must be Result<T>", span);
+            }
+            push(Value::bool_v(value->result_value->is_ok));
+            break;
+        }
+        case OpCode::ResultIsErr:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (value->kind != ValueKind::Result ||
+                value->result_value == nullptr)
+            {
+                return err_result("result value must be Result<T>", span);
+            }
+            push(Value::bool_v(!value->result_value->is_ok));
+            break;
+        }
+        case OpCode::ResultUnwrap:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (value->kind != ValueKind::Result ||
+                value->result_value == nullptr)
+            {
+                return err_result("result value must be Result<T>", span);
+            }
+            if (!value->result_value->is_ok)
+            {
+                if (value->result_value->error.empty())
+                {
+                    return err_result("result unwrap on Err", span);
+                }
+                return err_result(value->result_value->error, span);
+            }
+            if (value->result_value->payload == nullptr)
+            {
+                return err_result("result value is corrupt", span);
+            }
+            push(*value->result_value->payload);
+            break;
+        }
+        case OpCode::ResultUnwrapErr:
+        {
+            auto value = pop();
+            if (!value.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (value->kind != ValueKind::Result ||
+                value->result_value == nullptr)
+            {
+                return err_result("result value must be Result<T>", span);
+            }
+            if (value->result_value->is_ok)
+            {
+                return err_result("result unwrap_err on Ok", span);
+            }
+            push(Value::string_v(value->result_value->error));
+            break;
+        }
+        case OpCode::MapNew:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid map element type", span);
+            }
+            auto max_size = pop();
+            if (!max_size.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (max_size->kind != ValueKind::Int)
+            {
+                return err_result("map max size must be Int", span);
+            }
+            if (max_size->int_value < 0)
+            {
+                return err_result("map max size must be >= 0", span);
+            }
+            push(Value::map_v(std::string(detail::vec_kind_spelling(*kind)),
+                              static_cast<std::size_t>(max_size->int_value)));
+            break;
+        }
+        case OpCode::MapLen:
+        {
+            auto map = pop();
+            if (!map.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (map->kind != ValueKind::Map || map->map_value == nullptr)
+            {
+                return err_result("map value must be Map<V>", span);
+            }
+            push(Value::int_v(static_cast<std::int64_t>(
+                map->map_value->items.size())));
+            break;
+        }
+        case OpCode::MapHas:
+        {
+            auto key = pop();
+            auto map = pop();
+            if (!key.has_value() || !map.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (map->kind != ValueKind::Map || map->map_value == nullptr)
+            {
+                return err_result("map value must be Map<V>", span);
+            }
+            if (key->kind != ValueKind::String)
+            {
+                return err_result("map key must be String", span);
+            }
+            bool found = false;
+            for (const auto& [name, stored] : map->map_value->items)
+            {
+                if (name == key->string_value)
+                {
+                    found = true;
+                    break;
+                }
+            }
+            push(Value::bool_v(found));
+            break;
+        }
+        case OpCode::MapGet:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid map element type", span);
+            }
+            auto key = pop();
+            auto map = pop();
+            if (!key.has_value() || !map.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (map->kind != ValueKind::Map || map->map_value == nullptr)
+            {
+                return err_result("map value must be Map<V>", span);
+            }
+            if (map->map_value->value_type != detail::vec_kind_spelling(*kind))
+            {
+                return err_result(
+                    "map value must be Map<" +
+                        std::string(detail::vec_kind_spelling(*kind)) + ">",
+                    span);
+            }
+            if (key->kind != ValueKind::String)
+            {
+                return err_result("map key must be String", span);
+            }
+            std::optional<std::size_t> found;
+            const auto& items = map->map_value->items;
+            for (std::size_t i = 0; i < items.size(); ++i)
+            {
+                if (items[i].first == key->string_value)
+                {
+                    found = i;
+                    break;
+                }
+            }
+            if (!found.has_value())
+            {
+                return err_result("map key not found: '" + key->string_value + "'",
+                                  span);
+            }
+            push(items[*found].second);
+            break;
+        }
+        case OpCode::MapSet:
+        {
+            const auto kind = read_container_kind_operand(chunk, ip);
+            if (!kind.has_value())
+            {
+                return err_result("invalid map element type", span);
+            }
+            auto value = pop();
+            auto key = pop();
+            auto map = pop();
+            if (!value.has_value() || !key.has_value() || !map.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (map->kind != ValueKind::Map || map->map_value == nullptr)
+            {
+                return err_result("map value must be Map<V>", span);
+            }
+            if (map->map_value->value_type != detail::vec_kind_spelling(*kind))
+            {
+                return err_result(
+                    "map value must be Map<" +
+                        std::string(detail::vec_kind_spelling(*kind)) + ">",
+                    span);
+            }
+            if (key->kind != ValueKind::String)
+            {
+                return err_result("map key must be String", span);
+            }
+            if (!container_value_matches(*kind, *value))
+            {
+                return err_result("map value must be " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            if ((kind == VecElementKind::U8 ||
+                 kind == VecElementKind::U16 ||
+                 kind == VecElementKind::U32 || kind == VecElementKind::U64) &&
+                !fits_unsigned_element(value->int_value,
+                                       detail::vec_kind_spelling(*kind)))
+            {
+                return err_result("map value out of range for " +
+                                      std::string(detail::vec_kind_spelling(*kind)),
+                                  span);
+            }
+            bool replaced = false;
+            for (auto& [name, stored] : map->map_value->items)
+            {
+                if (name == key->string_value)
+                {
+                    stored = *value;
+                    replaced = true;
+                    break;
+                }
+            }
+            if (replaced)
+            {
+                push(Value::unit_v());
+                break;
+            }
+            if (map->map_value->items.size() >= map->map_value->max_len)
+            {
+                return err_result("map capacity exceeded", span);
+            }
+            if (!charge_bytes(used_bytes, budget.max_bytes, kBytesPerElement))
+            {
+                return err_result("out of memory", span);
+            }
+            map->map_value->items.emplace_back(key->string_value, *value);
+            push(Value::unit_v());
+            break;
+        }
+        case OpCode::MapRemove:
+        {
+            auto key = pop();
+            auto map = pop();
+            if (!key.has_value() || !map.has_value())
+            {
+                return err_result("stack underflow", span);
+            }
+            if (map->kind != ValueKind::Map || map->map_value == nullptr)
+            {
+                return err_result("map value must be Map<V>", span);
+            }
+            if (key->kind != ValueKind::String)
+            {
+                return err_result("map key must be String", span);
+            }
+            bool removed = false;
+            auto& items = map->map_value->items;
+            for (std::size_t i = 0; i < items.size(); ++i)
+            {
+                if (items[i].first == key->string_value)
+                {
+                    items.erase(items.begin() +
+                                static_cast<std::ptrdiff_t>(i));
+                    removed = true;
+                    break;
+                }
+            }
+            push(Value::bool_v(removed));
             break;
         }
         case OpCode::ArrayGet: // GCOVR_EXCL_BR_LINE: switch dispatch artifact

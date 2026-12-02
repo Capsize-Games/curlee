@@ -138,6 +138,63 @@ enum class OpCode : std::uint8_t
     BoxNew,
     BoxOk,
     BoxFree,
+    // General hosted containers (issue #390), appended like BoxNew. The
+    // constructor and typed-access opcodes (VecNewT/VecLenT/VecPushT/
+    // VecGetT/VecSetT, OptionSome/OptionNone, ResultOk/ResultErr,
+    // MapNew/MapGet/MapSet) read one u16 string-constant operand naming
+    // the element type ("Int"/"Bool"/"String"/"U8"/"U16"/"U32"/"U64"/
+    // "F32"/"F64"); the kind-agnostic observers (OptionIsSome/
+    // OptionIsNone/OptionUnwrap, ResultIsOk/ResultIsErr/ResultUnwrap/
+    // ResultUnwrapErr, MapLen/MapHas/MapRemove) dispatch on the runtime
+    // value instead. VecNewT pops max_len and pushes the empty handle;
+    // VecLenT pops a handle and pushes its length; VecPushT pops value
+    // then handle and pushes Unit; VecGetT pops index then handle and
+    // pushes the element; VecSetT pops value, index then handle and
+    // pushes Unit. Unsigned stores re-check the width (Int-carried, like
+    // ArrayNew); out-of-range indices, kind mismatches and over-capacity
+    // pushes are runtime errors, never silent.
+    VecNewT,
+    VecLenT,
+    VecPushT,
+    VecGetT,
+    VecSetT,
+    // `Option<T>` (issue #390). OptionSome pops the payload and pushes
+    // Some; OptionNone reads the u16 element-type operand and pushes None;
+    // OptionIsSome/OptionIsNone pop a value and push its presence flag;
+    // OptionUnwrap pops Some and pushes the payload (runtime error on
+    // None or on a non-Option).
+    OptionSome,
+    OptionNone,
+    OptionIsSome,
+    OptionIsNone,
+    OptionUnwrap,
+    // `Result<T>` (issue #390). ResultOk pops the payload and pushes Ok;
+    // ResultErr reads the u16 element-type operand, pops the message and
+    // pushes Err; ResultIsOk/ResultIsErr pop a value and push its status
+    // flag; ResultUnwrap pops Ok and pushes the payload (runtime error on
+    // Err, reporting the message); ResultUnwrapErr pops Err and pushes the
+    // message (runtime error on Ok).
+    ResultOk,
+    ResultErr,
+    ResultIsOk,
+    ResultIsErr,
+    ResultUnwrap,
+    ResultUnwrapErr,
+    // String-keyed `Map<V>` (issue #390). MapNew reads the u16 value-type
+    // operand, pops max size and pushes the empty handle; MapLen pops a
+    // handle and pushes its entry count; MapHas pops key then handle and
+    // pushes whether the key is present; MapGet pops key then handle and
+    // pushes the value (runtime error on a missing key); MapSet pops
+    // value, key then handle, inserts or replaces, and pushes Unit;
+    // MapRemove pops key then handle, erases, and pushes whether a key
+    // was removed. Keys must be String; over-capacity inserts are runtime
+    // errors, never silent.
+    MapNew,
+    MapLen,
+    MapHas,
+    MapGet,
+    MapSet,
+    MapRemove,
 };
 
 /** @brief A compiled chunk of bytecode, constants and span map. */

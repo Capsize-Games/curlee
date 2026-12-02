@@ -1,0 +1,4 @@
+tests/fixtures/check_issue390_try_position.curlee:5:31: error: verification cannot model `?` in this position (bind the result with `let` first)
+  |
+  |   return __option_some_int(id(o?));
+  |                               ^^

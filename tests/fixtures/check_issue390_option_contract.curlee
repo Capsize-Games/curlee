@@ -1,0 +1,8 @@
+fn get(o: Option<Int>) -> Int
+  [ ensures result == o; ]
+{
+  return 0;
+}
+fn main() -> Int {
+  return get(__option_some_int(1));
+}

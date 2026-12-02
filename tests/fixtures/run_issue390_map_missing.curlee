@@ -1,0 +1,4 @@
+fn main() -> Int {
+  let m: Map<Int> = __map_new_int(4);
+  return __map_get_int(m, "missing");
+}

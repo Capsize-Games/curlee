@@ -1,12 +1,12 @@
-enum Option {
+enum OptionInt {
   Some(Int);
   None;
 }
 
 fn main() -> Int {
-  let v: Option = Option::Some(1);
+  let v: OptionInt = OptionInt::Some(1);
   match (v) {
-    Option::Some(x) => {
+    OptionInt::Some(x) => {
       return x;
     }
   }

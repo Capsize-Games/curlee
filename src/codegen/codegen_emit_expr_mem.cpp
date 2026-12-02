@@ -448,4 +448,21 @@ namespace curlee::codegen
         return std::string(expr.name);
     }
 
+    std::string CEmitter::emit_expr_node(const TryExpr& expr, Span span)
+    {
+        // Issue #390: `operand?` unwraps hosted `Option<T>`/`Result<T>`
+        // values, which have no C representation (like the `__vec_*`
+        // builtins, rejected via is_builtin_call_name). Both C targets
+        // reject it here; the VM is the only execution path. The operand
+        // is still emitted for its side effects so a nested emission
+        // failure is reported rather than shadowed.
+        if (expr.operand != nullptr)
+        {
+            (void)emit_expr_as_text(*expr.operand);
+        }
+        push_error(span, std::string("`?` is not supported in ") +
+                             std::string(target_label()));
+        return "0";
+    }
+
 } // namespace curlee::codegen

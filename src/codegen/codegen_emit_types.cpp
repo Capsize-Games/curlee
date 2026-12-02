@@ -37,7 +37,7 @@ namespace curlee::codegen
         {
             return true;
         }
-        // String/Vec/Set/unknown: not storable.
+        // String/Vec/Set/Option/Result/Map/unknown: not storable.
         return false;
     }
 

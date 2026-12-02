@@ -62,6 +62,15 @@ enum class TypeKind
     // in element_kind/element_name like Array). Appended to preserve the
     // numeric values of existing kinds.
     Box,
+
+    // Error-handling and collection builtins (issue #390): `Option<T>`
+    // (`Some(T)`/`None`), `Result<T>` (`Ok(T)`/`Err(String)`), and the
+    // string-keyed `Map<V>`. Each takes exactly one type argument stored
+    // in element_kind/element_name like Vec. Appended to preserve the
+    // numeric values of existing kinds.
+    Option,
+    Result,
+    Map,
 };
 
 /**
@@ -127,6 +136,12 @@ struct Type
                a.element_name == b.element_name;
     }
     if (a.kind == TypeKind::Set)
+    {
+        return a.element_kind == b.element_kind &&
+               a.element_name == b.element_name;
+    }
+    if (a.kind == TypeKind::Option || a.kind == TypeKind::Result ||
+        a.kind == TypeKind::Map)
     {
         return a.element_kind == b.element_kind &&
                a.element_name == b.element_name;
@@ -228,6 +243,12 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
         return "Array";
     case TypeKind::Box:
         return "Box";
+    case TypeKind::Option:
+        return "Option";
+    case TypeKind::Result:
+        return "Result";
+    case TypeKind::Map:
+        return "Map";
     }
     return "<unknown>"; // GCOVR_EXCL_BR_LINE: defensive; switch covers every TypeKind enumerator
 }
@@ -246,6 +267,18 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
     if (t.kind == TypeKind::Set)
     {
         return "Set";
+    }
+    if (t.kind == TypeKind::Option)
+    {
+        return "Option";
+    }
+    if (t.kind == TypeKind::Result)
+    {
+        return "Result";
+    }
+    if (t.kind == TypeKind::Map)
+    {
+        return "Map";
     }
     if (t.kind == TypeKind::Phys)
     {
@@ -297,6 +330,15 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
                 : std::string(t.element_name); // GCOVR_EXCL_BR_LINE: gcov-dup
         return "Box<[" + elem + "]>";
     }
+    if (t.kind == TypeKind::Option || t.kind == TypeKind::Result ||
+        t.kind == TypeKind::Map)
+    {
+        const std::string elem =
+            t.element_name.empty()
+                ? std::string(to_string(t.element_kind.value_or(TypeKind::Int)))
+                : std::string(t.element_name);
+        return std::string(to_string(t.kind)) + "<" + elem + ">";
+    }
     return std::string(to_string(t));
 } // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
 // GCOVR_EXCL_LINE: non-code line (round 6 artifact)
@@ -322,6 +364,24 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
     return kind == TypeKind::Int || kind == TypeKind::U8 ||
            kind == TypeKind::U16 ||
            kind == TypeKind::U32 || kind == TypeKind::U64;
+}
+
+/**
+ * @brief True for the hosted container value kinds (issue #390): the
+ * general `Vec<T>`/`Option<T>`/`Result<T>`/`Map<V>` element set.
+ *
+ * Int, Bool, String, the unsigned integers and both floats. Capability,
+ * struct, enum, container and pointer kinds are excluded: a container can
+ * never smuggle authority (capabilities) or an unmodelled value (nested
+ * containers, structs with capability fields) past the checker.
+ */
+[[nodiscard]] constexpr bool is_general_container_element_kind(TypeKind kind)
+{
+    return kind == TypeKind::Int || kind == TypeKind::Bool ||
+           kind == TypeKind::String || kind == TypeKind::U8 ||
+           kind == TypeKind::U16 || kind == TypeKind::U32 ||
+           kind == TypeKind::U64 || kind == TypeKind::F32 ||
+           kind == TypeKind::F64;
 }
 
 /**

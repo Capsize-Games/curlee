@@ -1,0 +1,4 @@
+tests/fixtures/run_issue390_map_missing.curlee:3:10: error: map key not found: 'missing'
+  |
+  |   return __map_get_int(m, "missing");
+  |          ^^^^^^^^^^^^^^^^^^^^^^^^^^^

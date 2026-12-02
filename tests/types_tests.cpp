@@ -1103,10 +1103,16 @@ int main()
             "__vec_push_bool(v, true); if (__vec_get_bool(v, 0)) { return 1; } return 0; }",
             "Vec<Bool> binding test");
 
-        // A Vec of anything else is rejected at the type name.
-        const auto diags = type_check_should_fail(
-            "fn main() -> Int { let v: Vec<String> = __vec_new_int(4); return 0; }",
+        // A Vec of anything else is rejected at the type name (issue #390
+        // generalized `Vec<T>` past `Int`/`Bool`, so `Vec<String>` now
+        // binds; `Vec<Unit>` still fails).
+        (void)type_check_should_succeed(
+            "fn main() -> Int { let v: Vec<String> = __vec_new_string(4); "
+            "__vec_push_string(v, \"hi\"); return __vec_len_string(v); }",
             "Vec<String> element test");
+        const auto diags = type_check_should_fail(
+            "fn main() -> Int { let v: Vec<Unit> = __vec_new_int(4); return 0; }",
+            "Vec<Unit> element test");
         bool saw = false;
         for (const auto& d : diags)
         {
@@ -2166,11 +2172,11 @@ int main()
     }
 
     {
-        const auto info = type_check_should_succeed("enum Option { Some(Int); None; }"
-                                                    "fn main(v: Option) -> Int {"
+        const auto info = type_check_should_succeed("enum OptionInt { Some(Int); None; }"
+                                                    "fn main(v: OptionInt) -> Int {"
                                                     "  match (v) {"
-                                                    "    Option::Some(x) => { return x; }"
-                                                    "    Option::None => { return 0; }"
+                                                    "    OptionInt::Some(x) => { return x; }"
+                                                    "    OptionInt::None => { return 0; }"
                                                     "  }"
                                                     "}",
                                                     "match success with payload-bearing variants");
@@ -2181,10 +2187,10 @@ int main()
     }
 
     {
-        const auto diags = type_check_should_fail("enum Option { Some(Int); None; }"
-                                                  "fn main(v: Option) -> Int {"
+        const auto diags = type_check_should_fail("enum OptionInt { Some(Int); None; }"
+                                                  "fn main(v: OptionInt) -> Int {"
                                                   "  match (v) {"
-                                                  "    Option::Some(x) => { return x; }"
+                                                  "    OptionInt::Some(x) => { return x; }"
                                                   "  }"
                                                   "  return 0;"
                                                   "}",
@@ -2193,7 +2199,7 @@ int main()
         for (const auto& d : diags)
         {
             if (d.message.find("non-exhaustive match") != std::string::npos &&
-                d.message.find("Option::None") != std::string::npos)
+                d.message.find("OptionInt::None") != std::string::npos)
             {
                 saw = true;
             }
@@ -2229,11 +2235,11 @@ int main()
     }
 
     {
-        const auto diags = type_check_should_fail("enum Option { Some(Int); None; }"
-                                                  "fn main(v: Option) -> Int {"
+        const auto diags = type_check_should_fail("enum OptionInt { Some(Int); None; }"
+                                                  "fn main(v: OptionInt) -> Int {"
                                                   "  match (v) {"
-                                                  "    Option::Some => { return 0; }"
-                                                  "    Option::None => { return 1; }"
+                                                  "    OptionInt::Some => { return 0; }"
+                                                  "    OptionInt::None => { return 1; }"
                                                   "  }"
                                                   "}",
                                                   "match payload-binding required diagnostics");
@@ -2252,11 +2258,11 @@ int main()
     }
 
     {
-        const auto diags = type_check_should_fail("enum Option { Some(Int); None; }"
-                                                  "fn main(v: Option) -> Int {"
+        const auto diags = type_check_should_fail("enum OptionInt { Some(Int); None; }"
+                                                  "fn main(v: OptionInt) -> Int {"
                                                   "  match (v) {"
-                                                  "    Option::Some(x) => { return x; }"
-                                                  "    Option::None(z) => { return 0; }"
+                                                  "    OptionInt::Some(x) => { return x; }"
+                                                  "    OptionInt::None(z) => { return 0; }"
                                                   "  }"
                                                   "}",
                                                   "match payload-binding forbidden diagnostics");

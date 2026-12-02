@@ -127,6 +127,11 @@ enum class TokenKind
     ShiftRight,  // >>
     Percent,     // %
 
+    // `?`, the postfix error-propagation operator (issue #390): `expr?`
+    // unwraps an `Option<T>`/`Result<T>` or early-returns the `None`/`Err`
+    // payload from the enclosing function.
+    Question,    // ?
+
     AndAnd,
     OrOr,
 
@@ -349,6 +354,8 @@ to_string_keyword_contract(TokenKind kind) // GCOVR_EXCL_LINE: sig line; counted
         return "and_and";
     case TokenKind::OrOr:
         return "or_or";
+    case TokenKind::Question:
+        return "question";
     default:
         break;
     }

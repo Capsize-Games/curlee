@@ -20,6 +20,9 @@ requirements are in [platform support](platform-support.md).
 | Integer `.npy` ingestion | Build-time loading into fixed-size module arrays | `tests/ingest_robustness_tests.cpp`, [ingestion design](../plans/issues/11-constant-array-ingestion.md) |
 | Physical memory, port I/O and extern functions | Freestanding trust boundaries; require the documented capabilities and unsafe context | `tests/audit/`, [execution](Running-Programs.md) |
 | Hosted I/O and containers | Supported VM builtins and standard-library wrappers; unavailable to freestanding C | `stdlib/v1/std/`, `tests/vm_tests.cpp` |
+| General `Vec<T>` | `T` in `Int, Bool, String, U8, U16, U32, U64, F32, F64`; explicit kind-suffixed builtins, capacity-bounded, runtime-checked; unavailable to both C targets | [Structured data](Structured-Data-(Future).md), `tests/vm_issue390_tests.cpp`, `tests/types_issue390_tests.cpp` |
+| `Option<T>` / `Result<T>` / `?` | `Some`/`None`, `Ok`/`Err(String)` with explicit kind suffixes; postfix `?` early-returns from same-kind enclosing functions; VM-only | [Structured data](Structured-Data-(Future).md), `tests/vm_issue390_tests.cpp`, `tests/types_issue390_tests.cpp` |
+| String-keyed `Map<V>` | `V` in the general element set; capacity-bounded, insertion-ordered, runtime-checked; VM-only | [Structured data](Structured-Data-(Future).md), `tests/vm_issue390_tests.cpp`, `tests/types_issue390_tests.cpp` |
 | Typestates and `@linear` parameters | `state` machines, `File<Open>` arguments, signature-declared transitions, exactly-once consumption; states erase to opaque handles in freestanding C | [Syntax](Language-Syntax.md), `tests/fixtures/check_state_*.curlee`, `tests/fixtures/check_linear_*.curlee` |
 
 The table identifies tested feature families; it does not promise every

@@ -771,6 +771,37 @@ target_include_directories(curlee_types_tests PRIVATE include)
 target_link_libraries(curlee_types_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_types_tests)
 
+add_executable(curlee_types_issue390_tests
+  tests/types_issue390_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_types_issue390_tests PRIVATE include)
+target_link_libraries(curlee_types_issue390_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_types_issue390_tests)
+
+add_test(NAME curlee_types_issue390_tests COMMAND curlee_types_issue390_tests)
+
+add_executable(curlee_vm_issue390_tests
+  tests/vm_issue390_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_vm_issue390_tests PRIVATE include)
+target_link_libraries(curlee_vm_issue390_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_vm_issue390_tests)
+
+add_test(NAME curlee_vm_issue390_tests COMMAND curlee_vm_issue390_tests)
+
+add_executable(curlee_cli_check_issue390_tests
+  tests/cli_check_issue390_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_issue390_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_issue390_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_issue390_tests)
+
+add_test(NAME curlee_cli_check_issue390_tests COMMAND curlee_cli_check_issue390_tests)
+set_tests_properties(curlee_cli_check_issue390_tests PROPERTIES WORKING_DIRECTORY ${CMAKE_SOURCE_DIR})
+
 
 add_executable(curlee_parser_internal_tests
   tests/parser_internal_tests.cpp

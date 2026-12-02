@@ -1,0 +1,4 @@
+tests/fixtures/run_issue390_unwrap_none.curlee:3:10: error: option unwrap on None
+  |
+  |   return __option_unwrap(o);
+  |          ^^^^^^^^^^^^^^^^^^

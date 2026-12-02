@@ -93,6 +93,7 @@ using curlee::parser::RuntimePhysReadExpr;
 using curlee::parser::RuntimePhysWriteExpr; using curlee::parser::Stmt;
 using curlee::parser::StateDecl; using curlee::parser::StructDecl;
 using curlee::parser::StructLiteralExpr; using curlee::parser::UnsafeStmt;
+using curlee::parser::TryExpr;
 using curlee::parser::WhileStmt; using curlee::source::Span;
 using curlee::types::TypeKind;
 
@@ -1415,6 +1416,16 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
         // values): contracts may constrain the Int arguments around them,
         // but no predicate may mention the handle itself.
         if (name.name == "Vec")
+        {
+            return TypeKind::Unit;
+        }
+
+        // Issue #390: `Option<T>`, `Result<T>` and string-keyed `Map<V>`
+        // are opaque exactly like `Vec` — no predicate may mention the
+        // handle or the wrapped value itself. The unwrapped scalars
+        // (`let x: Int = o?;`) lower as fresh unconstrained symbols.
+        if (name.name == "Option" || name.name == "Result" ||
+            name.name == "Map")
         {
             return TypeKind::Unit;
         }
@@ -6150,6 +6161,16 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                 }
 
                 // GCOVR_EXCL_STOP
+                else if constexpr (std::is_same_v<Node, TryExpr>)
+                {
+                    // Issue #390: `?` unwraps an opaque container, so no
+                    // lowered position (call argument, return value,
+                    // condition, index) can model it. Bind the result with
+                    // `let` first — the let path keeps the fresh
+                    // unconstrained symbol, like an unmodelled call result.
+                    return error_at(e.span, "verification cannot model `?` in this position "
+                                            "(bind the result with `let` first)");
+                }
                 return error_at(e.span, "unsupported expression in verification");
             }, // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             e.node);
@@ -6832,6 +6853,16 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             }
             walk_expr_for_obligations(*member->base); // GCOVR_EXCL_BR_LINE: r7 inlined stdlib; no user branch
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
+        }
+        // Issue #390: `operand?` is transparent to the obligation walk —
+        // bounds and narrowing inside the operand are discharged exactly
+        // as if the `?` were not there. The parser always sets the
+        // operand.
+        if (const auto* try_expr = std::get_if<TryExpr>(&e.node);
+            try_expr != nullptr)
+        {
+            walk_expr_for_obligations(*try_expr->operand);
+            return;
         }
         // `strict_overflow` (issue #338): this walk otherwise ignores
         // arithmetic, which is correct by default (unbounded model) but
@@ -8784,6 +8815,15 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     void check_expr_for_calls(const Expr& e,
    std::optional<z3::expr>* out_result = nullptr)
     {
+        // Issue #390: `operand?` is transparent to the call scan — the
+        // operand's calls are checked (their requires proved) exactly as
+        // if the `?` were not there. The parser always sets the operand.
+        if (const auto* try_expr = std::get_if<TryExpr>(&e.node);
+            try_expr != nullptr)
+        {
+            check_expr_for_calls(*try_expr->operand);
+            return;
+        }
         if (const auto* call = std::get_if<CallExpr>(&e.node); call != nullptr) // GCOVR_EXCL_BR_LINE: r9 stdlib
         {
             check_call_expr_for_calls(*call, out_result);
@@ -9990,7 +10030,13 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             // sound, since goals over an unconstrained Int
             // Rejecting it merely because the syntactic
             // the over-broad guard.
-            if (is_handled_direct_call(s.value))
+            // Issue #390: `let x: T = e?;` joins this path — the earlier
+            // check_expr_for_calls pass already discharged the operand's
+            // obligations, and the binding keeps its fresh unconstrained
+            // symbol, since `?` unwraps an opaque container exactly like
+            // an unmodelled call result does.
+            if (is_handled_direct_call(s.value) ||
+                std::get_if<TryExpr>(&s.value.node) != nullptr)
             {
                 return; // GCOVR_EXCL_BR_LINE: r13 shadowed
             }
@@ -10112,7 +10158,11 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             assign_var(name, kind, *call_result);
             return; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         }
-        if (is_handled_direct_call(rhs))
+        // Issue #390: `x = e?;` joins this path for the same reason as the
+        // `let` path above — the operand's obligations were already
+        // discharged, and the rebinding stays invisible to the model.
+        if (is_handled_direct_call(rhs) ||
+            std::get_if<TryExpr>(&rhs.node) != nullptr)
         {
             // The rebinding is invisible to the model here, so any `addr_of`
             // provenance the name carried must go too (issue #340, slice 1):

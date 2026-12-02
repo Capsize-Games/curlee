@@ -25,3 +25,224 @@ fn set_int(v: Vec, index: Int, value: Int) -> Unit
   __vec_set_int(v, index, value);
   return;
 }
+
+fn new_bool(max_len: Int) -> Vec<Bool>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_bool(max_len);
+}
+
+fn len_bool(v: Vec<Bool>) -> Int {
+  return __vec_len_bool(v);
+}
+
+fn push_bool(v: Vec<Bool>, value: Bool) -> Unit {
+  __vec_push_bool(v, value);
+  return;
+}
+
+fn get_bool(v: Vec<Bool>, index: Int) -> Bool
+  [ requires index >= 0; ]
+{
+  return __vec_get_bool(v, index);
+}
+
+fn set_bool(v: Vec<Bool>, index: Int, value: Bool) -> Unit
+  [ requires index >= 0; ]
+{
+  __vec_set_bool(v, index, value);
+  return;
+}
+
+// General `Vec<T>` families (issue #390): String, the unsigned integers
+// and both floats mirror the Int/Bool families above. Unsigned pushes
+// accept fitting Int literals (the `box_new` adaptation rule).
+fn new_string(max_len: Int) -> Vec<String>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_string(max_len);
+}
+
+fn len_string(v: Vec<String>) -> Int {
+  return __vec_len_string(v);
+}
+
+// No push_string/set_string wrappers: a String value parameter is not
+// runnable (like every String parameter today), so callers use
+// `__vec_push_string` / `__vec_set_string` directly.
+
+fn get_string(v: Vec<String>, index: Int) -> String
+  [ requires index >= 0; ]
+{
+  return __vec_get_string(v, index);
+}
+
+fn new_u8(max_len: Int) -> Vec<U8>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_u8(max_len);
+}
+
+fn len_u8(v: Vec<U8>) -> Int {
+  return __vec_len_u8(v);
+}
+
+fn push_u8(v: Vec<U8>, value: U8) -> Unit {
+  __vec_push_u8(v, value);
+  return;
+}
+
+fn get_u8(v: Vec<U8>, index: Int) -> U8
+  [ requires index >= 0; ]
+{
+  return __vec_get_u8(v, index);
+}
+
+fn set_u8(v: Vec<U8>, index: Int, value: U8) -> Unit
+  [ requires index >= 0; ]
+{
+  __vec_set_u8(v, index, value);
+  return;
+}
+
+fn new_u16(max_len: Int) -> Vec<U16>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_u16(max_len);
+}
+
+fn len_u16(v: Vec<U16>) -> Int {
+  return __vec_len_u16(v);
+}
+
+fn push_u16(v: Vec<U16>, value: U16) -> Unit {
+  __vec_push_u16(v, value);
+  return;
+}
+
+fn get_u16(v: Vec<U16>, index: Int) -> U16
+  [ requires index >= 0; ]
+{
+  return __vec_get_u16(v, index);
+}
+
+fn set_u16(v: Vec<U16>, index: Int, value: U16) -> Unit
+  [ requires index >= 0; ]
+{
+  __vec_set_u16(v, index, value);
+  return;
+}
+
+fn new_u32(max_len: Int) -> Vec<U32>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_u32(max_len);
+}
+
+fn len_u32(v: Vec<U32>) -> Int {
+  return __vec_len_u32(v);
+}
+
+fn push_u32(v: Vec<U32>, value: U32) -> Unit {
+  __vec_push_u32(v, value);
+  return;
+}
+
+fn get_u32(v: Vec<U32>, index: Int) -> U32
+  [ requires index >= 0; ]
+{
+  return __vec_get_u32(v, index);
+}
+
+fn set_u32(v: Vec<U32>, index: Int, value: U32) -> Unit
+  [ requires index >= 0; ]
+{
+  __vec_set_u32(v, index, value);
+  return;
+}
+
+fn new_u64(max_len: Int) -> Vec<U64>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_u64(max_len);
+}
+
+fn len_u64(v: Vec<U64>) -> Int {
+  return __vec_len_u64(v);
+}
+
+fn push_u64(v: Vec<U64>, value: U64) -> Unit {
+  __vec_push_u64(v, value);
+  return;
+}
+
+fn get_u64(v: Vec<U64>, index: Int) -> U64
+  [ requires index >= 0; ]
+{
+  return __vec_get_u64(v, index);
+}
+
+fn set_u64(v: Vec<U64>, index: Int, value: U64) -> Unit
+  [ requires index >= 0; ]
+{
+  __vec_set_u64(v, index, value);
+  return;
+}
+
+fn new_f32(max_len: Int) -> Vec<F32>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_f32(max_len);
+}
+
+fn len_f32(v: Vec<F32>) -> Int {
+  return __vec_len_f32(v);
+}
+
+fn push_f32(v: Vec<F32>, value: F32) -> Unit {
+  __vec_push_f32(v, value);
+  return;
+}
+
+fn get_f32(v: Vec<F32>, index: Int) -> F32
+{
+  // No `requires` here: the verifier does not mix floating-point and
+  // Int/Bool parameters in one signature yet. The runtime still
+  // bounds-checks the access.
+  return __vec_get_f32(v, index);
+}
+
+fn set_f32(v: Vec<F32>, index: Int, value: F32) -> Unit
+{
+  // No `requires` here: see get_f32 above.
+  __vec_set_f32(v, index, value);
+  return;
+}
+
+fn new_f64(max_len: Int) -> Vec<F64>
+  [ requires max_len >= 0; ]
+{
+  return __vec_new_f64(max_len);
+}
+
+fn len_f64(v: Vec<F64>) -> Int {
+  return __vec_len_f64(v);
+}
+
+fn push_f64(v: Vec<F64>, value: F64) -> Unit {
+  __vec_push_f64(v, value);
+  return;
+}
+
+fn get_f64(v: Vec<F64>, index: Int) -> F64
+{
+  // No `requires` here: see get_f32 above.
+  return __vec_get_f64(v, index);
+}
+
+fn set_f64(v: Vec<F64>, index: Int, value: F64) -> Unit
+{
+  // No `requires` here: see get_f32 above.
+  __vec_set_f64(v, index, value);
+  return;
+}

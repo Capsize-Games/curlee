@@ -1,0 +1,78 @@
+// Curlee `Result<T>` helpers (issue #390): `Ok(T)`/`Err(String)` with
+// explicit per-kind constructors (mirroring the `__vec_*` families). The
+// error payload is always a String (the single-`type_arg` generics rule:
+// `Result<T, E>` stays out of scope). Other element kinds use the
+// `__result_*` builtins directly.
+fn ok_int(value: Int) -> Result<Int>
+{
+  return __result_ok_int(value);
+}
+
+fn is_ok_int(v: Result<Int>) -> Bool
+{
+  return __result_is_ok(v);
+}
+
+fn is_err_int(v: Result<Int>) -> Bool
+{
+  return __result_is_err(v);
+}
+
+fn result_unwrap_int(v: Result<Int>) -> Int
+{
+  return __result_unwrap(v);
+}
+
+fn result_unwrap_err_int(v: Result<Int>) -> String
+{
+  return __result_unwrap_err(v);
+}
+
+fn ok_bool(value: Bool) -> Result<Bool>
+{
+  return __result_ok_bool(value);
+}
+
+fn is_ok_bool(v: Result<Bool>) -> Bool
+{
+  return __result_is_ok(v);
+}
+
+fn is_err_bool(v: Result<Bool>) -> Bool
+{
+  return __result_is_err(v);
+}
+
+fn result_unwrap_bool(v: Result<Bool>) -> Bool
+{
+  return __result_unwrap(v);
+}
+
+fn result_unwrap_err_bool(v: Result<Bool>) -> String
+{
+  return __result_unwrap_err(v);
+}
+
+// No ok_string / err_* wrappers: a String value or message parameter
+// is not runnable; callers use `__result_ok_string` / `__result_err_<kind>`
+// directly.
+
+fn is_ok_string(v: Result<String>) -> Bool
+{
+  return __result_is_ok(v);
+}
+
+fn is_err_string(v: Result<String>) -> Bool
+{
+  return __result_is_err(v);
+}
+
+fn result_unwrap_string(v: Result<String>) -> String
+{
+  return __result_unwrap(v);
+}
+
+fn result_unwrap_err_string(v: Result<String>) -> String
+{
+  return __result_unwrap_err(v);
+}

@@ -222,6 +222,13 @@ void Dumper::dump_expr_node(const BoxNewExpr& e)
     out_ << ")";
 }
 
+void Dumper::dump_expr_node(const TryExpr& e)
+{
+    out_ << "try(";
+    dump_expr(*e.operand);
+    out_ << ")";
+}
+
 void Dumper::dump_pred(const Pred& p)
 {
     std::visit([&](const auto& node) { dump_pred_node(node); }, p.node);
