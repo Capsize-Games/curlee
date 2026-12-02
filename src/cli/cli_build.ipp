@@ -27,7 +27,7 @@ struct BuildOptions
     curlee::runtime::Capabilities build_caps;
     std::optional<std::uint64_t> build_seed;
     std::vector<std::filesystem::path> stdlib_roots =
-        load_stdlib_roots_from_env();
+        detail::default_stdlib_roots();
 };
 
 // Reports a usage error and returns its exit code. Keeps every flag

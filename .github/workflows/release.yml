@@ -157,14 +157,19 @@ jobs:
 
           tag="${GITHUB_REF_NAME}"
           arch="$(uname -m)"
+          staged="curlee-${tag}-linux-${arch}"
 
           mkdir -p dist
-          cp -v "build/linux-release/curlee" "dist/curlee"
-          cp -v LICENSE NOTICE THIRD_PARTY_NOTICES.md "dist/"
-          chmod +x "dist/curlee"
+          # Complete install layout (issue #388): binaries, runtime,
+          # stdlib, headers and licenses. cmake --install runs the
+          # install verifier, so an incomplete tree fails here loudly.
+          cmake --install build/linux-release --prefix "dist/${staged}"
+          cp -v LICENSE NOTICE THIRD_PARTY_NOTICES.md "dist/${staged}/"
+          cp -v "dist/${staged}/bin/curlee" dist/curlee
+          chmod +x dist/curlee
 
-          tarball="curlee-${tag}-linux-${arch}.tar.gz"
-          tar -C dist -czf "dist/${tarball}" curlee LICENSE NOTICE THIRD_PARTY_NOTICES.md
+          tarball="${staged}.tar.gz"
+          tar -C dist -czf "dist/${tarball}" "${staged}" curlee LICENSE NOTICE THIRD_PARTY_NOTICES.md
 
           (cd dist && sha256sum "${tarball}" curlee > SHA256SUMS.txt)
 
@@ -191,6 +196,19 @@ jobs:
           ## Artifacts
 
           Built from the CMake preset `linux-release` on a GitHub-hosted `ubuntu-24.04` runner (Linux x86_64).
+          Linux is the only supported host; there is no Windows or macOS build.
+
+          The `curlee-{tag}-linux-<arch>.tar.gz` tarball holds a complete
+          install prefix (`bin/`, `share/curlee/` runtime and stdlib,
+          `include/` headers, licenses) plus a convenience `curlee`
+          binary. The installed binary resolves its runtime and stdlib
+          from its own prefix with no extra setup:
+
+          ```bash
+          tar -xzf curlee-{tag}-linux-$(uname -m).tar.gz
+          ./curlee-{tag}-linux-$(uname -m)/bin/curlee check <program.curlee>
+          ./curlee-{tag}-linux-$(uname -m)/bin/curlee run <program.curlee>
+          ```
 
           ### Checksums (SHA-256)
 
@@ -216,6 +234,29 @@ jobs:
 
           Path("dist/RELEASE_NOTES.md").write_text(notes, encoding="utf-8")
           PY
+
+      - name: Verify staged install on examples
+        run: |
+          set -euo pipefail
+
+          tag="${GITHUB_REF_NAME}"
+          arch="$(uname -m)"
+          staged="curlee-${tag}-linux-${arch}"
+          bin="dist/${staged}/bin/curlee"
+
+          # Clean-install proof: no source-tree overrides, scratch cwd.
+          scrub() { env -u CURLEE_STDLIB_ROOT -u CURLEE_RUNTIME_DIR "$@"; }
+          mkdir -p /tmp/curlee-staged-verify
+          cd /tmp/curlee-staged-verify
+          scrub "$GITHUB_WORKSPACE/${bin}" --help
+          scrub "$GITHUB_WORKSPACE/${bin}" check "$GITHUB_WORKSPACE/examples/mvp_run_int.curlee"
+          scrub "$GITHUB_WORKSPACE/${bin}" run "$GITHUB_WORKSPACE/examples/mvp_run_control_flow.curlee"
+          printf 'hello install\n' | scrub "$GITHUB_WORKSPACE/${bin}" run --cap io.stdin \
+            "$GITHUB_WORKSPACE/tests/fixtures/run_read_line.curlee"
+          scrub "$GITHUB_WORKSPACE/${bin}" build --target hosted-exe --link \
+            -o /tmp/curlee-staged-verify/staged_hosted_exe \
+            "$GITHUB_WORKSPACE/examples/mvp_run_int.curlee"
+          test "$(/tmp/curlee-staged-verify/staged_hosted_exe; echo $?)" = "3"
 
       - name: Generate SBOM (SPDX JSON)
         if: startsWith(github.ref, 'refs/tags/v')

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "cli_argument_helpers.h"
+#include "cli_install_discovery.h"
 #include <algorithm>
 #include <cctype>
 #include <charconv>
@@ -3025,23 +3026,20 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
                 }
             }
         }
-        // /proc/self/exe canonicalizes symlinks, and this repo's
-        // build/ is a symlink outside the tree, so also walk the
-        // lexical invocation path from /proc/self/cmdline, whose
-        // ancestors still pass through the source root.
-        std::vector<fs::path> exe_dirs;
-        if (const fs::path exe = fs::read_symlink("/proc/self/exe", ec); !ec) // GCOVR_EXCL_BR_LINE: dead
+        // Executable directories come from detail::current_exe_dirs,
+        // which keeps the /proc/self/exe + cmdline discovery this
+        // lookup always had.
+        const std::vector<fs::path> exe_dirs = detail::current_exe_dirs();
+        for (const fs::path& exe_dir : exe_dirs)
         {
-            exe_dirs.push_back(exe.parent_path());
-        }
-        if (std::ifstream cmdline{"/proc/self/cmdline", std::ios::binary}) // GCOVR_EXCL_BR_LINE: dead
-        {
-            std::string argv0;
-            std::getline(cmdline, argv0, '\0');
-            const fs::path invoked(argv0);
-            if (invoked.is_absolute() && invoked.has_parent_path()) // GCOVR_EXCL_BR_LINE: parentle
+            // Install layout first: <prefix>/bin/<exe> takes its runtime
+            // from <prefix>/share/curlee/runtime. A miss falls through
+            // to the source-tree walk below.
+            const fs::path installed =
+                exe_dir / ".." / "share" / "curlee" / "runtime" / name;
+            if (fs::exists(installed, ec))
             {
-                exe_dirs.push_back(invoked.parent_path());
+                return installed;
             }
         }
         for (const fs::path& exe_dir : exe_dirs)
@@ -3415,34 +3413,6 @@ int cmd_build(const std::string& entry_path, const std::string& output_path,
     return kExitOk;
 }
 
-std::vector<std::filesystem::path> load_stdlib_roots_from_env()
-{
-    namespace fs = std::filesystem;
-    std::vector<fs::path> roots;
-
-    if (const char* env_p = std::getenv("CURLEE_STDLIB_ROOT"))
-    {
-        std::string env_s(env_p);
-        std::size_t start = 0;
-        while (start < env_s.size())
-        {
-            std::size_t end = env_s.find(':', start);
-            if (end == std::string::npos)
-            {
-                end = env_s.size();
-            }
-
-            if (end > start)
-            {
-                roots.push_back(fs::path(env_s.substr(start, end - start)));
-            }
-
-            start = end + 1;
-        }
-    }
-    return roots;
-}
-
 } // namespace
 
 namespace
@@ -3479,7 +3449,7 @@ int run(int argc, char** argv)
     if (argc == 2 && !first.starts_with('-') && ends_with(first, ".curlee"))
     {
         return cmd_read_only("run", std::string(first), empty_caps(), kDefaultFuel, std::nullopt,
-                             false, DiagOutputFormat::Text, {}, load_stdlib_roots_from_env());
+                             false, DiagOutputFormat::Text, {}, detail::default_stdlib_roots());
     }
 
     const std::string_view cmd = argv[1];
@@ -3575,7 +3545,7 @@ int run(int argc, char** argv)
         if (sub == "build")
         {
             curlee::runtime::Capabilities caps;
-            auto stdlib_roots = load_stdlib_roots_from_env();
+            auto stdlib_roots = detail::default_stdlib_roots();
             std::optional<std::filesystem::path> root;
             std::vector<std::string> positional;
 
@@ -3809,7 +3779,7 @@ int run(int argc, char** argv)
             return kExitUsage;
         }
 
-        auto stdlib_roots = load_stdlib_roots_from_env();
+        auto stdlib_roots = detail::default_stdlib_roots();
         std::optional<std::filesystem::path> root;
         std::vector<std::filesystem::path> package_dirs;
         std::vector<std::string> positional;
@@ -3944,7 +3914,7 @@ int run(int argc, char** argv)
         std::optional<std::uint64_t> seed;
         RuntimeProfileOptions profile_options;
         bool use_window_graphics_backend = false;
-        auto stdlib_roots = load_stdlib_roots_from_env();
+        auto stdlib_roots = detail::default_stdlib_roots();
         std::vector<std::filesystem::path> package_dirs;
 
         for (std::size_t i = 0; i < args.size();)
@@ -4509,7 +4479,7 @@ int run(int argc, char** argv)
             }
         }
         return cmd_read_only(cmd, *path, empty_caps(), kDefaultFuel, std::nullopt, false,
-                             diag_format, {}, load_stdlib_roots_from_env(), std::nullopt, nullptr,
+                             diag_format, {}, detail::default_stdlib_roots(), std::nullopt, nullptr,
                              nullptr, nullptr, defines,
                              /*freestanding_i386=*/false, strict_loops, packages,
                              strict_overflow_mode);
@@ -4524,7 +4494,7 @@ int run(int argc, char** argv)
 
     const std::string path(args[0]);
     return cmd_read_only(cmd, path, empty_caps(), kDefaultFuel, std::nullopt, false, diag_format,
-                         {}, load_stdlib_roots_from_env());
+                         {}, detail::default_stdlib_roots());
 }
 
 } // namespace curlee::cli
