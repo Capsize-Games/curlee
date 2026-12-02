@@ -39,7 +39,11 @@ working.
 
 Other useful scripts:
 
-- `bash scripts/coverage.sh` — coverage report (100% lines, functions and branches required).
+- `bash scripts/coverage.sh` — coverage report (100% lines, functions and
+  branches of the counted set required: production sources under `src/` and
+  `include/` after gcovr exclusions — `GCOVR_EXCL_*` markers plus
+  throw/unreachable-branch exclusions. This is not 100% of all production
+  lines or branches; see below).
 - `bash scripts/tidy.sh` — clang-tidy over the build's compile_commands.json.
 - `bash scripts/format.sh` — clang-format over tracked sources.
 - `bash scripts/rc_validation.sh` — release-candidate soak campaign.
@@ -86,12 +90,15 @@ replace that boundary with a release-enabled check and add a regression test.
   of what is over today that may only shrink; never add to it to make new
   code pass. `scripts/install-hooks.sh` runs the checks before each commit.
   See `docs/quality-checks.md`.
-- Keep the coverage gate green (CI enforces 100% over the non-excluded
-  surface). Avoid `GCOVR_EXCL_LINE` markers where a real test is possible.
+- Keep the coverage gate green (CI enforces 100% over the counted set:
+  production sources under `src/` and `include/` after gcovr exclusions —
+  all `GCOVR_EXCL_*` markers plus throw/unreachable-branch exclusions).
+  Avoid `GCOVR_EXCL_LINE` markers where a real test is possible.
   The marker total is ratcheted (`exclusion_total` in
   `scripts/quality/coverage_baseline.json`) and must not grow;
   `scripts/coverage.sh` records the count in
-  `build/coverage/exclusion-markers.json`.
+  `build/coverage/exclusion-markers.json`. Never describe the gate as
+  "100% coverage" without naming the counted set and its exclusions.
 
 ## Commit and PR process
 
