@@ -320,12 +320,17 @@ static void primary_names_and_folding()
               "parse_primary L4923 const scalar fold");
     expect_ok("fn main(w: Int) -> Int { return w; }",
               "parse_primary L4930 plain name happy");
-    const TokenVec toks = lex_ok("fn main() -> Int { return W; }", "define");
+    // Tokens borrow their lexemes from the source text, so each source
+    // must outlive its token vector and the parse that reads it (#393).
+    const std::string src = "fn main() -> Int { return W; }";
+    const TokenVec toks = lex_ok(src, "define");
     const std::vector<curlee::parser::BuildDefine> defs{{"W", 7}};
     auto parsed = curlee::parser::parse(toks, defs);
     if (!std::holds_alternative<curlee::parser::Program>(parsed))
         fail("parse_primary L4907 define fold failed to parse");
-    const TokenVec toks2 = lex_ok("fn W(x: Int) -> Int { return x; } fn main() -> Int { return W(3); }", "define call");
+    const std::string src2 =
+        "fn W(x: Int) -> Int { return x; } fn main() -> Int { return W(3); }";
+    const TokenVec toks2 = lex_ok(src2, "define call");
     auto parsed2 = curlee::parser::parse(toks2, defs);
     if (!std::holds_alternative<curlee::parser::Program>(parsed2))
         fail("parse_primary L4907 define followed by '(' must stay a call");
