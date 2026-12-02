@@ -103,7 +103,7 @@ void check_declarations()
     expect_contains(out, "static level: [Int; 4]", "static");
     expect_contains(out, "equiv f == main;", "equiv");
     expect_contains(out, "forall x: Int", "equiv forall");
-    expect_contains(out, "where (x greater_equal 0);", "equiv where");
+    expect_contains(out, "where (x >= 0);", "equiv where");
 }
 
 void check_contracts()
@@ -132,12 +132,12 @@ void check_contracts()
         "contracts");
     expect_contains(out, "extern fn ext(", "extern fn");
     expect_contains(out, "tok: @linear Int", "linear param");
-    expect_contains(out, "where (n greater_equal 0)", "param refinement");
+    expect_contains(out, "where (n >= 0)", "param refinement");
     expect_contains(out, "ghost let snap: Int = n;", "typed ghost");
     expect_contains(out, "ghost let bare = 0;", "untyped ghost");
-    expect_contains(out, "requires (n greater_equal 0);", "requires");
-    expect_contains(out, "ensures (result greater_equal 0);", "ensures");
-    expect_contains(out, "fuel ((20 star n) plus 20);", "fuel");
+    expect_contains(out, "requires (n >= 0);", "requires");
+    expect_contains(out, "ensures (result >= 0);", "ensures");
+    expect_contains(out, "fuel ((20 * n) + 20);", "fuel");
     expect_contains(out, "modifies g;", "modifies");
 }
 
@@ -217,7 +217,7 @@ void check_statements()
         "  }\n"
         "}\n",
         "statements");
-    expect_contains(out, "let x: Int where (x greater_equal 0) = 3;",
+    expect_contains(out, "let x: Int where (x >= 0) = 3;",
                     "let refinement");
     expect_contains(out, "ghost let snap = x;", "ghost let stmt");
     expect_contains(out, "arr[0] = 9;", "index assign");

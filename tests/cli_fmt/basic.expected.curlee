@@ -1,0 +1,2 @@
+fn add(x: Int, y: Int) -> Int [ requires (x >= 0); ensures (result >= x); ] { let z: Int = (x + y); return z; }
+fn main() -> Int { return add(1, 2); }

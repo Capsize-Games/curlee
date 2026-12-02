@@ -216,7 +216,7 @@ static void check_dumper_expr_forms_ptr()
     const auto prog = parse_ok(src, "checked-pointer builtins");
     const std::string dumped = curlee::parser::dump(prog);
     if (dumped.find("ptr_of(q)") == std::string::npos ||
-        dumped.find("ptr_read((p plus 1))") == std::string::npos ||
+        dumped.find("ptr_read((p + 1))") == std::string::npos ||
         dumped.find("ptr_addr(p)") == std::string::npos)
     {
         fail("dump missing the checked-pointer forms");
@@ -260,7 +260,7 @@ static void check_dumper_expr_forms_p2()
     }
     const auto loop = parse_ok(loop_src, "while loop with invariants");
     const std::string loop_dumped = curlee::parser::dump(loop);
-    if (loop_dumped.find("invariant (n greater_equal 0);") ==
+    if (loop_dumped.find("invariant (n >= 0);") ==
         std::string::npos ||
         loop_dumped.find("decreases n;") == std::string::npos)
     {
@@ -268,7 +268,7 @@ static void check_dumper_expr_forms_p2()
     }
     const auto half = parse_ok(half_src, "half loop contracts");
     const std::string half_dumped = curlee::parser::dump(half);
-    if (half_dumped.find("invariant (n greater_equal 0);") ==
+    if (half_dumped.find("invariant (n >= 0);") ==
             std::string::npos ||
         half_dumped.find("decreases n;") == std::string::npos)
     {

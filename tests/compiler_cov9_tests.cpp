@@ -207,14 +207,14 @@ static void check_dump_stmts()
         "}\n"
         "fn main() -> Int { return f(3); }\n",
         "stmt dump");
-    has(out, "where (n greater 0)", "stmt dump");
+    has(out, "where (n > 0)", "stmt dump");
     has(out, "ghost let g", "stmt dump");
     has(out, "requires", "stmt dump");
     has(out, "ensures", "stmt dump");
     has(out, "fuel", "stmt dump");
     has(out, "modifies", "stmt dump");
     has(out, "strict_overflow;", "stmt dump");
-    has(out, "where (r greater_equal 0)", "stmt dump");
+    has(out, "where (r >= 0)", "stmt dump");
     has(out, "ghost let gv", "stmt dump");
     has(out, ".x = ", "stmt dump");
     has(out, "unsafe", "stmt dump");

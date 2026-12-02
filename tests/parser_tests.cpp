@@ -89,10 +89,10 @@ static void check_equiv_decl_parses()
     {
         fail("expected a where guard");
     }
-    // Predicates dump with spelled-out operators (the same canonical
-    // form `requires`/`ensures` clauses use).
+    // Predicates dump with symbolic operators (the same canonical
+    // form `requires`/`ensures` clauses use, issue #383).
     const std::string dumped = curlee::parser::dump(prog);
-    if (dumped.find("equiv a == b forall x where (x greater_equal 0);") ==
+    if (dumped.find("equiv a == b forall x where (x >= 0);") ==
         std::string::npos)
     {
         fail("dump missing the equiv declaration");
@@ -340,10 +340,10 @@ static void check_pred_member_parses()
     {
         fail("expected result.x as a PredMember over a PredName");
     }
-    if (curlee::parser::dump(prog).find("(result.x equal_equal p.x)") ==
+    if (curlee::parser::dump(prog).find("(result.x == p.x)") ==
         std::string::npos)
     {
-        fail("dump missing (result.x equal_equal p.x)");
+        fail("dump missing (result.x == p.x)");
     }
 }
 
@@ -812,8 +812,8 @@ fn main(v: Option) -> Unit {
 
         const auto& prog = std::get<parser::Program>(parsed);
         const std::string dumped = parser::dump(prog);
-        if (dumped.find("x = (x plus 1);") == std::string::npos ||
-            dumped.find("x = (x star 2);") == std::string::npos)
+        if (dumped.find("x = (x + 1);") == std::string::npos ||
+            dumped.find("x = (x * 2);") == std::string::npos)
         {
             fail("dump missing expected assignment rendering");
         }
@@ -1177,7 +1177,7 @@ fn main() -> Unit {
 
         const auto& prog = std::get<parser::Program>(parsed);
         const std::string dumped = parser::dump(prog);
-        if (dumped.find("minus (1)") == std::string::npos)
+        if (dumped.find("- (1)") == std::string::npos)
         {
             fail("dump missing unary/group expression");
         }
@@ -1262,16 +1262,12 @@ fn g() -> Unit { return; }
         }
 
         const std::string dumped = parser::dump(std::get<parser::Program>(parsed));
-        if (dumped.find("or_or") == std::string::npos ||
-            dumped.find("and_and") == std::string::npos ||
-            dumped.find("equal_equal") == std::string::npos ||
-            dumped.find("bang_equal") == std::string::npos ||
-            dumped.find("less") == std::string::npos ||
-            dumped.find("less_equal") == std::string::npos ||
-            dumped.find("greater") == std::string::npos ||
-            dumped.find("greater_equal") == std::string::npos ||
-            dumped.find("plus") == std::string::npos || dumped.find("minus") == std::string::npos ||
-            dumped.find("star") == std::string::npos || dumped.find("slash") == std::string::npos)
+        if (dumped.find("((true || false) && true);") == std::string::npos ||
+            dumped.find("(1 == 2); (1 != 2);") == std::string::npos ||
+            dumped.find("(1 < 2); (1 <= 2); (1 > 2); (1 >= 2);") ==
+                std::string::npos ||
+            dumped.find("(1 + 2); (1 - 2); (1 * 2); (1 / 2);") ==
+                std::string::npos)
         {
             fail("dump missing expression operator(s)");
         }
@@ -1308,11 +1304,11 @@ fn g() -> Unit { return; }
         }
 
         const std::string dumped = parser::dump(std::get<parser::Program>(parsed));
-        if (dumped.find("true") == std::string::npos ||
-            dumped.find("equal_equal") == std::string::npos ||
-            dumped.find("bang_equal") == std::string::npos ||
-            dumped.find("greater") == std::string::npos ||
-            dumped.find("slash") == std::string::npos)
+        if (dumped.find("requires true;") == std::string::npos ||
+            dumped.find("(a == b)") == std::string::npos ||
+            dumped.find("(a != b)") == std::string::npos ||
+            dumped.find("(a > b)") == std::string::npos ||
+            dumped.find("(a / b)") == std::string::npos)
         {
             fail("dump missing predicate operator(s)");
         }
@@ -1528,13 +1524,12 @@ enum E { V; }
         {
             fail("dump missing requires/ensures");
         }
-        if (dumped.find("denominator") == std::string::npos ||
-            dumped.find("bang_equal") == std::string::npos || dumped.find("0") == std::string::npos)
+        if (dumped.find("(denominator != 0)") == std::string::npos)
         {
             fail("dump missing requires predicate");
         }
         if (dumped.find("result") == std::string::npos ||
-            dumped.find("star") == std::string::npos ||
+            dumped.find(" * denominator") == std::string::npos ||
             dumped.find("denominator") == std::string::npos)
         {
             fail("dump missing ensures predicate");
@@ -1569,23 +1564,23 @@ enum E { V; }
 
         const auto& prog = std::get<parser::Program>(parsed);
         const std::string dumped = parser::dump(prog);
-        if (dumped.find("and_and") == std::string::npos ||
-            dumped.find("or_or") == std::string::npos)
+        if (dumped.find("&&") == std::string::npos ||
+            dumped.find("||") == std::string::npos)
         {
             fail("dump missing &&/|| predicate operators");
         }
-        if (dumped.find("bang false") == std::string::npos)
+        if (dumped.find("! false") == std::string::npos)
         {
             fail("dump missing unary ! predicate");
         }
-        if (dumped.find("a plus 10") == std::string::npos ||
-            dumped.find("a minus b") == std::string::npos)
+        if (dumped.find("(a + 10)") == std::string::npos ||
+            dumped.find("(a - b)") == std::string::npos)
         {
             fail("dump missing +/- predicate expressions");
         }
-        if (dumped.find("less") == std::string::npos ||
-            dumped.find("less_equal") == std::string::npos ||
-            dumped.find("greater_equal") == std::string::npos)
+        if (dumped.find("(a < b)") == std::string::npos ||
+            dumped.find("(b <= (a + 10))") == std::string::npos ||
+            dumped.find(">= (a - b)") == std::string::npos)
         {
             fail("dump missing comparison predicate operators");
         }
@@ -2487,8 +2482,7 @@ fn main() -> Unit {
 
         const auto& prog = std::get<parser::Program>(parsed);
         const std::string dumped = parser::dump(prog);
-        const std::string bang = std::string(lexer::to_string(lexer::TokenKind::Bang));
-        if (dumped.find(bang) == std::string::npos)
+        if (dumped.find("! (1)") == std::string::npos)
         {
             fail("dump missing unary operator");
         }

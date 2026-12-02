@@ -3137,36 +3137,6 @@ std::string add_build_define(std::vector<curlee::parser::BuildDefine>& defines,
     return "";
 }
 
-int cmd_fmt(const std::string& path, bool check)
-{
-    std::string escaped = path;
-    std::string::size_type pos = 0;
-    while ((pos = escaped.find('"', pos)) != std::string::npos)
-    {
-        escaped.insert(pos, "\\");
-        pos += 2;
-    }
-
-    std::string cmd = "clang-format -style=file ";
-    if (check)
-    {
-        cmd += "--dry-run --Werror ";
-    }
-    else
-    {
-        cmd += "-i ";
-    }
-    cmd += "\"" + escaped + "\"";
-
-    const int rc = std::system(cmd.c_str());
-    if (rc != 0)
-    {
-        std::cerr << "error: clang-format failed\n";
-        return kExitError;
-    }
-    return kExitOk;
-}
-
 // `curlee build [--target freestanding-c] [--link] [-o out] <entry.curlee>`
 //
 // Runs the full check pipeline (including verification) and either emits
@@ -3696,6 +3666,10 @@ namespace
 // included below in cli.cpp).
 int run_build_command(const std::vector<std::string_view>& args,
                       cli_detail::DiagOutputFormat diag_format);
+// `curlee fmt` canonical formatting (defined in cli_fmt.ipp, included below
+// in cli.cpp).
+int cmd_fmt(const std::string& path, bool check,
+            cli_detail::DiagOutputFormat diag_format);
 } // namespace
 
 int run(int argc, char** argv)
@@ -3803,7 +3777,7 @@ int run(int argc, char** argv)
             return kExitUsage;
         }
 
-        return cmd_fmt(std::string(args[0]), check);
+        return cmd_fmt(std::string(args[0]), check, diag_format);
     }
 
     if (cmd == "bundle")
