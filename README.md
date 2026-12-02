@@ -8,7 +8,39 @@
 
 Curlee is a C++23 implementation of a verification-first programming language. It checks contracts with Z3 before `run` or `build` proceeds. **No proof, no run.** The current language and target limits are documented in the [supported fragment](docs/Stability-and-Supported-Fragment.md) and [verification scope](docs/Verification-Scope.md).
 
-Curlee completed its production-readiness sweep in v1.12.0: the exit-alpha gate items are closed and measured (see the [exit-alpha record](docs/Exit-Alpha-v1.12.0.md)), and the v1.12.0 tag drives the release pipeline. The language stays fragment-scoped by design: only the documented supported fragment is verified, and everything outside that fragment either fails with a diagnostic or is explicitly outside a proof.
+Curlee limits what it accepts on purpose. The verifier must prove every contract before `run` or `build` proceeds, and proof is only possible inside a bounded fragment — so instead of silently compiling what it cannot prove, Curlee rejects it with a diagnostic that names the exact limitation. What this buys you: every program that compiles has had its stated properties proven; array and arithmetic failures become explicit errors (proven bounds or runtime guards), never undefined behavior; and the boundary never moves silently — the table below is the contract. The v1.12.0 production-readiness sweep closed the exit-alpha gate; the measured results are in the [exit-alpha record](docs/Exit-Alpha-v1.12.0.md).
+
+### Language surface
+
+| | Construct | Notes |
+|---|---|---|
+| ✅ | Functions, assignment, conditionals, loops | VM and freestanding C |
+| ✅ | Imports, aliases, shared declarations | one merged program; duplicates and cycles rejected |
+| ✅ | Contracts: `requires`/`ensures`, refinements, bounded `forall`, frame clauses, loop invariants/variants, fuel bounds | checked by Z3 before anything runs |
+| ✅ | Integer and Boolean arithmetic, bitwise ops, comparisons | includes `strict_overflow` checking |
+| ✅ | Fixed-size integer arrays | reads/writes proven in bounds or runtime-guarded |
+| ✅ | Single-owner `Box<[T]>` | bounded 1 MiB / 64-slot arena descriptors |
+| ✅ | Slices `&[T]` / `&mut [T]`, `len()` | borrowed views of fixed arrays only |
+| ✅ | Scalar constants, array list literals | compile-time constants |
+| ✅ | `F32` / `F64` scalars | x86-64 emission; fixed-size float arrays in x86-64 C |
+| ✅ | `Result<T>` / `Option<T>` / `?`, string-keyed `Map<V>`, general `Vec<T>` | VM-only; capacity-bounded, runtime-checked |
+| ✅ | Typestates, `@linear` parameters | exactly-once consumption, checked at signatures |
+| ✅ | Physical memory, port I/O, `extern` functions | freestanding trust boundaries; need capabilities and `unsafe` |
+| ✅ | Hosted I/O and standard-library wrappers | VM; `stdlib/v1/std/` |
+| ✅ | Build-time `int64` `.npy` ingestion | loads into fixed-size module arrays |
+| ✅ | `curlee fmt`, full LSP server, installer, benchmarks | v1 tooling |
+| ❌ | Dynamically sized or unbounded arrays | use capacity-bounded `Vec<T>` instead |
+| ❌ | General pointer arithmetic |  |
+| ❌ | Heap and temporal (use-after-free) proofs | slices never confer ownership |
+| ❌ | Stored or nested `Box`, stored slices, slicing expressions |  |
+| ❌ | Unrestricted quantification | bounded `forall` only |
+| ❌ | Arbitrary nonlinear arithmetic |  |
+| ❌ | i386 float emission and linked float kernels |  |
+| ❌ | Windows or macOS hosts | Linux-only |
+| ❌ | Hosted-only features in freestanding C | `Vec`/`Map`/`Option` runtime, hosted I/O |
+| ❌ | General generics | explicit kind-suffixed builtins instead; see [Structured data](docs/Structured-Data-(Future).md) |
+
+The table is the boundary. Full rules, evidence links and target restrictions live in the [supported fragment](docs/Stability-and-Supported-Fragment.md) and [verification scope](docs/Verification-Scope.md).
 
 ## Provenance
 
@@ -20,7 +52,7 @@ The Curlee syntax was designed by a human. The implementation was written by aut
 - Language and verification researchers who want a bounded, fail-closed fragment — bounded `forall`, fixed-size arrays, loop invariants and variants, and static fuel bounds — rather than unrestricted quantification, general heap reasoning, or arbitrary nonlinear arithmetic.
 - Downstream integrators evaluating Curlee on a named, reproducible workload. The first documented case is the JOE OS kernel/driver port; see the [adoption roadmap](docs/adoption-roadmap.md) for what the in-repository evidence does and does not establish.
 
-If you need dynamically sized arrays, general pointer arithmetic, heap/temporal proofs, hosted string contracts, or a supported Windows or macOS host today, Curlee does not provide them. Those limits are stated in the [supported fragment](docs/Stability-and-Supported-Fragment.md) and [verification scope](docs/Verification-Scope.md), not worked around.
+If the table above covers what you need, the [Getting Started](docs/Getting-Started.md) guide gets you running in minutes.
 
 ## 5-minute quickstart
 
