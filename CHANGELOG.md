@@ -12,6 +12,14 @@ using the tag messages and commit history in this repository. Earlier tags
 (`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
 "no changes".
 
+## [1.12.2] - 2026-12-02
+
+Patch release: completes the v1.12.1 release packaging fix. v1.12.1
+repaired the tarball layout but the publish step still found no
+dist-root license files to upload as standalone assets, so no
+artifacts were published. Both locations are now staged. No language
+or toolchain behavior changes since v1.12.0.
+
 ## [1.12.1] - 2026-12-02
 
 Patch release: fixes the v1.12.0 release packaging (the tarball step
