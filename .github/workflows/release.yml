@@ -165,6 +165,10 @@ jobs:
           # install verifier, so an incomplete tree fails here loudly.
           cmake --install build/linux-release --prefix "dist/${staged}"
           cp -v LICENSE NOTICE THIRD_PARTY_NOTICES.md "dist/${staged}/"
+          # The publish step below uploads these as standalone release
+          # assets, and the tarball command lists only staged content, so
+          # the license files must exist at the dist root as well.
+          cp -v LICENSE NOTICE THIRD_PARTY_NOTICES.md dist/
           cp -v "dist/${staged}/bin/curlee" dist/curlee
           chmod +x dist/curlee
 
