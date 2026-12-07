@@ -41,7 +41,11 @@ integration-tested. Each imported module is verified bottom-up after its own
 dependencies and before any importer; cycles still error, and the order is
 deterministic.
 
-An importer may additionally declare the contract it relies on:
+## Explicit interface seams
+
+An importer may also declare the contract it relies on through an `interface`
+declaration, stating the trusted contracts of an imported module's functions
+without providing their bodies:
 
 ```curlee
 import std.vec as vec;
@@ -52,22 +56,8 @@ interface std.vec {
 }
 ```
 
-## Explicit interface seams
-
-An `interface` declaration states the trusted contracts of a module's
-functions without providing their bodies, so a module can be checked
-against the seam independently of the provider:
-
-```curlee
-interface vec.vec {
-  fn get_int(v: Int, i: Int) -> Int
-    [ requires i >= 0; ];
-}
-```
-
-
-The interface path names a module imported by the same program — full path
-or import alias, like a qualified call.
+The interface path names a module imported by the same program (either the
+full path or an import alias, like a qualified call).
 Entries are body-less signatures with `requires`/`ensures` (and parameter
 refinements); ghost snapshots, `fuel`, `modifies`, and `strict_overflow`
 belong to the implementation and are rejected in entries. The verifier proves

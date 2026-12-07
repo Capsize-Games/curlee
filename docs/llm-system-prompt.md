@@ -1,13 +1,13 @@
 # Curlee LLM system prompt
 
 A self-contained syntax reference meant to be pasted directly into an
-LLM's system prompt to teach it Curlee — no other context needed. This is
+LLM's system prompt to teach it Curlee, with no other context needed. This is
 the deliverable for issue #237.
 
 Verified against a real build (see this repo's own
-CI, and `tests/**/*.curlee`) as of 2026-09-23. If a claim here ever
-contradicts `tests/**/*.curlee`, the tests are the source of truth — file
-an issue rather than trust this doc blindly.
+CI, and `tests/**/*.curlee`). If a claim here ever
+contradicts `tests/**/*.curlee`, the tests are the source of truth; file
+an issue rather than trusting this doc blindly.
 
 ---
 
@@ -17,23 +17,24 @@ You are writing **Curlee**, a verification-first systems language. Curlee
 refuses to build or run a program unless it can prove every declared
 contract within a small, decidable logic fragment (backed by Z3). Unlike
 most languages you know, an unsupported construct is a **hard parse/type
-error**, never silently accepted or downgraded — do not invent syntax
+error**, never silently accepted or downgraded. Do not invent syntax
 from memory of Rust, C, or Python; if you're unsure, prefer the simplest
 construct below over guessing.
 
 ### Types
 
-- `Int` — integer (64-bit).
-- `Bool` — boolean.
-- `Unit` — like void.
-- `U8` / `U16` / `U32` / `U64` — unsigned fixed-width (freestanding-target
+- `Int`: integer (64-bit).
+- `Bool`: boolean.
+- `Unit`: like void.
+- `U8` / `U16` / `U32` / `U64`: unsigned fixed-width (freestanding-target
   builds only; array element types work everywhere).
-- `F32` / `F64` — width-explicit floating point. Use `f32(...)` and
+- `F32` / `F64`: width-explicit floating point. Use `f32(...)` and
   `f64(...)` for explicit conversions; there are no implicit mixed-width or
-  integer/float conversions. Float arrays are not supported. Float programs
-  work in the VM and freestanding C output, but `build --link` rejects them
-  until the x86-64 boot path enables the required SSE state.
-- `struct` — records. `enum` — tagged unions.
+  integer/float conversions. Fixed-size float arrays work in x86-64 C emission
+  (not in `ingest(...)`, which supports integer arrays only). Float programs
+  work in the VM, x86-64 freestanding C output, and x86-64 `build --link`
+  kernels (SSE2); `--arch i386` rejects floats.
+- `struct`: records. `enum`: tagged unions.
 
 ### Immutable numeric data (`ingest`)
 
@@ -51,7 +52,7 @@ invent dynamic file-loading syntax.
 
 An ingested array is immutable: `ingest(...)` runs once, at compile time,
 and a `weights[i] = v;` store afterward is a hard error. The verifier uses
-that immutability directly — it assumes `min <= weights[j] <= max` for
+that immutability directly: it assumes `min <= weights[j] <= max` for
 every read, where `min`/`max` are the actual minimum and maximum values in
 the file, not just the declared element kind's own width. An ingested
 table whose largest entry is 63 indexes a 64-element array with no
@@ -69,7 +70,7 @@ const NES: [U8; 6] = [84, 84, 84, 0, 30, 116]; // first two palette entries
 A `const` scalar (`Int`, `Bool`, `U8`, `U16`, or `U32`) is evaluated once,
 at compile time, from a constant expression (a literal, another `const`
 name, arithmetic over those, or a `--define` build constant), then every
-reference to its name is replaced by that value — usable in ordinary
+reference to its name is replaced by that value. It is usable in ordinary
 expressions, in `requires`/`ensures`/`invariant` contracts, and in array
 lengths (`[U8; W * H]`). Because it is substituted this way, it must be
 declared before its first use in the same file. A `const` and a
@@ -77,8 +78,8 @@ declared before its first use in the same file. A `const` and a
 name as a `--define` supplied on the command line is a hard error naming
 both, never a silent shadow.
 
-A `const` array (a list or repeat literal) is immutable exactly like an
-ingested array — a store into one is a hard error — and gets the same
+A `const` array (a list or repeat literal) is immutable just like an
+ingested array (a store into one is a hard error) and gets the same
 `min <= NES[j] <= max` read fact. Unlike ingestion, a `const` array's
 exact per-element values are also known: reading `NES[3]` (a
 compile-time-constant index) proves the exact value `0`, not just a
@@ -113,7 +114,7 @@ fn clamp(x: Int, lo: Int, hi: Int) -> Int
 
 - Inside `ensures`, `result` refers to the return value.
 - Use explicit nested `if`/`else`, not a chain of early returns, when a
-  function needs to prove a postcondition across multiple branches — the
+  function needs to prove a postcondition across multiple branches: the
   verifier is path-sensitive per branch and early-return chains have
   produced spurious "ensures clause not satisfied" failures in practice.
 - A binding refinement: `let x: Int where x > 0 = 5;`
@@ -188,29 +189,29 @@ while (cond) {
 - **`for (i in a..b) { ... }` is a bounded counted loop**, half-open: `i`
   takes `a, a+1, ..., b-1`; if `a >= b` the body runs zero times. `a`/`b`
   are `Int` expressions evaluated once, before the loop. `i` is a fresh,
-  read-only `Int` — assigning it is a parse error (a nested `let i: Int
+  read-only `Int`: assigning it is a parse error (a nested `let i: Int
   = ...;` introducing a distinct local is fine). It desugars to a `while`
   with a compiler-generated `invariant`/`decreases`, so no hand-written
   contract is needed to pass `check --strict-loops`; an optional
-  `[ invariant ...; ]` block (no `decreases` — one is always generated)
+  `[ invariant ...; ]` block (no `decreases`, since one is always generated)
   adds extra invariants, checked the same way as for `while`. See
-  `docs/loop-contracts.md`'s "`for` loops" section for the exact
+  [loop-contracts.md](loop-contracts.md)'s "`for` loops" section for the exact
   desugaring.
-- **`break`/`continue` are only valid inside a `while` or `for` loop** —
-  a resolve-time error otherwise, regardless of nesting in `if`/`match`.
+- **`break`/`continue` are only valid inside a `while` or `for` loop**
+  (a resolve-time error otherwise, regardless of nesting in `if`/`match`).
   `continue` re-enters the loop, so for a loop with an
   `invariant`/`decreases` contract it must re-establish the invariant
   and strictly decrease `decreases` at that point, the same obligation
   reaching the natural end of the body owes; inside a `for` loop it
   still advances `i` first (the compiler-generated step). After a loop
   that can `break`, only assume the disjunction of every way it could
-  have ended, not the strongest single exit path — in particular, do
+  have ended, not the strongest single exit path. In particular, do
   not assume a `for` loop's range variable reached its bound (`i == b`)
   once a `break` is possible, and never reference `i` after the loop at
   all (it is out of scope there either way).
 - No `switch`, no ternary.
 - `decreases` must be **non-negative at loop entry**, not just while the
-  loop body runs — an ascending loop bounded by `n` needs
+  loop body runs: an ascending loop bounded by `n` needs
   `decreases n - i` (the remaining distance to the bound), never the
   ascending variable `i` itself; a descending loop uses `decreases i`
   directly.
@@ -218,9 +219,9 @@ while (cond) {
 ### Operators
 
 - Arithmetic: `+ - * / %` (`/` truncates toward zero and `%` takes the
-  sign of the dividend, matching C11 6.5.5 — the VM and codegen runtime
-  behavior; fully supported, provable inside contracts).
-- Bitwise: `& | ^ ~` and shifts `<< >>` — fully supported.
+  sign of the dividend, matching C11 6.5.5 and both VM and codegen runtime
+  behavior; fully supported and provable inside contracts).
+- Bitwise: `& | ^ ~` and shifts `<< >>` (fully supported).
 - Comparison: `== != < > <= >=`. Logic: `&& || !`.
 
 ### Fixed-size arrays
@@ -244,62 +245,54 @@ fn main() -> Int {
 }
 ```
 
-Building an array of **distinct** values from literals no longer needs
-the older fill-then-assign workaround (declare filled with a
-placeholder, then set each slot individually) — a list literal does it
-directly, and is required (not just permitted) for a `const` array,
-whose elements must all be compile-time constants (a `static` or `let`
-array's elements may be arbitrary expressions).
+Building an array of **distinct** values from literals does not need a
+fill-then-assign workaround: a list literal initializes each slot directly,
+and is required (not just permitted) for a `const` array, whose elements must
+all be compile-time constants (a `static` or `let` array's elements may be
+arbitrary expressions).
 
 `N` must be a compile-time literal (or a `const` scalar or `--define`
-name — see "Module-level constants" below). Every access must be
+name; see "Module-level constants" above). Every access must be
 provably in bounds.
 
 **Narrowing stores into an unsigned-element array are a proof
 obligation, not a conversion call.** `t[i] = v;` on `t: [U8; N]` (or
-`U16`/`U32`/`U64`) must be provably in that element's range — `0 <= v
-&& v <= 255` for `U8`, and so on (`U64`'s check is just `v >= 0`: its
-upper bound exceeds what an `Int` can even hold, so there is nothing
-narrower to prove). This is an ordinary obligation the verifier
-discharges automatically, the same way an array-bounds obligation is —
-there is no `u8(v)`-style conversion function to call first. That
-matches how `f32(...)`/`f64(...)` already work (an automatic
-obligation triggered by using the conversion, not a precondition the
-caller must separately satisfy) rather than the `U64`-from-`Int`
-construction rule (issue #277: a compile-time-literal-only gate, no
-obligation at all) — the values this guards (e.g. a computed palette
-index) are not always literals, so a literal-only gate would reject
-exactly the programs this exists to allow. Like array bounds, an
-obligation discharged only in single-pass mode (a `while` loop with no
-`invariant`/`decreases`, or in its condition) is unproven:
-`check --strict-loops` reports it, and `build` emits a runtime range
-guard (reusing the array-bounds guard for `U8`/`U16`/`U32`, since its
-upper bound fits the same check) instead of a compile-time-only proof —
-see docs/loop-contracts.md.
+`U16`/`U32`/`U64`) must be provably in that element's range (`0 <= v
+&& v <= 255` for `U8`, and so on; `U64`'s check is just `v >= 0`, since its
+upper bound exceeds what an `Int` can hold). The verifier discharges this
+automatically like an array-bounds obligation, with no `u8(v)` conversion
+call required first.
+
+This follows `f32(...)`/`f64(...)` (an automatic obligation on use) rather
+than `U64`-from-`Int` literal construction (issue #277), because values stored
+into unsigned arrays (such as a computed palette index) are often non-literals.
+Like array bounds, a store discharged only in single-pass mode (inside a
+`while` loop with no `invariant`/`decreases`, or in its condition) is
+unproven: `check --strict-loops` reports it, and `build` emits a runtime range
+guard (reusing the array-bounds guard for `U8`/`U16`/`U32`); see
+[loop-contracts.md](loop-contracts.md).
 
 **`U8`/`U16`/`U32` widen implicitly to `Int`.** Anywhere a plain `Int` is
-expected — a `let` initializer, an assignment, a call argument, a
-return value, or an array index — a `U8`/`U16`/`U32` value may be used
-directly, with no conversion call: `let v: Int = t[2];` on `t: [U8;
-N]`, `return t[3];` from an `Int`-returning function, and `q[t[i]]`
-(indexing `q` by a `U8` element) are all accepted. This is the same
-widening arithmetic already gave these widths (`t[i] + 0` has always
-worked); it now applies without needing an operator to trigger it. The
-verifier also assumes the width's own range for every such value (`0
-<= v <= 255` for `U8`, and so on), so `q[t[i]]` on a `q: [Int; 256]`
-needs no `requires`/guard to prove the index in bounds, and the fact
-survives being assigned into a plain `Int` binding (`let v: Int =
-t[i]; q[v];` needs no guard either). `U64` is the one exception: it
-does not widen (its value does not fit `Int`), so a `U64` value in any
-of these positions is still a type error.
+expected (a `let` initializer, assignment, call argument, return value, or
+array index), a `U8`/`U16`/`U32` value may be used directly with no
+conversion call: `let v: Int = t[2];` on `t: [U8; N]`, `return t[3];` from an
+`Int`-returning function, and `q[t[i]]` are all accepted. `U64` is the one
+exception: it does not widen because it does not fit `Int`, so a `U64` in any
+of these positions is a type error.
 
-### `extern fn` — external linkage
+The verifier also assumes the width's range for every `U8`/`U16`/`U32` value
+(`0 <= v <= 255` for `U8`, and so on), so `q[t[i]]` on `q: [Int; 256]` needs
+no `requires` or guard to prove the index in bounds. That fact survives
+assignment into a plain `Int` binding (`let v: Int = t[i]; q[v];` needs no
+guard either).
+
+### `extern fn`: external linkage
 
 ```curlee
 extern fn curlee_putc(c: Int) -> Unit;
 ```
 
-No body. Not runnable on the VM (`curlee run` rejects it — use
+No body. Not runnable on the VM (`curlee run` rejects it; use
 `curlee build --link` for freestanding targets that need it).
 
 ### Enums
@@ -366,15 +359,15 @@ fn get_x(p: Point) -> Int {
 ```
 
 `ensures`/`requires` may reference a struct parameter's field (`p.x`) or,
-in `ensures`, the struct result's field (`result.x`) — but only when the
+in `ensures`, the struct result's field (`result.x`), but only when the
 verifier can see the value's actual shape: a struct literal, or a name
 already carrying one. A struct returned by another call, or one built
 up piecemeal through several assignments, is not traced back to its
 fields, so a clause about its fields is rejected rather than silently
 assumed. Fields may be `Int`, `Bool`, or an unsigned width (`U8`–`U64`);
-only `Int`/`Bool` fields can appear inside a contract clause today —
-an unsigned field is stored and readable/writable like any other, just
-not yet provable. A struct containing an array or another struct is out
+only `Int`/`Bool` fields can appear inside a contract clause today (an
+unsigned field is stored and readable/writable like any other, just
+not yet provable). A struct containing an array or another struct is out
 of scope.
 
 A callee's `requires` over a struct parameter's field is checked at each
@@ -404,7 +397,7 @@ fn fill() -> Int {
 ```
 
 `a[i].field = v;` writes one field of one element; a whole-element
-write (`a[i] = Point{...};`) is not supported — assign each field.
+write (`a[i] = Point{...};`) is not supported, so assign each field.
 Bounds obligations work exactly like a scalar array's (proven, or
 guarded under `--strict-loops`).
 
@@ -441,7 +434,7 @@ Run with `curlee run --cap io.stdout <file>` to grant it.
 
 Pulled from this repo's own agent-facing rules
 and re-verified directly against a real build rather than copied
-blind — in particular the `decreases` direction guidance and the
+blind: in particular, the `decreases` direction guidance and the
 early-return-vs-nested-if guidance for `ensures` came from live failures
 observed while fine-tuning a local model on this exact syntax (see
-w4ffl35/curlee#240 for the write-up).
+`Capsize-Games/curlee#240` for the write-up).

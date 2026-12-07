@@ -6,7 +6,7 @@ center in every change.
 
 ## Project values
 
-- **No proof, no run.** Unsupported constructs must produce clear errors — never
+- **No proof, no run.** Unsupported constructs must produce clear errors, never
   silent guessing.
 - **Small, test-driven changes.** Prefer golden tests for diagnostics and
   verification failures.
@@ -39,22 +39,22 @@ working.
 
 Other useful scripts:
 
-- `bash scripts/coverage.sh` — coverage report (100% lines, functions and
+- `bash scripts/coverage.sh`: coverage report (100% lines, functions and
   branches of the counted set required: production sources under `src/` and
-  `include/` after gcovr exclusions — `GCOVR_EXCL_*` markers plus
-  throw/unreachable-branch exclusions. This is not 100% of all production
-  lines or branches; see below).
-- `bash scripts/tidy.sh` — clang-tidy over the build's compile_commands.json.
-- `bash scripts/format.sh` — clang-format over tracked sources.
-- `bash scripts/rc_validation.sh` — release-candidate soak campaign.
-- `bash scripts/quality_audit.py --format json --out build/report.json` — quality gate.
+  `include/` after gcovr exclusions, namely `GCOVR_EXCL_*` markers plus
+  throw/unreachable-branch exclusions; this is not 100% of all production
+  lines or branches, see below).
+- `bash scripts/tidy.sh`: clang-tidy over the build's `compile_commands.json`.
+- `bash scripts/format.sh`: clang-format over tracked sources.
+- `bash scripts/rc_validation.sh`: release-candidate soak campaign.
+- `python3 scripts/quality_audit.py --format json --out build/report.json`: quality gate.
 
 ## Code style
 
 - C++23, `-Wall -Wextra -Wpedantic`, `.clang-format` + `.clang-tidy` enforced.
 - Prefer `std::expected`/`std::optional` over exceptions for control flow in
   the front end (see `include/curlee/base/expected.h`).
-- Keep functions small (quality gate: max 80 LOC / complexity 15).
+- Keep functions small (quality gate: max 60 LOC / complexity 15).
 - No `using namespace std;`.
 
 ### Asserts in production code
@@ -91,8 +91,8 @@ replace that boundary with a release-enabled check and add a regression test.
   code pass. `scripts/install-hooks.sh` runs the checks before each commit.
   See `docs/quality-checks.md`.
 - Keep the coverage gate green (CI enforces 100% over the counted set:
-  production sources under `src/` and `include/` after gcovr exclusions —
-  all `GCOVR_EXCL_*` markers plus throw/unreachable-branch exclusions).
+  production sources under `src/` and `include/` after gcovr exclusions,
+  namely all `GCOVR_EXCL_*` markers plus throw/unreachable-branch exclusions).
   Avoid `GCOVR_EXCL_LINE` markers where a real test is possible.
   The marker total is ratcheted (`exclusion_total` in
   `scripts/quality/coverage_baseline.json`) and must not grow;
@@ -102,12 +102,12 @@ replace that boundary with a release-enabled check and add a regression test.
 
 ## Commit and PR process
 
-- PRs against `develop` are the default for collaborative work.
+- PRs against `master` are the default for collaborative work.
 - The owner's explicit delivery order (commit, push, tag, release, direct
   integration) is authorization for those writes; do not gate an
   owner-ordered delivery on a PR or a review the owner told you to skip.
   Where GitHub branch protections enforce checks or reviews, those still
-  apply — report the blocker instead of bypassing it.
+  apply: report the blocker instead of bypassing it.
 - Conventional-style commit subjects (`feat:`, `fix:`, `tests:`, `docs:`, ...)
   match the existing history.
 - CI must pass: debug+release build/test, coverage gate, quality audit,

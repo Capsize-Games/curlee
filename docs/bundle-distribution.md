@@ -19,10 +19,9 @@ The v1 distribution story is a local filesystem registry:
 No public registry, remote transport, publisher identity, signing service,
 or update channel is established. Those distribution decisions remain open.
 
-The current recommendation is to defer public bundle distribution. The
-repository is private and proprietary, and no verified distribution service or
-operational owner is documented. Keep bundle exchange local while those
-decisions are unresolved.
+Public bundle distribution remains deferred because no verified distribution
+service, signing infrastructure, or operational owner is documented. Keep
+bundle exchange local while those decisions are unresolved.
 
 Before enabling distribution beyond the local registry, record decisions for:
 

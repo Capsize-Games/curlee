@@ -22,23 +22,27 @@ value in `ensures`. A `Unit` function returns with `return;`. An `equiv
 lhs == rhs forall xs where guard;` declaration proves two functions
 equivalent on every shared input; see the contract language reference.
 
-Local bindings use `let name: Type = expression;`. Existing bindings can be
+Local bindings use `let name: Type = expression;`, and existing bindings can be
 assigned with `name = expression;`. Module bindings use `static` for mutable
-storage and `const` for compile-time constants. Fixed-size arrays use
-`[T; N]`, repeat initializers `[value; N]` or element lists, and `array[index]`
-for access. Module ingestion uses `ingest("path.npy")` in an array initializer.
-A function parameter may instead borrow an array as a slice, `a: &[T]`,
-or a mutable slice, `a: &mut [T]`: any fixed `[T; N]` argument coerces to
-it with a matching mutability (`&mut` arguments for `&mut [T]` parameters),
-the runtime length travels with the pointer, and `len(a)` yields that
-length as an `Int` in bodies and contracts. Slices are parameter-only:
-slice locals/statics/fields and slicing expressions (`a[lo..hi]`) are
-rejected. Element reads `a[i]` — and, for `&mut [T]`, writes `a[i] = v;` —
-are proved against `0 <= i < len(a)`, and the existing reference-parameter
-alias rules apply (no two live `&mut` views of one array in one call).
-Explicit imported-module contracts use `interface path.to.mod { ... }`
-after the imports, with body-less `fn` entries carrying `requires` and
-`ensures` (see [Modules and imports](modules.md)).
+storage and `const` for compile-time constants.
+
+Fixed-size arrays use `[T; N]`, repeat initializers `[value; N]` or element
+lists, and `array[index]` for access. Module ingestion uses `ingest("path.npy")`
+in an array initializer.
+
+A function parameter may borrow an array as a slice (`a: &[T]`) or a mutable
+slice (`a: &mut [T]`): any fixed `[T; N]` argument coerces to it with matching
+mutability (`&mut` arguments for `&mut [T]` parameters), the runtime length
+travels with the pointer, and `len(a)` yields that length as an `Int` in bodies
+and contracts. Slices are parameter-only: slice locals, statics, fields, and
+slicing expressions (`a[lo..hi]`) are rejected. Element reads `a[i]` (and, for
+`&mut [T]`, writes `a[i] = v;`) are proved against `0 <= i < len(a)`, and the
+existing reference-parameter alias rules apply (no two live `&mut` views of one
+array in one call).
+
+Explicit imported-module contracts use `interface path.to.mod { ... }` after
+the imports, with body-less `fn` entries carrying `requires` and `ensures`
+(see [Modules and imports](modules.md)).
 
 A single-owner heap array is `Box<[T]>` for scalar `T` in
 `Int`/`U8`/`U16`/`U32`/`U64` (issue #351). `box_new::<T>(length, initial)`
@@ -79,23 +83,15 @@ state while taking a stateful parameter declares a transition: calling
 `close(f: File<Open>) -> File<Closed>` moves the argument into `Closed`.
 Use-in-wrong-state and use-after-transition are type errors caught before
 verification. Contracts can name the tracked state with `state(f)`, as in
-`requires state(f) == Open;`. A `@linear` parameter must be consumed exactly
-once in the body; double use and non-consumption are type errors. States are
-compile-time only: the freestanding backend erases them to opaque handles,
-and branch bodies do not export transitions (straight-line chains are
-precise; transitions inside `if`/`while` bodies stay local to the branch).
+`requires state(f) == Open;`.
 
-State-tracked types use `state File { Open, Closed }`; `File<Open>` and
-`File<Closed>` are distinct types, and calling a function that takes
-`File<Open>` moves the argument to the return type's state (for example
-`close(f: File<Open>) -> File<Closed>`). Contracts can name the current
-state with `state(f)`. Exactly-once values use `@linear` parameters
-(`fn consume(tok: @linear Token)`). Relational equivalence uses
-`equiv new_sum == old_sum forall v: Int where v >= 0;` (straight-line
-bodies only). Explicit cross-module seams use
-`interface vec.vec { fn get_int(v: Int, i: Int) -> Int [ requires ...; ]; }`.
-`state`, `equiv`, and `interface` are reserved words; state-tracked values
-verify under `curlee check` but have no runtime representation in the MVP.
+A `@linear` parameter (`fn consume(tok: @linear Token)`) must be consumed
+exactly once in the body; double use and non-consumption are type errors.
+States are compile-time only: the freestanding C backend erases them to opaque
+handle structs, they have no VM runtime representation, and branch bodies do
+not export transitions (straight-line chains are precise; transitions inside
+`if`/`while` bodies stay local to the branch). `state`, `equiv`, and
+`interface` are reserved words.
 
 The maintained references cover the detailed rules:
 

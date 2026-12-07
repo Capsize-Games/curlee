@@ -94,10 +94,11 @@ sizes = "tools/size_debt.txt"
 ```
 
 In this repository the `exclude` entries are `tests/fixtures`, `tests/codegen`,
-`tests/fuzz_regressions`, `tests/contracts` and `tests/correct_samples`. They
-hold inputs for the compiler tests, including programs that do not parse,
-`requires true` contracts that the tests read as written, and generated
-samples; the other `tests/` directories, `stdlib/` and `examples/` are checked.
+`tests/fuzz_regressions`, `tests/contracts`, `tests/correct_samples`, and
+`tests/external_proofs`. They hold inputs for the compiler tests, including
+programs that do not parse, `requires true` contracts that the tests read as
+written, generated samples, and external-proof fixtures; the other `tests/`
+directories, `stdlib/`, and `examples/` are checked.
 
 ## Commit hooks
 

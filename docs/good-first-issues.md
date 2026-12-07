@@ -1,7 +1,7 @@
 # Good first issues
 
 Starter tasks for new contributors. Every task below is a bounded slice
-of a real, still-open tracked item — no task here is invented. Sources:
+of a real, still-open tracked item; no task here is invented. Sources:
 the tracked backlog (imported from the GitHub tracker) and commit `49ae560` (v1.7.0), which records #292, #334,
 #327, #320 and #294 as left open for follow-up, plus the FIN-02 card for
 #249. When a slice lands, link this page from the issue and follow the
@@ -41,12 +41,12 @@ needs its tests in the same pull request.
 - **Source:** tracked backlog #292 ("measure before optimizing");
   explicitly left open in `49ae560`.
 - **Reproducer:** `include/curlee/codegen/codegen.h` documents that
-  `main` is emitted as `int64_t curlee_main(void)` — Curlee `Int` always
+  `main` is emitted as `int64_t curlee_main(void)`: Curlee `Int` always
   lowers to `int64_t`, including for the i386 freestanding target named
   in [platform-support.md](platform-support.md). Generate C for a small
   integer-heavy sample (for example `tests/run/addition.curlee`) for
   both x86-64 and i386 targets and compare the emitted code.
-- **Scope:** Measurement only — no codegen change. Produce the size /
+- **Scope:** Measurement only (no codegen change). Produce the size /
   instruction-count comparison and record it in the issue (or a short
   note under `docs/` if the maintainer asks). If the cost is negligible,
   recording that with numbers closes the investigation half of #292.
@@ -62,12 +62,12 @@ needs its tests in the same pull request.
 - **Source:** tracked backlog #327 ("[quality-refactor] Clean up worst
   quality+coverage files"); v1.7.1 did the same job for the checker
   string family (#327, commit `a5b2c37`, extracting
-  `checker_pred_text.h` with a new internal test group) — this is the
+  `checker_pred_text.h` with a new internal test group); this is the
   same pattern at smaller scale.
 - **Reproducer:** `python3 scripts/quality_audit.py --format json
   --out /tmp/qa.json` reports function-length / complexity violations in
-  `src/vm/chunk_codec.cpp` (494 lines), below the project's 80-LOC /
-  complexity-15 limits in CONTRIBUTING.md.
+  `src/vm/chunk_codec.cpp`, above the project's 60-LOC / complexity-15
+  limits in `CONTRIBUTING.md`.
 - **Scope:** Extract one self-contained helper family from
   `src/vm/chunk_codec.cpp` into an existing or new internal header,
   following the `checker_pred_text.h` extraction pattern. No behavior
@@ -115,7 +115,7 @@ needs its tests in the same pull request.
 - **Scope:** One README section. Report each claim as
   confirmed / corrected / removed with its source page; do not rewrite
   tone or sections outside the chosen one. Note: README edits are
-  coordinated with the launch work — confirm the section with the
+  coordinated with the launch work: confirm the section with the
   maintainer before starting so this does not collide with it.
 - **Acceptance check:** Every claim in the audited section cites an
   in-repo page or test that backs it; corrected claims match the cited

@@ -41,9 +41,10 @@ Generated files, third-party code, and build outputs are out of scope.
 
 These are quality thresholds, not absolute language limits.
 
-- **Max line length**: 100 characters (soft), 120 (hard)
-- **Max file length**: 600 non-empty, non-comment lines
-- **Max function length**: 80 non-empty lines
+- **Max line length**: 79 characters (soft, matches `.clang-format`), 120 (hard, blocking error)
+- **Max file length**: 500 non-empty, non-comment lines
+- **Max function length**: 60 non-empty lines
+- **Max class length**: 400 non-empty lines
 - **Max approximate cyclomatic complexity**: 15 per function
 - **Max duplicated normalized lines per file-pair**: 40 (heuristic)
 
@@ -75,7 +76,7 @@ Good:
 - Avoid unnecessary dynamic allocation and hidden global state.
 - Keep includes minimal and stable (`<...>` vs `"..."` hygiene).
 
-See also: repository guide `C++23 Best Practices for LLM Agents.md`.
+See also: [C++23 best practices](cpp23-best-practices.md) and [C++ maintainability](cpp-maintainability.md).
 
 ---
 

@@ -8,29 +8,29 @@ Curlee’s execution model is:
 The maintained [supported fragment](Stability-and-Supported-Fragment.md) and
 [verification scope](Verification-Scope.md) describe current restrictions.
 
-### Freestanding target (`curlee build`)
+## Freestanding target (`curlee build`)
 
 For the freestanding surface (`Phys<T>`, `extern fn`, see [Language Syntax](Language-Syntax.md)), execution is
 **not** through the VM. The freestanding execution path is:
 
-- `curlee build <entry.curlee>` — verify, then emit freestanding C (default `out.c`).
-- `curlee build --target freestanding-c <entry.curlee>` — the default target; the flag
-  exists for explicitness and forward-compat.
-- `curlee build --link -o kernel.elf <entry.curlee>` — emit C, compile it with
+- `curlee build <entry.curlee>`: verify, then emit freestanding C (default `out.c`).
+- `curlee build --target freestanding-c <entry.curlee>`: the default target; the flag
+  exists for explicitness and forward compatibility.
+- `curlee build --link -o kernel.elf <entry.curlee>`: emit C, compile it with
   `gcc -O2 -fno-strict-aliasing -ffreestanding -fno-builtin -nostdlib -c` (issue #291),
   assemble `runtime/crt0.S`, and link with
   `runtime/linker.ld` into a bootable x86-64 kernel ELF. `--arch i386` selects the separate 32-bit runtime.
   `--opt-level <0|1|2|3|s|z>` (or `-O<level>`) overrides the default `-O2`.
 - `-o -` writes the C to stdout (not valid with `--link`).
 
-### Hosted target (`curlee build --target hosted-c|hosted-exe`)
+## Hosted target (`curlee build --target hosted-c|hosted-exe`)
 
 Hosted programs (no `Phys<T>`, no `extern fn`, no port I/O) compile to a
-normal Linux executable through the host C toolchain — no `curlee` binary
-needed at run time, only libc:
+normal Linux executable through the host C toolchain, requiring only libc at
+run time and no `curlee` binary:
 
-- `curlee build --target hosted-c [-o out] <entry.curlee>` — verify, then emit hosted C.
-- `curlee build --target hosted-exe --link -o <exe> <entry.curlee>` — emit hosted C,
+- `curlee build --target hosted-c [-o out] <entry.curlee>`: verify, then emit hosted C.
+- `curlee build --target hosted-exe --link -o <exe> <entry.curlee>`: emit hosted C,
   compile it with a plain `cc -O2 -std=c11` (no `-ffreestanding`, no `-nostdlib`,
   no boot stub, no linker script) together with `runtime/rt_hosted.c`, and link a native
   executable. `--opt-level` selects the optimization level as for kernels.
@@ -106,7 +106,7 @@ smoke, and fixed-seed deterministic runs. Bounds-check correspondence
 for array codegen is validated both ways: accesses the verifier proves
 emit no guard, and accesses it leaves unproven emit
 `curlee_bounds_guard` in the C and trap in the VM
-(see [issue #343](https://github.com/w4ffl35/curlee/issues/343)). No
+(see [issue #343](https://github.com/Capsize-Games/curlee/issues/343)). No
 new lowering or optimization lands without a validation argument.
 
 ## Determinism
@@ -192,7 +192,7 @@ Deterministic playback:
 
 Curlee supports structured diagnostic output for incident tooling:
 
-`curlee <lex|parse|check|run> --diag-format <text|json> ...`
+`curlee <lex|parse|check|run|build> --diag-format <text|json> ...`
 
 When `--diag-format json` is selected, each diagnostic is emitted as a single JSON object with stable fields:
 

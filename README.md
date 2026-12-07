@@ -8,37 +8,37 @@
 
 Curlee is a C++23 implementation of a verification-first programming language. It checks contracts with Z3 before `run` or `build` proceeds. **No proof, no run.**
 
-Curlee limits what it accepts on purpose. The verifier must prove every contract before `run` or `build` proceeds, and proof is only possible inside a bounded fragment — so instead of silently compiling what it cannot prove, Curlee rejects it with a diagnostic that names the exact limitation. What this buys you: every program that compiles has had its stated properties proven; array and arithmetic failures become explicit errors (proven bounds or runtime guards), never undefined behavior; and the boundary never moves silently — the table below is the contract. The v1.12.0 production-readiness sweep closed the exit-alpha gate; the measured results are in the [exit-alpha record](docs/Exit-Alpha-v1.12.0.md).
+Curlee limits what it accepts on purpose. The verifier must prove every contract before `run` or `build` proceeds, and proof is only possible inside a bounded fragment. Instead of silently compiling what it cannot prove, Curlee rejects it with a diagnostic naming the exact limitation. Every program that compiles has had its stated properties proven; array and arithmetic failures become explicit errors (proven bounds or runtime guards) rather than undefined behavior, and the boundary never moves silently: the table below is the contract. The v1.12.0 production-readiness sweep closed the exit-alpha gate; the measured results are in the [exit-alpha record](docs/Exit-Alpha-v1.12.0.md).
 
 ### Language surface
 
-| | Construct | Notes |
-|---|---|---|
-| ✅ | Functions, assignment, conditionals, loops | VM and freestanding C |
-| ✅ | Imports, aliases, shared declarations | one merged program; duplicates and cycles rejected |
-| ✅ | Contracts: `requires`/`ensures`, refinements, bounded `forall`, frame clauses, loop invariants/variants, fuel bounds | checked by Z3 before anything runs |
-| ✅ | Integer and Boolean arithmetic, bitwise ops, comparisons | includes `strict_overflow` checking |
-| ✅ | Fixed-size integer arrays | reads/writes proven in bounds or runtime-guarded |
-| ✅ | Single-owner `Box<[T]>` | bounded 1 MiB / 64-slot arena descriptors |
-| ✅ | Slices `&[T]` / `&mut [T]`, `len()` | borrowed views of fixed arrays only |
-| ✅ | Scalar constants, array list literals | compile-time constants |
-| ✅ | `F32` / `F64` scalars | x86-64 emission; fixed-size float arrays in x86-64 C |
-| ✅ | `Result<T>` / `Option<T>` / `?`, string-keyed `Map<V>`, general `Vec<T>` | VM-only; capacity-bounded, runtime-checked |
-| ✅ | Typestates, `@linear` parameters | exactly-once consumption, checked at signatures |
-| ✅ | Physical memory, port I/O, `extern` functions | freestanding trust boundaries; need capabilities and `unsafe` |
-| ✅ | Hosted I/O and standard-library wrappers | VM; `stdlib/v1/std/` |
-| ✅ | Build-time `int64` `.npy` ingestion | loads into fixed-size module arrays |
-| ✅ | `curlee fmt`, full LSP server, installer, benchmarks | v1 tooling |
-| ❌ | Dynamically sized or unbounded arrays | use capacity-bounded `Vec<T>` instead |
-| ❌ | General pointer arithmetic |  |
-| ❌ | Heap and temporal (use-after-free) proofs | slices never confer ownership |
-| ❌ | Stored or nested `Box`, stored slices, slicing expressions |  |
-| ❌ | Unrestricted quantification | bounded `forall` only |
-| ❌ | Arbitrary nonlinear arithmetic |  |
-| ❌ | i386 float emission and linked float kernels |  |
-| ❌ | Windows or macOS hosts | Linux-only |
-| ❌ | Hosted-only features in freestanding C | `Vec`/`Map`/`Option` runtime, hosted I/O |
-| ❌ | General generics | explicit kind-suffixed builtins instead; see [Structured data](docs/Structured-Data-(Future).md) |
+| Status | Construct | Notes |
+| --- | --- | --- |
+| Supported | Functions, assignment, conditionals, loops | VM and freestanding C |
+| Supported | Imports, aliases, shared declarations | one merged program; duplicates and cycles rejected |
+| Supported | Contracts: `requires`/`ensures`, refinements, bounded `forall`, frame clauses, loop invariants/variants, fuel bounds | checked by Z3 before anything runs |
+| Supported | Integer and Boolean arithmetic, bitwise ops, comparisons | includes `strict_overflow` checking |
+| Supported | Fixed-size integer arrays | reads/writes proven in bounds or runtime-guarded |
+| Supported | Single-owner `Box<[T]>` | bounded 1 MiB / 64-slot arena descriptors |
+| Supported | Slices `&[T]` / `&mut [T]`, `len()` | borrowed views of fixed arrays only |
+| Supported | Scalar constants, array list literals | compile-time constants |
+| Supported | `F32` / `F64` scalars | VM and x86-64 emission (including x86-64 linked kernels with SSE2); fixed-size float arrays in x86-64 C |
+| Supported | `Result<T>` / `Option<T>` / `?`, string-keyed `Map<V>`, general `Vec<T>` | VM-only; capacity-bounded, runtime-checked |
+| Supported | Typestates, `@linear` parameters | exactly-once consumption, checked at signatures |
+| Supported | Physical memory, port I/O, `extern` functions | freestanding trust boundaries; need capabilities and `unsafe` |
+| Supported | Hosted I/O and standard-library wrappers | VM; `stdlib/v1/std/` |
+| Supported | Build-time `int64` `.npy` ingestion | loads into fixed-size module arrays |
+| Supported | `curlee fmt`, full LSP server, installer, benchmarks | v1 tooling |
+| Unsupported | Dynamically sized or unbounded arrays | use capacity-bounded `Vec<T>` instead |
+| Unsupported | General pointer arithmetic |  |
+| Unsupported | General heap and temporal (use-after-free) proofs | slices never confer ownership |
+| Unsupported | Stored or nested `Box`, stored slices, slicing expressions |  |
+| Unsupported | Unrestricted quantification | bounded `forall` only |
+| Unsupported | Arbitrary nonlinear arithmetic |  |
+| Unsupported | i386 float emission and i386 linked float kernels |  |
+| Unsupported | Windows or macOS hosts | Linux-only |
+| Unsupported | Hosted-only features in freestanding C | `Vec`/`Map`/`Option` runtime, hosted I/O |
+| Unsupported | General generics | explicit kind-suffixed builtins instead; see [Structured data](docs/Structured-Data-%28Future%29.md) |
 
 The table is the boundary. Full rules, evidence links and target restrictions live in the [supported fragment](docs/Stability-and-Supported-Fragment.md) and [verification scope](docs/Verification-Scope.md).
 
@@ -50,7 +50,7 @@ The Curlee syntax was designed by a human. The implementation was written by aut
 
 - Developers of small freestanding kernel and driver functions whose contracts are checked before code runs or is emitted as C.
 - Language and verification researchers who want a bounded, fail-closed fragment instead of unrestricted quantification and general heap reasoning.
-- Integrators evaluating Curlee on a named, reproducible workload — first documented case is the JOE OS kernel/driver port ([adoption roadmap](docs/adoption-roadmap.md)).
+- Integrators evaluating Curlee on a named, reproducible workload; the first documented case is the JOE OS kernel/driver port ([adoption roadmap](docs/adoption-roadmap.md)).
 
 If the table above covers what you need, the [Getting Started](docs/Getting-Started.md) guide gets you running in minutes.
 
@@ -113,7 +113,7 @@ The **Production support matrix** and **Exit-alpha criteria** in the [release ch
 
 Maintained documentation is in [`docs/README.md`](docs/README.md). It includes the syntax, verification, execution, bundle, and platform references. The GitHub Wiki has been migrated; its page-level provenance is in [`docs/wiki-migration-history.md`](docs/wiki-migration-history.md).
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance (including the bounded-task process), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards, and [SECURITY.md](SECURITY.md) for vulnerability reporting — do not open a public issue for a security vulnerability.
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidance (including the bounded-task process), [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards, and [SECURITY.md](SECURITY.md) for vulnerability reporting (do not open a public issue for a security vulnerability).
 
 ## License
 

@@ -1,4 +1,4 @@
-# `addr_of(arr)` — address-of a Curlee-owned fixed-size array (issue #286)
+# `addr_of(arr)`: address of a Curlee-owned fixed-size array (issue #286)
 
 ## Motivation
 
@@ -30,15 +30,15 @@ unsafe {
 }
 ```
 
-- **Target:** a plain fixed-size array **binding** — a freestanding-local
+- **Target:** a plain fixed-size array **binding**: a freestanding-local
   `let q: [T; N] = [v; N];` (issue #278) or a module-level `static q: [T; N]`
   (issue #287), including the externally-linkable `extern static q: [T; N]`
-  form (issue #297 — the emitted global has external linkage, so a
+  form (issue #297, where the emitted global has external linkage so a
   boot-written DMA region is addressable the same way). Grouping parens around
   the name are accepted; an indexed
   element (`addr_of(q[0])`), a scalar, or any other expression is a type
-  error. No pointer arithmetic / pointer types — this is exactly "the address
-  of ONE array I already own".
+  error. There is no pointer arithmetic or pointer type here: this gives only
+  the address of one array you already own.
 - **Result type:** `Int`. `Int` is the natural address type: the runtime phys
   builtins accept `Int`/`U64` addresses, `>> 12` PFN arithmetic and the
   `(base + 4095) & ~4095` alignment round-up are `Int` arithmetic, and a
@@ -50,12 +50,12 @@ unsafe {
   **per-array opaque `Int` constant** keyed by the array **binding** (each
   `let`/`static` declaration has a unique per-function binding id), created
   once per binding per function. The same array binding therefore always
-  yields the **same** address — `let a = addr_of(q); ...; a == addr_of(q)` is
-  provable — but the numeric **value** is never assumed by the solver (an
-  `ensures` claiming a specific address is unprovable, see
+  yields the **same** address (`let a = addr_of(q); ...; a == addr_of(q)` is
+  provable), but the numeric **value** is never assumed by the solver (an
+  `ensures` claiming a specific address is unprovable; see
   `check_addr_of_opaque`). Two *different* arrays that share a name (a local
   shadowing a static, or nested shadowed lets) get **distinct** constants, so
-  the solver can never prove `addr_of(static q) == addr_of(local q)` — a false
+  the solver can never prove `addr_of(static q) == addr_of(local q)`, a false
   fact the emitted kernel would contradict at runtime (review round 1
   soundness fix; regression fixtures `check_addr_of_shadow_static` /
   `check_addr_of_shadow_local`). Unlike an MMIO read, `addr_of` is not an
@@ -82,11 +82,11 @@ address is the **physical** address the device needs. `curlee run` rejects
 
 Investigation result: Curlee's codegen **cannot guarantee 4096-byte
 alignment directly**, so the virtio ring setup uses the driver's existing
-over-allocate-and-round-up trick, now expressible as ordinary `Int`
+over-allocate-and-round-up trick, expressible as ordinary `Int`
 arithmetic on the `addr_of` value.
 
-What Curlee actually guarantees — the alignment the C compiler gives a plain
-C array declaration, measured, not assumed:
+What Curlee guarantees is the alignment the C compiler gives a plain
+C array declaration, measured rather than assumed:
 
 - **Locals** (`uint8_t q[16];` on the stack): the x86-64 ABI's stack/frame
   alignment (16 bytes in practice under our crt0.S, which sets `%rsp` to a
@@ -95,9 +95,9 @@ C array declaration, measured, not assumed:
 - **Statics** (`static uint8_t rx_buf[4096];` in `.bss`/`.data`): the C
   compiler's placement. GCC (the `--link` toolchain) puts byte arrays at
   ≥ 16 bytes and large byte arrays at 32 (measured: `.comm rx_buf,4096,32`);
-  the linked address additionally depends on the section layout from
+  the linked address also depends on the section layout from
   `runtime/linker.ld` (base 0x100000). **Not** guaranteed to be 4096.
-- C's `_Alignof(uint8_t[N])` is 1 — there is no size-forced-alignment
+- C's `_Alignof(uint8_t[N])` is 1; there is no size-forced-alignment
   shortcut for `[U8; 4096]`.
 
 The 4096-aligned region the legacy virtqueue needs therefore comes from the
@@ -119,14 +119,14 @@ end-to-end that the round-up lands on a page boundary, that `pfn * 4096 ==
 base`, that the aligned region fits inside the over-allocated `rx_qmem`, and
 reports the raw alignments observed (`OKABc` in the serial log: `A` = static
 `% 16 == 0`, `B` = static happened to be page-aligned in that build, `C` =
-local `% 16 == 0` — none of which is a language guarantee).
+local `% 16 == 0`; none of which is a language guarantee).
 
 ## Provenance-preserving derefs (issue #340, slice 1)
 
 A dereference of an `addr_of`-derived address through the runtime phys
 builtins (`phys_read_u8` / `phys_write_u8`, all widths) must prove the
 access `[addr, addr + width)` lies inside the addressed array object:
-the same binding (the opaque per-binding base — shadowing a name does not
+the same binding (the opaque per-binding base; shadowing a name does not
 conflate objects) and the byte range `[base, base + len * elem_size)`.
 `+` / `-` offset chains keep the object; any other operation erases
 provenance and the address stays trusted, exactly as before. Provenance
@@ -135,7 +135,7 @@ rebindings, ghost snapshots, or `Int`-returning calls; `U64` copies keep it.
 Unprovable and provably-violated accesses fail with a span-precise
 `physical memory read/write out of bounds for '<array>'` diagnostic.
 Executable correspondence for the emitted raw volatile access stays trusted
-([issue #343](https://github.com/w4ffl35/curlee/issues/343)).
+([issue #343](https://github.com/Capsize-Games/curlee/issues/343)).
 
 ## Checked pointers (issue #340, first fragment)
 
@@ -165,12 +165,12 @@ checked guarantee. The checked spelling is a distinct `Ptr<T>` type:
   after the owner's scope has exited is rejected (block-local owners are
   tracked through the single-post-state block join, which propagates the
   post-block pointer). Control-flow joins and loop back-edges erase
-  provenance — re-derive the pointer below them; loop bodies re-derive
+  provenance (re-derive the pointer below them); loop bodies re-derive
   from the owner each iteration.
 
 Loans into `Box`, cross-function borrows, stored or returned pointers,
 pointer writes, and arbitrary native import remain future work
-([issue #340](https://github.com/w4ffl35/curlee/issues/340)).
+([issue #340](https://github.com/Capsize-Games/curlee/issues/340)).
 
 ## Fixtures
 
@@ -178,20 +178,20 @@ pointer writes, and arbitrary native import remain future work
   `check_addr_of_scalar` / `check_addr_of_element` /
   `check_addr_of_outside_unsafe` / `check_addr_of_opaque` (negative) +
   goldens. Shadowing (review round 1): `check_addr_of_shadow_static` /
-  `check_addr_of_shadow_local` (negative — the conflation regression),
-  `check_addr_of_shadow_scoped` / `check_addr_of_shadow_honest` (positive —
-  no scope leakage / no over-rejection). Provenance (issue #340, slice 1):
-  `check_ptr_provenance_ok` (positive — in-bounds offsets, erasure, refresh),
+  `check_addr_of_shadow_local` (negative: conflation regression),
+  `check_addr_of_shadow_scoped` / `check_addr_of_shadow_honest` (positive:
+  no scope leakage or over-rejection). Provenance (issue #340, slice 1):
+  `check_ptr_provenance_ok` (positive: in-bounds offsets, erasure, refresh),
   `check_ptr_provenance_oob_read` / `check_ptr_provenance_oob_write`
-  (negative — constant out-of-bounds; the write names the shadowing-local
-  object), `check_ptr_provenance_unproved` (negative — symbolic offset).
-  Checked pointers (issue #340, first fragment): `check_ptr_ok` (positive —
+  (negative: constant out-of-bounds; the write names the shadowing-local
+  object), `check_ptr_provenance_unproved` (negative: symbolic offset).
+  Checked pointers (issue #340, first fragment): `check_ptr_ok` (positive:
   offsets, one-past formation, comparison, difference, `ptr_addr` erasure,
   aliasing, block propagation, shadowing), `check_ptr_oob_read` /
-  `check_ptr_oob_arith` / `check_ptr_unproved` (negative — read, formation,
-  symbolic offset), `check_ptr_cross_object` (negative — comparison and
-  difference across objects), `check_ptr_scope_escape` (negative — use
-  after the owner's scope exits), `check_ptr_join_forget` (negative —
+  `check_ptr_oob_arith` / `check_ptr_unproved` (negative: read, formation,
+  symbolic offset), `check_ptr_cross_object` (negative: comparison and
+  difference across objects), `check_ptr_scope_escape` (negative: use
+  after the owner's scope exits), `check_ptr_join_forget` (negative:
   use after an `if` join without re-deriving) and
   `tests/contracts/ptr/` (fragment-boundary diagnostics, fuel pricing,
   equivalence exclusion).

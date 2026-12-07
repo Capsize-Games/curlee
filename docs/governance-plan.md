@@ -30,7 +30,7 @@ security-advisory and milestone URLs, which are repointed in-tree.
 The repository owner, `@w4ffl35`, is the sole maintainer and the initial
 code owner for all paths in [CODEOWNERS](../.github/CODEOWNERS). No
 second maintainer is named, and none should be inferred: automated
-review and test results do not establish human approval or a second
+review and test results do not substitute for human approval or a second
 independent maintainer. The maintainer owns release, security, access,
 and review decisions; additional maintainers may be added only by an
 explicit owner decision recorded here.
@@ -53,7 +53,7 @@ Misses are reviewed in the ninety-day measurement review, not hidden.
 
 The canonical label set lives in
 [.github/labels.yml](../.github/labels.yml); apply those names verbatim.
-This page and that file must stay in agreement —
+This page and that file must stay in agreement;
 `tests/repo_governance_tests.cpp` pins both.
 
 | Label | Meaning |
@@ -111,9 +111,9 @@ adoption. The maintainer reviews misses and decides whether to change
 scope, recruit help or pause onboarding. Publish the counts and
 exclusions used in that review.
 
-## Transfer preparation (still undecided)
+## Future transfer checklist
 
-Before any separately authorized transfer, confirm and record:
+Before any future separately authorized repository transfer, confirm and record:
 
 - the owner-approved organization and exact repository slug;
 - organization owner/admin authorization and repository transfer

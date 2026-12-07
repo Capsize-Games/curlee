@@ -1,10 +1,10 @@
-# Compiler test / coverage inventory — ARCH-04 / JOE-J27
+# Compiler test / coverage inventory (ARCH-04 / JOE-J27)
 
 Refreshed 2026-11-11 (round 15). Source-matched to the tree at
 refresh time. Supersedes the stale baseline behind GitHub #333.
 Related: #302, #218, #249.
 
-**GATE PASSES** — real gate run (no `--no-fail`) exited 0 with
+**GATE PASSES:** real gate run (no `--no-fail`) exited 0 with
 ctest 308/308 and line/branch/function 100.0%/100.0%/100.0%
 (see “Coverage gate”).
 
@@ -21,7 +21,7 @@ python3 scripts/run_limited.py build/linux-debug-coverage/curlee_contract_fixtur
 
 `scripts/coverage.sh` supports `--no-fail`; the gate run above
 omits it, so the 100% line/branch/function gate is enforced (the
-real gate, not the informational ratchet mode) — 100% of the counted set,
+real gate, not the informational ratchet mode): 100% of the counted set,
 as defined in the FIN-02 wording below (2026-11-16). The recorded
 gate verdict comes from the completing run under the guard:
 ctest 308/308, then gcovr at 100.0%/100.0%/100.0%
@@ -152,7 +152,7 @@ and untracked `tests/coverage_r14*_tests.cpp` /
 before the run, remain uncommitted, and no commit was made
 for this inventory.
 
-## Coverage gate — honest status
+## Coverage gate: status
 
 **GATE PASSES.** The gate run in this refresh omitted
 `--no-fail`, so this verdict is the real gate, not the
@@ -214,10 +214,10 @@ with ctest 308/308 and 100.0%/100.0%/100.0%
 
 FIN-02 wording (2026-11-16): 100% line, branch and function coverage **of the counted set**:
 production sources under `src/` and `include/` after gcovr
-exclusions — all `GCOVR_EXCL_*` markers (13,748 markers in 48
+exclusions (all `GCOVR_EXCL_*` markers: 13,748 markers in 48
 files at curlee `2a922ee`, including 759 START/STOP range spans
-covering ~3,078 lines) plus `--exclude-throw-branches` and
-`--exclude-unreachable-branches` (defaults in
+covering ~3,078 lines, plus `--exclude-throw-branches` and
+`--exclude-unreachable-branches`, the defaults in
 `scripts/coverage.sh`). Counted totals: 20,904 lines, 18,307
 branches, 2,145 functions (`scripts/quality/coverage_baseline.json`).
 This is not 100% of all production lines or branches.
@@ -232,16 +232,14 @@ branch and function coverage, including
 
 ## GitHub context
 
-- #333 — CI red repo-wide: stale coverage baseline
-  (above), audit hard-length line, runner pip. Blocks
-  #330/#331/#332. Still open.
-- #302 — Release workflow's 100% coverage gate:
-  this local real-gate run now passes (exit 0,
-  100/100/100); CI status still to be confirmed.
-- #218 — Post-feature-complete: raise coverage gate
-  to 100% (the gate exists; this run passes it).
-- #249 — Track and reduce `GCOVR_EXCL_LINE` usage.
-- #327 — Clean up worst quality+coverage files.
+- `#333`: CI red repo-wide (stale coverage baseline above, audit hard-length
+  line, runner pip). Blocks `#330`/`#331`/`#332`. Still open.
+- `#302`: Release workflow's 100% coverage gate; this local real-gate run
+  passes (exit 0, 100/100/100); CI status still to be confirmed.
+- `#218`: Post-feature-complete: raise coverage gate to 100% (the gate exists;
+  this run passes it).
+- `#249`: Track and reduce `GCOVR_EXCL_LINE` usage.
+- `#327`: Clean up worst quality+coverage files.
 
 ## Gaps / not verified
 

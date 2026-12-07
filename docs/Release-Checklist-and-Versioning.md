@@ -19,8 +19,7 @@ Record the exact source revision and artifact checksums for each release.
 
 Deprecations require migration notes, at least two minor releases of notice,
 and removal no earlier than the next major version. Historical wiki examples
-of migration exercises do not establish that an exercise is still tracked or
-that its removal window has been satisfied.
+of migration exercises are archival records, not active deprecation schedules.
 
 ## Preflight
 
@@ -29,27 +28,28 @@ that its removal window has been satisfied.
 2. Check that the supported fragment, verification scope and execution docs
    describe the implemented behavior, including known limitations.
 3. Run Debug tests, Debug and Release smoke checks, and the coverage gate on
-   the proposed release revision. On this workstation, use the resource guard:
+   the proposed release revision (prefix commands with
+   `python3 scripts/run_limited.py` on shared or resource-constrained hosts):
 
 ```bash
-python3 scripts/run_limited.py cmake --preset linux-debug
-python3 scripts/run_limited.py cmake --build --preset linux-debug
-python3 scripts/run_limited.py ctest --preset linux-debug --output-on-failure
-python3 scripts/run_limited.py bash scripts/smoke.sh --both
-python3 scripts/run_limited.py bash scripts/coverage.sh --fail-under 100 --fail-under-branch 100 --fail-under-function 100
+cmake --preset linux-debug
+cmake --build --preset linux-debug
+ctest --preset linux-debug --output-on-failure
+bash scripts/smoke.sh --both
+bash scripts/coverage.sh --fail-under 100 --fail-under-branch 100 --fail-under-function 100
 ```
 
 The coverage gate requires 100% line, branch and function coverage **of the counted set**:
 production sources under `src/` and `include/` after gcovr
-exclusions — all `GCOVR_EXCL_*` markers (13,748 markers in 48
+exclusions: all `GCOVR_EXCL_*` markers (13,748 markers in 48
 files at curlee `2a922ee`, including 759 START/STOP range spans
 covering ~3,078 lines) plus `--exclude-throw-branches` and
 `--exclude-unreachable-branches` (defaults in
 `scripts/coverage.sh`). Counted totals: 20,904 lines, 18,307
 branches, 2,145 functions (`scripts/quality/coverage_baseline.json`).
 This is not 100% of all production lines or branches. A failed gate blocks release unless otherwise instructed. An incomplete
-run or a stale baseline is not passing evidence. Guard exit status 75 means
-the workstation resource reserve is unavailable; retry when capacity returns.
+run or a stale baseline is not passing evidence. When using `scripts/run_limited.py`,
+exit status 75 means the host resource reserve is unavailable; retry when capacity returns.
 
 CI also enforces quality, Curlee-source checks, orphan-golden detection and
 workflow contracts. The assertion inventory is checked in the quality workflow.
@@ -58,8 +58,8 @@ in source.
 
 ## Merge, tag and publish
 
-After review and required checks pass, merge `develop` into `master` through a
-pull request. Update the project version consistently with the selected tag,
+After review and required checks pass, merge the release pull request into
+`master`. Update the project version consistently with the selected tag,
 and test that revision before publishing it. The tag-triggered workflow runs
 its own preflight before packaging.
 
@@ -83,8 +83,8 @@ gh attestation verify curlee --repo "$(gh repo view --json nameWithOwner --jq .n
 
 ## Production support matrix
 
-Linux is the supported build/test host; CI uses Linux x86-64 workstation
-runners. Windows and macOS are unsupported and have no release matrix. Output
+Linux is the supported build/test host; CI uses GitHub-hosted Ubuntu 24.04
+x86-64 runners. Windows and macOS are unsupported and have no release matrix. Output
 targets and their restrictions are documented separately in
 [platform support](platform-support.md) and the
 [supported fragment](Stability-and-Supported-Fragment.md).
@@ -106,6 +106,6 @@ A production declaration requires:
 - tested execution limits, capability boundaries and runtime behavior;
 - resolution of production blockers in that declared scope.
 
-These are acceptance criteria, not a claim that Curlee has met them. The
-[earlier checklist](archive/wiki-2026-08/Release-Checklist-and-Versioning.md)
+See [Exit-Alpha-v1.12.0.md](Exit-Alpha-v1.12.0.md) for the v1.12.0 measurement
+record. The [earlier checklist](archive/wiki-2026-08/Release-Checklist-and-Versioning.md)
 and [RC report](RC-Validation-Report-v1.0.0-rc1.md) are historical records.

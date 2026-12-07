@@ -57,7 +57,7 @@ Deferred = classified only; the stated blocker must be cleared first.
 - `CONTRIBUTING.md`: pointer to `.github/copilot-instructions.md` /
   `.github/prompts/` replaced with a reference to this file's own rules.
 - `scripts/code_standards_report.sh`: comment header no longer cites
-  `.github/copilot-instructions.md`, `AGENTS.md` or `~/Projects/hq/...`
+  `.github/copilot-instructions.md`, `AGENTS.md` or `<workspace>/hq/...`
   fleet paths.
 - Remaining tracked host paths after this scrub are confined to the
   deferred classes above (`plans/remaining-verification-design.md`,
@@ -105,7 +105,7 @@ cannot be re-committed after the forward removals above.
 
 Per the SPDX strategy in
 [Open-source launch architecture](open-source-launch-architecture.md) §2.2:
-Markdown, YAML and JSON files carry no per-file SPDX header — the
+Markdown, YAML and JSON files carry no per-file SPDX header, because the
 repository-level `LICENSE` (Apache-2.0) governs them, and HTML-comment
 SPDX lines are not churned into docs. The following NEW files are
 therefore **exempt** by design (they inherit Apache-2.0 via `LICENSE`):
@@ -121,7 +121,7 @@ therefore **exempt** by design (they inherit Apache-2.0 via `LICENSE`):
   `.github/PULL_REQUEST_TEMPLATE.md` (YAML/Markdown GitHub templates;
   SPDX comments would render in the contributor UI)
 - `.github/workflows/docs.yml` (YAML; no tracked workflow carries an SPDX
-  header — repo convention)
+  header, per repo convention)
 - `docs/requirements.txt` (dependency pins; `LICENSE` governs)
 
 Pinned downstream fixtures that retain their original header by design:

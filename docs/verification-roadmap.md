@@ -6,8 +6,8 @@ The repository's demonstrated verification target is a small freestanding
 kernel/driver porting workload. Audit fixtures model state mutation, port I/O,
 register operations, fixed arrays, module state, and physical-memory access
 ([`tests/audit/`](../tests/audit/)). The [joeOS readiness report](../plans/joeos-port-readiness.md)
-records exercised patterns and remaining integration gaps. These fixtures do
-not establish a complete driver or kernel port.
+records exercised patterns and remaining integration gaps. These fixtures
+test isolated patterns, not a complete driver or kernel port.
 
 Another concrete use case is the JOE OS IRQ/device anomaly guard in
 [the IRQ guard](https://github.com/w4ffl35/joe/blob/27216828917df9858e03dbc5d59a82101df2a61a/kernel/irq_snn_guard.curlee) and its companion test at JOE revision
@@ -31,7 +31,7 @@ describe them as implemented or validated.
 
 ## Decision record (issue #243)
 
-[Issue #243](https://github.com/w4ffl35/curlee/issues/243) asks for one
+[Issue #243](https://github.com/Capsize-Games/curlee/issues/243) asks for one
 concrete use case to grow the supported fragment toward, plus a published
 fragment roadmap and decidable-scope rules. This section records that
 decision.
@@ -56,29 +56,29 @@ Fragment growth serving the selected use case, in deliberate order:
 
 1. Landed: function contracts, refinements, bounded `forall`, array reads
    with bounds obligations, static invariants and frame clauses
-   ([issue #317](https://github.com/w4ffl35/curlee/issues/317)), loop
+   ([issue #317](https://github.com/Capsize-Games/curlee/issues/317)), loop
    invariants and variants, fuel bounds, and opt-in `strict_overflow`
-   arithmetic ([issue #338](https://github.com/w4ffl35/curlee/issues/338)),
+   arithmetic ([issue #338](https://github.com/Capsize-Games/curlee/issues/338)),
    cross-module contract composition
-   ([issue #265](https://github.com/w4ffl35/curlee/issues/265)), typestate
+   ([issue #265](https://github.com/Capsize-Games/curlee/issues/265)), typestate
    for compile-time state tracking
-   ([issue #263](https://github.com/w4ffl35/curlee/issues/263)), and
+   ([issue #263](https://github.com/Capsize-Games/curlee/issues/263)),
    straight-line relational/equivalence verification
-   ([issue #264](https://github.com/w4ffl35/curlee/issues/264)), and
+   ([issue #264](https://github.com/Capsize-Games/curlee/issues/264)), and
    verifier-visible ingest constants
-   ([issue #312](https://github.com/w4ffl35/curlee/issues/312)).
+   ([issue #312](https://github.com/Capsize-Games/curlee/issues/312)).
 2. Ordered candidates: none currently queued. Each future candidate lands
    only through its own tracked issue meeting the scope rules below.
 3. Separate research, not use-case growth: loop-bearing
    relational/equivalence verification (straight-line bodies landed under
-   [issue #264](https://github.com/w4ffl35/curlee/issues/264); loops fail
+   [issue #264](https://github.com/Capsize-Games/curlee/issues/264); loops fail
    closed).
 4. Explicitly out of scope for this use case: length-symbolic slices and
-   heap/temporal reasoning ([issue #339](https://github.com/w4ffl35/curlee/issues/339)),
-   pointer provenance ([issue #340](https://github.com/w4ffl35/curlee/issues/340)),
-   phys/extern range framing ([issue #341](https://github.com/w4ffl35/curlee/issues/341)),
+   heap/temporal reasoning ([issue #339](https://github.com/Capsize-Games/curlee/issues/339)),
+   pointer provenance ([issue #340](https://github.com/Capsize-Games/curlee/issues/340)),
+   phys/extern range framing ([issue #341](https://github.com/Capsize-Games/curlee/issues/341)),
    and privilege separation with tenant isolation
-   ([issue #345](https://github.com/w4ffl35/curlee/issues/345)).
+   ([issue #345](https://github.com/Capsize-Games/curlee/issues/345)).
 
 The decidable-scope rules are normative in
 [Verification Scope](Verification-Scope.md) ("Scope rules for future
@@ -109,8 +109,8 @@ limits.
 
 Cross-module contract composition, typestate, and straight-line
 relational/equivalence verification have landed and are recorded in
-[issue #265](https://github.com/w4ffl35/curlee/issues/265),
-[issue #263](https://github.com/w4ffl35/curlee/issues/263), and
-[issue #264](https://github.com/w4ffl35/curlee/issues/264). Loop-bearing
+[issue #265](https://github.com/Capsize-Games/curlee/issues/265),
+[issue #263](https://github.com/Capsize-Games/curlee/issues/263), and
+[issue #264](https://github.com/Capsize-Games/curlee/issues/264). Loop-bearing
 equivalence remains separate future work; an open issue status elsewhere
 does not imply implementation.

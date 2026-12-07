@@ -23,7 +23,7 @@ Curlee’s core differentiator is not syntax polish: it is **verification + sove
   - `where` refinements
 - The compiler must refuse execution when obligations cannot be proven.
 
-The MVP verification fragment is defined in Verification-Scope.md.
+The MVP verification fragment is defined in [Verification-Scope.md](Verification-Scope.md).
 
 ---
 
@@ -51,7 +51,7 @@ Curlee syntax should be easy for LLMs to generate *and* for tooling to parse.
 - Explicit block delimiters.
 - Prefer small, explicit keywords over magical punctuation.
 
-See Syntax-Principles.md.
+See [Syntax-Principles.md](Syntax-Principles.md).
 
 ---
 
@@ -68,7 +68,7 @@ Because a new language has little training data, Curlee should generate a growin
 
 Curlee should not compete with Python’s ecosystem head-on. Language-level
 Python interop is de-scoped from v1 (issue #241; see
-[Python Interop (Future)](Python-Interop-%28Future%29.md)) — the pattern
+[Python Interop (Future)](Python-Interop-%28Future%29.md)). The pattern
 below is the post-v1 direction, not the current surface.
 
 - Provide a `python_ffi` boundary as explicit `unsafe`.

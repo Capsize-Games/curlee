@@ -15,32 +15,38 @@ host, or production-readiness claim is made here.
 
 ## 1. Supported-fragment growth
 
-Fragment growth is driven by one selected use case — small freestanding
-kernel/driver functions for the JOE OS port — recorded in the
+Fragment growth is driven by one selected use case (small freestanding
+kernel/driver functions for the JOE OS port) recorded in the
 [verification roadmap](verification-roadmap.md) (decision record for
 issue #243). Fragment work is done when it lets more of that workload
 carry proofs; a proposal that cannot be exercised by that workload is
 out of scope for this roadmap.
 
-Already landed, per the verification roadmap:
+Already landed, per the verification roadmap and
+[Verification Scope](Verification-Scope.md):
 
 - Function contracts, refinements, bounded `forall`, array reads with
   bounds obligations, static invariants and frame clauses, loop
   invariants and variants, fuel bounds, and opt-in `strict_overflow`
   arithmetic.
 - Verifier-visible ingest constants, cross-module contract composition,
-  and typestate/linear-consumption tracking, each landed through its own
-  tracked issue under the scope rules below.
+  typestate and `@linear` consumption tracking, and straight-line
+  relational equivalence (`equiv`).
+- Borrowed slice parameters (`&[T]` / `&mut [T]`) with symbolic `len()`,
+  scalar single-owner `Box<[T]>` over a bounded arena, checked `Ptr<T>`
+  array pointers (same-function fragment), `modifies phys[START..END]`
+  range framing, and module-level capability confinement.
 
-Explicitly not current fragment growth, and not promised here:
+Explicitly outside the current fragment, and not promised here:
 
-- Length-symbolic slices and heap/temporal reasoning, pointer
-  provenance, phys/extern range framing, and privilege separation with
-  tenant isolation remain separate tracked research or gaps, as listed
-  in the [verification scope guarantee taxonomy](Verification-Scope.md).
-- Unbounded quantification, general heap reasoning, arbitrary nonlinear
-  arithmetic, dynamically sized arrays, and general pointer arithmetic
-  are outside the documented fragment.
+- Slicing expressions (`a[lo..hi]`), stored slices, stored or nested
+  `Box<[T]>`, general heap/temporal reasoning, cross-function or stored
+  pointers, multi-driver tenant isolation, and loop-bearing equivalence
+  remain separate tracked gaps in the
+  [verification scope guarantee taxonomy](Verification-Scope.md).
+- Unbounded quantification, arbitrary nonlinear arithmetic, dynamically
+  sized arrays, and general pointer arithmetic are outside the documented
+  fragment.
 
 Every extension must meet the scope rules in
 [Verification Scope](Verification-Scope.md) before it is described as

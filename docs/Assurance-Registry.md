@@ -3,7 +3,7 @@
 Everything a Curlee proof trusts without proving. Each row names the
 assumption, its owner, what invalidates it, and the re-check that runs
 after invalidation. A new trust assumption without a row here fails
-review ([issue #344](https://github.com/w4ffl35/curlee/issues/344)).
+review ([issue #344](https://github.com/Capsize-Games/curlee/issues/344)).
 
 | Component | Assumption | Owner | Invalidated by | Re-check |
 | --- | --- | --- | --- | --- |

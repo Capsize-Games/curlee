@@ -54,7 +54,7 @@ cmake --install build/linux-release
 ```
 
 The preset sets a default install prefix (see `installDir` in `CMakePresets.json`).
-You can override it at install time with `cmake --install build/linux-release --prefix <your-prefix>`.
+You can override it at install time with `cmake --install build/linux-release --prefix /opt/curlee`.
 
 Release tarballs (`curlee-<tag>-linux-<arch>.tar.gz`) contain the same
 complete prefix under `curlee-<tag>-linux-<arch>/` plus a convenience

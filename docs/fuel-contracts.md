@@ -34,7 +34,7 @@ fails closed when its cost is needed.
 
 ## Cost model
 
-New `include/curlee/verification/cost_model.h` + `src/verification/cost_model.cpp`
+`include/curlee/verification/cost_model.h` and `src/verification/cost_model.cpp`
 lower each statement/expression to a symbolic Z3 Int cost expression in terms of
 the function's inputs:
 
@@ -99,39 +99,39 @@ existing profile behavior.
   pre-loop lowering context at each `while`, so a body assignment that rebinds
   a loop-carried name to a fresh symbol cannot leak a post-mutation value into
   `D_0`). A `fuel`-annotated function containing a loop *without* `decreases`
-  still fails closed — the intended behavior.
+  fails closed as intended.
 - The cost model is a **sound over-approximation**: every expression node
   (including calls nested inside operands, conditions, initializers, and
   arguments) is charged its callee fuel, so the static cost never under-charges.
 - A loop whose body shadows (rebinds) a name that the `decreases` variant
   references is rejected fail-closed: the termination and fuel bounds would
   both be vacuous.
-- Recursive (or mutually recursive) calls fail closed with a clear diagnostic —
-  re-charging a declared bound per nesting site is not a sound bound for
+- Recursive (or mutually recursive) calls fail closed with a clear diagnostic,
+  since re-charging a declared bound per nesting site is not a sound bound for
   unbounded recursion.
 - A `fuel` clause (and its call-argument substitution) is lowered against the
   function's parameters + ghost snapshots only; it cannot silently depend on
   local `let` bindings.
 
 Backward compatibility: programs without `fuel` clauses are completely
-unaffected — no fuel obligation is emitted, and the runtime `--fuel` sandbox
-behaves exactly as before.
+unaffected (no fuel obligation is emitted, and the runtime `--fuel` sandbox
+behaves unchanged).
 
 ## Known limitations and future work
 
-[Issue #267](https://github.com/w4ffl35/curlee/issues/267) tracks the hardening
-of these paths. The call-graph scan now rejects self and mutual recursion
+[Issue #267](https://github.com/Capsize-Games/curlee/issues/267) tracks the hardening
+of these paths. The call-graph scan rejects self and mutual recursion
 with the recursion diagnostic. An acyclic diamond remains valid. The
 regression harness in `scripts/verify_contract_safety.sh` also exercises a
 bounded assigned loop and checks that successful runtime usage stays within
 its declared bound.
 
 - **Fuel bounds are Int-expressions over inputs.** The bound itself is not
-  a *proof of termination* — termination comes from `decreases`. A `fuel`
+  a *proof of termination*; termination comes from `decreases`. A `fuel`
   clause on a non-terminating function is meaningless; the fail-closed paths
   above (loops without `decreases`, recursion) are what keep it sound.
 
 ## See also
 
-- `docs/loop-contracts.md` — loop invariants and `decreases` variants (#261).
-- `plans/zero-external-test-roadmap.md` §3 — the fuel/WCET roadmap section.
+- [loop-contracts.md](loop-contracts.md): loop invariants and `decreases` variants (#261).
+- `plans/zero-external-test-roadmap.md` §3: the fuel/WCET roadmap section.

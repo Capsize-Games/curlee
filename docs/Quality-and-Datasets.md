@@ -49,7 +49,7 @@ CI policy (v1):
 
 This keeps enforcement strict for high-risk regressions while allowing incremental cleanup of warning-level debt.
 
-Current enforcement additionally runs `scripts/quality_gate.py` (see
+Current enforcement also runs `scripts/quality_gate.py` (see
 `.github/workflows/quality-standards.yml`) and
 `scripts/curlee_quality/check.py` against `quality.toml` (see
 [Quality checks](quality-checks.md)) on every push and pull request.

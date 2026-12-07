@@ -1,15 +1,14 @@
 # Security Policy
 
 Curlee is a verification-first language whose whole point is making unsafe
-programs *not run*. We take security reports seriously — especially anything
+programs *not run*. We take security reports seriously, especially anything
 that defeats the verification gate, the capability model, the fuel-bounded VM,
 the bundle format, or the Python sandbox.
 
 ## Supported versions
 
-Curlee is pre-1.0 and in "production-readiness stabilization". Security fixes
-land on the current `master` and are backported only when a release explicitly
-supports it. Assume only the latest tagged release is supported.
+Security fixes land on `master` and are backported only when a release
+explicitly supports it. Assume only the latest tagged release is supported.
 
 ## Reporting a vulnerability
 
@@ -40,7 +39,7 @@ In scope:
 - Capability/crossing enforcement failures.
 - Sandbox escape or escape from the deterministic VM.
 - Memory safety issues in the toolchain.
-- Bundle parser robustness (bundles are untrusted input by design).
+- Bundle parser safety and error handling (bundles are untrusted input by design).
 - Supply-chain issues in the build (e.g., unverified vendored dependencies).
 
 Out of scope (by design, documented):

@@ -29,28 +29,6 @@ the parameters. `requires in_grid(i)` therefore means `requires i >= 0 && i <
 `cells[i]` is proved in bounds. The clause text is written once instead of
 once per function.
 
-### `state(f)` and typestate predicates
-
-A `state` declaration makes `File<Open>` and `File<Closed>` distinct types.
-Contracts can name the current state with `state(f)`, which lowers to the
-binding's tracked state symbol, and compare it against a declared state
-name (`Open`), which lowers to that state's integer code:
-
-```curlee
-state File { Open, Closed }
-
-extern fn read(f: File<Open>) -> Int
-  [ requires state(f) == Open;
-    ensures result >= 0; ]
-```
-
-Calling a function that takes `Base<S1>` and returns `Base<S2>` (same base,
-different states) moves the argument binding from `S1` to `S2` for the rest
-of the caller's scope. A use in the wrong state, or a state that cannot be
-proven from parameters and tracked calls, is a compile-time error raised
-before verification. State-tracked values verify under `curlee check` but
-have no runtime representation in the MVP.
-
 ### Which ghost functions are expanded
 
 A ghost function is expanded when all of these hold:
@@ -124,8 +102,8 @@ two copy orders over a `&mut` array) can be proven equivalent.
 The fragment is straight-line only: both bodies must avoid loops,
 branches, calls, address-of/physical/port operations, and
 module-level state. Anything outside it fails closed with its own
-diagnostic. Equivalence over loops needs loop invariants and is
-rejected until they land (issue #261). Only `Int`, `Bool`, unsigned
+diagnostic. Loop-bearing equivalence is rejected (only straight-line
+bodies are supported). Only `Int`, `Bool`, unsigned
 integer, fixed-size array parameters and scalar-or-`Unit` results are
 supported; `extern` functions cannot appear because their bodies are
 assumed, not verified.
@@ -166,11 +144,11 @@ a scalar static kept its value the same way.
 ## Array elements in contracts
 
 A slice parameter `a: &[T]` can be read with `a[index]`, and a mutable
-slice parameter `a: &mut [T]` can additionally be written with
+slice parameter `a: &mut [T]` can also be written with
 `a[index] = v;`. `len(a)` names its symbolic length in bodies and
 contracts. A fixed `[T; N]` argument binds that length to `N` at the call
 (a `&mut [T]` parameter needs a `&mut` argument); a forwarded slice keeps
-its caller's length. Reads and writes must prove `0 <= index < len(a)` —
+its caller's length. Reads and writes must prove `0 <= index < len(a)`:
 an unbounded symbolic index, `a[len(a)]`, or `a[-1]` fails with an
 out-of-bounds error. `len(x)` requires an array or slice binding name.
 Slices are parameter-only; stored slices and `a[lo..hi]` slicing
@@ -203,8 +181,8 @@ Reads are allowed in `requires`, `ensures` and loop `invariant` /
 in `ghost let`, and only arrays can be indexed: a scalar static still cannot
 appear in a contract, and the elements of an array of structs cannot be read.
 
-An `ingest(...)`-initialised `static` array is immutable — element stores,
-`&mut` passing and whole-array reassignment are all rejected — so the
+An `ingest(...)`-initialised `static` array is immutable (element stores,
+`&mut` passing, and whole-array reassignment are all rejected), so the
 verifier treats its payload as constant data (issue #312). A read at a
 constant index carries the exact ingested value, which is what makes a
 contract such as `ensures result == w[0]` provable; a read at a variable
@@ -239,17 +217,32 @@ cannot be shown in bounds is an error:
 - If a caller has a local with the same name as a static, a callee's clause
   about that static cannot be evaluated there and is reported.
 
-### Typestate predicates
+## Typestate predicates
 
-`state(f)` names the compile-time tracked state of a stateful value
-(issue #263): `requires state(f) == Open;` holds when `f` enters in `Open`,
-and `ensures state(f) == Closed;` holds after a declared transition into
-`Closed` (including `state(result)` for the returned value). The two sides
-of `==`/`!=` are the `state(...)` call and a bare state literal. These
-predicates never reach the solver: they are discharged against the
-flow-sensitive state table at function entries, call sites and returns, and
-a contradiction is a hard error. Anything else shaped like a state
-comparison (a non-variable argument, an unknown state) fails closed.
+A `state` declaration makes `File<Open>` and `File<Closed>` distinct types
+(issue #263). Calling a function that takes `Base<S1>` and returns `Base<S2>`
+(same base, different states) moves the argument binding from `S1` to `S2` for
+the rest of the caller's scope; use in the wrong state is a compile-time error
+caught before verification.
+
+```curlee
+state File { Open, Closed }
+
+extern fn read(f: File<Open>) -> Int
+  [ requires state(f) == Open;
+    ensures result >= 0; ]
+```
+
+`state(f)` names the compile-time tracked state of a stateful value:
+`requires state(f) == Open;` holds when `f` enters in `Open`, and
+`ensures state(f) == Closed;` holds after a declared transition into `Closed`
+(including `state(result)` for the returned value). The two sides of
+`==`/`!=` are the `state(...)` call and a bare state literal. These predicates
+never reach the solver: they are discharged against the flow-sensitive state
+table at function entries, call sites, and returns, and a contradiction is a
+hard error. Anything else shaped like a state comparison (a non-variable
+argument or an unknown state) fails closed. State-tracked values erase to
+opaque handle structs in freestanding C and have no VM runtime representation.
 
 ### One array under two names
 
@@ -305,8 +298,8 @@ same way in the body, and when such a local is passed as an argument
 its traced fields are what discharge the callee's `requires`.) The field must be `Int` or `Bool`; each field
 is one solver symbol, lowered exactly like a scalar variable, so the
 usual predicate rules (linear arithmetic, Boolean connectives) apply
-unchanged. `old(p.x)` names the parameter's field value at entry —
-parameters cannot be assigned, so it is the same symbol — and a
+unchanged. `old(p.x)` names the parameter's field value at entry (parameters
+cannot be assigned, so it is the same symbol), and a
 `where` refinement may name scalar fields (`p: P where p.x > 0`) and
 is assumed in the body like a scalar parameter's refinement.
 
@@ -324,13 +317,13 @@ Everything outside that shape fails closed with a diagnostic, never a
 silent proof:
 
 - a nested projection (`p.inner.x`) or a struct-typed field itself
-  (`p.inner`) — there is no term for a whole struct value, so a
+  (`p.inner`), since there is no term for a whole struct value, so a
   predicate mentioning one (`p == p`, a whole-struct `where`) fails
   the same way;
 - an enum payload (`e.value` on an enum) and an array-of-structs
   element field (`ps[0].x`);
-- an unsigned (`U8`–`U64`) field — scalar unsigned parameters are
-  likewise opaque in contracts — and a `Float` (`F32`/`F64`) field,
+- an unsigned (`U8`–`U64`) field (scalar unsigned parameters are
+  likewise opaque in contracts) and a `Float` (`F32`/`F64`) field,
   whose error carrier covers scalar bindings only;
 - a field of a struct the verifier cannot trace, such as a call
   result (`let q: P = g();` leaves `q.x` unreadable in contracts).
@@ -496,8 +489,8 @@ Entries may also be physical byte ranges (issue #341):
 a length) covers constant-address `phys` writes whose whole access fits
 inside one listed range. A typed `handle.write(v)` counts when the handle
 is `phys<T>(literal)` or a `let`-bound copy of one; a `phys_write_*` call
-counts when its address is a literal. Anything else — a runtime base, a
-rebound handle, arithmetic on an address — is an unknown write and fails
+counts when its address is a literal. Anything else (a runtime base, a
+rebound handle, or arithmetic on an address) is an unknown write and fails
 the check, as does a write no listed range covers. The same covering rule
 applies through calls: a caller must list a range covering every range its
 callees may write. An `extern fn` without a clause may write anywhere, so a
@@ -505,7 +498,7 @@ caller with a clause cannot cover that call.
 
 Ranges frame only the check, not values: physical memory contents stay
 opaque (reads are trusted inputs, as before), and the verifier keeps no
-physical state across a call. What the ranges buy is selectivity — an
+physical state across a call. What the ranges buy is selectivity: an
 `extern fn` that lists only physical ranges is trusted to write no statics,
 so facts about unlisted statics survive the call:
 
@@ -518,8 +511,8 @@ Like other contract clauses, `modifies` is erased from the compiled program.
 ## `strict_overflow`
 
 A `strict_overflow;` marker makes every executed `Int` expression in
-the function body — `+`, `-`, `*`, `/`, `%`, unary `-`, and `<<`,
-including conditions, indices, arguments, and return values — prove
+the function body (`+`, `-`, `*`, `/`, `%`, unary `-`, and `<<`,
+including conditions, indices, arguments, and return values) prove
 it stays in the 64-bit range. A left shift proves it is lossless
 (shifting the result back recovers the operand). Right shifts and
 the other bitwise operators cannot leave the range, so they carry

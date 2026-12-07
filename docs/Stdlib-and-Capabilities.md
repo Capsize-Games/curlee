@@ -174,7 +174,7 @@ and a program that bypasses the front end fails verification with
 - Limits: per-unit capability allowlists, a checked target manifest
   mapping drivers and tenants to units, and default-deny cross-unit
   transfer policy remain future work under
-  [issue #345](https://github.com/w4ffl35/curlee/issues/345).
+  [issue #345](https://github.com/Capsize-Games/curlee/issues/345).
   Host `--cap` grants are enforced for `curlee run` and bundles, but
   `curlee build` (freestanding-c) does not check grants: a deployed
   image's authority is whatever its signatures declare (recorded in
