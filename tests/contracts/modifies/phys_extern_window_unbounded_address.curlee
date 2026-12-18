@@ -1,0 +1,16 @@
+// Listing the window frames the call but does not by itself prove the
+// runtime address is inside it: without a precondition bounding `base`,
+// the caller cannot satisfy the extern's `requires` (issue #394).
+// expect: fail
+// error: requires clause not satisfied
+
+extern fn host_mmio_write32(addr: Int, val: Int) -> Unit
+  [ requires addr >= 4275044352 && addr < 4275048448;
+    modifies phys[0xFED00000..0xFED01000]; ];
+
+fn driver(pm: cap phys.mem, base: Int) -> Unit
+  [ modifies phys[0xFED00000..0xFED01000]; ]
+{
+  host_mmio_write32(base, 1);
+  return;
+}

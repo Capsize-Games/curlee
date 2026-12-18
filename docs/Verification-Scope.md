@@ -165,7 +165,11 @@ implied.
   `modifies phys[START..END]` ranges (issue #341). Values stay opaque and
   only framing improves: an `extern fn` that lists only physical ranges is
   trusted to write no statics, so facts outside the listed ranges stay
-  known across the call.
+  known across the call. A runtime-address write is never covered
+  directly and fails closed; it is expressed only through an `extern fn`
+  window that the caller frames and, via the `extern`'s `requires`,
+  proves in-window (issue #394, see the contract language's
+  runtime-address pattern).
 - Dynamically sized arrays, general pointer arithmetic, and unrestricted heap reasoning
   are outside the documented fragment. Fixed-size arrays have per-access
   bounds obligations. `&[T]` and `&mut [T]` slice parameters are the one

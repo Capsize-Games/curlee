@@ -1,0 +1,20 @@
+// The intended pattern for a runtime-address device write (issue #394):
+// the write itself lives behind an `extern fn` that declares the window
+// it may touch, and the caller lists a covering window. The address is a
+// runtime value (`base`), so no direct `phys_write_*` could name it; the
+// `extern` `requires` makes the caller prove the address is in-window.
+// The `extern` declaration is trusted (see the trust manifest), not
+// proved: the host must write only inside its declared window.
+// expect: pass
+
+extern fn host_mmio_write32(addr: Int, val: Int) -> Unit
+  [ requires addr >= 4275044352 && addr < 4275048448;
+    modifies phys[0xFED00000..0xFED01000]; ];
+
+fn driver(pm: cap phys.mem, base: Int) -> Unit
+  [ requires base >= 4275044352 && base < 4275048448;
+    modifies phys[0xFED00000..0xFED01000]; ]
+{
+  host_mmio_write32(base, 1);
+  return;
+}

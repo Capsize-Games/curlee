@@ -7201,6 +7201,26 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
             .message = "list a covering 'phys[START..END]' range in the " // GCOVR_EXCL_LINE: cov5a non-code cont
                        "'modifies' clause, or stop writing it", // GCOVR_EXCL_LINE: r3b non-code sig
             .span = std::nullopt});
+        if (v.range_unknown)
+        {
+            // No listed range can cover a runtime address (issue #394):
+            // say so instead of implying a wider range would fix it.
+            d.notes.push_back(Related{
+                .message =
+                    v.callee.empty()
+                        ? "a runtime address is not a constant, so no "
+                          "'phys[START..END]' range can cover it: use a "
+                          "literal address here, or declare the write on "
+                          "an 'extern fn' with a 'modifies "
+                          "phys[START..END]' window and list that window "
+                          "here"
+                        : "'" + std::string(v.callee) +
+                              "' declares no 'modifies phys[START..END]' "
+                              "window, so its writes are unknown: add one "
+                              "to its declaration and list a covering "
+                              "range here",
+                .span = std::nullopt});
+        }
         return d;
     }
 
