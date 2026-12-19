@@ -12,6 +12,19 @@ using the tag messages and commit history in this repository. Earlier tags
 (`v0.1.0`–`v1.6.2`) are not catalogued yet; do not read their absence as
 "no changes".
 
+## [1.12.3] - 2026-12-18
+
+Patch release: documents and pins the intended pattern for
+runtime-address device writes (issue #394). A direct `phys_write_*`
+with a runtime address still fails closed; the supported shape is an
+`extern fn` declaring a `modifies phys[START..END]` window plus a
+`requires` bound proving the caller's address in-window, now covered
+by golden contract tests (accept, missing window, mismatched window,
+unbounded address) and a clearer unknown-address diagnostic. Also
+bumps the docs toolchain (mkdocs-material 9.7.7,
+pymdown-extensions 11.0.1), fixing all five open Dependabot alerts
+for those packages.
+
 ## [1.12.2] - 2026-12-02
 
 Patch release: completes the v1.12.1 release packaging fix. v1.12.1
