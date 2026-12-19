@@ -1,0 +1,16 @@
+// The caller lists a range, but not the extern's window: a disjoint
+// range does not cover the call, so it fails closed (issue #394).
+// expect: fail
+// error: 'driver' calls 'host_mmio_write32', which may write physical addresses [4275044352..4275048448)
+
+extern fn host_mmio_write32(addr: Int, val: Int) -> Unit
+  [ requires addr >= 4275044352 && addr < 4275048448;
+    modifies phys[0xFED00000..0xFED01000]; ];
+
+fn driver(pm: cap phys.mem, base: Int) -> Unit
+  [ requires base >= 4275044352 && base < 4275048448;
+    modifies phys[0x1000..0x1100]; ]
+{
+  host_mmio_write32(base, 1);
+  return;
+}

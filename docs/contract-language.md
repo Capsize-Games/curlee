@@ -506,6 +506,52 @@ so facts about unlisted statics survive the call:
 extern fn host_tick() -> Unit [ modifies phys[0x3000..0x3100]; ];
 ```
 
+### Runtime-address device writes (issue #394)
+
+A direct `phys_write_*` (or `handle.write`) whose address is not a
+compile-time constant is always an unknown write: no listed range, not
+even the whole address space, can cover it, and the check fails closed.
+That rule does not change. The intended pattern for a device write whose
+address is only known at run time (a discovered MMIO base, a DMA offset)
+is to put the write behind an `extern fn` that declares the window it
+may touch, and to call it from checked code that lists a covering
+window:
+
+```curlee
+extern fn host_mmio_write32(addr: Int, val: Int) -> Unit
+  [ requires addr >= 4275044352 && addr < 4275048448;
+    modifies phys[0xFED00000..0xFED01000]; ];
+
+fn driver(pm: cap phys.mem, base: Int) -> Unit
+  [ requires base >= 4275044352 && base < 4275048448;
+    modifies phys[0xFED00000..0xFED01000]; ]
+{
+  host_mmio_write32(base, 1);
+  return;
+}
+```
+
+The two clauses do different work. `modifies phys[START..END]` frames
+the call: a caller with a clause must list a range covering the
+`extern`'s whole window, so a missing or mismatched window fails at the
+call site, and an `extern fn` with no clause at all may write anywhere
+and likewise cannot be covered. Framing alone does not prove the
+runtime address value is inside the window; the `requires` bound on the
+`extern` does that, because every caller must prove it for the address
+it passes (write the bounds in decimal: contract predicates do not take
+hex literals). Declare both. Without the `requires`, the address value
+is trusted, exactly like the `extern` body itself.
+
+Trust is explicit, not silent: checking prints an `extern boundary`
+note and a trust-manifest entry (`extern fn host_mmio_write32 ...:
+contract assumed, not verified`) for the declaration. That entry means
+the host implementation is assumed to write only inside its declared
+window and to honor its `requires`/`ensures`; the verifier does not
+prove the host body. Review the window like any other trust boundary
+(see the assurance registry): keep it as narrow as the device allows,
+and audit the host code behind it. Golden tests for the accepted and
+rejected shapes live in `tests/contracts/modifies/phys_extern_window_*`.
+
 Like other contract clauses, `modifies` is erased from the compiled program.
 
 ## `strict_overflow`

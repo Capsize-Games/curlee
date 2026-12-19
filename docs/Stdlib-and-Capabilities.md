@@ -170,7 +170,11 @@ and a program that bypasses the front end fails verification with
 - Address region: a `phys[START..END]` (or port) range declared in a
   `modifies` clause (issue #341). A driver touches only its declared
   ranges; anything else is a verification error, so cross-tenant
-  physical access is always declared, never ambient.
+  physical access is always declared, never ambient. A write whose
+  address is known only at run time goes through an `extern fn`
+  declaring that window (callers list a covering window and prove the
+  address in-window via the `extern`'s `requires`); direct
+  runtime-address `phys_write_*` always fails closed (issue #394).
 - Limits: per-unit capability allowlists, a checked target manifest
   mapping drivers and tenants to units, and default-deny cross-unit
   transfer policy remain future work under

@@ -1,0 +1,16 @@
+// Same extern window as the accepted pattern, but the caller lists no
+// physical range: the call is rejected at the call site (issue #394).
+// expect: fail
+// error: 'driver' calls 'host_mmio_write32', which may write physical addresses [4275044352..4275048448)
+
+extern fn host_mmio_write32(addr: Int, val: Int) -> Unit
+  [ requires addr >= 4275044352 && addr < 4275048448;
+    modifies phys[0xFED00000..0xFED01000]; ];
+
+fn driver(pm: cap phys.mem, base: Int) -> Unit
+  [ requires base >= 4275044352 && base < 4275048448;
+    modifies; ]
+{
+  host_mmio_write32(base, 1);
+  return;
+}
