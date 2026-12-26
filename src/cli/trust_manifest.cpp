@@ -170,6 +170,27 @@ bool parse_span_list(std::string_view text,
     }
 }
 
+void push_named_item(TrustManifest& manifest, bool is_extern,
+                     std::string kind, std::string name,
+                     curlee::source::Span span, bool bang)
+{
+    if (is_extern)
+    {
+        manifest.externs.emplace_back();
+        auto& e = manifest.externs.back();
+        e.kind = std::move(kind);
+        e.function = std::move(name);
+        e.span = span;
+        e.has_contracts = bang;
+        return;
+    }
+    manifest.opaque_values.emplace_back();
+    auto& o = manifest.opaque_values.back();
+    o.span = span;
+    o.kind = std::move(kind);
+    o.name = std::move(name);
+}
+
 } // namespace trust_proof
 
 std::string encode_trust_proof(const TrustManifest& manifest)
@@ -311,7 +332,7 @@ std::optional<TrustManifest> decode_trust_proof(const std::string& proof)
                 continue;
             }
             std::size_t item_pos = 0;
-            while (item_pos <= value.size())
+            for (;;)
             {
                 const auto comma = value.find(',', item_pos);
                 const auto item =
@@ -328,22 +349,8 @@ std::optional<TrustManifest> decode_trust_proof(const std::string& proof)
                 {
                     return std::nullopt;
                 }
-                if (key == "extern")
-                {
-                    manifest.externs.push_back(
-                        verification::ExternBoundary{
-                            .kind = std::move(kind),
-                            .function = std::move(name),
-                            .span = span,
-                            .has_contracts = bang});
-                }
-                else
-                {
-                    manifest.opaque_values.push_back(
-                        verification::OpaqueValue{
-                            .span = span, .kind = std::move(kind),
-                            .name = std::move(name)});
-                }
+                push_named_item(manifest, key == "extern", std::move(kind),
+                                std::move(name), span, bang);
                 if (comma == std::string_view::npos)
                 {
                     break;
@@ -410,6 +417,43 @@ std::optional<TrustManifest> decode_trust_proof(const std::string& proof)
         return std::nullopt;
     }
     return manifest;
+}
+
+TrustManifest make_trust_manifest(
+    const std::vector<curlee::verification::ExternBoundary>& externs,
+    const std::vector<curlee::source::Span>& unproven_accesses,
+    const std::vector<curlee::verification::UnprovenNarrowingStore>&
+        narrowing_stores,
+    curlee::verification::StrictOverflowMode overflow_mode,
+    const std::vector<curlee::source::Span>& overflow_reliance,
+    const std::vector<curlee::verification::OpaqueValue>& opaque_values)
+{
+    TrustManifest m;
+    m.externs = externs;
+    m.unproven_accesses = unproven_accesses;
+    m.narrowing_stores = narrowing_stores;
+    m.overflow_mode = overflow_mode;
+    m.overflow_reliance = overflow_reliance;
+    m.opaque_values = opaque_values;
+    return m;
+}
+
+void store_trust_manifest(
+    TrustManifest* out_trust,
+    const std::vector<curlee::verification::ExternBoundary>& externs,
+    const std::vector<curlee::source::Span>& unproven_accesses,
+    const std::vector<curlee::verification::UnprovenNarrowingStore>&
+        narrowing_stores,
+    curlee::verification::StrictOverflowMode overflow_mode,
+    const std::vector<curlee::source::Span>& overflow_reliance,
+    const std::vector<curlee::verification::OpaqueValue>& opaque_values)
+{
+    if (out_trust != nullptr)
+    {
+        *out_trust = make_trust_manifest(externs, unproven_accesses,
+                                         narrowing_stores, overflow_mode,
+                                         overflow_reliance, opaque_values);
+    }
 }
 
 } // namespace curlee::cli

@@ -7179,56 +7179,11 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
         }
     }
 
-    // Physical frame violations (issue #341): a constant write names its
-    // half-open interval; an unknown-address write can name nothing.
-    static Diagnostic phys_frame_violation_diagnostic(const FrameViolation& v)
-    {
-        const std::string fn(v.function);
-        const std::string what =
-            v.range_unknown
-                ? "an unknown physical address"
-                : "physical addresses [" + std::to_string(v.range_start) + // GCOVR_EXCL_BR_LINE: cov5a artifact
-                      ".." + std::to_string(v.range_end) + ")"; // GCOVR_EXCL_BR_LINE: cov5a artifact
-        const std::string message =
-            v.callee.empty()
-                ? "'" + fn + "' writes " + what + // GCOVR_EXCL_BR_LINE: cov5a artifact
-                      ", which its 'modifies' clause does not cover" // GCOVR_EXCL_BR_LINE: cov5a artifact
-                : "'" + fn + "' calls '" + std::string(v.callee) + // GCOVR_EXCL_BR_LINE: cov5a artifact
-                      "', which may write " + what + // GCOVR_EXCL_BR_LINE: cov5a artifact
-                      ", and its 'modifies' clause does not cover it";
-        Diagnostic d = error_at(v.span, message);
-        d.notes.push_back(Related{ // GCOVR_EXCL_BR_LINE: cov5a artifact
-            .message = "list a covering 'phys[START..END]' range in the " // GCOVR_EXCL_LINE: cov5a non-code cont
-                       "'modifies' clause, or stop writing it", // GCOVR_EXCL_LINE: r3b non-code sig
-            .span = std::nullopt});
-        if (v.range_unknown)
-        {
-            // No listed range can cover a runtime address (issue #394):
-            // say so instead of implying a wider range would fix it.
-            d.notes.push_back(Related{
-                .message =
-                    v.callee.empty()
-                        ? "a runtime address is not a constant, so no "
-                          "'phys[START..END]' range can cover it: use a "
-                          "literal address here, or declare the write on "
-                          "an 'extern fn' with a 'modifies "
-                          "phys[START..END]' window and list that window "
-                          "here"
-                        : "'" + std::string(v.callee) +
-                              "' declares no 'modifies phys[START..END]' "
-                              "window, so its writes are unknown: add one "
-                              "to its declaration and list a covering "
-                              "range here",
-                .span = std::nullopt});
-        }
-        return d;
-    }
-
     static Diagnostic frame_violation_diagnostic(const FrameViolation& v) // GCOVR_EXCL_BR_LINE: r8 stdlib
     {
         if (v.is_phys)
         {
-            return phys_frame_violation_diagnostic(v);
+            return checker_detail::phys_frame_violation_diagnostic(v);
         }
         const std::string fn(v.function); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
         const std::string name(v.static_name);

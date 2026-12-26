@@ -106,7 +106,19 @@ macro(smoke_expect_rc _label _want_rc)
 endmacro()
 
 smoke_expect_ok("installed curlee --help" "${curlee_bin}" --help)
-smoke_expect_ok("installed curlee_lsp --help" "${lsp_bin}" --help)
+file(WRITE "${workdir}/empty_stdin.txt" "")
+execute_process(
+  COMMAND "${lsp_bin}" --help
+  INPUT_FILE "${workdir}/empty_stdin.txt"
+  RESULT_VARIABLE _lsp_rc
+  OUTPUT_VARIABLE _lsp_out
+  ERROR_VARIABLE _lsp_err
+  WORKING_DIRECTORY "${workdir}")
+if(NOT _lsp_rc EQUAL 0)
+  message(FATAL_ERROR
+    "smoke 'installed curlee_lsp --help' failed (rc=${_lsp_rc})\nstdout:\n${_lsp_out}\nstderr:\n${_lsp_err}")
+endif()
+message(STATUS "smoke ok: installed curlee_lsp --help")
 
 # check/run on plain examples (no imports, no runtime link).
 smoke_expect_ok("check mvp_run_int"

@@ -281,7 +281,7 @@ collect_rename_edits(const Analysis& analysis, const std::string& text,
         bool duplicate = false;
         for (const auto& edit : edits)
         {
-            if (edit.start == occurrence->start && edit.end == occurrence->end)
+            if (edit.start == occurrence->start)
             {
                 duplicate = true;
                 break;
@@ -292,7 +292,9 @@ collect_rename_edits(const Analysis& analysis, const std::string& text,
             edits.push_back(*occurrence);
         }
     }
-    return edits;
+    return edits.empty() ? std::nullopt
+                         : std::optional<std::vector<curlee::source::Span>>(
+                               std::move(edits));
 }
 
 void handle_rename(const Json::Object& root,
@@ -320,7 +322,7 @@ void handle_rename(const Json::Object& root,
     }
     const auto edits =
         collect_rename_edits(*analysis, text, *sym_index, request.offset);
-    if (!edits.has_value() || edits->empty())
+    if (!edits.has_value())
     {
         return;
     }
@@ -445,10 +447,9 @@ void handle_semantic_tokens_full(
         std::size_t prev_char = 0;
         for (const auto& tok : toks)
         {
-            if (tok.kind == curlee::lexer::TokenKind::Eof ||
-                tok.lexeme.find('\n') != std::string_view::npos)
+            if (tok.kind == curlee::lexer::TokenKind::Eof)
             {
-                continue; // Baseline skips EOF and multi-line tokens.
+                continue; // Lexer never emits multi-line tokens; skip EOF.
             }
             const auto token_type = classify_semantic_token(
                 tok.kind, tok.lexeme, function_names, type_names);

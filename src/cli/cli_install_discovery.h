@@ -44,8 +44,7 @@ inline std::vector<fs::path> current_exe_dirs()
         std::string argv0;
         std::getline(cmdline, argv0, '\0');
         const fs::path invoked(argv0);
-        if (invoked.is_absolute() &&
-            invoked.has_parent_path())  // GCOVR_EXCL_BR_LINE: parentle
+        if (invoked.is_absolute())
         {
             exe_dirs.push_back(invoked.parent_path());
         }
@@ -102,7 +101,7 @@ inline std::vector<fs::path> default_stdlib_roots()
         std::error_code ec;
         for (const fs::path& kept : unique_roots)
         {
-            if (fs::equivalent(*it, kept, ec) && !ec)
+            if (fs::equivalent(*it, kept, ec))
             {
                 duplicate = true;
                 break;

@@ -168,6 +168,14 @@ static void walk_io_and_literals()
     expect_walk(leaf(curlee::parser::BoxNewExpr{}), 1, "BoxNew empty");
 }
 
+static void walk_try_variants()
+{
+    curlee::parser::TryExpr tr;
+    tr.operand = box(leaf(curlee::parser::NameExpr{.name = "o"}));
+    expect_walk(leaf(std::move(tr)), 2, "Try");
+    expect_walk(leaf(curlee::parser::TryExpr{}), 1, "Try null");
+}
+
 static void check_parse_dump_walk()
 {
     // The returned Program borrows its views from the source text, so the
@@ -193,6 +201,7 @@ int main()
     walk_leaves();
     walk_parents();
     walk_io_and_literals();
+    walk_try_variants();
     check_parse_dump_walk();
     std::cout << "coverage_r10_parser_lexer_tests: all passed\n";
     return 0;

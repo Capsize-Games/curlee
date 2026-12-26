@@ -228,8 +228,8 @@ struct Value
      * or `None` without one. The element type name is carried for
      * diagnostics (the VM enforces the payload kind at unwrap).
      */
-    static Value option_v(bool is_some, std::string value_type,
-                          std::optional<Value> payload = std::nullopt);
+    static Value option_v(bool is_some, std::string value_type);
+    static Value option_v(bool is_some, std::string value_type, Value payload);
 
     /**
      * @brief A `Result<T>` value (issue #390): `is_ok` with a payload of
@@ -323,18 +323,18 @@ inline Value Value::vec_v(std::size_t max_len, VecElementKind element_kind)
     out.vec_value->element_kind = element_kind;
     return out;
 }
-inline Value Value::option_v(bool is_some, std::string value_type,
-                             std::optional<Value> payload)
+inline Value Value::option_v(bool is_some, std::string value_type)
 {
     Value out;
     out.kind = ValueKind::Option;
-    out.option_value = std::make_shared<OptionValue>();
-    out.option_value->is_some = is_some;
-    out.option_value->value_type = std::move(value_type);
-    if (payload.has_value())
-    {
-        out.option_value->payload = std::make_shared<Value>(std::move(*payload));
-    }
+    out.option_value = std::make_shared<OptionValue>(
+        is_some, std::move(value_type), std::shared_ptr<Value>{});
+    return out;
+}
+inline Value Value::option_v(bool is_some, std::string value_type, Value p)
+{
+    auto out = option_v(is_some, std::move(value_type));
+    out.option_value->payload = std::make_shared<Value>(std::move(p));
     return out;
 }
 inline Value Value::result_v(bool is_ok, std::string value_type,

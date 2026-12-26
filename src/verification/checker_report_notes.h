@@ -30,6 +30,7 @@
 #include <curlee/source/span.h>
 #include <curlee/verification/predicate_lowering.h>
 #include <curlee/verification/solver.h>
+#include <curlee/verification/static_effects.h>
 
 #include "checker_pred_text.h"
 
@@ -158,6 +159,65 @@ inline curlee::diag::Related format_model_note(const Model& model)
     note.message = "model:\n" + Solver::format_model(model);
     note.span = std::nullopt;
     return note;
+}
+
+// Physical frame violations (issue #341 / #394): a constant write names
+// its half-open interval; an unknown-address write explains the extern
+// window pattern instead of implying a wider range would cover it.
+inline curlee::diag::Diagnostic
+phys_frame_violation_diagnostic(const FrameViolation& v)
+{
+    const std::string fn(v.function);
+    std::string what = "an unknown physical address";
+    if (!v.range_unknown)
+    {
+        what = "physical addresses [";
+        what += std::to_string(v.range_start); // GCOVR_EXCL_BR_LINE: cov5a
+        what += "..";
+        what += std::to_string(v.range_end); // GCOVR_EXCL_BR_LINE: cov5a
+        what += ")";
+    }
+    std::string message;
+    if (v.callee.empty())
+    {
+        message = "'" + fn + "' writes " + what; // GCOVR_EXCL_BR_LINE: cov5a
+        message += ", which its 'modifies' clause does not cover";
+    }
+    else
+    {
+        message = "'" + fn + "' calls '"; // GCOVR_EXCL_BR_LINE: cov5a
+        message += std::string(v.callee); // GCOVR_EXCL_BR_LINE: cov5a
+        message += "', which may write " + what; // GCOVR_EXCL_BR_LINE: cov5a
+        message += ", and its 'modifies' clause does not cover it";
+    }
+    curlee::diag::Diagnostic d = curlee::diag::make_error(v.span, message);
+    curlee::diag::Related hint;
+    hint.message = "list a covering 'phys[START..END]' range in the "
+                   "'modifies' clause, or stop writing it";
+    hint.span = std::nullopt;
+    d.notes.push_back(std::move(hint)); // GCOVR_EXCL_BR_LINE: cov5a
+    if (v.range_unknown)
+    {
+        std::string extra =
+            "a runtime address is not a constant, so no "
+            "'phys[START..END]' range can cover it: use a "
+            "literal address here, or declare the write on "
+            "an 'extern fn' with a 'modifies "
+            "phys[START..END]' window and list that window here";
+        if (!v.callee.empty())
+        {
+            extra = "'";
+            extra += std::string(v.callee);
+            extra += "' declares no 'modifies phys[START..END]' "
+                     "window, so its writes are unknown: add one "
+                     "to its declaration and list a covering range here";
+        }
+        curlee::diag::Related note;
+        note.message = std::move(extra);
+        note.span = std::nullopt;
+        d.notes.push_back(std::move(note));
+    }
+    return d;
 }
 
 } // namespace curlee::verification::checker_detail

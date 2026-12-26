@@ -9,7 +9,6 @@
 #include <curlee/compiler/emitter.h>
 #include <curlee/lexer/lexer.h>
 #include <curlee/parser/ast.h>
-#include <curlee/parser/ast_walk.h>
 #include <curlee/parser/parser.h>
 #include <curlee/types/type_check.h>
 #include <curlee/vm/bytecode.h>
@@ -1013,28 +1012,27 @@ static void check_value_guards()
         "map value out of range for U64", "map set u64 negative");
 }
 
-// Forge the operand's checked type for a `?` node found by walking `root`.
+// Forge the operand's checked type for a `?` node without instantiating
+// the full ast_walk template matrix over test-only lambdas.
 static void forge_try_operand_type(curlee::parser::Expr& root,
-                                  curlee::types::TypeInfo& info,
-                                  curlee::types::TypeKind kind)
+                                   curlee::types::TypeInfo& info,
+                                   curlee::types::TypeKind kind)
 {
-    auto visit = [&](const curlee::parser::Expr& sub)
+    if (const auto* tr = std::get_if<curlee::parser::TryExpr>(&root.node))
     {
-        if (std::holds_alternative<curlee::parser::TryExpr>(sub.node))
+        if (tr->operand != nullptr)
         {
-            const auto* try_expr =
-                std::get_if<curlee::parser::TryExpr>(&sub.node);
-            if (try_expr != nullptr && try_expr->operand != nullptr)
-            {
-                info.expr_types[try_expr->operand->id] =
-                    curlee::types::Type{
-                        .kind = kind,
-                        .element_kind = curlee::types::TypeKind::Int,
-                        .element_name = "Int"};
-            }
+            info.expr_types[tr->operand->id] = curlee::types::Type{
+                .kind = kind, .element_kind = curlee::types::TypeKind::Int,
+                .element_name = "Int"};
         }
-    };
-    curlee::parser::for_each_subexpr(root, visit);
+        return;
+    }
+    if (auto* call = std::get_if<curlee::parser::CallExpr>(&root.node))
+    {
+        for (auto& arg : call->args)
+            forge_try_operand_type(arg, info, kind);
+    }
 }
 
 static void expect_emit_error(std::string_view source,

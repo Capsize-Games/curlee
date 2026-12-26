@@ -170,6 +170,10 @@ static void walk_box_ptr_variants()
     expect_walk(leaf(std::move(pad)), 2, "PtrAddrExpr");
     expect_walk(leaf(curlee::parser::PtrAddrExpr{}), 1,
                 "PtrAddrExpr null");
+    curlee::parser::TryExpr tr;
+    tr.operand = box(leaf(curlee::parser::NameExpr{.name = "o"}));
+    expect_walk(leaf(std::move(tr)), 2, "TryExpr");
+    expect_walk(leaf(curlee::parser::TryExpr{}), 1, "TryExpr null");
 }
 
 static void dump_remaining_arms()

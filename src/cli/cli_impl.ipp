@@ -2159,13 +2159,10 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
         // Trust manifest (issue #381): list every assumed/unproven item
         // on stdout when there is anything to report.
-        const TrustManifest check_manifest{
-            .externs = extern_boundaries,
-            .unproven_accesses = unproven_array_accesses,
-            .narrowing_stores = unproven_narrowing_stores,
-            .overflow_mode = strict_overflow_mode,
-            .overflow_reliance = strict_overflow_reliance,
-            .opaque_values = opaque_values};
+        const TrustManifest check_manifest = make_trust_manifest(
+            extern_boundaries, unproven_array_accesses,
+            unproven_narrowing_stores, strict_overflow_mode,
+            strict_overflow_reliance, opaque_values);
         if (!check_manifest.empty())
         {
             std::cout << format_trust_manifest(check_manifest);
@@ -2216,16 +2213,10 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
 
         // Trust manifest (issue #381): `cmd_build` prints it (it owns
         // stdout here; `-o -` streams raw C).
-        if (out_trust != nullptr)
-        {
-            *out_trust = TrustManifest{
-                .externs = extern_boundaries,
-                .unproven_accesses = unproven_array_accesses,
-                .narrowing_stores = unproven_narrowing_stores,
-                .overflow_mode = strict_overflow_mode,
-                .overflow_reliance = strict_overflow_reliance,
-                .opaque_values = opaque_values};
-        }
+        store_trust_manifest(out_trust, extern_boundaries,
+                             unproven_array_accesses,
+                             unproven_narrowing_stores, strict_overflow_mode,
+                             strict_overflow_reliance, opaque_values);
 
         // Hosted targets validate the verified program against the baked
         // capability allowlist here, then emit hosted C below (the
@@ -2383,13 +2374,10 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         // on stdout when there is anything to report, before any program
         // output.
         {
-            const TrustManifest run_manifest{
-                .externs = extern_boundaries,
-                .unproven_accesses = unproven_array_accesses,
-                .narrowing_stores = unproven_narrowing_stores,
-                .overflow_mode = strict_overflow_mode,
-                .overflow_reliance = strict_overflow_reliance,
-                .opaque_values = opaque_values};
+            const TrustManifest run_manifest = make_trust_manifest(
+                extern_boundaries, unproven_array_accesses,
+                unproven_narrowing_stores, strict_overflow_mode,
+                strict_overflow_reliance, opaque_values);
             if (!run_manifest.empty())
             {
                 std::cout << format_trust_manifest(run_manifest);
@@ -2490,16 +2478,10 @@ int cmd_read_only(std::string_view cmd, const std::string& path,
         // into the bundle proof so `run --bundle --deny-unproven` can
         // enforce it without source. `bundle verify` keeps checking
         // bundle integrity (the manifest hash covers the proof).
-        if (out_trust != nullptr)
-        {
-            *out_trust = TrustManifest{
-                .externs = extern_boundaries,
-                .unproven_accesses = unproven_array_accesses,
-                .narrowing_stores = unproven_narrowing_stores,
-                .overflow_mode = strict_overflow_mode,
-                .overflow_reliance = strict_overflow_reliance,
-                .opaque_values = opaque_values};
-        }
+        store_trust_manifest(out_trust, extern_boundaries,
+                             unproven_array_accesses,
+                             unproven_narrowing_stores, strict_overflow_mode,
+                             strict_overflow_reliance, opaque_values);
 
         if (out_import_pins == nullptr || out_bytecode == nullptr) // GCOVR_EXCL_LINE
         {
@@ -4575,8 +4557,7 @@ int run(int argc, char** argv)
             // manifest hash covers the proof field).
             if (deny_unproven)
             {
-                if (!bundle->manifest.proof.has_value() ||
-                    bundle->manifest.proof->empty())
+                if (!bundle->manifest.proof.has_value())
                 {
                     std::cerr << "error: run --bundle --deny-unproven "
                                  "failed: bundle carries no trust "
@@ -4603,8 +4584,7 @@ int run(int argc, char** argv)
                     return kExitError;
                 }
             }
-            else if (bundle->manifest.proof.has_value() &&
-                     !bundle->manifest.proof->empty())
+            else if (bundle->manifest.proof.has_value())
             {
                 // Trust manifest (issue #381): list the bundle's
                 // assumed/unproven items when it carries any.

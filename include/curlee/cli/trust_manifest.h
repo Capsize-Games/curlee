@@ -72,4 +72,23 @@ struct TrustManifest
 [[nodiscard]] std::optional<TrustManifest> decode_trust_proof(
     const std::string& proof);
 
+[[nodiscard]] TrustManifest make_trust_manifest(
+    const std::vector<curlee::verification::ExternBoundary>& externs,
+    const std::vector<curlee::source::Span>& unproven_accesses,
+    const std::vector<curlee::verification::UnprovenNarrowingStore>&
+        narrowing_stores,
+    curlee::verification::StrictOverflowMode overflow_mode,
+    const std::vector<curlee::source::Span>& overflow_reliance,
+    const std::vector<curlee::verification::OpaqueValue>& opaque_values);
+
+void store_trust_manifest(
+    TrustManifest* out_trust,
+    const std::vector<curlee::verification::ExternBoundary>& externs,
+    const std::vector<curlee::source::Span>& unproven_accesses,
+    const std::vector<curlee::verification::UnprovenNarrowingStore>&
+        narrowing_stores,
+    curlee::verification::StrictOverflowMode overflow_mode,
+    const std::vector<curlee::source::Span>& overflow_reliance,
+    const std::vector<curlee::verification::OpaqueValue>& opaque_values);
+
 } // namespace curlee::cli

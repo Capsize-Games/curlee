@@ -333,10 +333,16 @@ struct CapabilityType // GCOVR_EXCL_LINE: aggregate member; init code is attribu
     if (t.kind == TypeKind::Option || t.kind == TypeKind::Result ||
         t.kind == TypeKind::Map)
     {
-        const std::string elem =
-            t.element_name.empty()
-                ? std::string(to_string(t.element_kind.value_or(TypeKind::Int)))
-                : std::string(t.element_name);
+        std::string elem;
+        if (t.element_name.empty())
+        {
+            const TypeKind elem_kind = t.element_kind.value_or(TypeKind::Int);
+            elem = std::string(to_string(elem_kind));
+        }
+        else
+        {
+            elem = std::string(t.element_name);
+        }
         return std::string(to_string(t.kind)) + "<" + elem + ">";
     }
     return std::string(to_string(t));

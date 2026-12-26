@@ -165,15 +165,24 @@ static void check_ast_walk()
         if (count_of(make_expr(s, std::move(len_only))) != 2) fail("ast_walk BoxNewLen");
         curlee::parser::BoxNewExpr empty; empty.element_name = "Int";
         if (count_of(make_expr(s, std::move(empty))) != 1) fail("ast_walk BoxNewEmpty");
+        auto expect_n = [](int got, int want, const char* what)
+        {
+            if (got != want) fail(what);
+        };
         curlee::parser::PtrOfExpr pof;
         pof.target = make_expr_ptr(name_expr(s, "q"));
-        if (count_of(make_expr(s, std::move(pof))) != 2) fail("ast_walk PtrOf");
+        expect_n(count_of(make_expr(s, std::move(pof))), 2, "ast_walk PtrOf");
         curlee::parser::PtrReadExpr prd;
         prd.base = make_expr_ptr(name_expr(s, "q"));
-        if (count_of(make_expr(s, std::move(prd))) != 2) fail("ast_walk PtrRead");
+        expect_n(count_of(make_expr(s, std::move(prd))), 2, "ast_walk PtrRead");
         curlee::parser::PtrAddrExpr pad;
         pad.base = make_expr_ptr(name_expr(s, "q"));
-        if (count_of(make_expr(s, std::move(pad))) != 2) fail("ast_walk PtrAddr");
+        expect_n(count_of(make_expr(s, std::move(pad))), 2, "ast_walk PtrAddr");
+        curlee::parser::TryExpr tr;
+        tr.operand = make_expr_ptr(name_expr(s, "o"));
+        expect_n(count_of(make_expr(s, std::move(tr))), 2, "ast_walk Try");
+        expect_n(count_of(make_expr(s, curlee::parser::TryExpr{})), 1,
+                 "ast_walk Try null");
     }
 }
 

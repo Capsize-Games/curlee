@@ -633,6 +633,7 @@ if(CURLEE_ENABLE_FUZZING)
     src/compiler/emitter_array.cpp
     src/compiler/emitter_call.cpp
     src/compiler/emitter_expr.cpp
+    src/compiler/emitter_expr_freestanding.cpp
     src/compiler/emitter_function.cpp
     src/compiler/emitter_operators.cpp
     src/compiler/emitter_stmt.cpp
@@ -1156,6 +1157,24 @@ target_link_libraries(curlee_cli_trust_manifest_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_cli_trust_manifest_tests)
 
 add_test(NAME curlee_cli_trust_manifest_tests COMMAND curlee_cli_trust_manifest_tests)
+
+add_executable(curlee_coverage_v112_trust_cli_tests
+  tests/coverage_v112_trust_cli_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_coverage_v112_trust_cli_tests PRIVATE include)
+target_link_libraries(curlee_coverage_v112_trust_cli_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_v112_trust_cli_tests)
+add_test(NAME curlee_coverage_v112_trust_cli_tests COMMAND curlee_coverage_v112_trust_cli_tests)
+
+add_executable(curlee_coverage_v112_containers_try_tests
+  tests/coverage_v112_containers_try_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_coverage_v112_containers_try_tests PRIVATE include)
+target_link_libraries(curlee_coverage_v112_containers_try_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_coverage_v112_containers_try_tests)
+add_test(NAME curlee_coverage_v112_containers_try_tests COMMAND curlee_coverage_v112_containers_try_tests)
 
 add_executable(curlee_trust_manifest_codec_tests
   tests/trust_manifest_codec_tests.cpp
@@ -4392,6 +4411,17 @@ target_link_libraries(curlee_lsp_internal_cov3_tests PRIVATE Z3::Z3)
 curlee_add_build_info(curlee_lsp_internal_cov3_tests)
 
 add_test(NAME curlee_lsp_internal_cov3_tests COMMAND curlee_lsp_internal_cov3_tests)
+
+add_executable(curlee_lsp_features_internal_tests
+  tests/lsp_features_internal_tests.cpp
+  ${CURLEE_LSP_JSON_OBJECTS}
+  ${CURLEE_LSP_FRONTEND_OBJECTS}
+)
+target_include_directories(curlee_lsp_features_internal_tests PRIVATE include)
+target_link_libraries(curlee_lsp_features_internal_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_lsp_features_internal_tests)
+
+add_test(NAME curlee_lsp_features_internal_tests COMMAND curlee_lsp_features_internal_tests)
 
 add_executable(curlee_ingest_robustness_cov2_tests
   tests/ingest_robustness_cov2_tests.cpp

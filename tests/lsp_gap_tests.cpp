@@ -318,25 +318,16 @@ void case_string_walker()
         b.initial = boxed(int_lit());
         walk_expect(leaf(std::move(b)), 3, "walk BoxNew");
     }
-    {
-        walk_expect(leaf(curlee::parser::BoxNewExpr{}), 1,
-                    "walk BoxNew empty");
-    }
-    {
-        curlee::parser::PtrOfExpr p;
-        p.target = boxed(name("q"));
-        walk_expect(leaf(std::move(p)), 2, "walk PtrOf");
-    }
-    {
-        curlee::parser::PtrReadExpr p;
-        p.base = boxed(name("q"));
-        walk_expect(leaf(std::move(p)), 2, "walk PtrRead");
-    }
-    {
-        curlee::parser::PtrAddrExpr p;
-        p.base = boxed(name("q"));
-        walk_expect(leaf(std::move(p)), 2, "walk PtrAddr");
-    }
+    walk_expect(leaf(curlee::parser::BoxNewExpr{}), 1, "walk BoxNew empty");
+    walk_expect(leaf(curlee::parser::PtrOfExpr{boxed(name("q"))}), 2,
+                "walk PtrOf");
+    walk_expect(leaf(curlee::parser::PtrReadExpr{boxed(name("q"))}), 2,
+                "walk PtrRead");
+    walk_expect(leaf(curlee::parser::PtrAddrExpr{boxed(name("q"))}), 2,
+                "walk PtrAddr");
+    walk_expect(leaf(curlee::parser::TryExpr{boxed(name("o"))}), 2,
+                "walk Try");
+    walk_expect(leaf(curlee::parser::TryExpr{}), 1, "walk Try null");
 }
 
 } // namespace

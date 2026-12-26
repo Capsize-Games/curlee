@@ -328,25 +328,16 @@ static void check_walk_and_ghost_unfold()
         b.initial = boxed(e_int("0"));
         walk_expect(expr(std::move(b)), 3, "walk BoxNew");
     }
+    auto nm = [&](const char* id)
     {
-        walk_expect(expr(curlee::parser::BoxNewExpr{}), 1,
-                    "walk BoxNew empty");
-    }
-    {
-        curlee::parser::PtrOfExpr p;
-        p.target = boxed(expr(curlee::parser::NameExpr{"q"}));
-        walk_expect(expr(std::move(p)), 2, "walk PtrOf");
-    }
-    {
-        curlee::parser::PtrReadExpr p;
-        p.base = boxed(expr(curlee::parser::NameExpr{"q"}));
-        walk_expect(expr(std::move(p)), 2, "walk PtrRead");
-    }
-    {
-        curlee::parser::PtrAddrExpr p;
-        p.base = boxed(expr(curlee::parser::NameExpr{"q"}));
-        walk_expect(expr(std::move(p)), 2, "walk PtrAddr");
-    }
+        return boxed(expr(curlee::parser::NameExpr{id}));
+    };
+    walk_expect(expr(curlee::parser::BoxNewExpr{}), 1, "walk BoxNew empty");
+    walk_expect(expr(curlee::parser::PtrOfExpr{nm("q")}), 2, "walk PtrOf");
+    walk_expect(expr(curlee::parser::PtrReadExpr{nm("q")}), 2, "walk PtrRead");
+    walk_expect(expr(curlee::parser::PtrAddrExpr{nm("q")}), 2, "walk PtrAddr");
+    walk_expect(expr(curlee::parser::TryExpr{nm("o")}), 2, "walk Try");
+    walk_expect(expr(curlee::parser::TryExpr{}), 1, "walk Try null");
     curlee::parser::Program prog;
     curlee::parser::Function g;
     g.name = "truthy";

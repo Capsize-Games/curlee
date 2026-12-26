@@ -2174,7 +2174,7 @@ static void frame_known_range_indirect_cov5a()
     violation.range_start = 0x2000;
     violation.range_end = 0x2100;
     violation.range_unknown = false;
-    const auto d = V::phys_frame_violation_diagnostic(violation);
+    const auto d = checker_detail::phys_frame_violation_diagnostic(violation);
     check(d.message.find("'outer' calls 'writer'") != std::string::npos,
           "indirect violation names caller and callee");
     check(d.message.find("physical addresses [8192..8448)") != std::string::npos,
