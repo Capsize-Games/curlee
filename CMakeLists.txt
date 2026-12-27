@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(curlee VERSION 1.12.3 LANGUAGES C CXX)
+project(curlee VERSION 1.13.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 
@@ -227,6 +227,8 @@ set(CURLEE_COMPILER_SOURCES $<TARGET_OBJECTS:curlee_compiler_objects>)
 # The fuzz targets keep their own sources (sanitizer flags), and the
 # checker-internal/coverage subset targets keep their own arrangements.
 set(CURLEE_LSP_FRONTEND_SOURCES
+  src/interop/npy_reader.cpp
+  src/interop/npy_reader_text.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
