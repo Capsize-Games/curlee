@@ -12,7 +12,7 @@
 /**
  * @file npy_reader.h
  * @brief Strict, fail-closed reader for the accepted NumPy `.npy` subset
- *        (issue #306 track 1, phase I-A — integer element kinds only).
+ *        (issue #306 track 1; phases I-A integer kinds and I-B float kinds).
  *
  * This is a **pure byte reader**: it performs no file I/O, holds no global
  * state, and depends on nothing above the `interop` layer, so it is
@@ -23,10 +23,16 @@
  * Accepted subset (spec `plans/issues/11-constant-array-ingestion.md` §3.1):
  * `.npy` version 1.0, little-endian `u16` header length, ASCII Python-dict
  * header padded to a 64-byte-aligned block and terminated by `\n`,
- * `descr ∈ {|u1, <u2, <u4, <u8, <i8}`, `fortran_order` false, rank 1 or 2,
- * and a payload of exactly `prod(shape) * itemsize` bytes with no trailing
- * bytes. Everything else is a hard error carrying the full diagnostic text
- * (the caller attaches the source span).
+ * `descr ∈ {|u1, <u2, <u4, <u8, <i8, <f4, <f8}`, `fortran_order` false,
+ * rank 1 or 2, and a payload of exactly `prod(shape) * itemsize` bytes with
+ * no trailing bytes. Everything else is a hard error carrying the full
+ * diagnostic text (the caller attaches the source span).
+ *
+ * Float payloads (`<f4` = IEEE-754 binary32, `<f8` = binary64) are subject
+ * to strict finiteness rejection at decode time: a `NaN` (quiet or
+ * signaling, either sign) or an infinity (`+Inf`/`-Inf`) element is a hard
+ * error, so a non-finite weight can never enter a verified program through
+ * ingestion. `-0.0` and subnormal values are finite and accepted.
  *
  * What this reader does NOT do: the element/byte ceilings, the declared-type
  * agreement (shape and element kind) and the `U64` value domain are policy
@@ -38,7 +44,7 @@
 namespace curlee::interop
 {
 
-/** @brief Element kinds accepted in phase I-A (integer only). */
+/** @brief Element kinds accepted in phases I-A (integer) and I-B (float). */
 enum class NpyKind : std::uint8_t
 {
     U8,  ///< `|u1`
@@ -46,6 +52,8 @@ enum class NpyKind : std::uint8_t
     U32, ///< `<u4`
     U64, ///< `<u8`
     I64, ///< `<i8`
+    F32, ///< `<f4` (IEEE-754 binary32)
+    F64, ///< `<f8` (IEEE-754 binary64)
 };
 
 /**
@@ -112,7 +120,13 @@ parse_npy_header(std::span<const std::uint8_t> bytes);
  * the low bits of a `uint64_t`. Interpretation is the caller's job: `|u1`,
  * `<u2`, `<u4` and `<u8` are unsigned magnitudes, while `<i8` is a two's
  * complement `int64_t` bit pattern that codegen prints as a signed decimal and
- * the VM reinterprets with `static_cast<std::int64_t>`.
+ * the VM reinterprets with `static_cast<std::int64_t>`. `<f4`/`<f8` elements
+ * are the IEEE-754 bit patterns in the low 32/64 bits, reinterpreted with
+ * `std::bit_cast` by callers.
+ *
+ * For float kinds this function additionally enforces strict finiteness:
+ * the first `NaN`/infinite element makes the whole decode fail, so no
+ * partially decoded float payload is ever observable.
  *
  * @param bytes The whole file.
  * @param header A header produced by `parse_npy_header` for `bytes`.
@@ -121,6 +135,19 @@ parse_npy_header(std::span<const std::uint8_t> bytes);
 [[nodiscard]] std::expected<std::vector<std::uint64_t>, std::string>
 read_npy_elements(std::span<const std::uint8_t> bytes,
                   const NpyHeader& header);
+
+/**
+ * @brief The finite value of one decoded float element, as a `double`.
+ *
+ * `<f4` bit patterns are reinterpreted as `float` and promoted to `double`
+ * (exact); `<f8` patterns are reinterpreted as `double`. The caller must
+ * pass a float kind (`F32`/`F64`) and a raw element that
+ * `read_npy_elements` accepted — i.e. a finite value, since non-finite
+ * payloads fail decoding. Integer kinds yield `0.0` (defensive default;
+ * callers dispatch on the kind first).
+ */
+[[nodiscard]] double npy_float_element_value(std::uint64_t raw_bits,
+                                             NpyKind kind);
 
 /** @brief True for the accepted descriptor spellings (exact match). */
 [[nodiscard]] bool is_accepted_npy_descr(std::string_view descr);

@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(curlee VERSION 1.12.3 LANGUAGES C CXX)
+project(curlee VERSION 1.13.0 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 
@@ -227,6 +227,8 @@ set(CURLEE_COMPILER_SOURCES $<TARGET_OBJECTS:curlee_compiler_objects>)
 # The fuzz targets keep their own sources (sanitizer flags), and the
 # checker-internal/coverage subset targets keep their own arrangements.
 set(CURLEE_LSP_FRONTEND_SOURCES
+  src/interop/npy_reader.cpp
+  src/interop/npy_reader_text.cpp
   src/lexer/lexer.cpp
   ${CURLEE_PARSER_SOURCES}
   src/resolver/resolver.cpp
@@ -1327,6 +1329,17 @@ curlee_add_build_info(curlee_cli_check_ingest_bounds_tests)
 add_test(NAME curlee_cli_check_ingest_bounds_tests
         COMMAND curlee_cli_check_ingest_bounds_tests)
 
+add_executable(curlee_cli_check_ingest_float_tests
+  tests/cli_check_ingest_float_tests.cpp
+  ${CURLEE_COMPILER_SOURCES}
+)
+target_include_directories(curlee_cli_check_ingest_float_tests PRIVATE include)
+target_link_libraries(curlee_cli_check_ingest_float_tests PRIVATE Z3::Z3)
+curlee_add_build_info(curlee_cli_check_ingest_float_tests)
+
+add_test(NAME curlee_cli_check_ingest_float_tests
+        COMMAND curlee_cli_check_ingest_float_tests)
+
 add_executable(curlee_cli_check_const_scalar_tests
   tests/cli_check_const_scalar_tests.cpp
   ${CURLEE_COMPILER_SOURCES}
@@ -2300,6 +2313,17 @@ add_test(
           --corpus ${CMAKE_SOURCE_DIR}/tests/fixtures/downstream/joe_kernel
 )
 set_tests_properties(curlee_verify_irq_snn_guard PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  TIMEOUT 120
+)
+
+add_test(
+  NAME curlee_verified_snn_proof
+  COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/run_r2_verified_snn_proof.sh
+          --binary $<TARGET_FILE:curlee>
+          --example ${CMAKE_SOURCE_DIR}/examples/verified_snn_guard
+)
+set_tests_properties(curlee_verified_snn_proof PROPERTIES
   WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
   TIMEOUT 120
 )

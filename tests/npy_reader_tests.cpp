@@ -5,6 +5,8 @@
 // The most important case here is the exhaustive prefix-truncation sweep: EVERY
 // prefix of a valid blob must fail cleanly. An ingested blob is untrusted input
 // (the same category as a bundle), so there is no partial ingest on any input.
+#include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <curlee/interop/npy_reader.h>
@@ -153,7 +155,7 @@ void test_rejections()
         // Big-endian and non-integer descriptors are unsupported.
         {dict_text(">u2", "(4,)"), 8, "unsupported descriptor '>u2'"},
         {dict_text("<i4", "(4,)"), 16, "unsupported descriptor '<i4'"},
-        {dict_text("<f4", "(4,)"), 16, "unsupported descriptor '<f4'"},
+        {dict_text(">f8", "(4,)"), 32, "unsupported descriptor '>f8'"},
         {dict_text("|i1", "(4,)"), 4, "unsupported descriptor '|i1'"},
         // Column-major is never honoured.
         {dict_text("|u1", "(4,)", "True"), 4, "fortran_order must be false"},
@@ -362,7 +364,9 @@ void test_descr_helper()
 {
     expect(curlee::interop::is_accepted_npy_descr("|u1"), "|u1 accepted");
     expect(curlee::interop::is_accepted_npy_descr("<i8"), "<i8 accepted");
-    expect(!curlee::interop::is_accepted_npy_descr("<f8"), "<f8 rejected in phase I-A");
+    expect(curlee::interop::is_accepted_npy_descr("<f4"), "<f4 accepted in phase I-B");
+    expect(curlee::interop::is_accepted_npy_descr("<f8"), "<f8 accepted in phase I-B");
+    expect(!curlee::interop::is_accepted_npy_descr(">f8"), "big-endian float rejected");
     expect(!curlee::interop::is_accepted_npy_descr("<i4"), "<i4 rejected");
 }
 
@@ -405,6 +409,122 @@ void test_long_unknown_key_is_truncated()
     expect(header.error().size() < 200, "diagnostic stays bounded");
 }
 
+// Phase I-B happy paths: `<f4`/`<f8` rank-1 and rank-2 finite payloads
+// decode to their exact IEEE-754 bit patterns, and the value helper
+// reinterprets them exactly (including -0.0 and the smallest subnormal).
+void test_accepts_float_kinds()
+{
+    const std::vector<std::uint64_t> f4_bits{
+        std::bit_cast<std::uint32_t>(0.5F),
+        std::bit_cast<std::uint32_t>(-1.25F),
+        std::bit_cast<std::uint32_t>(2.0F),
+        std::bit_cast<std::uint32_t>(-0.0F),
+        std::uint64_t{1}, // smallest F32 subnormal
+        std::bit_cast<std::uint32_t>(3.4028235F), // largest finite F32
+    };
+    const auto f4_bytes = npy_file(dict_text("<f4", "(6,)"), bytes_of(f4_bits, 4));
+    const auto f4_header = curlee::interop::parse_npy_header(f4_bytes);
+    expect(f4_header.has_value(), "<f4 must parse");
+    expect(f4_header->kind == NpyKind::F32, "<f4 kind");
+    expect(f4_header->itemsize == 4U, "<f4 itemsize");
+    const auto f4_elements = curlee::interop::read_npy_elements(f4_bytes, *f4_header);
+    expect(f4_elements.has_value(), "<f4 finite payload must decode");
+    expect(*f4_elements == f4_bits, "<f4 bit patterns round-trip");
+    expect(curlee::interop::npy_float_element_value(f4_bits[0], NpyKind::F32) == 0.5,
+           "<f4 0.5 value");
+    const double neg_zero =
+        curlee::interop::npy_float_element_value(f4_bits[3], NpyKind::F32);
+    expect(neg_zero == 0.0 && std::signbit(neg_zero), "<f4 -0.0 stays -0.0");
+    expect(curlee::interop::npy_float_element_value(f4_bits[4], NpyKind::F32) > 0.0,
+           "<f4 smallest subnormal is positive and finite");
+
+    const std::vector<std::uint64_t> f8_bits{
+        std::bit_cast<std::uint64_t>(1.5),
+        std::bit_cast<std::uint64_t>(-0.5),
+        std::bit_cast<std::uint64_t>(3.25),
+        std::bit_cast<std::uint64_t>(0.0),
+    };
+    // Rank-2 C order flattens row-major, exactly like the integer kinds.
+    const auto f8_bytes = npy_file(dict_text("<f8", "(2, 2)"), bytes_of(f8_bits, 8));
+    const auto f8_header = curlee::interop::parse_npy_header(f8_bytes);
+    expect(f8_header.has_value(), "<f8 rank-2 must parse");
+    expect(f8_header->kind == NpyKind::F64, "<f8 kind");
+    expect(f8_header->rows == 2U && f8_header->cols == 2U, "<f8 2x2 shape");
+    const auto f8_elements = curlee::interop::read_npy_elements(f8_bytes, *f8_header);
+    expect(f8_elements.has_value() && *f8_elements == f8_bits,
+           "<f8 bit patterns round-trip row-major");
+    expect(curlee::interop::npy_float_element_value(f8_bits[2], NpyKind::F64) == 3.25,
+           "<f8 3.25 value");
+    // Integer kinds yield the defensive 0.0 from the value helper.
+    expect(curlee::interop::npy_float_element_value(42, NpyKind::U8) == 0.0,
+           "integer kind yields 0.0 from the float value helper");
+}
+
+// Phase I-B bad/sad paths: any NaN (quiet or signaling, either sign) or
+// infinity in a float payload fails the decode at the first offending
+// element index. The header itself still parses (finiteness is a payload
+// property decided at decode, after kind/shape/cap checks).
+void test_rejects_nonfinite_floats()
+{
+    struct Case
+    {
+        const char* descr;
+        const char* shape;
+        std::size_t itemsize;
+        std::uint64_t bad_bits;
+        const char* classification;
+        std::size_t bad_index;
+    };
+    const std::vector<Case> cases{
+        {"<f4", "(3,)", 4, 0x7FC00000ULL, "NaN", 1},  // quiet NaN
+        {"<f4", "(3,)", 4, 0x7F800001ULL, "NaN", 1},  // signaling NaN
+        {"<f4", "(3,)", 4, 0xFFC00000ULL, "NaN", 1},  // negative NaN
+        {"<f4", "(3,)", 4, 0x7F800000ULL, "Inf", 1},  // +Inf
+        {"<f4", "(3,)", 4, 0xFF800000ULL, "Inf", 1},  // -Inf
+        {"<f8", "(3,)", 8, 0x7FF8000000000000ULL, "NaN", 2},
+        {"<f8", "(3,)", 8, 0x7FF0000000000001ULL, "NaN", 2},
+        {"<f8", "(3,)", 8, 0xFFF0000000000000ULL, "Inf", 2},
+        {"<f8", "(3,)", 8, 0x7FF0000000000000ULL, "Inf", 2},
+    };
+    const std::uint64_t one_f32 = std::bit_cast<std::uint32_t>(1.0F);
+    const std::uint64_t one_f64 = std::bit_cast<std::uint64_t>(1.0);
+    for (const auto& c : cases)
+    {
+        const std::uint64_t good = c.itemsize == 4 ? one_f32 : one_f64;
+        std::vector<std::uint64_t> values{good, good, good};
+        values[c.bad_index] = c.bad_bits;
+        const auto bytes = npy_file(dict_text(c.descr, c.shape),
+                                    bytes_of(values, c.itemsize));
+        const auto header = curlee::interop::parse_npy_header(bytes);
+        expect(header.has_value(), "non-finite payload header still parses");
+        const auto elements = curlee::interop::read_npy_elements(bytes, *header);
+        expect(!elements.has_value(), "non-finite payload must fail decode");
+        const std::string expected =
+            "ingest: non-finite element " + std::to_string(c.bad_index) +
+            " in '" + c.descr + "' payload (" + c.classification +
+            " is not allowed in ingested float data)";
+        expect(elements.error() == expected,
+               "non-finite text, got: " + elements.error());
+    }
+
+    // Sad paths for float kinds reuse the integer machinery unchanged:
+    // truncated payload and trailing bytes fail before any finiteness
+    // question arises.
+    const auto good_f8 = npy_file(
+        dict_text("<f8", "(2,)"),
+        bytes_of({std::bit_cast<std::uint64_t>(1.0), std::bit_cast<std::uint64_t>(2.0)}, 8));
+    std::vector<std::uint8_t> truncated(good_f8.begin(), good_f8.end() - 4);
+    const auto truncated_header = curlee::interop::parse_npy_header(truncated);
+    expect(truncated_header.has_value(), "truncated <f8 header parses");
+    expect(!curlee::interop::read_npy_elements(truncated, *truncated_header).has_value(),
+           "truncated <f8 payload must fail decode");
+    auto trailing = good_f8;
+    trailing.insert(trailing.end(), 8, 0);
+    const auto trailing_header = curlee::interop::parse_npy_header(trailing);
+    expect(curlee::interop::verify_npy_payload_size(trailing, *trailing_header).has_value(),
+           "trailing bytes after <f8 payload must fail");
+}
+
 } // namespace
 
 int main()
@@ -422,6 +542,8 @@ int main()
     test_no_trailing_comma_parses();
     test_product_overflows();
     test_long_unknown_key_is_truncated();
+    test_accepts_float_kinds();
+    test_rejects_nonfinite_floats();
     std::cout << "npy_reader_tests: ok\n";
     return 0;
 }

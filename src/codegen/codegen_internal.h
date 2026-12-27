@@ -12,6 +12,7 @@
 #include "codegen_helpers.h"
 #include <curlee/base/float_format.h>
 #include <curlee/codegen/codegen.h>
+#include <curlee/interop/npy_reader.h>
 #include <curlee/lexer/token.h>
 #include <curlee/parser/ast_walk.h>
 #include <curlee/resolver/resolver.h>

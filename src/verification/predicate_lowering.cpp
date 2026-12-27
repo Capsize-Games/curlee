@@ -397,6 +397,21 @@ std::optional<FloatTerm> lower_float_literal(z3::context& zctx, std::string_view
     return FloatTerm{exact, error_term, kind, exact_value, lexeme}; // GCOVR_EXCL_BR_LINE: r10 shadowed; driven
 }
 
+z3::expr exact_real_from_double(z3::context& ctx, double value)
+{
+    if (value == 0.0)
+    {
+        return ctx.real_val(0);
+    }
+    int e2 = 0;
+    const double frac = std::frexp(value, &e2);
+    const long long mantissa =
+        static_cast<long long>(std::llround(frac * 9007199254740992.0));
+    return (ctx.real_val(std::to_string(mantissa).c_str()) *
+            real_pow2(ctx, e2 - 53))
+        .simplify();
+}
+
 namespace
 {
 

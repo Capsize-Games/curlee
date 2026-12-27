@@ -23,6 +23,7 @@
 #include "../frontend/entry_guard.h"
 #include "../frontend/module_scope.h"
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>

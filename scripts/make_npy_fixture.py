@@ -41,6 +41,10 @@ DTYPES: dict[str, tuple[str, int, bool]] = {
     "<u4": ("<I", 4, False),
     "<u8": ("<Q", 8, False),
     "<i8": ("<q", 8, True),
+    # IEEE-754 float kinds (phase I-B); values must be finite (the reader
+    # rejects NaN/Inf payloads, so no non-finite fixture is accepted here).
+    "<f4": ("<f", 4, False),
+    "<f8": ("<d", 8, False),
 }
 
 ALIGNMENT = 64
@@ -137,6 +141,12 @@ ACCEPTED: dict[str, tuple[str, tuple[int, ...], list[int]]] = {
     # target with no guard) and exactly 64 (does not).
     "w_u8_max63.npy": ("|u1", (8,), [0, 1, 2, 3, 4, 5, 6, 63]),
     "w_u8_max64.npy": ("|u1", (8,), [0, 1, 2, 3, 4, 5, 6, 64]),
+    # `<f4` finite values, including a negative and -0.0-adjacent small value.
+    "w_f4_4.npy": ("<f4", (4,), [0.5, -1.25, 2.0, 0.25]),
+    # `<f8` finite values (the R2 example's exact weights).
+    "w_f64_4.npy": ("<f8", (4,), [1.5, -0.5, 3.25, 0.0]),
+    # Rank-2 `<f8`: row-major flattening to [F64; 4].
+    "w_f64_2x2.npy": ("<f8", (2, 2), [1.5, -0.5, 3.25, 0.0]),
 }
 
 MALFORMED: dict[str, bytes] = {

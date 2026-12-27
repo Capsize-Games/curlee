@@ -21,7 +21,7 @@ fn irq_snn_clamp(v: Int, lo: Int, hi: Int) -> Int
   }
 }
 
-// One leaky-integrate stateep. Inputs are normalized feature bins in 0..255.
+// One leaky-integrate step. Inputs are normalized feature bins in 0..255.
 // The membrane is Q0 integer state in 0..4095. Constant integer weights keep
 // target execution bit-identical across the VM, generated C, and JOE.
 fn irq_snn_step(
@@ -47,7 +47,7 @@ fn irq_snn_step(
   return bounded;
 }
 
-// Event ABI: 0 normal, 1 elevated, 2 stateorm, 3 unknown/invalid.
+// Event ABI: 0 normal, 1 elevated, 2 storm, 3 unknown/invalid.
 fn irq_snn_event(score: Int) -> Int
   [ requires score >= 0; requires score <= 4095;
     ensures result >= 0; ensures result <= 2; ] {
@@ -58,7 +58,7 @@ fn irq_snn_event(score: Int) -> Int
 
 // Exhaustively verifiable logic-unit profile for CURLEE #316. Each telemetry
 // feature is quantized to two bits (0..3), and the retained membrane has only
-// 32 stateates. The complete transition table is therefore 32 * 4^4 = 8192
+// 32 states. The complete transition table is therefore 32 * 4^4 = 8192
 // rows: small enough to enumerate on every host-side verification run.
 //
 // These constants are provisional. A future Spikeforge export may replace
@@ -93,7 +93,7 @@ fn irq_snn_logic_spike(score: Int) -> Bool
   return score >= 16;
 }
 
-// Controller stateates: 0 observe, 1 suspect, 2 confirmed, 3 cooldown.
+// Controller states: 0 observe, 1 suspect, 2 confirmed, 3 cooldown.
 // State is explicit and deterministic; the SNN never owns kernel authority.
 fn irq_guard_next(st: Int, event: Int) -> Int
   [ requires st >= 0; requires st <= 3;
