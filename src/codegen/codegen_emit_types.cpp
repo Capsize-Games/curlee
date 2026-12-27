@@ -455,7 +455,15 @@ namespace curlee::codegen
     {
         // `Int` elements are signed: a `<i8` payload is a two's complement bit
         // pattern, so it is reinterpreted, not reformatted, to signed decimal.
+        // Float elements (phase I-B) are IEEE-754 bit patterns: reinterpret
+        // them and print the shortest decimal that round-trips to the same
+        // value (`f32_text`/`f64_text`), so generated C holds the exact
+        // ingested bits. Finiteness was enforced at ingest; a non-finite
+        // pattern here would print `inf`/`nan`, which no verified program
+        // can reach because the reader rejects those payloads first.
         const bool is_signed = type.name == "Int";
+        const bool is_f32 = type.name == "F32";
+        const bool is_f64 = type.name == "F64";
         std::string list = "{";
         for (std::size_t i = 0; i < arr.ingest_elements.size(); ++i)
         {
@@ -463,7 +471,18 @@ namespace curlee::codegen
             {
                 list += ", ";
             }
-            if (is_signed)
+            if (is_f32)
+            {
+                list += curlee::base::f32_text(curlee::interop::npy_float_element_value(
+                    arr.ingest_elements[i], curlee::interop::NpyKind::F32)) +
+                        "f";
+            }
+            else if (is_f64)
+            {
+                list += curlee::base::f64_text(curlee::interop::npy_float_element_value(
+                    arr.ingest_elements[i], curlee::interop::NpyKind::F64));
+            }
+            else if (is_signed)
             {
                 list += std::to_string(
                     static_cast<std::int64_t>(arr.ingest_elements[i]));

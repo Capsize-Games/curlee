@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <curlee/interop/npy_reader.h>
@@ -33,15 +34,18 @@ struct AcceptedDescriptor
     std::uint64_t itemsize;
 };
 
-// Integer element kinds only (phase I-A). `|u1` is NumPy's canonical spelling
-// for byte-order-agnostic `uint8`. Big-endian (`>`/`!`) and every other dtype
-// are rejected with the `unsupported descriptor` diagnostic.
-constexpr std::array<AcceptedDescriptor, 5> kAccepted{{
+// Integer kinds (phase I-A) plus IEEE-754 float kinds (phase I-B). `|u1` is
+// NumPy's canonical spelling for byte-order-agnostic `uint8`. Big-endian
+// (`>`/`!`) and every other dtype are rejected with the
+// `unsupported descriptor` diagnostic.
+constexpr std::array<AcceptedDescriptor, 7> kAccepted{{
     {"|u1", NpyKind::U8, 1},
     {"<u2", NpyKind::U16, 2},
     {"<u4", NpyKind::U32, 4},
     {"<u8", NpyKind::U64, 8}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
     {"<i8", NpyKind::I64, 8},
+    {"<f4", NpyKind::F32, 4}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
+    {"<f8", NpyKind::F64, 8}, // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
 }}; // GCOVR_EXCL_LINE: constant-initialized table row; no runtime init code
 
 [[nodiscard]] const AcceptedDescriptor* find_descriptor(std::string_view descr) // GCOVR_EXCL_LINE: sig
@@ -527,9 +531,46 @@ read_npy_elements(std::span<const std::uint8_t> bytes, const NpyHeader& header) 
             const std::uint8_t byte = payload[i * header.itemsize + b];
             value |= static_cast<std::uint64_t>(byte) << (8 * b);
         }
+        // Strict finiteness (phase I-B): an all-ones exponent is Inf (zero
+        // fraction) or NaN (nonzero fraction, quiet or signaling, either
+        // sign). Tested on the raw bits so no floating-point trap or
+        // conversion can occur; -0.0 and subnormals have a zero exponent
+        // field and pass. The first offending element fails the decode.
+        if (header.kind == NpyKind::F32 &&
+            (value & 0x7F800000ULL) == 0x7F800000ULL)
+        {
+            return std::unexpected(
+                "ingest: non-finite element " + std::to_string(i) +
+                " in '<f4' payload (" +
+                ((value & 0x7FFFFFULL) != 0 ? "NaN" : "Inf") +
+                " is not allowed in ingested float data)");
+        }
+        if (header.kind == NpyKind::F64 &&
+            (value & 0x7FF0000000000000ULL) == 0x7FF0000000000000ULL)
+        {
+            return std::unexpected(
+                "ingest: non-finite element " + std::to_string(i) +
+                " in '<f8' payload (" +
+                ((value & 0x000FFFFFFFFFFFFFULL) != 0 ? "NaN" : "Inf") +
+                " is not allowed in ingested float data)");
+        }
         elements[i] = value;
     }
     return elements;
+}
+
+double npy_float_element_value(std::uint64_t raw_bits, NpyKind kind)
+{
+    if (kind == NpyKind::F32)
+    {
+        return static_cast<double>(
+            std::bit_cast<float>(static_cast<std::uint32_t>(raw_bits)));
+    }
+    if (kind == NpyKind::F64)
+    {
+        return std::bit_cast<double>(raw_bits);
+    }
+    return 0.0;
 }
 
 } // namespace curlee::interop

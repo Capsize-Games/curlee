@@ -72,6 +72,14 @@ constexpr std::uint64_t kInt64Limit = 9223372036854775808ULL; // 2^63
     {
         return interop::NpyKind::I64;
     }
+    if (name == "F32")
+    {
+        return interop::NpyKind::F32;
+    }
+    if (name == "F64")
+    {
+        return interop::NpyKind::F64;
+    }
     return std::nullopt;
 }
 

@@ -16,14 +16,16 @@ contract is verifiable, so a contract over `Σ wᵢ·xᵢ` is not in scope for
 LIF/SNN cell remain contract-able. This doc states its own half in §5.1 and §6
 and routes the closing follow-up (verifier-visible immutable `ingest` constants).
 
-> **Status: phase I-A (integer element kinds) implemented and verified; I-B and
-> I-C not shipped.** `ingest(...)` exists and works end to end for integer element
-> kinds on the hosted VM and the x86_64 freestanding target, implemented under
-> tracker issue **#311** and **committed on branch
-> `issues/305-306-float-and-ingest`, unpushed**. Not shipped: float payloads
-> (I-B — needs #305 and an element-allowlist expansion, #310) and the
-> toolchain/embedding work (I-C); `--ingest-root`/`--ingest-hash` are not
-> implemented. Detail: the I-A implementation log in §11.
+> **Status: phases I-A (integer) and I-B (float `<f4`/`<f8`) implemented;
+> I-C not shipped.** `ingest(...)` exists and works end to end for integer
+> element kinds on the hosted VM and the x86_64 freestanding target,
+> implemented under tracker issue **#311**. I-B adds IEEE-754 binary32/64
+> payloads with strict finiteness rejection (NaN/Inf never ingest), exact
+> constant-index values and `[min, max]` bounds on the `(r, e)` Real
+> carrier, and C/VM lowering preserving the exact bits (branch
+> `feat/float-npy-ingest-r2-proof`). Not shipped: the toolchain/embedding
+> work (I-C); `--ingest-root`/`--ingest-hash` are not implemented. Detail:
+> the I-A implementation log in §11.
 
 ## 1. Problem statement / motivation
 

@@ -94,14 +94,28 @@ A read of such an array at a compile-time-constant index carries the exact
 ingested value; at a variable index only the payload's min/max range is known,
 as before. Every other static keeps the #287 opacity: scalar globals are still
 rejected in contracts, and mutable arrays still prove only their width (never
-exact contents). Only integer element kinds qualify; float weights also need
-the float phases of issue #305, and symbolic weight-times-state products stay
-outside the fragment either way.
+exact contents).
+
+Float element kinds (`<f4`/`[F32; N]`, `<f8`/`[F64; N]`, phase I-B) qualify on
+the same terms, through the Real `(r, e)` carrier: ingestion strictly rejects
+any non-finite element (`NaN`, `+Inf`, `-Inf`, quiet or signaling), so every
+ingested float value is finite by construction. A constant-index read carries
+the exact ingested value as an exact Real numeral (`e = 0`); a variable-index
+read carries a fresh exact select term constrained by the payload's
+`[min, max]` bounds. What is verified is therefore finiteness (at ingest),
+bounds, and constant-index/literal linear scaling. What remains outside the
+fragment is unchanged: a product of two variables — bilinear
+`weight[i] * x[i]` at a variable index, dot products, matvec — is rejected as
+non-linear, exactly as for integer weights.
 
 This carve-out is necessary but not sufficient for a verified SNN weighted
 sum: even with verifier-visible constants, `Σ wᵢ·xᵢ` is a symbolic weight ×
 state product unless the sum is unrolled with literal weights, and only the
-literal-weighted linear form is admitted by #305 §4.3.
+literal-weighted/constant-index linear form is admitted by #305 §4.3.
+`examples/verified_snn_guard/` with `scripts/run_r2_verified_snn_proof.sh`
+demonstrates the admitted forms end to end, including a mutation control
+proving a false float contract is rejected (see
+`docs/r2-verified-snn-proof.md`).
 
 ## Opt-in verification modes
 

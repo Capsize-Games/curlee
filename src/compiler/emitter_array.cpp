@@ -266,7 +266,9 @@ namespace curlee::compiler
         // r11 branch artifact: unwind/short-circuit arm shadowed by
         // caller/parser invariant; line itself executed in full ctest (see
         // coverage_r11 tests)
-        chunk_.emit_constant(Value::int_v(0), span); // GCOVR_EXCL_BR_LINE: r11
+        // The fill must match the element kind (the VM checks it): a float
+        // array needs a float-typed zero, exactly like list lowering.
+        emit_list_fill_constant(type.name, span);
         chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(count)),
             span);
         // r11 branch artifact: unwind/short-circuit arm shadowed by
@@ -295,12 +297,31 @@ namespace curlee::compiler
           chunk_.emit_local(OpCode::LoadLocal,slot,span); // GCOVR_EXCL_BR_LINE
             chunk_.emit_constant(Value::int_v(static_cast<std::int64_t>(i)),
                 span); // GCOVR_EXCL_BR_LINE
-            chunk_.emit_constant( // GCOVR_EXCL_BR_LINE: call head
-                // r11 branch artifact: unwind/short-circuit arm shadowed by
-                // caller/parser invariant; line itself executed in full ctest
-                // (see coverage_r11 tests)
-                Value::int_v(static_cast<std::int64_t>(
-                    arr.ingest_elements[i])), span); // GCOVR_EXCL_BR_LINE: r11
+            // Float elements are IEEE-754 bit patterns: store the float
+            // value itself (phase I-B), not its bits as an Int. Integer
+            // kinds keep the int64 reinterpretation exactly as before.
+            if (type.name == "F32")
+            {
+                chunk_.emit_constant(
+                    Value::f32_v(std::bit_cast<float>(
+                        static_cast<std::uint32_t>(arr.ingest_elements[i]))),
+                    span);
+            }
+            else if (type.name == "F64")
+            {
+                chunk_.emit_constant(
+                    Value::f64_v(std::bit_cast<double>(arr.ingest_elements[i])),
+                    span);
+            }
+            else
+            {
+                chunk_.emit_constant( // GCOVR_EXCL_BR_LINE: call head
+                    // r11 branch artifact: unwind/short-circuit arm shadowed by
+                    // caller/parser invariant; line itself executed in full ctest
+                    // (see coverage_r11 tests)
+                    Value::int_v(static_cast<std::int64_t>(
+                        arr.ingest_elements[i])), span); // GCOVR_EXCL_BR_LINE: r11
+            }
             chunk_.emit(OpCode::ArraySet, span);
             // Keep ingest init stack-neutral for
             // same reason as source index-assignment.

@@ -192,10 +192,21 @@ struct ArrayMeta
     // literals do not set this (their per-slot values are already
     // handled by check_narrowing_store, or check_array_let's own
     // per-slot facts for a local `let`); std::nullopt otherwise.
-    // Float element kinds never qualify: predicates only model Int
-    // elements (issue #305 phase F3 covers float contracts, not
-    // float array contents).
+    // Float element kinds never qualify for `const_values` above (an
+    // Int-sort fact cannot describe a Real element); the float fields
+    // below are their Real counterparts, set only for an immutable
+    // `ingest(...)`-initialised `[F32; N]`/`[F64; N]` static (phase I-B).
     std::optional<std::vector<std::int64_t>> const_values;
+    // For an ingested float array: the payload's exact `[min, max]` as
+    // finite doubles (promoted exactly from F32, native F64). A read at a
+    // variable index assumes `min <= r <= max` on the `(r, e)` carrier's
+    // ideal value; a read at a constant index uses the exact value from
+    // `const_float_values` with `e = 0`. Nullopt for every non-float or
+    // non-ingested array.
+    std::optional<std::pair<double, double>> ingest_float_bounds;
+    // For an ingested float array: the exact per-element values, in order
+    // (same immutability argument as `const_values`). Nullopt otherwise.
+    std::optional<std::vector<double>> const_float_values;
     // The element struct's name, set only when elem_kind == Struct — how a
     // struct-element array's field reads/writes find the field's own
     // declared type (struct_decls_.find(struct_name)).
@@ -564,6 +575,19 @@ constant_shift_right(const z3::expr& value, const z3::expr& amount);
 [[nodiscard]] std::optional<FloatTerm>
 lower_float_literal(z3::context& ctx, std::string_view lexeme,
                     curlee::types::TypeKind kind, std::string& error);
+
+/**
+ * @brief The exact Real numeral for a finite IEEE-754 `double` value.
+ *
+ * Decomposes the value with `frexp` into an integer mantissa times a power
+ * of two — the same exact construction `lower_float_literal` uses for the
+ * rounded literal — so the result denotes the binary value exactly,
+ * including subnormals (finite by precondition: ingested float payloads
+ * reject NaN/Inf at decode, and `-0.0` maps to the numeral `0`). Used to
+ * expose an ingested float array's exact values and `[min, max]` bounds to
+ * the `(r, e)` carrier.
+ */
+[[nodiscard]] z3::expr exact_real_from_double(z3::context& ctx, double value);
 
 /* @brief Lower a parsed predicate into a Z3 expression using the given
  * context. */
