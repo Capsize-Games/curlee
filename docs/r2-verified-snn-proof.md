@@ -13,7 +13,7 @@ SHA-256 `4811fd625f0c0498211f6b2deffe3e7b4e40cad46ec3314c144e8dfa699679ed`):
 ```
 == R2 verified SNN proof ==
 binary: ./build/linux-debug/curlee
-example: /home/joe/Projects/curlee/examples/verified_snn_guard/verified_snn_guard.curlee
+example: examples/verified_snn_guard/verified_snn_guard.curlee
 weights_f64.npy sha256: 4811fd625f0c0498211f6b2deffe3e7b4e40cad46ec3314c144e8dfa699679ed
 PASS: curlee check --strict-loops verified_snn_guard.curlee
 PASS: curlee run -> result 0
