@@ -473,14 +473,15 @@ namespace curlee::codegen
             }
             if (is_f32)
             {
-                list += curlee::base::f32_text(curlee::interop::npy_float_element_value(
-                    arr.ingest_elements[i], curlee::interop::NpyKind::F32)) +
-                        "f";
+                const double v = curlee::interop::npy_float_element_value(
+                    arr.ingest_elements[i], curlee::interop::NpyKind::F32);
+                list += curlee::base::f32_text(v) + "f";
             }
             else if (is_f64)
             {
-                list += curlee::base::f64_text(curlee::interop::npy_float_element_value(
-                    arr.ingest_elements[i], curlee::interop::NpyKind::F64));
+                const double v = curlee::interop::npy_float_element_value(
+                    arr.ingest_elements[i], curlee::interop::NpyKind::F64);
+                list += curlee::base::f64_text(v);
             }
             else if (is_signed)
             {

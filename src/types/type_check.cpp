@@ -5410,24 +5410,6 @@ class Checker
         {
             return check_array_list_literal(e, span, elem_hint);
         }
-        // An ingested array's placeholder repeat value is the Int literal
-        // `0` (parser), which would mistype a `[F32; N]`/`[F64; N]`
-        // declaration as `[Int; N]`. The declared element kind (carried by
-        // the float hint) is authoritative for an ingest: the resolver has
-        // already matched the blob's descriptor to it exactly.
-        if (e.is_ingest && elem_hint.has_value() && elem_hint->kind != TypeKind::Int)
-        {
-            const auto count = parse_int_literal_value(e.count_lexeme);
-            if (!count.has_value() || *count == 0)
-            {
-                error_at(span, "array literal count must be a positive integer literal");
-                return std::nullopt;
-            }
-            return Type{.kind = TypeKind::Array,
-                        .element_kind = elem_hint->kind,
-                        .element_name = to_string(elem_hint->kind),
-                        .array_len = *count};
-        }
         // GCOVR_EXCL_START: unreachable — the repeat form always sets
         // `value`; ingest sets Int-zero placeholder, and
         // this check runs only when `is_list` is false.
@@ -5436,7 +5418,7 @@ class Checker
             error_at(span, "invalid array literal");
             return std::nullopt;
         } // GCOVR_EXCL_STOP
-        const auto value_t = check_expr(*e.value, elem_hint); // GCOVR_EXCL_BR_LINE: r8 EH-only; no source arm
+        const auto value_t = (e.is_ingest && elem_hint) ? elem_hint : check_expr(*e.value, elem_hint);
         if (!value_t.has_value())
         {
             return std::nullopt; // GCOVR_EXCL_BR_LINE: unwind-only

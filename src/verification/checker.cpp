@@ -6,12 +6,12 @@
 #include "checker_pred_text.h"
 #include "checker_report_notes.h"
 #include "checker_string_helpers.h"
+#include "ingest_float_helpers.h"
 
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
-#include <curlee/interop/npy_reader.h>
 #include <curlee/lexer/token.h>
 #include <curlee/parser/ast_helpers.h>
 #include <curlee/parser/ast_walk.h>
@@ -152,10 +152,7 @@ struct GlobalMeta
     // elements).
     std::optional<std::pair<std::int64_t, std::int64_t>> ingest_bounds;
     std::optional<std::vector<std::int64_t>> const_values; // GCOVR_EXCL_LINE: r3b non-code member-declaration line
-    // Real counterparts for an ingested `[F32; N]`/`[F64; N]` static
-    // (phase I-B); see ArrayMeta::ingest_float_bounds/const_float_values.
-    std::optional<std::pair<double, double>> ingest_float_bounds;
-    std::optional<std::vector<double>> const_float_values;
+    FloatIngestMeta float_ingest;
     // The element struct's name, set only when elem_kind == Struct (mirrors
     // ArrayMeta::struct_name).
     std::string_view struct_name{};
@@ -1921,92 +1918,6 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
-    // Decodes an ingested array's compile-time min/max element value from
-    // the resolver-populated `ingest_elements` payload. Every entry is
-    // GCOVR_EXCL_STOP
-    // either an unsigned magnitude or an `Int`'s two's-complement int64_t
-    // bit pattern (`ArrayLiteralExpr::ingest_elements`'s
-// both reinterpret correctly through the same cast. Returns
-    // std::nullopt when the initializer is not an ingested array literal
-    // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-    // (an ordinary `[v; N]` static) or has no elements
-    // the resolver never leaves a successfully-ingested
-    // GCOVR_EXCL_STOP
-    static std::optional<std::pair<std::int64_t, std::int64_t>>
-    ingest_min_max(const curlee::parser::Expr& initializer)
-    {
-        const auto* lit = // GCOVR_EXCL_LINE: runs L1377 x288
-            std::get_if<curlee::parser::ArrayLiteralExpr>(&initializer.node);
-        if (lit == nullptr || !lit->is_ingest || lit->ingest_elements.empty()) // GCOVR_EXCL_BR_LINE: r9 shadowed
-        {
-            return std::nullopt;
-        }
-        std::int64_t min_v = std::numeric_limits<std::int64_t>::max();
-        std::int64_t max_v = std::numeric_limits<std::int64_t>::min();
-        for (const std::uint64_t raw : lit->ingest_elements)
-        {
-            const auto v = static_cast<std::int64_t>(raw);
-            min_v = std::min(min_v, v); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            max_v = std::max(max_v, v); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-        }
-        return std::make_pair(min_v, max_v);
-    }
-
-    // Decodes an ingested array's exact per-element values (issue #312).
-    // Same payload and same reinterpret cast as ingest_min_max, so every
-    // value here agrees with the min/max range already assumed for the
-    // binding. Seeding ArrayMeta::const_values with these makes an
-    // immutable ingest-initialised static array verifier-visible constant
-    // data: a constant-index read assumes the exact equality instead of
-    // the weaker range fact. Returns std::nullopt when the initializer is
-    // not an ingested array literal, mirroring ingest_min_max.
-    static std::optional<std::vector<std::int64_t>> // GCOVR_EXCL_LINE: r3b non-code sig
-    ingest_exact_values(const curlee::parser::Expr& initializer) // GCOVR_EXCL_LINE: r3b non-code sig
-    {
-        const auto* lit =
-            std::get_if<curlee::parser::ArrayLiteralExpr>(&initializer.node);
-        if (lit == nullptr || !lit->is_ingest || lit->ingest_elements.empty()) // GCOVR_EXCL_BR_LINE: r9 shadowed
-        {
-            return std::nullopt;
-        }
-        std::vector<std::int64_t> values;
-        values.reserve(lit->ingest_elements.size());
-        for (const std::uint64_t raw : lit->ingest_elements)
-        {
-            values.push_back(static_cast<std::int64_t>(raw));
-        }
-        return values;
-    }
-
-    // Decodes an ingested float array's exact per-element values (phase
-    // I-B), as finite doubles (F32 payloads promoted exactly). The reader
-    // rejected every non-finite element at decode, so each value here is
-    // finite. Mirrors ingest_exact_values for the Real carrier; the caller
-    // (collect_globals) dispatches here only for F32/F64 element kinds, so
-    // the Int helpers above never reinterpret float bits as integers.
-    // Returns std::nullopt when the initializer is not an ingested array.
-    static std::optional<std::vector<double>>
-    ingest_float_exact_values(const curlee::parser::Expr& initializer,
-                              TypeKind elem_kind)
-    {
-        const auto* lit =
-            std::get_if<curlee::parser::ArrayLiteralExpr>(&initializer.node);
-        if (lit == nullptr || !lit->is_ingest || lit->ingest_elements.empty())
-        {
-            return std::nullopt;
-        }
-        const auto npy_kind = elem_kind == TypeKind::F32
-                                  ? curlee::interop::NpyKind::F32
-                                  : curlee::interop::NpyKind::F64;
-        std::vector<double> values;
-        values.reserve(lit->ingest_elements.size());
-        for (const std::uint64_t raw : lit->ingest_elements)
-        {
-            values.push_back(curlee::interop::npy_float_element_value(raw, npy_kind));
-        }
-        return values;
-    }
-
     // Decodes a `const` array's list-literal elements to
     // int64_t values. The type checker has already required every element
     // to be a plain Int/Bool literal or a negated Int
@@ -2084,39 +1995,6 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
             return std::nullopt;
         }
         return sign * v; // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-    }
-
-    // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-    // The [min, max] of a non-empty vector, for a `const` array's decoded
-    // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
-    // list-literal values — the same fact shape ingest_min_max computes
-    // from a byte payload, computed here from already-decoded values.
-    // GCOVR_EXCL_STOP
-    // GCOVR_EXCL_STOP
-    static std::pair<std::int64_t, std::int64_t> // GCOVR_EXCL_LINE: r3b non-code sig
-    min_max_of(const std::vector<std::int64_t>& values)
-    {
-        auto min_v = values.front(); auto max_v = values.front();
-        for (const auto v : values)
-        {
-            min_v = std::min(min_v, v); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            max_v = std::max(max_v, v);
-        }
-        return {min_v, max_v};
-    }
-
-    // The [min, max] of a non-empty vector of finite float values: the
-    // Real counterpart of min_max_of for an ingested float array.
-    static std::pair<double, double>
-    float_min_max_of(const std::vector<double>& values)
-    {
-        auto min_v = values.front(); auto max_v = values.front();
-        for (const auto v : values)
-        {
-            min_v = std::min(min_v, v); // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
-            max_v = std::max(max_v, v);
-        }
-        return {min_v, max_v};
     }
 
     // Struct/enum declarations, by name (type_check.cpp
@@ -2266,37 +2144,28 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
      // constant data. Any other `static` stays mutable with
            // no per-element facts, like a repeat fill.
                     // GCOVR_EXCL_STOP
-                    // Float element kinds take the Real path (phase I-B):
-                    // the Int helpers would reinterpret IEEE bits as
-                    // integers, so dispatch on the declared element kind.
-                    const bool float_elem =
+                    const auto fmeta = extract_float_ingest_meta(
+                        g.value, g.is_const, elem->kind);
+                    const bool is_flt =
                         curlee::types::is_float_kind(elem->kind);
-                    const auto float_vals =
-                        (!g.is_const && float_elem)
-                            ? ingest_float_exact_values(g.value, elem->kind)
-                            : std::optional<std::vector<double>>{};
-                    const auto float_bounds =
-                        float_vals.has_value()
-                            ? std::optional(float_min_max_of(*float_vals))
-                            : std::optional<std::pair<double, double>>{};
-                    const auto const_vals =
-                        float_elem
-                            ? std::optional<std::vector<std::int64_t>>{}
-                            : (g.is_const ? const_list_values(g.value)
-                                          : ingest_exact_values(g.value));
-                    const auto bounds =
-                        float_elem ? std::optional<std::pair<std::int64_t, std::int64_t>>{}
-                                   : (const_vals.has_value()
-                                          ? std::optional(min_max_of(*const_vals))
-                                          : ingest_min_max(g.value)); // GCOVR_EXCL_BR_LINE: r9 shadowed
+                    using IntBounds =
+                        std::optional<std::pair<std::int64_t, std::int64_t>>;
+                    const auto const_vals = is_flt
+                        ? std::optional<std::vector<std::int64_t>>{}
+                        : (g.is_const ? const_list_values(g.value)
+                                      : ingest_exact_values(g.value));
+                    const auto bounds = is_flt
+                        ? IntBounds{}
+                        : (const_vals.has_value()
+                               ? IntBounds(min_max_of(*const_vals))
+                               : ingest_min_max(g.value));
                     globals_.emplace( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                         g.name, GlobalMeta{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 stdlib
                                            .elem_kind = elem->kind, // GCOVR_EXCL_BR_LINE: r8 stdlib
                                            .array_len = *len,
                                            .ingest_bounds = bounds, // GCOVR_EXCL_LINE: non-code line
-                                           .const_values = const_vals, // GCOVR_EXCL_LINE: same stmt L1546
-                                           .ingest_float_bounds = float_bounds,
-                                           .const_float_values = float_vals});
+                                           .const_values = const_vals,
+                                           .float_ingest = fmeta});
                 }
                 else if (!elem.has_value() && // GCOVR_EXCL_BR_LINE: r9 shadowed
                          struct_decls_.contains(g.type.name)) // GCOVR_EXCL_BR_LINE: r8 stdlib
@@ -2463,8 +2332,7 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
                            ConstValues const_values = std::nullopt,
                            bool global = false, // GCOVR_EXCL_LINE: r3b non-code member-declaration line
                            std::optional<z3::expr> symbolic_len = std::nullopt,
-                           std::optional<std::pair<double, double>> float_bounds = std::nullopt,
-                           std::optional<std::vector<double>> float_values = std::nullopt)
+                           FloatIngestMeta fmeta = {})
     {
         const std::uint64_t binding_id = fresh_counter_++;
         lower_ctx_.array_vars.insert_or_assign(
@@ -2476,60 +2344,24 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
                   .binding_id = binding_id, // GCOVR_EXCL_LINE: same stmt L1678
                                                .ingest_bounds = ingest_bounds, // GCOVR_EXCL_LINE: non-code line
               .const_values = const_values, // GCOVR_EXCL_LINE: same stmt L1678
-                                               .ingest_float_bounds = float_bounds,
-                                               .const_float_values = std::move(float_values),
+                                       .ingest_float_bounds = fmeta.bounds,
+                                       .const_float_values = fmeta.values,
                                                .global = global}); // GCOVR_EXCL_LINE: non-code line
     }
 
-    // A float array element read (issue #310): the ideal value is the
-    // select itself; the error is a fresh symbolic variable, so reads
-    // over-approximate. Sound by construction, and fail-closed where the
-    // error matters (division floors, tight margins).
-    //
-    // An immutable ingested float array (phase I-B) is stronger: at a
-    // compile-time-constant index the read is the exact ingested value
-    // (`e = 0`, `exact = true`, so constant-index linear scaling such as
-    // `w[0] * x` proves); at a variable index the carrier keeps a fresh
-    // error term but `r` assumes the payload's `[min, max]` bounds.
     ExprValue float_array_read_value(const z3::expr& arr, // GCOVR_EXCL_LINE: r3b non-code sig
-                                     const z3::expr& idx,
-                                     TypeKind elem_kind, // GCOVR_EXCL_LINE: r3b non-code sig
+                                     const z3::expr& idx, TypeKind elem_kind,
                                      const ArrayMeta* meta = nullptr)
     {
         auto& ctx = solver_.context();
-        if (meta != nullptr && meta->const_float_values.has_value())
+        if (auto term = try_ingested_float_read_term(
+                ctx, arr, idx, elem_kind, meta, facts_))
         {
-            std::int64_t const_idx = 0;
-            if (idx.is_numeral_i64(const_idx) && const_idx >= 0 &&
-                static_cast<std::size_t>(const_idx) <
-                    meta->const_float_values->size())
-            {
-                const z3::expr exact = exact_real_from_double(
-                    ctx, (*meta->const_float_values)[static_cast<std::size_t>(const_idx)]);
-                facts_.push_back(z3::select(arr, idx) == exact);
-                FloatTerm term{exact, ctx.real_val(0), elem_kind, /*exact=*/true, {}};
-                record_float_term(lower_ctx_, term);
-                return ExprValue{ctx.bool_val(true), elem_kind, false, term,
-                                 std::nullopt};
-            }
-        }
-        const z3::expr elem_val = z3::select(arr, idx);
-        if (meta != nullptr && meta->ingest_float_bounds.has_value())
-        {
-            // Immutable ingested data: the runtime element IS the ideal
-            // select term (no rounding ever touched it), so the carrier is
-            // exact (`e = 0`) and the payload bounds are facts on `r`.
-            // Sound because every store into this array is rejected (the
-            // type checker's immutable_globals_ gate and
-            // reject_immutable_array_store, which keys off these fields).
-            const auto bounds = *meta->ingest_float_bounds;
-            facts_.push_back(elem_val >= exact_real_from_double(ctx, bounds.first) &&
-                             elem_val <= exact_real_from_double(ctx, bounds.second));
-            FloatTerm term{elem_val, ctx.real_val(0), elem_kind, /*exact=*/true, {}};
-            record_float_term(lower_ctx_, term);
-            return ExprValue{ctx.bool_val(true), elem_kind, false, term,
+            record_float_term(lower_ctx_, *term);
+            return ExprValue{ctx.bool_val(true), elem_kind, false, *term,
                              std::nullopt};
         }
+        const z3::expr elem_val = z3::select(arr, idx);
         const std::string err_name = // GCOVR_EXCL_LINE: r3b non-code member-declaration line
             "arr_read_err_" + std::to_string(fresh_counter_++);
         z3::expr err = ctx.real_const(err_name.c_str());
@@ -4210,22 +4042,10 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
                    ctx.int_val((*meta.const_values)[static_cast<std::size_t>( // GCOVR_EXCL_BR_LINE: r14 stdlib
                        const_idx)]);
         }
-        // Float counterpart (phase I-B): the element is Real-sorted, so the
-        // exact/bounds facts are exact Real numerals.
-        if (meta.const_float_values.has_value() &&
-            read.index.is_numeral_i64(const_idx) && const_idx >= 0 &&
-            static_cast<std::size_t>(const_idx) < meta.const_float_values->size())
+        if (auto f = try_ingested_float_element_fact(
+                ctx, read.element, read.index, meta))
         {
-            return read.element ==
-                   exact_real_from_double(
-                       ctx, (*meta.const_float_values)[static_cast<std::size_t>(const_idx)]);
-        }
-        if (meta.ingest_float_bounds.has_value())
-        {
-            return read.element >=
-                       exact_real_from_double(ctx, meta.ingest_float_bounds->first) &&
-                   read.element <=
-                       exact_real_from_double(ctx, meta.ingest_float_bounds->second);
+            return f;
         }
         if (meta.ingest_bounds.has_value())
         {
@@ -6249,8 +6069,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                     // carrier; every other kind keeps the Int/Bool select.
                     if (curlee::types::is_float_kind(elem_kind))
                     {
-                        return float_array_read_value(*arr, idx.expr,
-                                                      elem_kind, &meta_it->second);
+                        return float_array_read_value(
+                            *arr, idx.expr, elem_kind, &meta_it->second);
                     }
                     const TypeKind lowered_kind =
                         is_widening_unsigned(elem_kind) ? TypeKind::Int : elem_kind;
@@ -7390,8 +7210,8 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
                               .len = meta->second.array_len, // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                               .ingest_bounds = meta->second.ingest_bounds,
                               .const_values = meta->second.const_values, // GCOVR_EXCL_BR_LINE: r8 stdlib
-                              .ingest_float_bounds = meta->second.ingest_float_bounds,
-                              .const_float_values = meta->second.const_float_values,
+                      .ingest_float_bounds = meta->second.float_ingest.bounds,
+                      .const_float_values = meta->second.float_ingest.values,
                           .global = true}); // GCOVR_EXCL_LINE: same stmt L5342
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
@@ -10625,9 +10445,7 @@ return ExprValue{solver_.context().bool_val(true), TypeKind::Unit, false}; // GC
     bool reject_immutable_array_store(const IndexAssignStmt& s, Span span, // GCOVR_EXCL_LINE: r3b non-code sig
                                       const ArrayMeta& meta)
     {
-        if (!meta.ingest_bounds.has_value() && !meta.const_values.has_value() &&
-            !meta.ingest_float_bounds.has_value() &&
-            !meta.const_float_values.has_value()) // GCOVR_EXCL_BR_LINE: r9 shadowed
+        if (!is_immutable_array_meta(meta)) // GCOVR_EXCL_BR_LINE: r9 shadowed
         {
             return false;
         }
@@ -12912,10 +12730,8 @@ else_side_diverged, else_state.float_vars), // GCOVR_EXCL_LINE: same stmt L7973
             if (meta.kind == TypeKind::Array)
             {
                 declare_array_var(name, *meta.elem_kind, meta.array_len,
-                                  meta.ingest_bounds, meta.const_values,
-                                  /*global=*/true, std::nullopt,
-                                  meta.ingest_float_bounds,
-                                  meta.const_float_values); continue;
+                                  meta.ingest_bounds, meta.const_values, true,
+                                  std::nullopt, meta.float_ingest); continue;
             }
             opaque_read_vars_.insert(name); opaque_global_vars_.insert(name);
             declare_var(name, meta.kind);
