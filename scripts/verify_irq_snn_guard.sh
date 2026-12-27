@@ -29,7 +29,7 @@ verify_sha256() {
     fail "pinned source checksum mismatch for $(basename "$path"): $actual"
 }
 verify_sha256 \
-  a10930dc6e10bccc89512c1a38267542aca980125fab2c23a5eaec6462e9d045 "$source"
+  c98d4dd6ad0f4ae734aecb0b38a860c0e245cc335bf486e4aeec6a51587a3ff7 "$source"
 verify_sha256 \
   5843575c95c7e04875c840f3480cc534db4c258bd9dfc2ad3eb249e0d297a279 "$test_source"
 
