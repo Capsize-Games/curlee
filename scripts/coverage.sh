@@ -199,6 +199,15 @@ if command -v gcovr >/dev/null 2>&1; then
     fi
   fi
 
+  # gcov can emit negative branch counts (GCC bug 68080). gcovr then
+  # raises before deleting its *.gcov files and retries in parent
+  # directories, leaking *.gcov sets above the repo (seen under ~ in
+  # Nov 2026) and silently dropping the affected file from the report.
+  # Warn-and-continue keeps the file counted and lets gcovr clean up.
+  if grep -q -- '--gcov-ignore-parse-errors' <<<"$gcovr_help"; then
+    args+=(--gcov-ignore-parse-errors negative_hits.warn_once_per_file)
+  fi
+
   if [[ $no_fail -eq 0 ]]; then
     args+=(--fail-under-line "$fail_under")
 
@@ -211,7 +220,16 @@ if command -v gcovr >/dev/null 2>&1; then
     fi
   fi
 
-  gcovr "${args[@]}"
+  gcovr_status=0
+  gcovr "${args[@]}" || gcovr_status=$?
+
+  # Final guard: remove any *.gcov gcovr left behind (it skips cleanup
+  # when a TU fails to parse; see the negative_hits note above).
+  find "$build_dir" -name '*.gcov' -delete 2>/dev/null || true
+  find "$repo_root" -maxdepth 1 -name '*.gcov' -delete 2>/dev/null || true
+  if [[ $gcovr_status -ne 0 ]]; then
+    exit "$gcovr_status"
+  fi
 
   # gcovr enforces its own --fail-under thresholds above; validate the
   # summary the ratchet reads, and reject a rounded 100% that still
