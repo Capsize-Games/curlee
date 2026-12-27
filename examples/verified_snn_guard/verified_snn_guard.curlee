@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// R2 demonstrated end-to-end verified SNN guard (reproducible proof:
+// scripts/run_r2_verified_snn_proof.sh, transcript:
+// docs/r2-verified-snn-proof.md).
+//
+// A small deterministic fixed-point SNN anomaly detector plus an explicit
+// 4-state safety FSM. The detector owns no kernel authority: it computes a
+// bounded membrane potential and a typed event; the FSM owns state and
+// decides the action. Unknown/invalid events (3) fail closed to the
+// observe state with no action.
+//
+// All detector values are integer and bounded (weights are literal
+// calibration constants, not trained production weights). The float
+// section demonstrates phase I-B ingestion separately: immutable
+// `[F64; 4]` weights loaded from `weights_f64.npy`, whose exact values
+// (constant index) and `[min, max]` payload bounds (variable index) the
+// verifier exposes through the (r, e) Real carrier. Nonlinear
+// variable-by-variable products remain outside the fragment (see
+// docs/Verification-Scope.md); every float product here is by a literal
+// or by a constant-index ingested weight.
+
+// Fixed-point weights for the leaky-integrate membrane step.
+fn clamp(v: Int, lo: Int, hi: Int) -> Int
+  [ requires lo <= hi; ensures result >= lo && result <= hi; ] {
+  if (v < lo) {
+    return lo;
+  } else {
+    if (v > hi) {
+      return hi;
+    } else {
+      return v;
+    }
+  }
+}
+
+// One leaky-integrate step. Membrane is integer state in 0..4095; inputs
+// are normalized feature bins in 0..255.
+fn membrane_step(
+  membrane: Int,
+  irq_rate: Int,
+  timeout_count: Int,
+  queue_pressure: Int,
+  error_count: Int
+) -> Int
+  [
+    requires membrane >= 0; requires membrane <= 4095;
+    requires irq_rate >= 0; requires irq_rate <= 255;
+    requires timeout_count >= 0; requires timeout_count <= 255;
+    requires queue_pressure >= 0; requires queue_pressure <= 255;
+    requires error_count >= 0; requires error_count <= 255;
+    ensures result >= 0; ensures result <= 4095;
+  ] {
+  let leaked: Int = membrane - (membrane / 8);
+  let raw: Int = leaked + irq_rate * 3 + timeout_count * 12
+    + queue_pressure * 2 + error_count * 16 - 192;
+  let bounded: Int = clamp(raw, 0, 4095);
+  return bounded;
+}
+
+// Event ABI: 0 normal, 1 elevated, 2 storm, 3 unknown/invalid (produced
+// by callers for unclassifiable input; never produced from a score here).
+fn classify(score: Int) -> Int
+  [ requires score >= 0; requires score <= 4095;
+    ensures result >= 0; ensures result <= 2; ] {
+  if (score >= 2048) { return 2; }
+  if (score >= 768) { return 1; }
+  return 0;
+}
+
+// Controller states: 0 observe, 1 suspect, 2 confirmed, 3 cooldown.
+fn next_state(st: Int, event: Int) -> Int
+  [ requires st >= 0; requires st <= 3;
+    requires event >= 0; requires event <= 3;
+    ensures result >= 0; ensures result <= 3; ] {
+  if (event == 3) { return 0; } // fail closed to observation, no action
+  if (st == 0) {
+    if (event >= 1) { return 1; }
+    return 0;
+  }
+  if (st == 1) {
+    if (event == 2) { return 2; }
+    if (event == 0) { return 0; }
+    return 1;
+  }
+  if (st == 2) { return 3; }
+  if (event == 0) { return 0; }
+  return 3;
+}
+
+// Actions: 0 none, 1 collect-extra-sample, 2 throttle-and-reset. Only an
+// explicit confirmed storm transition authorizes the disruptive action.
+fn guard_action(st: Int, event: Int) -> Int
+  [ requires st >= 0; requires st <= 3;
+    requires event >= 0; requires event <= 3;
+    ensures result >= 0; ensures result <= 2; ] {
+  if (st == 1 && event == 2) { return 2; }
+  if (st == 0 && event >= 1 && event <= 2) { return 1; }
+  return 0;
+}
+
+// --- Phase I-B float ingestion -------------------------------------------
+// Immutable weights from weights_f64.npy (generated deterministically by
+// scripts/run_r2_verified_snn_proof.sh): [1.5, -0.5, 3.25, 0.0].
+static W: [F64; 4] = ingest("weights_f64.npy");
+
+// Constant-index read: the verifier knows the exact ingested value 1.5,
+// so this linear scaling (literal-bounded input) proves non-negativity.
+fn scaled_probe(x: F64) -> F64
+  [ requires x >= 0.0; requires x <= 10.0; ensures result >= 0.0; ] {
+  return W[0] * x;
+}
+
+// Variable-index read: only the payload bounds [-0.5, 3.25] are known.
+fn weight_at(i: Int) -> F64
+  [ requires i >= 0; requires i <= 3;
+    ensures result >= -0.5; ensures result <= 3.25; ] {
+  return W[i];
+}
+
+fn main() -> Int {
+  let m: Int = membrane_step(100, 10, 2, 20, 1);
+  let ev: Int = classify(m);
+  let st: Int = next_state(0, ev);
+  let act: Int = guard_action(st, ev);
+  // (The float helpers above are verified standalone; main reads the
+  // ingested weights directly, the form the verifier models inline.)
+  let probe: F64 = W[0] * 2.0;
+  let w: F64 = W[2];
+  if (m < 0 || m > 4095) { return 10; }
+  if (ev < 0 || ev > 2) { return 11; }
+  if (st < 0 || st > 3) { return 12; }
+  if (act < 0 || act > 2) { return 13; }
+  if (probe < 0.0) { return 14; }
+  if (w < -0.5 || w > 3.25) { return 15; }
+  // Unknown event fails closed at runtime too: observe state, no action.
+  if (next_state(2, 3) != 0) { return 16; }
+  if (guard_action(1, 3) != 0) { return 17; }
+  return 0;
+}

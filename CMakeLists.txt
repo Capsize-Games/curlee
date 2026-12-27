@@ -2315,6 +2315,17 @@ set_tests_properties(curlee_verify_irq_snn_guard PROPERTIES
   TIMEOUT 120
 )
 
+add_test(
+  NAME curlee_verified_snn_proof
+  COMMAND bash ${CMAKE_SOURCE_DIR}/scripts/run_r2_verified_snn_proof.sh
+          --binary $<TARGET_FILE:curlee>
+          --example ${CMAKE_SOURCE_DIR}/examples/verified_snn_guard
+)
+set_tests_properties(curlee_verified_snn_proof PROPERTIES
+  WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+  TIMEOUT 120
+)
+
 # --- Freestanding runtime (runtime/rt.c + runtime/rt.h) ---
 
 # Object library so generated freestanding C can link the runtime together
