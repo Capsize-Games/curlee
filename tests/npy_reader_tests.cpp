@@ -120,7 +120,8 @@ void test_accepts_integer_kinds()
         expect(!curlee::interop::verify_npy_payload_size(bytes, *header).has_value(),
                "exact payload must verify");
 
-        const auto elements = curlee::interop::read_npy_elements(bytes, *header);
+        const auto elements =
+            curlee::interop::read_npy_elements(bytes, *header);
         expect(elements.has_value(), "expected decode to succeed");
         expect(*elements == test_case.values, "decoded values mismatch");
     }
@@ -364,9 +365,12 @@ void test_descr_helper()
 {
     expect(curlee::interop::is_accepted_npy_descr("|u1"), "|u1 accepted");
     expect(curlee::interop::is_accepted_npy_descr("<i8"), "<i8 accepted");
-    expect(curlee::interop::is_accepted_npy_descr("<f4"), "<f4 accepted in phase I-B");
-    expect(curlee::interop::is_accepted_npy_descr("<f8"), "<f8 accepted in phase I-B");
-    expect(!curlee::interop::is_accepted_npy_descr(">f8"), "big-endian float rejected");
+    expect(curlee::interop::is_accepted_npy_descr("<f4"),
+           "<f4 accepted in phase I-B");
+    expect(curlee::interop::is_accepted_npy_descr("<f8"),
+           "<f8 accepted in phase I-B");
+    expect(!curlee::interop::is_accepted_npy_descr(">f8"),
+           "big-endian float rejected");
     expect(!curlee::interop::is_accepted_npy_descr("<i4"), "<i4 rejected");
 }
 
@@ -422,21 +426,25 @@ void test_accepts_float_kinds()
         std::uint64_t{1}, // smallest F32 subnormal
         std::bit_cast<std::uint32_t>(3.4028235F), // largest finite F32
     };
-    const auto f4_bytes = npy_file(dict_text("<f4", "(6,)"), bytes_of(f4_bits, 4));
+    const auto f4_bytes =
+        npy_file(dict_text("<f4", "(6,)"), bytes_of(f4_bits, 4));
     const auto f4_header = curlee::interop::parse_npy_header(f4_bytes);
     expect(f4_header.has_value(), "<f4 must parse");
     expect(f4_header->kind == NpyKind::F32, "<f4 kind");
     expect(f4_header->itemsize == 4U, "<f4 itemsize");
-    const auto f4_elements = curlee::interop::read_npy_elements(f4_bytes, *f4_header);
+    const auto f4_elements =
+        curlee::interop::read_npy_elements(f4_bytes, *f4_header);
     expect(f4_elements.has_value(), "<f4 finite payload must decode");
     expect(*f4_elements == f4_bits, "<f4 bit patterns round-trip");
-    expect(curlee::interop::npy_float_element_value(f4_bits[0], NpyKind::F32) == 0.5,
-           "<f4 0.5 value");
+    const double v0 =
+        curlee::interop::npy_float_element_value(f4_bits[0], NpyKind::F32);
+    expect(v0 == 0.5, "<f4 0.5 value");
     const double neg_zero =
         curlee::interop::npy_float_element_value(f4_bits[3], NpyKind::F32);
     expect(neg_zero == 0.0 && std::signbit(neg_zero), "<f4 -0.0 stays -0.0");
-    expect(curlee::interop::npy_float_element_value(f4_bits[4], NpyKind::F32) > 0.0,
-           "<f4 smallest subnormal is positive and finite");
+    const double v4 =
+        curlee::interop::npy_float_element_value(f4_bits[4], NpyKind::F32);
+    expect(v4 > 0.0, "<f4 smallest subnormal is positive and finite");
 
     const std::vector<std::uint64_t> f8_bits{
         std::bit_cast<std::uint64_t>(1.5),
@@ -445,16 +453,19 @@ void test_accepts_float_kinds()
         std::bit_cast<std::uint64_t>(0.0),
     };
     // Rank-2 C order flattens row-major, exactly like the integer kinds.
-    const auto f8_bytes = npy_file(dict_text("<f8", "(2, 2)"), bytes_of(f8_bits, 8));
+    const auto f8_bytes =
+        npy_file(dict_text("<f8", "(2, 2)"), bytes_of(f8_bits, 8));
     const auto f8_header = curlee::interop::parse_npy_header(f8_bytes);
     expect(f8_header.has_value(), "<f8 rank-2 must parse");
     expect(f8_header->kind == NpyKind::F64, "<f8 kind");
     expect(f8_header->rows == 2U && f8_header->cols == 2U, "<f8 2x2 shape");
-    const auto f8_elements = curlee::interop::read_npy_elements(f8_bytes, *f8_header);
+    const auto f8_elements =
+        curlee::interop::read_npy_elements(f8_bytes, *f8_header);
     expect(f8_elements.has_value() && *f8_elements == f8_bits,
            "<f8 bit patterns round-trip row-major");
-    expect(curlee::interop::npy_float_element_value(f8_bits[2], NpyKind::F64) == 3.25,
-           "<f8 3.25 value");
+    const double f8_v2 =
+        curlee::interop::npy_float_element_value(f8_bits[2], NpyKind::F64);
+    expect(f8_v2 == 3.25, "<f8 3.25 value");
     // Integer kinds yield the defensive 0.0 from the value helper.
     expect(curlee::interop::npy_float_element_value(42, NpyKind::U8) == 0.0,
            "integer kind yields 0.0 from the float value helper");
@@ -497,7 +508,8 @@ void test_rejects_nonfinite_floats()
                                     bytes_of(values, c.itemsize));
         const auto header = curlee::interop::parse_npy_header(bytes);
         expect(header.has_value(), "non-finite payload header still parses");
-        const auto elements = curlee::interop::read_npy_elements(bytes, *header);
+        const auto elements =
+            curlee::interop::read_npy_elements(bytes, *header);
         expect(!elements.has_value(), "non-finite payload must fail decode");
         const std::string expected =
             "ingest: non-finite element " + std::to_string(c.bad_index) +
@@ -506,22 +518,31 @@ void test_rejects_nonfinite_floats()
         expect(elements.error() == expected,
                "non-finite text, got: " + elements.error());
     }
+}
 
+void test_rejects_bad_float_sizes()
+{
     // Sad paths for float kinds reuse the integer machinery unchanged:
     // truncated payload and trailing bytes fail before any finiteness
     // question arises.
-    const auto good_f8 = npy_file(
-        dict_text("<f8", "(2,)"),
-        bytes_of({std::bit_cast<std::uint64_t>(1.0), std::bit_cast<std::uint64_t>(2.0)}, 8));
+    const std::vector<std::uint64_t> two_f8{
+        std::bit_cast<std::uint64_t>(1.0),
+        std::bit_cast<std::uint64_t>(2.0),
+    };
+    const auto good_f8 = npy_file(dict_text("<f8", "(2,)"),
+                                  bytes_of(two_f8, 8));
     std::vector<std::uint8_t> truncated(good_f8.begin(), good_f8.end() - 4);
     const auto truncated_header = curlee::interop::parse_npy_header(truncated);
     expect(truncated_header.has_value(), "truncated <f8 header parses");
-    expect(!curlee::interop::read_npy_elements(truncated, *truncated_header).has_value(),
-           "truncated <f8 payload must fail decode");
+    const auto trunc_dec =
+        curlee::interop::read_npy_elements(truncated, *truncated_header);
+    expect(!trunc_dec.has_value(), "truncated <f8 payload must fail decode");
     auto trailing = good_f8;
     trailing.insert(trailing.end(), 8, 0);
     const auto trailing_header = curlee::interop::parse_npy_header(trailing);
-    expect(curlee::interop::verify_npy_payload_size(trailing, *trailing_header).has_value(),
+    const auto trail_err =
+        curlee::interop::verify_npy_payload_size(trailing, *trailing_header);
+    expect(trail_err.has_value(),
            "trailing bytes after <f8 payload must fail");
 }
 
@@ -544,6 +565,7 @@ int main()
     test_long_unknown_key_is_truncated();
     test_accepts_float_kinds();
     test_rejects_nonfinite_floats();
+    test_rejects_bad_float_sizes();
     std::cout << "npy_reader_tests: ok\n";
     return 0;
 }

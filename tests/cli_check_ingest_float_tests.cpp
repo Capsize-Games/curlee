@@ -180,138 +180,130 @@ static void expect_check_fails(const fs::path& dir, const std::string& needle,
     expect_contains(res.err + res.out, needle, what + " diagnostic");
 }
 
-int main()
+static void test_happy_roundtrip()
 {
-    // Happy: [F32; 4] + rank-2-flattened [F64; 4] ingest, check, run, C.
+    const fs::path dir = test_dir("happy");
+    write_binary_file(dir / "wf32.npy",
+                      build_npy("<f4", "(4,)",
+                                f32_payload({0.5F, -1.25F, 2.0F, 0.25F})));
+    write_binary_file(
+        dir / "wf64.npy",
+        build_npy("<f8", "(2, 2)", f64_payload({1.5, -0.5, 3.25, 0.0})));
+    write_binary_file(dir / "t.curlee", kHappySource);
+
+    const auto check = run_cli_capture(
+        {"curlee", "check", "--strict-loops", (dir / "t.curlee").string()});
+    if (check.rc != 0)
     {
-        const fs::path dir = test_dir("happy");
-        write_binary_file(dir / "wf32.npy",
-                          build_npy("<f4", "(4,)",
-                                    f32_payload({0.5F, -1.25F, 2.0F, 0.25F})));
-        write_binary_file(
-            dir / "wf64.npy",
-            build_npy("<f8", "(2, 2)", f64_payload({1.5, -0.5, 3.25, 0.0})));
-        write_binary_file(dir / "t.curlee", kHappySource);
+        fail("expected float ingest check to pass:\n" + check.err);
+    }
+    const auto run = run_cli_capture(
+        {"curlee", "run", "--fuel", "100000", (dir / "t.curlee").string()});
+    if (run.rc != 0)
+    {
+        fail("expected float ingest run to pass:\n" + run.err);
+    }
+    expect_contains(run.out, "curlee run: result 0", "VM result");
 
-        const auto check =
-            run_cli_capture({"curlee", "check", "--strict-loops",
-                             (dir / "t.curlee").string()});
-        if (check.rc != 0)
-        {
-            fail("expected float ingest check to pass:\n" + check.err);
-        }
-        const auto run = run_cli_capture({"curlee", "run", "--fuel", "100000",
-                                          (dir / "t.curlee").string()});
-        if (run.rc != 0)
-        {
-            fail("expected float ingest run to pass:\n" + run.err);
-        }
-        expect_contains(run.out, "curlee run: result 0", "VM result");
+    const fs::path c_path = dir / "out.c";
+    const auto build = run_cli_capture(
+        {"curlee", "build", "--target", "freestanding-c", "-o",
+         c_path.string(), (dir / "t.curlee").string()});
+    if (build.rc != 0)
+    {
+        fail("expected freestanding-c build to pass:\n" + build.err);
+    }
+    const std::string c_text = read_file(c_path);
+    expect_contains(c_text,
+                    "static float W[4] = {0.5f, -1.25f, 2.0f, 0.25f};",
+                    "generated C F32 weights");
+    expect_contains(c_text, "static double V[4] = {1.5, -0.5, 3.25, 0.0};",
+                    "generated C F64 weights");
+}
 
-        const fs::path c_path = dir / "out.c";
-        const auto build = run_cli_capture(
-            {"curlee", "build", "--target", "freestanding-c", "-o",
-             c_path.string(), (dir / "t.curlee").string()});
-        if (build.rc != 0)
-        {
-            fail("expected freestanding-c build to pass:\n" + build.err);
-        }
-        const std::string c_text = read_file(c_path);
-        expect_contains(c_text,
-                        "static float W[4] = {0.5f, -1.25f, 2.0f, 0.25f};",
-                        "generated C F32 weights");
-        expect_contains(c_text, "static double V[4] = {1.5, -0.5, 3.25, 0.0};",
-                        "generated C F64 weights");
+static void test_verifier_const_index()
+{
+    const fs::path dir = test_dir("constidx");
+    write_binary_file(
+        dir / "wf64.npy",
+        build_npy("<f8", "(4,)", f64_payload({1.5, -0.5, 3.25, 0.0})));
+    write_binary_file(dir / "positive.curlee",
+                      "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
+                      "fn scaled(x: F64) -> F64\n"
+                      "  [ requires x >= 0.0; requires x <= 10.0;"
+                      " ensures result >= 0.0; ] {\n"
+                      "  return V[0] * x;\n"
+                      "}\n"
+                      "fn main() -> Int { return 0; }\n");
+    const auto ok = run_cli_capture(
+        {"curlee", "check", "--strict-loops",
+         (dir / "positive.curlee").string()});
+    if (ok.rc != 0)
+    {
+        fail("expected exact constant-index scaling to prove:\n" + ok.err);
     }
 
-    // Verifier: exact constant-index scaling proves; a false bound on the
-    // same product is rejected against the actual ingested value.
+    write_binary_file(dir / "t.curlee",
+                      "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
+                      "fn scaled(x: F64) -> F64\n"
+                      "  [ requires x >= 0.0; requires x <= 10.0;"
+                      " ensures result <= 1.0; ] {\n"
+                      "  return V[0] * x;\n"
+                      "}\n"
+                      "fn main() -> Int { return 0; }\n");
+    expect_check_fails(dir, "ensures clause not satisfied",
+                       "false constant-index bound");
+}
+
+static void test_verifier_var_index_and_bilinear()
+{
+    const fs::path dir = test_dir("varidx");
+    write_binary_file(
+        dir / "wf64.npy",
+        build_npy("<f8", "(4,)", f64_payload({1.5, -0.5, 3.25, 0.0})));
+    write_binary_file(
+        dir / "t.curlee",
+        "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
+        "fn at(i: Int) -> F64\n"
+        "  [ requires i >= 0; requires i <= 3;"
+        " ensures result >= -0.5; ensures result <= 3.25; ] {\n"
+        "  return V[i];\n"
+        "}\n"
+        "fn main() -> Int { return 0; }\n");
+    const auto ok = run_cli_capture(
+        {"curlee", "check", "--strict-loops", (dir / "t.curlee").string()});
+    if (ok.rc != 0)
     {
-        const fs::path dir = test_dir("constidx");
-        write_binary_file(
-            dir / "wf64.npy",
-            build_npy("<f8", "(4,)", f64_payload({1.5, -0.5, 3.25, 0.0})));
-        write_binary_file(dir / "positive.curlee",
-                          "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
-                          "fn scaled(x: F64) -> F64\n"
-                          "  [ requires x >= 0.0; requires x <= 10.0;"
-                          " ensures result >= 0.0; ] {\n"
-                          "  return V[0] * x;\n"
-                          "}\n"
-                          "fn main() -> Int { return 0; }\n");
-        const auto ok = run_cli_capture({"curlee", "check", "--strict-loops",
-                                         (dir / "positive.curlee").string()});
-        if (ok.rc != 0)
-        {
-            fail("expected exact constant-index scaling to prove:\n" + ok.err);
-        }
-
-        write_binary_file(dir / "t.curlee",
-                          "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
-                          "fn scaled(x: F64) -> F64\n"
-                          "  [ requires x >= 0.0; requires x <= 10.0;"
-                          " ensures result <= 1.0; ] {\n"
-                          "  return V[0] * x;\n"
-                          "}\n"
-                          "fn main() -> Int { return 0; }\n");
-        expect_check_fails(dir, "ensures clause not satisfied",
-                           "false constant-index bound");
+        fail("expected payload bounds to prove at variable index:\n" + ok.err);
     }
+    write_binary_file(dir / "t.curlee",
+                      "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
+                      "fn at(i: Int) -> F64\n"
+                      "  [ requires i >= 0; requires i <= 3;"
+                      " ensures result <= 3.0; ] {\n"
+                      "  return V[i];\n"
+                      "}\n"
+                      "fn main() -> Int { return 0; }\n");
+    expect_check_fails(dir, "ensures clause not satisfied",
+                       "bound tighter than payload max");
 
-    // Verifier: variable-index bounds prove; exceeding the payload max
-    // is rejected.
-    {
-        const fs::path dir = test_dir("varidx");
-        write_binary_file(
-            dir / "wf64.npy",
-            build_npy("<f8", "(4,)", f64_payload({1.5, -0.5, 3.25, 0.0})));
-        write_binary_file(
-            dir / "t.curlee",
-            "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
-            "fn at(i: Int) -> F64\n"
-            "  [ requires i >= 0; requires i <= 3;"
-            " ensures result >= -0.5; ensures result <= 3.25; ] {\n"
-            "  return V[i];\n"
-            "}\n"
-            "fn main() -> Int { return 0; }\n");
-        const auto ok = run_cli_capture({"curlee", "check", "--strict-loops",
-                                         (dir / "t.curlee").string()});
-        if (ok.rc != 0)
-        {
-            fail("expected payload bounds to prove at variable index:\n" +
-                 ok.err);
-        }
-        write_binary_file(dir / "t.curlee",
-                          "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
-                          "fn at(i: Int) -> F64\n"
-                          "  [ requires i >= 0; requires i <= 3;"
-                          " ensures result <= 3.0; ] {\n"
-                          "  return V[i];\n"
-                          "}\n"
-                          "fn main() -> Int { return 0; }\n");
-        expect_check_fails(dir, "ensures clause not satisfied",
-                           "bound tighter than payload max");
-    }
+    const fs::path bdir = test_dir("bilinear");
+    write_binary_file(
+        bdir / "wf64.npy",
+        build_npy("<f8", "(4,)", f64_payload({1.5, -0.5, 3.25, 0.0})));
+    write_binary_file(bdir / "t.curlee",
+                      "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
+                      "fn dot(x: F64, i: Int) -> F64\n"
+                      "  [ requires x >= 0.0; requires x <= 1.0;"
+                      " requires i >= 0; requires i <= 3; ] {\n"
+                      "  return V[i] * x;\n"
+                      "}\n"
+                      "fn main() -> Int { return 0; }\n");
+    expect_check_fails(bdir, "mixes floating-point", "bilinear product");
+}
 
-    // Nonlinear wall: a mixed float/Int contract signature fails closed
-    // (bilinear weight-by-variable products stay outside the fragment).
-    {
-        const fs::path dir = test_dir("bilinear");
-        write_binary_file(
-            dir / "wf64.npy",
-            build_npy("<f8", "(4,)", f64_payload({1.5, -0.5, 3.25, 0.0})));
-        write_binary_file(dir / "t.curlee",
-                          "static V: [F64; 4] = ingest(\"wf64.npy\");\n"
-                          "fn dot(x: F64, i: Int) -> F64\n"
-                          "  [ requires x >= 0.0; requires x <= 1.0;"
-                          " requires i >= 0; requires i <= 3; ] {\n"
-                          "  return V[i] * x;\n"
-                          "}\n"
-                          "fn main() -> Int { return 0; }\n");
-        expect_check_fails(dir, "mixes floating-point", "bilinear product");
-    }
-
-    // Bad: NaN and -Inf payloads never enter a verified program.
+static void test_rejects_nonfinite_and_mismatch()
+{
     {
         const fs::path dir = test_dir("nan");
         const double nan = std::bit_cast<double>(0x7FF8000000000000ULL);
@@ -336,9 +328,6 @@ int main()
         expect_check_fails(dir, "non-finite element 0 in '<f4' payload (Inf",
                            "-Inf payload");
     }
-
-    // Sad: kind mismatch, shape mismatch, truncated, bad magic, empty,
-    // oversized (header-only), symlink escape all fail closed.
     {
         const fs::path dir = test_dir("kindmismatch");
         write_binary_file(
@@ -359,6 +348,10 @@ int main()
                           "fn main() -> Int { return 0; }\n");
         expect_check_fails(dir, "shape mismatch", "declared length mismatch");
     }
+}
+
+static void test_rejects_corrupt_and_escaping()
+{
     {
         const fs::path dir = test_dir("truncated");
         std::string blob =
@@ -391,8 +384,6 @@ int main()
     }
     {
         const fs::path dir = test_dir("oversized");
-        // Header-only: 70000 <f8 elements = 560000 bytes > 512 KiB cap,
-        // decidable from the header before any payload is needed.
         write_binary_file(dir / "w.npy", build_npy("<f8", "(70000,)", ""));
         write_binary_file(dir / "t.curlee",
                           "static V: [F64; 70000] = ingest(\"w.npy\");\n"
@@ -418,7 +409,15 @@ int main()
         expect_check_fails(dir, "resolves outside the declaring directory",
                            "escaping symlink float blob");
     }
+}
 
+int main()
+{
+    test_happy_roundtrip();
+    test_verifier_const_index();
+    test_verifier_var_index_and_bilinear();
+    test_rejects_nonfinite_and_mismatch();
+    test_rejects_corrupt_and_escaping();
     std::cout << "cli_check_ingest_float_tests: ok\n";
     return 0;
 }

@@ -309,18 +309,17 @@ namespace curlee::compiler
             }
             else if (type.name == "F64")
             {
-                chunk_.emit_constant(
-                    Value::f64_v(std::bit_cast<double>(arr.ingest_elements[i])),
-                    span);
+                const auto fv = std::bit_cast<double>(arr.ingest_elements[i]);
+                chunk_.emit_constant(Value::f64_v(fv), span);
             }
             else
             {
+                const auto iv = static_cast<std::int64_t>(
+                    arr.ingest_elements[i]);
+                // r11 branch artifact: unwind/short-circuit arm shadowed
+                // by caller/parser invariant; executed in full ctest
                 chunk_.emit_constant( // GCOVR_EXCL_BR_LINE: call head
-                    // r11 branch artifact: unwind/short-circuit arm shadowed by
-                    // caller/parser invariant; line itself executed in full ctest
-                    // (see coverage_r11 tests)
-                    Value::int_v(static_cast<std::int64_t>(
-                        arr.ingest_elements[i])), span); // GCOVR_EXCL_BR_LINE: r11
+                    Value::int_v(iv), span); // GCOVR_EXCL_BR_LINE: r11
             }
             chunk_.emit(OpCode::ArraySet, span);
             // Keep ingest init stack-neutral for

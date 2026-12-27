@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
+#include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <curlee/interop/npy_reader.h>
 #include <limits>
 #include <optional>
 #include <string>
@@ -66,4 +68,44 @@ namespace curlee::interop::npy_detail
     return out;
 }
 
+[[nodiscard]] std::optional<std::string>
+check_npy_float_finite(NpyKind kind, std::uint64_t value, std::size_t index)
+{
+    if (kind == NpyKind::F32 && (value & 0x7F800000ULL) == 0x7F800000ULL)
+    {
+        return "ingest: non-finite element " + std::to_string(index) +
+               " in '<f4' payload (" +
+               ((value & 0x7FFFFFULL) != 0 ? "NaN" : "Inf") +
+               " is not allowed in ingested float data)";
+    }
+    if (kind == NpyKind::F64 &&
+        (value & 0x7FF0000000000000ULL) == 0x7FF0000000000000ULL)
+    {
+        return "ingest: non-finite element " + std::to_string(index) +
+               " in '<f8' payload (" +
+               ((value & 0x000FFFFFFFFFFFFFULL) != 0 ? "NaN" : "Inf") +
+               " is not allowed in ingested float data)";
+    }
+    return std::nullopt;
+}
+
 } // namespace curlee::interop::npy_detail
+
+namespace curlee::interop
+{
+
+double npy_float_element_value(std::uint64_t raw_bits, NpyKind kind)
+{
+    if (kind == NpyKind::F32)
+    {
+        return static_cast<double>(
+            std::bit_cast<float>(static_cast<std::uint32_t>(raw_bits)));
+    }
+    if (kind == NpyKind::F64)
+    {
+        return std::bit_cast<double>(raw_bits);
+    }
+    return 0.0;
+}
+
+} // namespace curlee::interop

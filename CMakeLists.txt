@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.23)
 
-project(curlee VERSION 1.13.0 LANGUAGES C CXX)
+project(curlee VERSION 1.13.1 LANGUAGES C CXX)
 
 include(GNUInstallDirs)
 
@@ -199,6 +199,7 @@ set(CURLEE_COMPILER_SOURCES
   src/source/source_file.cpp
   src/types/type_check.cpp
   src/verification/checker.cpp
+  src/verification/ingest_float_helpers.cpp
   src/verification/trust_boundary.cpp
   src/verification/cost_model.cpp
   src/verification/ghost_unfold.cpp
@@ -238,6 +239,7 @@ set(CURLEE_LSP_FRONTEND_SOURCES
   src/types/type_check.cpp
   src/verification/body_effects.cpp
   src/verification/checker.cpp
+  src/verification/ingest_float_helpers.cpp
   src/verification/trust_boundary.cpp
   src/verification/contract_static_mentions.cpp
   src/verification/cost_model.cpp
