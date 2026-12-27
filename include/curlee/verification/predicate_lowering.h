@@ -576,19 +576,6 @@ constant_shift_right(const z3::expr& value, const z3::expr& amount);
 lower_float_literal(z3::context& ctx, std::string_view lexeme,
                     curlee::types::TypeKind kind, std::string& error);
 
-/**
- * @brief The exact Real numeral for a finite IEEE-754 `double` value.
- *
- * Decomposes the value with `frexp` into an integer mantissa times a power
- * of two — the same exact construction `lower_float_literal` uses for the
- * rounded literal — so the result denotes the binary value exactly,
- * including subnormals (finite by precondition: ingested float payloads
- * reject NaN/Inf at decode, and `-0.0` maps to the numeral `0`). Used to
- * expose an ingested float array's exact values and `[min, max]` bounds to
- * the `(r, e)` carrier.
- */
-[[nodiscard]] z3::expr exact_real_from_double(z3::context& ctx, double value);
-
 /* @brief Lower a parsed predicate into a Z3 expression using the given
  * context. */
 [[nodiscard]] LoweringResult lower_predicate(const curlee::parser::Pred& pred,

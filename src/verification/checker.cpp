@@ -1918,6 +1918,11 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
     }
     // GCOVR_EXCL_START: non-code lines (blank/brace/comment only)
 
+    static auto ingest_min_max(const curlee::parser::Expr& init)
+    {
+        return curlee::verification::ingest_min_max(init);
+    }
+
     // Decodes a `const` array's list-literal elements to
     // int64_t values. The type checker has already required every element
     // to be a plain Int/Bool literal or a negated Int
@@ -2144,28 +2149,17 @@ class Verifier // GCOVR_EXCL_LINE: r3b non-code type-declaration line
      // constant data. Any other `static` stays mutable with
            // no per-element facts, like a repeat fill.
                     // GCOVR_EXCL_STOP
-                    const auto fmeta = extract_float_ingest_meta(
-                        g.value, g.is_const, elem->kind);
-                    const bool is_flt =
-                        curlee::types::is_float_kind(elem->kind);
-                    using IntBounds =
-                        std::optional<std::pair<std::int64_t, std::int64_t>>;
-                    const auto const_vals = is_flt
-                        ? std::optional<std::vector<std::int64_t>>{}
-                        : (g.is_const ? const_list_values(g.value)
-                                      : ingest_exact_values(g.value));
-                    const auto bounds = is_flt
-                        ? IntBounds{}
-                        : (const_vals.has_value()
-                               ? IntBounds(min_max_of(*const_vals))
-                               : ingest_min_max(g.value));
+                    const auto af = extract_global_array_facts(
+                        g.value, g.is_const, elem->kind,
+                        g.is_const ? const_list_values(g.value)
+                                   : std::nullopt);
                     globals_.emplace( // GCOVR_EXCL_BR_LINE: r8 inlined stdlib/z3; no user branch
                         g.name, GlobalMeta{.kind = TypeKind::Array, // GCOVR_EXCL_BR_LINE: r8 stdlib
                                            .elem_kind = elem->kind, // GCOVR_EXCL_BR_LINE: r8 stdlib
                                            .array_len = *len,
-                                           .ingest_bounds = bounds, // GCOVR_EXCL_LINE: non-code line
-                                           .const_values = const_vals,
-                                           .float_ingest = fmeta});
+                                           .ingest_bounds = af.bounds,
+                                           .const_values = af.const_vals,
+                                           .float_ingest = af.float_ingest});
                 }
                 else if (!elem.has_value() && // GCOVR_EXCL_BR_LINE: r9 shadowed
                          struct_decls_.contains(g.type.name)) // GCOVR_EXCL_BR_LINE: r8 stdlib

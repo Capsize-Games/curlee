@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #pragma once
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
@@ -146,8 +147,20 @@ read_npy_elements(std::span<const std::uint8_t> bytes,
  * payloads fail decoding. Integer kinds yield `0.0` (defensive default;
  * callers dispatch on the kind first).
  */
-[[nodiscard]] double npy_float_element_value(std::uint64_t raw_bits,
-                                             NpyKind kind);
+[[nodiscard]] inline double npy_float_element_value(std::uint64_t raw_bits,
+                                                    NpyKind kind)
+{
+    if (kind == NpyKind::F32)
+    {
+        return static_cast<double>(
+            std::bit_cast<float>(static_cast<std::uint32_t>(raw_bits)));
+    }
+    if (kind == NpyKind::F64)
+    {
+        return std::bit_cast<double>(raw_bits);
+    }
+    return 0.0;
+}
 
 /** @brief True for the accepted descriptor spellings (exact match). */
 [[nodiscard]] bool is_accepted_npy_descr(std::string_view descr);

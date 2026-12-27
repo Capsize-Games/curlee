@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <curlee/interop/npy_reader.h>
@@ -90,22 +89,3 @@ check_npy_float_finite(NpyKind kind, std::uint64_t value, std::size_t index)
 }
 
 } // namespace curlee::interop::npy_detail
-
-namespace curlee::interop
-{
-
-double npy_float_element_value(std::uint64_t raw_bits, NpyKind kind)
-{
-    if (kind == NpyKind::F32)
-    {
-        return static_cast<double>(
-            std::bit_cast<float>(static_cast<std::uint32_t>(raw_bits)));
-    }
-    if (kind == NpyKind::F64)
-    {
-        return std::bit_cast<double>(raw_bits);
-    }
-    return 0.0;
-}
-
-} // namespace curlee::interop
